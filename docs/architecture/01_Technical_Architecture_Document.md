@@ -173,7 +173,7 @@ Modelo completo en `03_Data_Model.md`.
 |---|---|
 | Cliente | React + TypeScript + Vite + Tailwind + Radix UI + Zustand |
 | Core | TypeScript estricto, ESM |
-| PDF | PDF.js, pdf-lib |
+| PDF | PDF.js, `@cantoo/pdf-lib` (el fork mantenido de pdf-lib, ADR-246) |
 | OCR | Tesseract.js |
 | NER | Transformers.js + ONNX Runtime Web |
 | Render | Canvas |

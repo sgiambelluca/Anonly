@@ -2,11 +2,13 @@
 
 # Export Engine — Spec de Motor
 
-> Construye el PDF final reconstruido desde cero, adjuntando las imágenes renderizadas (lado anonimizado) como páginas con pdf-lib. Garantiza no-recuperabilidad y metadata mínima.
+> Construye el PDF final reconstruido desde cero, adjuntando las imágenes renderizadas (lado anonimizado) como páginas con `@cantoo/pdf-lib`, el fork mantenido de pdf-lib (ADR-246). Garantiza no-recuperabilidad y metadata mínima.
 
 **EngineId**: `export`
-**Versión del spec**: 1.6.0
+**Versión del spec**: 1.7.0
 **Última actualización**: 2026-12-03
+
+> **Nota (v1.7.0, ADR-246, 2026-12-03 — PDF/A y el fork de pdf-lib)**: el motor pasa de `pdf-lib` a `@cantoo/pdf-lib` 2.11.1, el fork mantenido. El export sin PDF/A no cambia en lo que se ve ni en lo que contiene. Con `pdfA: true`, el host elige la conformidad según la salida (PDF/A-2B con `pdf-image` y PDF/A-2U con `pdf-text`) y la manda en `ExportSavePayload.pdfA`. El ensamblador llama a `convertToPDFA` antes de `save`, y el fork escribe el XMP, el `/ID` y el perfil sRGB, de cero y sin nada del original. Se vacía la regla de transición de ADR-238 §6, y el test de no-regresión deja de exigir igualdad byte por byte. Ver §2, §4, §5, §9, §10, §10.3, §12, §13 casos 46 a 51, §14 y §15 ítem 33.
 
 > **Nota (v1.6.0, ADR-244 y ADR-245 §6, 2026-12-03 — el PDF con texto)**: con `output: "pdf-text"`, cada página lleva la misma imagen que en `pdf-image` y encima una capa de texto invisible con solo el texto que se ve. Las palabras nativas pasan por la prueba de visibilidad del Render Engine (`RenderPageProvider.renderFullWithText`); las de OCR pasan siempre. Una palabra que toca una tapa no entra, y en el lugar de cada tapa va su reemplazo. El ExportWorker escribe la capa con una fuente propia sin glifos. Antes de entregar, el motor relee el PDF por un puerto nuevo, `ExportedPdfReader`, que implementa el Orchestrator con el PDF Engine, y falla cerrado con `EXPORT_PDF_TEXT_VERIFY_FAILED`. Las páginas de `hiddenLayerInWords` salen sin texto. Se retira `pdf-text` de la regla de transición de ADR-238 §6. Ver §2, §3, §6, §9, §10, §10.2, §11, §13 casos 34 a 45, §14 y §15 ítem 32.
 
@@ -45,13 +47,14 @@ Ejecutar el flujo de export al ser invocado por el Orchestrator (que escucha `EX
 - Ejecutar `export(input)` cuando el Orchestrator lo invoca (el Orchestrator escucha `EXPORT_REQUESTED`; ADR-032 §2).
 - Validar que haya al menos un grupo `enabled`; si no, loguear warning (`ctx.logger.warn` con code `EXPORT_NO_ENABLED_GROUPS` en metadata) y continuar (ADR-032 §3).
 - Coordinar con `RenderEngine` el render full (`mode = "full"`, `kind = "anonymized"`) de cada página con los `Replacement[]` resueltos.
-- Construir un `PDFDocument` vacío con pdf-lib. Hito 8: inline; desde PR16 (ADR-047): en el **ExportWorker** — el `PDFDocument` vive del otro lado de la frontera; el fallback in-process usa el mismo módulo de ensamblado.
+- Construir un `PDFDocument` vacío con `@cantoo/pdf-lib` (ADR-246). Hito 8: inline; desde PR16 (ADR-047): en el **ExportWorker** — el `PDFDocument` vive del otro lado de la frontera; el fallback in-process usa el mismo módulo de ensamblado.
 - Adjuntar cada imagen renderizada como página (con dimensiones correctas según DPI), vía el mensaje `append-page` (idempotente por `pageIndex`, ADR-047 §4).
-- Generar metadata mínima (`ExportMetadata`) sin copiar nada del original — se arma y sanitiza en host y viaja en `ExportSavePayload`, que es donde pdf-lib la aplica.
+- Generar metadata mínima (`ExportMetadata`) sin copiar nada del original — se arma y sanitiza en host y viaja en `ExportSavePayload`, que es donde el ensamblador la aplica.
 - Serializar el `PDFDocument` a `ArrayBuffer` y transferirlo al host.
 - Emitir `EXPORT_STARTED`, `EXPORT_PROGRESS`, `EXPORT_FINISHED`, `EXPORT_FAILED`.
 - Garantizar no-recuperabilidad (sin capas de texto, sin bookmarks, sin JS, sin forms, sin XMP del original). Con `output: "pdf-text"`, la única capa de texto es la de §10.2, con solo el texto que se ve, y se verifica antes de entregar.
 - **Con `output: "pdf-text"`, armar, escribir y verificar la capa de texto** (ADR-244, §10.2 de este spec).
+- **Con `pdfA: true`, convertir el PDF a PDF/A antes de guardarlo** (ADR-246, §10.3 de este spec).
 - **En las salidas PDF, no exportar las páginas de `origin: "unseen-text"`** (ADR-243 §4): el PDF sale de las páginas del documento.
 - **Con `output: "docx"`, escribir el Word limpio** (ADR-243 §5 y §6, §10 de este spec): ubicar los reemplazos, pedir las imágenes tapadas, escribir y verificar, con `@anonly/ooxml`.
 
@@ -73,7 +76,7 @@ Ejecutar el flujo de export al ser invocado por el Orchestrator (que escucha `EX
 ## 4. Dependencias permitidas
 
 - `@anonly/shared`
-- `pdf-lib` (ADR-001, ADR-009)
+- `@cantoo/pdf-lib` **2.11.1**, versión exacta, y su peer `html-entities` con `^2.6.0` (ADR-246 §1). Reemplaza a `pdf-lib` (ADR-001, ADR-009, ADR-241). Sus dependencias (`fflate`, `culori`, `node-html-better-parser` y `tslib`) entran con los rangos que pide el fork. Actualizarlo es un commit propio, con los tests de §14 de PDF/A y la no-regresión.
 - `@anonly/ooxml` (ADR-243 §2, `core/OOXML.md`): el plan, la escritura y la verificación del Word limpio. Es un paquete puro, no un motor.
 - Tipos de `core/Contracts.md`: `IEngine`, `EngineContext`, `Document`, `Page`, `EntityGroup`, `Replacement`, `ExportOptions`, `ExportMetadata`, `ExportConfig`, `Rule`, `BoundingBox`, `ReplacementMode`
 - `architecture/04_Event_System.md`: `EXPORT_STARTED`, `EXPORT_PROGRESS`, `EXPORT_FINISHED`, `EXPORT_FAILED` (solo emisión; Export no consume eventos — ADR-032 §2)
@@ -87,6 +90,7 @@ Ejecutar el flujo de export al ser invocado por el Orchestrator (que escucha `EX
 - `apps/react-client`
 - Cualquier otro motor (Export consume `RenderEngine` por evento/injection, no por import directo)
 - `pdfjs-dist`, `tesseract.js`, `@huggingface/transformers`, `onnxruntime-web`
+- `pdf-lib`: lo reemplaza `@cantoo/pdf-lib` (ADR-246 §1). ESLint lo bloquea en `packages/`, tests incluidos.
 - Node builtins (`fs`, `http`), libs de network
 
 > Nota: Export no importa `render-engine` directamente. Recibe las imágenes renderizadas vía un contrato con el Orchestrator (que sí conoce ambos). Ver §6.
@@ -259,7 +263,7 @@ ExportOptions {
   - si `options.output` no está en `exportOutputsFor(document.sourceFormat)`;
   - si `options.pdfA` es `true` con `options.output === "docx"`;
   - si `options.filename` no termina en `exportExtension(options.output)`, sin importar mayúsculas.
-- **Regla de transición** (ADR-238 §5 y §6): mientras no exista su ADR, `pdfA: true` lanza `InvalidInputError`. Con `output: "pdf-image"` y `pdfA: false`, el export es el de siempre (ADR-009), byte por byte salvo la fecha. La salida `docx` tiene su ADR desde ADR-243, y `pdf-text` desde ADR-244.
+- **La regla de transición** de ADR-238 §6 ya no rechaza nada: `docx` tiene su ADR desde ADR-243, `pdf-text` desde ADR-244 y `pdfA: true` desde ADR-246. Con `output: "pdf-image"` y `pdfA: false`, el export es el de siempre (ADR-009): las mismas páginas, los mismos píxeles, sin texto y con las mismas claves de Info (caso 51). Ya no es igual byte por byte, porque el fork arma el flujo de objetos de otra forma y recomprime el PNG con `fflate` (ADR-246 §6).
 - **Con `output: "pdf-text"`** (ADR-244 §7), además lanza `InvalidInputError` si falta `input.exportedPdfReader`, antes de rasterizar ninguna página.
 - **Con `output: "docx"`** (ADR-243 §7), además lanza `InvalidInputError`:
   - si `document.docxUnavailable` está;
@@ -284,7 +288,7 @@ Garantías del PDF final:
 - Sin capas de texto del original. **Con `output: "pdf-image"`, sin capas de texto, punto** (ADR-059 §4): ninguna página del export contiene objetos de texto, incluida la de leyenda, que se rasteriza como cualquier otra. Verificado por el test `export-has-no-text-objects` (`08_Security_Model.md` §11), que convierte "el export es 100% imagen" en una aserción de CI en vez de una convención.
 - **Con `output: "pdf-text"`** (ADR-244), la única capa de texto es la de §10.2: invisible, con solo el texto que se ve en la imagen, y releída y verificada antes de entregar. La hoja de referencia, las páginas de `coveredPages` y las de `hiddenLayerInWords` no llevan texto.
 - Sin bookmarks, links, JavaScript, forms del original.
-- Sin XMP ni metadata sensible del original.
+- Sin XMP ni metadata sensible del original. Con `pdfA: true`, el fork escribe un XMP de cero, con solo los campos de §10.3.
 - Metadata propia: `producer = "Anonly"`, `creator = "Anonly"`, `creationDate = now`, `title` opcional.
 - Cada página es una imagen a `options.dpi` con `options.imageFormat`.
 - Las páginas de `origin: "unseen-text"` no están (ADR-243 §4).
@@ -331,7 +335,7 @@ ADR-244, con la enmienda de ADR-245 §6. Es el PDF de `pdf-image`, con la misma 
    - **La fuente**: un TrueType mínimo, constante del motor, con dos glifos vacíos. Se embebe una vez por documento como Type0 con `CIDFontType2` e `Identity-H`. Cada carácter distinto del documento recibe un CID, y todos van al glifo vacío, con el mismo avance. `save` escribe el `ToUnicode` del documento con todos los CID usados. Sirve para cualquier escritura.
    - **Una palabra por objeto de texto**, en modo de render 3 (invisible), con el cuerpo del alto de su caja, `Tz` para que el ancho del texto coincida con el de la caja, y `Tm` para los giros de 90, 180 y 270°. Un espacio entre palabras consecutivas de la capa, para que la relectura las separe.
    - **Contenido comprimido.** La imagen de la página es la misma que en `pdf-image`, byte por byte.
-   - Con pdf-lib (ADR-241). El cambio a su copia mantenida lo formaliza el ADR de PDF/A.
+   - Con `@cantoo/pdf-lib` (ADR-246). El spike de PDF/A armó esta capa con las dos librerías, y pasa PDF/A-2U y 3U gracias a su `ToUnicode`.
 6. **La verificación** (ADR-244 §7), después de `save` y antes de entregar. Es independiente de quien escribió la capa: la lee pdfjs, por `input.exportedPdfReader.readText(buffer, abortSignal)`.
    - Por cada página del PDF, con lo que se planeó para ella (vacío en las páginas sin capa):
      - **`check: "covered"`**: una palabra releída cuya caja tiene intersección mayor que cero con un fragmento de un reemplazo de esa página pasa solo si su texto es el `replacementValue` de alguno de esos reemplazos, un pedazo contiguo de él (pdfjs relee partido el texto de una caja angosta), o uno de esos con palabras planeadas vecinas pegadas que no tocan ninguna tapa. Sobre un `redact` no pasa ninguna.
@@ -342,6 +346,27 @@ ADR-244, con la enmienda de ADR-245 §6. Es el PDF de `pdf-image`, con la misma 
    - **Lo que no ve**: una palabra del original que además es un pedazo del reemplazo (1 de 461 tapas en el spike, ADR-244 §7). Esa palabra ya está a la vista en el reemplazo.
 7. **Progreso**: `EXPORT_PROGRESS` como en `pdf-image`, con un paso más al final para la verificación.
 8. **Costo** (ADR-244 §9): unos 65 ms más por página con texto nativo, medidos en Node: 30 ms de la prueba, menos de 1 ms de la capa y 35 ms de la relectura. Una página escaneada casi no suma.
+
+### 10.3 PDF/A (`pdfA: true`)
+
+ADR-246. Es una variante de las dos salidas PDF, no una salida aparte.
+
+1. **El nivel lo fija la salida** (ADR-246 §2): PDF/A-2B con `pdf-image` y PDF/A-2U con `pdf-text`. El usuario no lo elige.
+2. **El host** pone la conformidad en `ExportSavePayload.pdfA` (`"2B"` o `"2U"`). Sin PDF/A, el campo no está y el ensamblador no llama a `convertToPDFA`.
+3. **`savePdf`, en el ExportWorker**, sigue este orden:
+   1. aplica los metadatos, como hoy;
+   2. llama a `convertToPDFA({ conformance })`, sin ninguna otra opción;
+   3. guarda con `save({ useObjectStreams: true })`.
+
+   `convertToPDFA` va antes de `save` porque el fork regenera el XMP a partir del Info en cada guardado.
+4. **Qué suma** (ADR-246 §4). Todo es de la app, y nada sale del original:
+   - el XMP, copiado del Info: `dc:title` (si hay título), `xmp:CreatorTool`, `xmp:CreateDate`, `xmp:ModifyDate`, `xmp:MetadataDate` y `pdf:Producer`, más `dc:format`, `pdfaid:part`, `pdfaid:conformance` y `x:xmptk`;
+   - un `/ID` de 16 bytes aleatorios, distinto en cada export;
+   - el OutputIntent con el perfil sRGB que trae el fork.
+5. **Lo que no cambia**: las páginas y sus imágenes, la capa de texto de §10.2 y el Info. La hoja de referencia y las páginas de `coveredPages` salen igual.
+6. **Fallas**: si `convertToPDFA` o `save` lanzan, es una falla del ensamblado como cualquier otra (§11 y §12).
+7. **Costo**: unos 4 KB más por archivo. `convertToPDFA` tarda menos de 1 ms.
+8. **La parte 1 no se ofrece**: obligaría a guardar sin flujos de objetos, y el fork lanza un error si se guarda con ellos (ADR-246 §2).
 
 ---
 
@@ -374,6 +399,7 @@ ADR-244, con la enmienda de ADR-245 §6. Es el PDF de `pdf-image`, con la misma 
 - Cancelación: entre páginas. SLA < 200 ms. El `PDFDocument` parcial se descarta.
 - Tamaño del PDF: escala con `dpi²` y `jpegQuality`. Para A4 150 DPI JPEG q 0.85: ~100–300 KB por página.
 - Reintentos: si una página falla al renderizar, el `renderPageProvider` reintenta (es su contrato); Export reintenta el ensamblado solo si pdf-lib falla (raro).
+- **`@cantoo/pdf-lib`** (ADR-246): el chunk del export pesa 736 KB minificado, 283 KB más que con `pdf-lib` (98 KB más con gzip), y se carga recién al exportar (ADR-099). Con PDF/A, cada archivo pesa unos 4 KB más.
 - Paralelismo: el render full de las páginas se despacha en paralelo al `RenderPool`; el ensamblado en pdf-lib se hace en un solo worker (pdf-lib no es thread-safe para el mismo `PDFDocument`).
 
 ---
@@ -427,6 +453,12 @@ ADR-244, con la enmienda de ADR-245 §6. Es el PDF de `pdf-image`, con la misma 
 43. **Escrituras no latinas** (árabe, hebreo, chino, cirílico): se escriben con la fuente sin glifos y se releen. La Helvetica estándar no las codificaba (ADR-244 §6).
 44. **La relectura falla** (el reader lanza): `EXPORT_FAILED`, sin reintento y sin archivo.
 45. **`output: "pdf-text"` sin `exportedPdfReader`**: `InvalidInputError` antes de rasterizar ninguna página (§9).
+46. **`pdf-image` con PDF/A** (ADR-246): el archivo declara `pdfaid:part` 2 y `pdfaid:conformance` B, y pasa veraPDF en 2B. Las páginas son las mismas que sin PDF/A.
+47. **`pdf-text` con PDF/A**: declara 2U y pasa veraPDF en 2U. La capa releída es la misma que sin PDF/A.
+48. **PDF/A con la hoja de referencia o con `coveredPages`**: también pasa su nivel.
+49. **El XMP de PDF/A** tiene solo los campos de §10.3, punto 4. Ningún dato del `Document` de entrada (título, productor ni nombre) aparece en el archivo. Sin `options.title`, no hay `dc:title`.
+50. **Dos exports del mismo documento con PDF/A** tienen `/ID` distintos.
+51. **Sin PDF/A, el export no cambia** contra el de la 1.1: las mismas páginas y los mismos píxeles, sin texto, con las mismas claves de Info, y sin `/Metadata`, `/ID` ni OutputIntent. El tamaño puede variar unos bytes (ADR-246 §6).
 
 
 ## 14. Casos de prueba
@@ -443,7 +475,7 @@ ADR-244, con la enmienda de ADR-245 §6. Es el PDF de `pdf-image`, con la misma 
 | `export has no bookmarks` | `unit.test.ts` | unit | caso 8 |
 | `export has no JavaScript` | `unit.test.ts` | unit | caso 9 |
 | `export has no AcroForm` | `unit.test.ts` | unit | caso 10 |
-| `export has no XMP from original` | `security.test.ts` | security | caso 11 |
+| `export has no XMP from original` | `security.test.ts` | security | caso 11, con `pdfA: false`: el catálogo no tiene `/Metadata` (ADR-246 §6) |
 | `export has no text layer` | `security.test.ts` | security | caso 12 |
 | `0 enabled groups logs EXPORT_NO_ENABLED_GROUPS warning and continues` | `edge.test.ts` | edge | caso 2 (ADR-032 §3) |
 | `DPI 300 produces larger file than DPI 150` | `unit.test.ts` | unit | caso 5 |
@@ -485,7 +517,6 @@ ADR-244, con la enmienda de ADR-245 §6. Es el PDF de `pdf-image`, con la misma 
 | `an output the source format does not admit throws InvalidInputError` | `edge.test.ts` | edge | ADR-238 §5: `output: "docx"` con `sourceFormat: "pdf"`, sin render de ninguna página |
 | `pdfA with a docx output throws InvalidInputError` | `edge.test.ts` | edge | ADR-238 §5 |
 | `a filename without the output extension throws InvalidInputError` | `edge.test.ts` | edge | ADR-238 §5: `anonimizado.docx` con `pdf-image`; `ANONIMIZADO.PDF` sí pasa |
-| `outputs without their ADR are rejected` | `edge.test.ts` | edge | regla de transición de ADR-238 §6: solo `pdfA: true` (`docx` tiene su ADR desde ADR-243, `pdf-text` desde ADR-244); se borra cuando PDF/A tiene su ADR |
 | `unseen-text pages are left out of every PDF output` | `contract.test.ts` | contract | caso 27 (ADR-243 §4): `renderFull` no se llama para esas páginas |
 | `a docx export writes and verifies the clean Word` | `contract.test.ts` | contract | §10.1, caso 28, con `@anonly/ooxml` real y un paquete sintético |
 | `a docx export with an unlocated replacement fails with its page and box` | `contract.test.ts` | contract | caso 29: `EXPORT_DOCX_UNLOCATED`, sin `coverImagePart` ni archivo |
@@ -496,8 +527,8 @@ ADR-244, con la enmienda de ADR-245 §6. Es el PDF de `pdf-image`, con la misma 
 | `the docx path does not retry and reports progress per step` | `unit.test.ts` | unit | §10.1: plazo, sin reintento, `EXPORT_PROGRESS` con `total` = imágenes + 2 |
 | `cancel during a docx export discards the plan` | `edge.test.ts` | edge | §10.1: `CANCEL` en el ExportWorker |
 | `un Word se exporta como Word limpio y se abre sin ningún dato` | `tests/security/docx-clean.test.ts` | security | ADR-243 §6: la misma verificación sobre los sintéticos, como ADR-148 con el PDF |
-| `pdf-image without pdfA exports exactly as before` | `contract.test.ts` | contract | ADR-238 §5: no-regresión contra el export de la 1.1 |
-| `a pdf-text export keeps the pdf-image page image and adds the visible words` | `contract.test.ts` | contract | caso 34 (ADR-244), pdf-lib y pdfjs reales |
+| `pdf-image without pdfA exports exactly as before` | `contract.test.ts` | contract | caso 51 (ADR-238 §5, ADR-246 §6): contra el export de la 1.1, las mismas páginas y píxeles, sin texto, las mismas claves de Info y sin `/Metadata`; ya no byte por byte |
+| `a pdf-text export keeps the pdf-image page image and adds the visible words` | `contract.test.ts` | contract | caso 34 (ADR-244), `@cantoo/pdf-lib` y pdfjs reales |
 | `words that fail the visibility test leave no mark in the layer` | `unit.test.ts` | unit | caso 35 |
 | `ocr words skip the visibility test` | `unit.test.ts` | unit | caso 36: `renderFull` en una página sin palabras nativas |
 | `a word touching a cover is left out and the replacement goes once in its widest fragment` | `unit.test.ts` | unit | caso 37, con `redact`, giro y reemplazo sin palabras |
@@ -510,6 +541,11 @@ ADR-244, con la enmienda de ADR-245 §6. Es el PDF de `pdf-image`, con la misma 
 | `a failed reread fails the export without retry` | `edge.test.ts` | edge | caso 44 |
 | `pdf-text without an exported pdf reader is rejected` | `edge.test.ts` | edge | caso 45 |
 | `el PDF con texto no deja copiar nada escondido ni tapado` | `tests/security/pdf-text.test.ts` | security | ADR-244 §8: las páginas trampa de las rondas 1 a 4 del spike, rearmadas como sintéticos, exportadas con `pdf-text`; ningún token escondido ni valor tapado en el texto que relee pdfjs |
+| `pdfA declares 2B for pdf-image and 2U for pdf-text` | `unit.test.ts` | unit | casos 46 y 47: `ExportSavePayload.pdfA` según la salida, ausente sin PDF/A |
+| `savePdf converts to PDF/A before saving` | `worker/__tests__/entry.test.ts` | unit | §10.3, punto 3: `convertToPDFA` antes de `save`, y no se llama sin `pdfA` |
+| `a pdfA export adds the XMP, a random ID and the sRGB output intent` | `unit.test.ts` | unit | casos 49 y 50, con el fork real |
+| `pdfA exports pass veraPDF` | `tests/pdfa/pdfa.test.ts` | pdfa | casos 46 a 48 con veraPDF, más un control: el mismo export sin PDF/A, validado como 2B, falla (ADR-246 §6) |
+| `el XMP de PDF/A tiene solo campos de la app` | `tests/security/security.test.ts` | security | caso 49 (ADR-246 §6), con cadenas centinela en el `Document` de entrada |
 
 Fixtures: `tests/fixtures/text-10p.pdf`, `text-50p.pdf`, `huge-1000p.pdf`.
 
@@ -559,6 +595,8 @@ Fixtures: `tests/fixtures/text-10p.pdf`, `text-50p.pdf`, `huge-1000p.pdf`.
 - [x] 31. (ADR-190 §5) `coveredPages`: validación en §9, página negra con las dimensiones del documento y sin `renderFull`, tests de §14.
 
 - [ ] 32. (1.2, frente 6 — **ADR-244**) `output: "pdf-text"` (§10.2): validación de `exportedPdfReader` en §9; imagen y prueba con `renderFullWithText` o `renderFull`; tapas, orden y recorte; `ExportPagePayload.textLayer` (`@anonly/shared`); en el ExportWorker, la fuente sin glifos, la capa por página y el `ToUnicode` en `save`; la verificación con el reader; `ExportPdfTextVerifyFailedError` y el código en `@anonly/shared`. Sacar `pdf-text` de la regla de transición. Casos 34-45 de §13, las filas de §14 y el test de `tests/security/`. Precondición: el ítem 36 de `core/Render_Engine.md` y el de la relectura de `core/PDF_Engine.md`.
+
+- [ ] 33. (1.2, frente 6 — **ADR-246**) Pasar a `@cantoo/pdf-lib` 2.11.1 exacta, con `html-entities` `^2.6.0` (§4), sin cambiar el export sin PDF/A (caso 51), en un commit propio. Después, PDF/A (§10.3): `ExportSavePayload.pdfA` desde el host, `convertToPDFA` en `savePdf`, los casos 46 a 51 y los tests de §14, incluidos el gate `pnpm test:pdfa` y el de `tests/security/`.
 
 ---
 

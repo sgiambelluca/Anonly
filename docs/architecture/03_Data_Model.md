@@ -728,8 +728,8 @@ export interface RenderPagePayload {
 // ADR-047 §3: la forma previa ({ documentId, pageIndex, pageImage, metadata })
 // era inejecutable — sin `imageFormat` el worker no sabe si llamar embedJpg o
 // embedPng, y sin las dimensiones en puntos PDF no puede crear la página. La
-// `metadata` se mueve a ExportSavePayload, que es donde pdf-lib la aplica (una
-// vez, al final) en vez de viajar repetida en cada página.
+// `metadata` se mueve a ExportSavePayload, que es donde la librería de PDF la
+// aplica (una vez, al final) en vez de viajar repetida en cada página.
 export interface ExportPagePayload {
   readonly documentId: string;
   readonly pageIndex: number;
@@ -820,6 +820,10 @@ export interface ExportSavePayload {
   readonly legendImages?: ReadonlyArray<EncodedPageImage>;
   readonly legendPageWidthPt?: number;
   readonly legendPageHeightPt?: number;
+  // ADR-246 §3: la conformidad PDF/A, que el host elige según la salida
+  // ("2B" con pdf-image, "2U" con pdf-text). Ausente sin PDF/A. El ensamblador
+  // llama a convertToPDFA({ conformance }) antes de save, y no ve ExportOptions.
+  readonly pdfA?: "2B" | "2U";
 }
 
 // ADR-059 §3: la entrada de la leyenda NO tiene ningún campo capaz de transportar
@@ -913,7 +917,8 @@ export interface ExportOptions {
   // origen: exportOutputsFor (core/Contracts.md §5.3).
   readonly output: ExportOutput;
   // ADR-238 §5: variante PDF/A de una salida PDF. true con output "docx" →
-  // InvalidInputError.
+  // InvalidInputError. ADR-246 §2: el nivel lo fija la salida, PDF/A-2B con
+  // pdf-image y PDF/A-2U con pdf-text; el usuario no lo elige.
   readonly pdfA: boolean;
 }
 
@@ -925,14 +930,14 @@ export interface ExportMetadata {
 }
 ```
 
-Sin `author`, `subject`, `keywords` ni XMP del original (`08_Security_Model.md` §5).
+Sin `author`, `subject`, `keywords` ni XMP del original (`08_Security_Model.md` §5). Con `pdfA: true`, el fork escribe un XMP de cero, copiado de estos campos, más la parte y el nivel (ADR-246 §4).
 
 **Validación de la salida** (ADR-238 §5), en el Export Engine, con `InvalidInputError` y sin exportar:
 - un `output` que no está en `exportOutputsFor(document.sourceFormat)`;
 - `pdfA: true` con `output: "docx"`;
 - un `filename` que no termina en `exportExtension(output)`, sin importar mayúsculas.
 
-`filename` sigue siendo el nombre completo; la UI lo arma con el nombre y la extensión elegida. Qué significa cada salida lo fija su ADR: `pdf-image` es el export de ADR-009, sin cambios. Mientras no exista el ADR de una salida, el Export Engine rechaza `pdf-text`, `docx` y `pdfA: true` con `InvalidInputError` (regla de transición de ADR-238 §6).
+`filename` sigue siendo el nombre completo; la UI lo arma con el nombre y la extensión elegida. Qué significa cada salida lo fija su ADR: `pdf-image` es el export de ADR-009, sin cambios; `pdf-text` es el de ADR-244; `docx` es el Word limpio de ADR-243; y `pdfA: true` es la variante PDF/A de ADR-246. La regla de transición de ADR-238 §6 ya no rechaza ninguna salida.
 
 ---
 
