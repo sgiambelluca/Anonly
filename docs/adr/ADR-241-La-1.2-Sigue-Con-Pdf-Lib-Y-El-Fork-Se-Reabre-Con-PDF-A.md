@@ -2,8 +2,11 @@
 
 # ADR-241 — La 1.2 sigue con pdf-lib, y el fork se reabre con PDF/A
 
-- **Estado**: Aceptado por el mantenedor el 2026-11-24, **reabrible**: se
-  vuelve a decidir en el ADR de PDF/A (§3).
+- **Estado**: Aceptado por el mantenedor el 2026-11-24. **Reabierto el
+  2026-12-03**: el mantenedor decidió pasar al fork, porque trae
+  `convertToPDFA()` y prefiere usar código ya escrito y probado antes que
+  escribir a mano lo que pide PDF/A. Lo formaliza el ADR de PDF/A, que
+  reemplaza a este, con la validación de veraPDF y la migración de §3.
 - **Fecha**: 2026-11-24.
 - **Decidido por**: el mantenedor, con los datos del planificador. La
   primera versión de este ADR proponía pasar al fork. El mantenedor
