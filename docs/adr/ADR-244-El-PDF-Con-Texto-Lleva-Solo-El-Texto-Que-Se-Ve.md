@@ -2,9 +2,10 @@
 
 # ADR-244 — El PDF con texto lleva solo el texto que se ve
 
-- **Estado**: Borrador del planificador, 2026-11-25, con las rondas 1 a 4
-  del spike, y la decisión del mantenedor sobre los escaneos con capa
-  invisible (§4). Espera que el mantenedor lo acepte.
+- **Estado**: Aceptado por el mantenedor el 2026-12-03, con las rondas 1 a
+  4 del spike y su decisión sobre los escaneos con capa invisible (§4),
+  que es reabrible en la 1.3. Falta pasarlo a los contratos y los specs
+  (Consecuencias).
 - **Fecha**: 2026-11-25.
 - **Decidido por**: el planificador, sobre la decisión del mantenedor del
   2026-11-23 de que el texto preservado entra en la 1.2 (`Plan_1.2.md` §3).
