@@ -41,9 +41,8 @@ relevamiento del código y una investigación de librerías (§4 y §5).
   capa invisible sale sin texto en la 1.2 (§3). Falta pasarlo a los
   contratos y los specs.
 - **ADR-245**, el escaneo con capa invisible se lee con OCR al importar:
-  borrador del planificador, 2026-12-03, sobre la decisión del mantenedor
-  del mismo día (§3) y la medición de §8.11. Espera que el mantenedor lo
-  acepte.
+  aceptado por el mantenedor el 2026-12-03, con la medición de §8.11.
+  Enmienda ADR-244 §4. Falta pasarlo a los contratos y los specs.
 - Los demás ADR esperan sus spikes (§10).
 - **El mantenedor pidió cerrar todos los puntos de la 1.2 en los docs**
   (mediciones, ADR y specs) antes de abrir el PR de docs a develop y de
@@ -104,6 +103,7 @@ trabajo, no entregas.
 | **En la 1.2, un escaneo que ya trae una capa invisible sale sin texto en el PDF con texto**: esas páginas van solo como imagen. Es más peligroso arriesgar que un dato se filtre por una capa invisible que no poder buscar o copiar en esas páginas. Pasan a llevar texto solo si se demuestra que la vía con OCR es segura del todo, y se sigue buscando una mejor (ADR-244 §4). La reemplaza la fila siguiente en lo que decide para la 1.2 | 11-25 |
 | **El escaneo que ya trae una capa invisible, en el PDF con texto, se decide con números**: antes de elegir entre OCR al exportar y dejar esas páginas sin texto, se miden las dos en tiempo, memoria y calidad de detección (§8). La 1.2 sale con la que elija el mantenedor con los datos que hay. **La decisión es reabrible**: se revisa al diseñar los varios documentos de la 1.3, porque con varios documentos en memoria volver a cargar el OCR al exportar puede no ser eficiente (`Roadmap_1.x.md` §6, ADR-244 §4) | 11-25 |
 | **Un escaneo que ya trae una capa invisible se lee con OCR al importar, con una opción que viene prendida.** Los detectores buscan en la capa y en el OCR a la vez (§8.10, ronda 4): encuentran entre el 92,6 % y el 100 % de los datos, también con una capa mala o falsa, que hoy deja datos de la foto sin tapar, incluso en el PDF imagen (§6.4). Esas páginas pasan por el mismo OCR que un escaneo sin capa, al importar y no al exportar. Quien procese muchos escaneos de una fuente confiable puede apagar la opción en la configuración. Va en un ADR nuevo | 12-03 |
+| **ADR-245 queda aceptado**: la página se reconoce al importar, la capa queda aparte solo para los detectores, y las dos fuentes se juntan dejando el valor del OCR. Con la opción prendida, esas páginas llevan en el PDF con texto el texto del OCR, como cualquier escaneo, y la capa vieja nunca llega al archivo. Con la opción apagada siguen saliendo sin texto (enmienda ADR-244 §4) | 12-03 |
 | **La app pasa de `pdf-lib` al fork mantenido, `@cantoo/pdf-lib`**: trae `convertToPDFA()`, y es mejor usar algo ya escrito y probado que escribir a mano lo que pide PDF/A. Reabre ADR-241, y lo formaliza el ADR de PDF/A, que valida con veraPDF lo que sale del fork y compara los PDF exportados antes y después de pasar (§8). Hasta que se acepte, los specs siguen diciendo `pdf-lib` 1.17.1 | 12-03 |
 | **Una página tapada entera, en el Word limpio, se tapa palabra por palabra**: cada palabra de esa página pasa a `█` de su largo y cada imagen que dibuja se tapa entera, como la página negra del PDF. Si algo de esa página no se ubica en el XML, el Word no sale y se ofrece el PDF (ADR-243 §9, punto 7) | 11-24 |
 | **En el Word limpio, «Tapar con negro» escribe un bloque del largo del original**: tantos `█` como caracteres tiene el dato, espacios incluidos, para que se parezca lo más posible a la caja negra del PDF. Un bloque de largo fijo quedaría muy corto con un dato largo y muy largo con uno corto (ADR-243 §5) | 11-24 |
@@ -1276,7 +1276,7 @@ Se numeran al escribirse.
 | Imágenes sueltas: qué formatos y cómo se decodifican: **ADR-239**, aceptado | `Contracts.md`, `Convert_Engine.md` (nuevo), `Orchestrator.md`, `05_Worker_Architecture.md`, `06_Pipeline.md` |
 | El Word limpio: se limpia al entrar, qué significa «no recuperable» y su verificación: **ADR-243**, aceptado | ADR-009, ADR-240 §5, ADR-242, `Contracts.md`, `Convert_Engine.md`, `Export_Engine.md`, `Render_Engine.md`, `Orchestrator.md`, `08_Security_Model.md`, `core/OOXML.md` (nuevo) |
 | El PDF con texto preservado: **ADR-244**, aceptado | ADR-004, ADR-009, ADR-059 §4, `08_Security_Model.md` S-3, `Contracts.md`, `Render_Engine.md`, `Export_Engine.md`, `PDF_Engine.md`, `Orchestrator.md` |
-| El escaneo con capa invisible se lee con OCR al importar: **ADR-245**, borrador | ADR-244 §4, `Contracts.md`, `03_Data_Model.md`, `PDF_Engine.md`, `Regex_Engine.md`, `NER_Engine.md`, `Grouping_Engine.md`, `Orchestrator.md`, `ui/React_Client.md` |
+| El escaneo con capa invisible se lee con OCR al importar: **ADR-245**, aceptado | ADR-244 §4, `Contracts.md`, `03_Data_Model.md`, `PDF_Engine.md`, `Regex_Engine.md`, `NER_Engine.md`, `Grouping_Engine.md`, `Orchestrator.md`, `ui/React_Client.md` |
 | PDF/A, con la decisión reabierta de ADR-241 | ADR-009 |
 | Seguir con pdf-lib o pasar al fork: **ADR-241**, reabierto el 2026-12-03. El mantenedor eligió el fork, y lo formaliza el ADR de PDF/A | — |
 | La interfaz de carga y de exportar en la 1.2 | `Components.md`, `UX_Guidelines.md` |
