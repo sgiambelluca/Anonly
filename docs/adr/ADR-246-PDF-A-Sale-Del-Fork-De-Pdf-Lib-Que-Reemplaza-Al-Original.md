@@ -2,11 +2,16 @@
 
 # ADR-246 — PDF/A sale del fork de pdf-lib, que reemplaza al original
 
-- **Estado**: Propuesto el 2026-12-03. Reemplaza a ADR-241.
+- **Estado**: Aceptado por el mantenedor el 2026-12-03. Reemplaza a ADR-241.
 - **Fecha**: 2026-12-03.
 - **Decidido por**: el mantenedor eligió el fork el 2026-12-03, y también
   que sus dependencias no se fijen (`Plan_1.2.md` §3). Este ADR lo
-  formaliza con los datos del spike de PDF/A.
+  formaliza con los datos del spike de PDF/A. Al aceptarlo, el mantenedor
+  eligió además:
+  - una sola casilla, con la parte 2 y el nivel fijo según la salida (§2);
+  - la versión exacta del fork (§1);
+  - que el perfil de color quede cubierto al nombrar el fork en el aviso de
+    licencias (§5).
 - **Origen**: `Plan_1.2.md` §6.5, §8 y §10. ADR-241 §3, que pedía decidir el
   fork con este ADR. ADR-238 §5, que dejó `ExportOptions.pdfA` en el
   contrato a la espera de este ADR.
@@ -89,10 +94,14 @@ de niveles. El nivel lo fija la salida:
 | `pdf-image` | PDF/A-2B | No tiene texto. B promete que el archivo se va a ver igual |
 | `pdf-text` | PDF/A-2U | U promete además que el texto se busca y se copia bien. Lo cumple el `ToUnicode` de ADR-244 §6 |
 
+- **El usuario no elige ni ve las siglas**: marca la casilla, y la app pone
+  el nivel que corresponde a la salida (mantenedor, 2026-12-03).
 - **Se usa la parte 2** porque pasa todo lo medido con los flujos de objetos
   que el export ya usa.
   - La parte 1 prohíbe los flujos de objetos y la transparencia.
-  - La parte 3 solo suma archivos adjuntos, y la app nunca adjunta nada.
+  - La parte 3 se basa en la misma versión de PDF que la 2, con las mismas
+    reglas. Lo único que cambia es que admite adjuntar archivos de cualquier
+    formato, y la app nunca adjunta nada.
 - **El nivel A no se ofrece.** Pide la estructura del documento: títulos,
   párrafos y orden de lectura. Un PDF hecho de imágenes no la tiene
   (`Plan_1.2.md` §3).
@@ -114,8 +123,8 @@ de niveles. El nivel lo fija la salida:
   `convertToPDFA` va antes de `save` porque el fork regenera el XMP a partir
   del Info en cada guardado.
 - **A `convertToPDFA` no se le pasa ninguna otra opción**: ni
-  `iccProfile`, ni `outputConditionIdentifier`, ni `extensions`. Lo del perfil
-  lo resuelve §5.
+  `iccProfile`, ni `outputConditionIdentifier`, ni `extensions`. Va el perfil
+  que trae el fork (§5).
 - **`ExportFinished.pdfA`** sigue copiando la opción (ADR-238 §5).
 - **Sin PDF/A, el export no cambia** en lo que se ve ni en lo que contiene
   (§6).
@@ -142,23 +151,17 @@ original:
 
 - **Se usa el perfil que trae el fork.** Es el que midió el spike y el que
   validó veraPDF.
-- **Sus bytes viajan dentro del fork**, se use o no. El parámetro por
-  defecto de `convertToPDFA` lo referencia, así que queda en el bundle.
-  - El aviso de licencias necesita entonces una entrada para él: es el caso
-    de ADR-196 §2quater, código de terceros dentro de otro paquete.
-- **Antes del PR que suma el fork**, el planificador consigue los términos de
-  redistribución del perfil en una fuente verificable.
-  - Los commitea como pide ADR-196 §2bis: el texto sin editar, y en
-    `SOURCES.txt` la URL, la versión o el commit, y el sha256.
-  - Si esa licencia no está en la lista de ADR-196 §3, este ADR la admite
-    solo para este perfil.
-- **Si no aparece un texto verificable, ese PR no entra**, y el planificador
-  vuelve al mantenedor.
-  - La alternativa conocida es el `sRGB2014.icc` del ICC. Su licencia es
-    clara: los términos generales del ICC permiten copiarlo, distribuirlo y
-    embeberlo sin restricción.
-  - Se pasaría con `iccProfile`, pero el perfil de HP seguiría en el bundle,
-    y el `sRGB2014.icc` no se validó con veraPDF.
+- **Sus bytes viajan dentro del código del fork**, se use o no. El parámetro
+  por defecto de `convertToPDFA` lo referencia, así que queda en el bundle.
+- **El aviso de licencias lo cubre con la entrada del fork** (mantenedor,
+  2026-12-03).
+  - El perfil es parte del código que publica el fork, como el resto de lo
+    que trae. No lleva una entrada propia ni un texto de licencia aparte.
+  - Es el mismo criterio que ADR-196 §2quinquies aceptó para lo que viene
+    compilado dentro de `tesseract.js-core`: no se agregan textos de licencia
+    que nadie pudo confirmar.
+  - El planificador buscó esa licencia en la página de perfiles del ICC, y no
+    está publicada.
 
 ### 6. Cómo se verifica
 
@@ -206,7 +209,7 @@ original:
   - Suma el fork y sus dependencias: todas MIT, y `tslib` con 0BSD, como hoy.
   - Salen `@pdf-lib/standard-fonts` y `@pdf-lib/upng`.
   - `pako` sigue, porque lo usa `utif2` en el Convert Engine.
-  - El perfil de color va por §5.
+  - El perfil de color lo cubre la entrada del fork (§5).
 - **La CSP no cambia.** El ayudante asíncrono de `fflate` crea un `Worker`
   desde un Blob. Está en el bundle, pero el fork solo usa `zlibSync` y
   `unzlibSync`, así que no se llama.
@@ -222,7 +225,8 @@ Un commit por módulo:
 4. **Export Engine**: PDF/A (§2 a §4).
 5. **`tests/pdfa/` y CI**: el gate de veraPDF.
 6. **`tests/security/`**: los dos tests de §6.
-7. **Licencias**: la entrada del perfil de color (§5), en `apps/react-client`.
+
+El aviso de licencias no pide un commit: se regenera en el build (§7).
 
 ## Consecuencias
 
@@ -238,8 +242,7 @@ Un commit por módulo:
   - `Export_Engine.md`: §4, §9, una §10.3 nueva, los casos y los tests;
   - `Convert_Engine.md` §4;
   - `08_Security_Model.md`: §5.2, §5.3 y §11;
-  - `07_Performance_Strategy.md` §11.4;
-  - ADR-196 §2quater.
+  - `07_Performance_Strategy.md` §11.4.
 - **Costo**:
   - +283 KB minificado en el chunk del export (+98 KB con gzip), que se
     carga recién al exportar;
@@ -255,7 +258,8 @@ Un commit por módulo:
 - **Más de 50 páginas, y páginas que no son A4.**
 - **Otros validadores y visores**: Acrobat Preflight, Edge y Preview.
 - **El peso del instalador entero.**
-- **La licencia del perfil de HP** (§5).
+- **La licencia del perfil de HP.** No está publicada en la página del ICC.
+  La cubre la entrada del fork (§5).
 - **La limpieza del PDF del conversor con el fork** (ADR-240 §3). La cubre el
   test del Convert Engine `the intermediate PDF has no Info, XMP, Annots or
   catalog extras`, que corre con la librería real.

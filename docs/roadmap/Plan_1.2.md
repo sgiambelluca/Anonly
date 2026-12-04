@@ -28,8 +28,9 @@ relevamiento del código y una investigación de librerías (§4 y §5).
   contratos y los specs el mismo día.
 - **ADR-241**: la 1.2 seguía con `pdf-lib`. Lo aceptó el mantenedor el
   2026-11-24, y lo reabrió el 2026-12-03: la app pasa al fork mantenido,
-  por su `convertToPDFA()` (§3). Lo formaliza **ADR-246**, propuesto el
-  2026-12-03 con el spike de §8.12, que lo reemplaza.
+  por su `convertToPDFA()` (§3). Lo formaliza **ADR-246**, que lo reemplaza.
+- **ADR-246**, PDF/A con el fork de pdf-lib: aceptado por el mantenedor el
+  2026-12-03, con el spike de §8.12.
 - **ADR-243**, el Word limpio: el Word se limpia al entrar, y el Word
   limpio sale de ese paquete con una verificación al exportar. Lo aceptó
   el mantenedor el 2026-11-24, con el techo de tamaño por memoria (§3).
@@ -113,6 +114,7 @@ trabajo, no entregas.
 | **Un escaneo que ya trae una capa invisible se lee con OCR al importar, con una opción que viene prendida.** Los detectores buscan en la capa y en el OCR a la vez (§8.10, ronda 4): encuentran entre el 92,6 % y el 100 % de los datos, también con una capa mala o falsa, que hoy deja datos de la foto sin tapar, incluso en el PDF imagen (§6.4). Esas páginas pasan por el mismo OCR que un escaneo sin capa, al importar y no al exportar. Quien procese muchos escaneos de una fuente confiable puede apagar la opción en la configuración. Va en un ADR nuevo | 12-03 |
 | **ADR-245 queda aceptado**: la página se reconoce al importar, la capa queda aparte solo para los detectores, y las dos fuentes se juntan dejando el valor del OCR. Con la opción prendida, esas páginas llevan en el PDF con texto el texto del OCR, como cualquier escaneo, y la capa vieja nunca llega al archivo. Con la opción apagada siguen saliendo sin texto (enmienda ADR-244 §4) | 12-03 |
 | **La app pasa de `pdf-lib` al fork mantenido, `@cantoo/pdf-lib`**: trae `convertToPDFA()`, y es mejor usar algo ya escrito y probado que escribir a mano lo que pide PDF/A. Reabre ADR-241, y lo formaliza el ADR de PDF/A, que valida con veraPDF lo que sale del fork y compara los PDF exportados antes y después de pasar (§8). Hasta que se acepte, los specs siguen diciendo `pdf-lib` 1.17.1 | 12-03 |
+| **ADR-246 queda aceptado**. PDF/A es una sola casilla: el usuario no elige ni ve las siglas, y la app pone la parte 2 con el nivel de la salida (2B el PDF imagen, 2U el PDF con texto). La parte 3 solo suma adjuntos, que la app no usa. El fork va con versión exacta, y sus dependencias con rango. El perfil de color que trae el fork queda cubierto al nombrar el fork en el aviso de licencias | 12-03 |
 | **Una página tapada entera, en el Word limpio, se tapa palabra por palabra**: cada palabra de esa página pasa a `█` de su largo y cada imagen que dibuja se tapa entera, como la página negra del PDF. Si algo de esa página no se ubica en el XML, el Word no sale y se ofrece el PDF (ADR-243 §9, punto 7) | 11-24 |
 | **En el Word limpio, «Tapar con negro» escribe un bloque del largo del original**: tantos `█` como caracteres tiene el dato, espacios incluidos, para que se parezca lo más posible a la caja negra del PDF. Un bloque de largo fijo quedaría muy corto con un dato largo y muy largo con uno corto (ADR-243 §5) | 11-24 |
 | ~~Si un Word tiene marca de agua o WordArt, esas páginas pasan también por OCR~~. Reemplazada el mismo día por la fila siguiente, con la medición hecha (§8.6) | 11-24 |
@@ -1313,7 +1315,7 @@ Se numeran al escribirse.
 | El Word limpio: se limpia al entrar, qué significa «no recuperable» y su verificación: **ADR-243**, aceptado | ADR-009, ADR-240 §5, ADR-242, `Contracts.md`, `Convert_Engine.md`, `Export_Engine.md`, `Render_Engine.md`, `Orchestrator.md`, `08_Security_Model.md`, `core/OOXML.md` (nuevo) |
 | El PDF con texto preservado: **ADR-244**, aceptado y pasado a los specs (2026-12-03) | ADR-004, ADR-009, ADR-059 §4, `08_Security_Model.md` S-3 y S-3ter, `Contracts.md`, `03_Data_Model.md`, `Render_Engine.md`, `Export_Engine.md`, `PDF_Engine.md`, `Orchestrator.md` |
 | El escaneo con capa invisible se lee con OCR al importar: **ADR-245**, aceptado y pasado a los specs (2026-12-03) | ADR-244 §4, `Contracts.md`, `03_Data_Model.md`, `PDF_Engine.md`, `Regex_Engine.md`, `NER_Engine.md`, `Grouping_Engine.md`, `Orchestrator.md`, `ui/React_Client.md` |
-| PDF/A con el fork de pdf-lib, que reemplaza a ADR-241: **ADR-246**, propuesto (2026-12-03) | ADR-009, ADR-196 §2quater, ADR-241, ADR-244 §6, `Contracts.md`, `03_Data_Model.md`, `Export_Engine.md`, `Convert_Engine.md`, `08_Security_Model.md`, `07_Performance_Strategy.md` §11.4 |
+| PDF/A con el fork de pdf-lib, que reemplaza a ADR-241: **ADR-246**, aceptado (2026-12-03) | ADR-009, ADR-196 §2quater, ADR-241, ADR-244 §6, `Contracts.md`, `03_Data_Model.md`, `Export_Engine.md`, `Convert_Engine.md`, `08_Security_Model.md`, `07_Performance_Strategy.md` §11.4 |
 | Seguir con pdf-lib o pasar al fork: **ADR-241**, reabierto el 2026-12-03. El mantenedor eligió el fork, y lo formaliza ADR-246 | — |
 | La interfaz de carga y de exportar en la 1.2 | `Components.md`, `UX_Guidelines.md` |
 
