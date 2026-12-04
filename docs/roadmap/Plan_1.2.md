@@ -28,7 +28,8 @@ relevamiento del código y una investigación de librerías (§4 y §5).
   contratos y los specs el mismo día.
 - **ADR-241**: la 1.2 seguía con `pdf-lib`. Lo aceptó el mantenedor el
   2026-11-24, y lo reabrió el 2026-12-03: la app pasa al fork mantenido,
-  por su `convertToPDFA()` (§3). Lo formaliza el ADR de PDF/A.
+  por su `convertToPDFA()` (§3). Lo formaliza **ADR-246**, propuesto el
+  2026-12-03 con el spike de §8.12, que lo reemplaza.
 - **ADR-243**, el Word limpio: el Word se limpia al entrar, y el Word
   limpio sale de ese paquete con una verificación al exportar. Lo aceptó
   el mantenedor el 2026-11-24, con el techo de tamaño por memoria (§3).
@@ -492,8 +493,8 @@ Para el ADR del conversor, el planificador propone además:
 - **OCR al importar los escaneos con capa** (hecho, §8.11): cómo reconocer
   esas páginas al importar, cómo encaja en la importación de hoy, dónde vive
   la opción, y cómo se agrupan las detecciones de dos fuentes.
-- **PDF/A**: un PDF imagen y uno con texto, armados con el fork
-  `@cantoo/pdf-lib` y su `convertToPDFA()`, y validados con veraPDF. El
+- **PDF/A** (hecho, §8.12): un PDF imagen y uno con texto, armados con el
+  fork `@cantoo/pdf-lib` y su `convertToPDFA()`, y validados con veraPDF. El
   mantenedor eligió el fork el 2026-12-03 (§3). Mide también el pase:
   - los PDF exportados de los fixtures antes y después: texto, imagen de
     cada página, tamaño y metadatos;
@@ -1248,6 +1249,33 @@ del mantenedor del 2026-12-03 (§3), y lo usa ADR-245.
 - **El OCR en la app** tarda de 0,6 a 1,7 s por página, según lo ya medido
   en la 1.0.
 
+### 8.12 PDF/A con el fork de pdf-lib (2026-12-03)
+
+Informe en
+[`formatos/PDFA_2026-12-03.md`](./formatos/PDFA_2026-12-03.md). Es todo
+sintético. Lo pidió la decisión del mantenedor del 2026-12-03 de pasar al
+fork (§3), y lo usa ADR-246.
+
+- **veraPDF 1.30.4**: el PDF imagen, el PDF con texto (latino y no latino) y
+  la hoja de marcadores, armados con `convertToPDFA()`, pasan 1B, 2B, 2U, 3B
+  y 3U con 0 reglas fallidas. La capa de ADR-244 pasa 2U y 3U por su
+  `ToUnicode`, y falla 2U sin él.
+- **El validador detecta fallas**: sin `convertToPDFA`, con un PNG
+  transparente en 1B y con la Helvetica sin embeber.
+- **La parte 1 prohíbe los flujos de objetos**, y el fork lanza un error si
+  se guarda con ellos. De la parte 2 en adelante no pasa.
+- **Cambiar de librería en el export de hoy**: en 27 comparaciones, 0
+  píxeles distintos, 0 texto y el mismo Info. El JPEG pesa +0,2 % y el PNG
+  −6,4 %, con el tiempo igual o mejor.
+- **Los metadatos se arman de cero**, y nada sale del original. PDF/A suma
+  el XMP, un `/ID` aleatorio y el perfil sRGB.
+- **Costos**: el chunk del export pasa de 453 a 736 KB minificado (+98 KB con
+  gzip), y cada archivo PDF/A pesa unos 4 KB más. Ningún código dinámico se
+  ejecuta bajo la CSP.
+- **Tres puntos para el ADR**: `html-entities` es una dependencia más; el
+  test de seguridad que exige un catálogo sin `/Metadata` choca con PDF/A; y
+  la licencia del perfil sRGB de HP no se verificó.
+
 ## 9. Frentes, orden tentativo
 
 1. **Contrato**: el formato de origen en `ImportDocumentInput`, `Document` y
@@ -1285,8 +1313,8 @@ Se numeran al escribirse.
 | El Word limpio: se limpia al entrar, qué significa «no recuperable» y su verificación: **ADR-243**, aceptado | ADR-009, ADR-240 §5, ADR-242, `Contracts.md`, `Convert_Engine.md`, `Export_Engine.md`, `Render_Engine.md`, `Orchestrator.md`, `08_Security_Model.md`, `core/OOXML.md` (nuevo) |
 | El PDF con texto preservado: **ADR-244**, aceptado y pasado a los specs (2026-12-03) | ADR-004, ADR-009, ADR-059 §4, `08_Security_Model.md` S-3 y S-3ter, `Contracts.md`, `03_Data_Model.md`, `Render_Engine.md`, `Export_Engine.md`, `PDF_Engine.md`, `Orchestrator.md` |
 | El escaneo con capa invisible se lee con OCR al importar: **ADR-245**, aceptado y pasado a los specs (2026-12-03) | ADR-244 §4, `Contracts.md`, `03_Data_Model.md`, `PDF_Engine.md`, `Regex_Engine.md`, `NER_Engine.md`, `Grouping_Engine.md`, `Orchestrator.md`, `ui/React_Client.md` |
-| PDF/A, con la decisión reabierta de ADR-241 | ADR-009 |
-| Seguir con pdf-lib o pasar al fork: **ADR-241**, reabierto el 2026-12-03. El mantenedor eligió el fork, y lo formaliza el ADR de PDF/A | — |
+| PDF/A con el fork de pdf-lib, que reemplaza a ADR-241: **ADR-246**, propuesto (2026-12-03) | ADR-009, ADR-196 §2quater, ADR-241, ADR-244 §6, `Contracts.md`, `03_Data_Model.md`, `Export_Engine.md`, `Convert_Engine.md`, `08_Security_Model.md`, `07_Performance_Strategy.md` §11.4 |
+| Seguir con pdf-lib o pasar al fork: **ADR-241**, reabierto el 2026-12-03. El mantenedor eligió el fork, y lo formaliza ADR-246 | — |
 | La interfaz de carga y de exportar en la 1.2 | `Components.md`, `UX_Guidelines.md` |
 
 Cada dependencia nueva lleva su ADR (R-12).
