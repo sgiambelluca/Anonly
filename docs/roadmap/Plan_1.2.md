@@ -47,6 +47,13 @@ relevamiento del código y una investigación de librerías (§4 y §5).
 - **El mantenedor pidió cerrar todos los puntos de la 1.2 en los docs**
   (mediciones, ADR y specs) antes de abrir el PR de docs a develop y de
   empezar a implementar.
+- **Un solo PR de docs** (mantenedor, 2026-12-03): toda la documentación de
+  la 1.2 va en `docs/1.2-formatos`, que lleva adentro a
+  `docs/roadmap-formatos-primero`, y entra a develop en un único PR.
+  Después viene un PR por frente de implementación (§9).
+  - Los dos números del techo del Word limpio (ADR-243 §3) entran
+    provisorios: su medición de memoria necesita el conversor ya integrado,
+    y se fijan al implementar el Word limpio.
 
 ## 1. Alcance
 
