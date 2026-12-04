@@ -4,6 +4,7 @@
 
 - **Estado**: Accepted
 - **Fecha**: 2026-08-06
+- **Enmendado por**: ADR-244 (2026-12-03), en §4: «sin capas de texto, punto» vale para la salida `pdf-image`. Con `pdf-text` hay una capa de texto invisible en las páginas del documento; la hoja de referencia sigue siendo solo imagen.
 - **Decidido por**: El humano, al elegir el nivel 3 de la escalera de abreviaturas de ADR-057 y pedir que el usuario pueda decidir si la leyenda viaja o no: *"Opcional, que decida el usuario. Por más que quiero hacer más explicativa la UI, siento que esta opción agrega bastante valor"*.
 - **Relacionado con**: ADR-057 (la escalera que hace necesaria la leyenda), ADR-004 y ADR-009 (las garantías del export, que este ADR **no** relaja — ver §2), ADR-012 (el modo `placeholder`), ADR-047 (el ensamblador con estado del ExportWorker, donde se inserta la página)
 - **Parte de**: Hito 10.5, paso 4

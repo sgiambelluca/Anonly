@@ -4,8 +4,10 @@
 > Agrupa las `Occurrence` emitidas por Regex y NER en `EntityGroup` por tipo y valor canónico. Detecta conflictos. Expone grupos a la UI (la unidad de operación). Resuelve reemplazos según `ReplacementMode` y `Rule`.
 
 **EngineId**: `grouping`
-**Versión del spec**: 1.19.1
-**Última actualización**: 2026-11-20
+**Versión del spec**: 1.20.0
+**Última actualización**: 2026-12-03
+
+> **Nota (v1.20.0, ADR-245 §4, 2026-12-03 — las dos fuentes de un escaneo con capa invisible se funden)**: una ocurrencia con `fromHiddenLayer` (encontrada en la capa invisible de un escaneo que pasó por OCR) no se procesa al llegar: espera a `finishSession`. Ahí, antes de renumerar, se descarta si una ocurrencia que no es de la capa, de la misma página y del mismo tipo, la pisa en al menos el 50 % del área de la caja más chica: queda la del OCR, con su valor. Las que no se pisan con ninguna siguen el camino de siempre. Una de la capa que ya estaba registrada de una pasada anterior sale de su grupo si ahora la pisa una del OCR. Dos de distinto tipo siguen siendo un conflicto. Ver §2, §6, §13 casos 92 a 97, §14 y §15 ítem 15ak.
 
 > **Nota (v1.19.1, precisiones del mantenedor del 2026-11-20 sobre ADR-219 §2 y ADR-225 §4)**:
 >
@@ -116,6 +118,7 @@ Recibir el stream de `ENTITY_FOUND` (ocurrencias crudas de Regex y NER) y produc
 - Reabrir una sesión existente (`reopenSession`) para una segunda pasada de detección sin perder grupos, reglas, conflictos ni ediciones (ADR-038 §2).
 - Eliminar selectivamente ocurrencias que dejaron de ser válidas (`dropOccurrences`), recalculando o eliminando los grupos afectados según corresponda (ADR-038 §2).
 - Descartar en silencio, como invariante permanente, cualquier `ENTITY_FOUND` cuya identidad `(entityType, pageIndex, bbox, normalizedValue)` ya esté registrada en la sesión (dedup real de la idempotencia de `04_Event_System.md` §5, ADR-038 §3).
+- **Fundir las dos fuentes de un escaneo con capa invisible** (ADR-245 §4): dejar para `finishSession` las ocurrencias con `fromHiddenLayer` y, ahí, descartar las que pisa una del OCR del mismo tipo (§6, «Fusión de las dos fuentes»).
 
 ---
 
@@ -273,6 +276,23 @@ export function validateUserEntityType(
   context: UserEntityTypeValidationContext
 ): UserEntityTypeValidation;
 ```
+
+---
+
+### Fusión de las dos fuentes (ADR-245 §4)
+
+En una página con `Page.hiddenLayer`, Regex y NER buscan datos en el texto del OCR y en la capa invisible, por separado, y marcan lo de la capa con `Occurrence.fromHiddenLayer`. El mismo dato suele salir de las dos: sin fundir, la regla de la ocurrencia contenida (ADR-117) descarta la mayoría de los pares, pero quedan miembros dobles que se pintan dos veces, y con una capa mala la misma entidad se parte en dos grupos (`roadmap/formatos/OCR_Al_Importar_2026-12-03.md`).
+
+- **Al llegar**, una ocurrencia con `fromHiddenLayer` no se procesa: se guarda en la sesión, en orden de llegada. El dedup por identidad de ADR-038 §3 sí la mira al llegar.
+- **En `finishSession`**, antes de renumerar:
+  1. Cada ocurrencia de la capa guardada se compara con las registradas que no son de la capa. Si una de la misma página y del mismo `entityType` la pisa en al menos `HIDDEN_LAYER_FUSION_MIN_OVERLAP` (50 %) del área de la `bbox` más chica, **se descarta en silencio** (`debug`, como el dedup): es el mismo dato, y queda la del OCR, con su valor.
+  2. Las que no se descartan siguen el camino de siempre, en orden de llegada: dedup, contención (ADR-117), conflicto con otro tipo, agrupación. **Una ocurrencia que está solo en la capa se queda**, con el valor de la capa: es como se recuperan los correos que el OCR lee mal.
+  3. **Una de la capa ya registrada** en una pasada anterior (antes de un `reopenSession`) que ahora pisa una del OCR, con la misma regla, sale de su grupo como en `dropOccurrences`, con los mismos eventos. Así no importa el orden en que llegan las dos fuentes.
+- **La regla es por tipo**: dos ocurrencias de distinto tipo sobre el mismo texto, una de cada fuente, siguen siendo un conflicto, como hoy.
+- **El `source` no cuenta**: una de la capa de Regex se funde con una del OCR de NER, y lo mismo con `Manual` (`findLiteral` también recorre la capa). Una manual descartada por la fusión cuenta para `manualOutcome` (ADR-176 §3) como absorbida por la que la pisó.
+- **`fromHiddenLayer` no se copia a `OccurrenceRef`**: después de fundir, nada aguas abajo necesita saber de qué fuente salió un miembro.
+- `dropOccurrences` con `pageIndices` se lleva también las guardadas de esas páginas.
+- Sin ocurrencias con `fromHiddenLayer`, `finishSession` no cambia.
 
 ---
 
@@ -539,6 +559,12 @@ Casos de tipos propios, país, desempate entre formatos y formato del grupo (v1.
     - uno tomado antes de `updateSessionType` devuelve la definición anterior y el `replacementValue` anterior de sus grupos;
     - uno tomado antes de `removeSessionType` devuelve el tipo y sus grupos con el mismo `id`, el mismo `indexInType` y el mismo `replacementValue`, y saca sus valores de `removedValues`;
     - `restoreCheckpoint` no emite ningún evento por las definiciones: emite solo la diferencia de grupos y conflictos.
+92. **La misma entidad en las dos fuentes** (ADR-245 §4): un DNI del OCR y el mismo DNI de la capa, con las cajas pisadas al 80 %: queda un solo miembro, el del OCR, con su valor. Llegue primero la de la capa o la del OCR, el resultado es el mismo.
+93. **La capa leyó mal un dígito**: `20.123.456` del OCR y `20.123.458` de la capa en el mismo lugar: queda el del OCR, y no se arman dos grupos.
+94. **Solo en la capa**: un correo que el OCR leyó mal y la capa no se queda, con el valor de la capa, en su grupo.
+95. **Pisadas al 49 %**: se quedan las dos y siguen el camino de siempre (contención, dedup o agrupación).
+96. **Distinto tipo sobre el mismo texto**: una `Person` del OCR y una `Organization` de la capa siguen dando un conflicto `overlap`.
+97. **Una de la capa registrada antes de un `reopenSession`**: si la pasada nueva trae una del OCR que la pisa, al `finishSession` la de la capa sale de su grupo con los eventos de `dropOccurrences`; si el grupo queda vacío, se elimina.
 
 ---
 
@@ -750,6 +776,11 @@ Casos de tipos propios, país, desempate entre formatos y formato del grupo (v1.
 | `removeSessionType resolves a pending held manual occurrence of the type as detected` | `unit.test.ts` | unit | caso 90 (v1.19.1): `CONFLICT_RESOLVED`, el grupo detectado intacto, y `winner: "manual"` sobre ese conflicto ya no aplica |
 | **`restoreCheckpoint restores session types exactly`** | `unit.test.ts` | unit | caso 91 (ADR-225 §6): tras definir, tras editar y tras borrar |
 | `updateSessionType and removeSessionType emit only existing grouping events` | `contract.test.ts` | contract | casos 89 y 90: no hay evento nuevo en el canal |
+| `the ocr occurrence wins over the hidden layer one in either order` | `contract.test.ts` | contract | casos 92 y 93 (ADR-245 §4) |
+| `a hidden layer occurrence without an ocr twin is kept` | `unit.test.ts` | unit | caso 94 |
+| `hidden layer fusion needs half of the smaller box` | `edge.test.ts` | edge | caso 95: 49 % y 50 % |
+| `a different type across the two sources is still a conflict` | `edge.test.ts` | edge | caso 96 |
+| `a hidden layer member from a previous pass leaves its group when the ocr one arrives` | `edge.test.ts` | edge | caso 97 |
 
 Fixtures: `tests/fixtures/text-10p.pdf` con entidades conocidas que generan grupos predecibles.
 
@@ -824,6 +855,7 @@ Fixtures: `tests/fixtures/text-10p.pdf` con entidades conocidas que generan grup
     - `validateUserEntityType`: `MUJER` y `HOMBRE` cuentan como etiquetas de tipo base (v1.19.1).
     - Las definiciones de la sesión dentro de la copia de `createCheckpoint` y de la restauración de `restoreCheckpoint`.
     - Casos 89 a 91.
+- [ ] 15ak. (1.2 — **ADR-245 §4**) Fusión de las dos fuentes en `finishSession` (§6), con `HIDDEN_LAYER_FUSION_MIN_OVERLAP` de `@anonly/shared`; las guardadas en la sesión entran a `dropOccurrences` y a los puntos de restauración como el resto de la sesión. Casos 92-97 y sus filas de §14.
 - [ ] 16. Escribir `contract.test.ts` con todos los tests contractuales.
 - [ ] 17. Escribir `unit.test.ts` con cobertura ≥ 85%.
 - [ ] 18. Escribir `edge.test.ts` con todos los casos límite.

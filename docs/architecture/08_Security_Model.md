@@ -19,6 +19,7 @@
 | S-5 | No se conservan metadatos sensibles del PDF original en el export. | test de metadata del export. |
 | S-6 | El procesamiento ocurre en Web Workers con CSP estricta, y el renderer no llega al sistema. | CSP `worker-src 'self' blob:` + `script-src` con `'wasm-unsafe-eval'` acotado a compilar WASM (nunca `'unsafe-eval'` completo — ver §3.2). En el contenedor además `contextIsolation`/`sandbox` activos y `nodeIntegration` apagado, con `require`/`process` inalcanzables desde el renderer (gate `webprefs-locked`, ADR-132 §3). |
 | S-3bis | El Word limpio no permite recuperar la información original (ADR-243). | se arma desde un paquete con una lista cerrada de partes, y en cada export se relee y se verifica antes de entregarlo; si falla, no sale (§4.6). La suite de seguridad corre la misma verificación sobre los sintéticos. |
+| S-3ter | El texto del PDF con texto es solo el que se ve en su imagen (ADR-244). Nada escondido ni tapado vuelve a poder copiarse. | prueba de visibilidad por palabra con cuatro comprobaciones que fallan cerrado; ninguna palabra que toca una tapa; relectura del PDF exportado antes de entregarlo, y si no da, no sale (§4.7). La suite de seguridad exporta las páginas trampa del spike con `pdf-text`. S-3 sigue entera para `pdf-image`. |
 | S-7 | Passwords de PDFs y de Office protegidos no se persisten ni loguean. Una contraseña de Office ni siquiera se retiene en memoria después de abrir (ADR-242 §3). | grep automatizado + test de logger. |
 | S-8 | Supply chain auditada: dependencias con hash, sin `postinstall` opaco. | `pnpm audit`, `pnpm-lock.yaml` inmutable, review de `postinstall`. |
 
@@ -31,7 +32,7 @@
 | Amenaza | Vector | Mitigación |
 |---|---|---|
 | Fuga de documento al servidor | request de red no intencional | S-1, CSP estricta, Core sin network |
-| Recuperación de texto del PDF exportado | capas de texto escondidas, redacción in-place | S-3, reconstrucción completa (ADR-004) |
+| Recuperación de texto del PDF exportado | capas de texto escondidas, redacción in-place | S-3, reconstrucción completa (ADR-004); con el PDF con texto, S-3ter (ADR-244) |
 | Recuperación por metadata | XMP sensible, autor original | S-5, strip de metadata en PDF Engine y export |
 | Recuperación por caché del navegador | cache HTTP con el documento | el documento vive solo en RAM, no en cache HTTP |
 | Recuperación por IndexedDB | escenarios donde se persiste algo | solo modelos y wasm en IndexedDB/Cache; nunca documentos |
@@ -217,6 +218,50 @@ El texto que LibreOffice no dibuja se muestra en páginas extra de la vista
 previa, para que se detecte y se tape (ADR-243 §4). Esas páginas no van a
 ningún PDF.
 
+### 4.7 El PDF con texto (ADR-244)
+
+La 1.2 ofrece, además del PDF imagen, un PDF con texto: la misma imagen por
+página, con una capa de texto invisible encima, que se puede seleccionar,
+copiar y buscar. El PDF imagen no cambia: sigue sin un solo objeto de texto,
+y sigue siendo la salida que viene elegida. **La regla del PDF con texto: el
+texto de la capa es el que se ve en la imagen, ni más ni menos.** Se sostiene
+así:
+
+1. **Lo que no se ve no entra.** Una palabra del texto nativo entra solo si su
+   tinta cambia la imagen de la página: el Render Engine dibuja la página con
+   y sin el texto y compara, en el área que es solo de esa palabra y en cada
+   uno de sus caracteres. Así no entra el texto debajo de una caja negra, el
+   blanco sobre blanco, el de opacidad 0, el invisible, ni el escondido
+   adentro de una palabra visible. Si la prueba no se puede correr, falla
+   cerrado y no sale el archivo (`core/Render_Engine.md` §6).
+2. **Las palabras de un escaneo salen del OCR de la tinta.** Un escaneo que
+   ya trae una capa invisible se lee con OCR al importar (ADR-245), y la capa
+   vieja nunca llega al PDF. Con esa opción apagada, esas páginas salen sin
+   texto.
+3. **Lo tapado no entra.** Una palabra que toca una tapa, aunque sea apenas,
+   no entra, y en el lugar de la tapa va su reemplazo, como en la imagen. El
+   texto escondido no deja marca.
+4. **Al exportar, el PDF se relee** con pdfjs, independiente de quien lo
+   escribió, y no sale si una palabra del original quedó bajo una tapa o si
+   el texto no es el planeado (`EXPORT_PDF_TEXT_VERIFY_FAILED`).
+
+**Lo que cambia, y es un costo aceptado al elegir el PDF con texto** (ADR-244
+§8): un dato que la detección no encontró y que está a la vista pasa a poder
+copiarse y buscarse. En el PDF imagen solo se lee en la imagen. No se
+recupera nada oculto.
+
+**Lo que no se cierra, como limitación conocida**:
+
+- la relectura no ve una palabra del original que además es un pedazo del
+  texto del reemplazo (1 de 461 tapas en el spike); esa palabra ya está a la
+  vista en el reemplazo;
+- un escaneo con capa que la regla de ADR-245 §2 no reconoce (texto blanco
+  escrito encima de la foto, una imagen de menos del 60 % o en tiras) sigue
+  analizándose con su capa, como hasta la 1.1: los detectores leen la capa y
+  no la foto. En el PDF con texto, la prueba de visibilidad saca la capa
+  invisible; el texto blanco escrito encima se ve en la imagen, así que
+  entra.
+
 ## 5. Metadatos sensibles
 
 ### 5.1 Strip en el PDF Engine
@@ -398,7 +443,8 @@ Para evitar reidentificación por patrones:
 | `no-network-from-core` | grep + unit | ningún `fetch`, `XMLHttpRequest`, `WebSocket` en `packages/`, salvo las factories de CMap/standard-fonts de `pdf-engine`/`render-engine` contra la constante same-origin `/pdfjs/` (ADR-053 §2) |
 | `no-recuperability` | integration | buscar texto original en export = 0 hits |
 | `no-recuperability-with-legend` | integration | ídem sobre el camino con `includeMarkerLegend: true`: la leyenda es la única página cuyo contenido no proviene del render de una página del documento, así que es el único lugar donde un valor original podría entrar por otra vía (ADR-059 §8) |
-| `export-has-no-text-objects` | integration | ninguna página del export contiene objetos de texto — hace **verificable** la propiedad "el export es 100% imagen" en vez de dejarla como convención (ADR-004, ADR-059 §4) |
+| `export-has-no-text-objects` | integration | con `output: "pdf-image"`, ninguna página del export contiene objetos de texto — hace **verificable** la propiedad "el export es 100% imagen" en vez de dejarla como convención (ADR-004, ADR-059 §4). Con `pdf-text` no aplica: lo cubre la fila siguiente (ADR-244 §8) |
+| `pdf-text-only-visible-text` | integration | ADR-244 §8, S-3ter: las páginas trampa de las rondas 1 a 4 del spike, rearmadas como sintéticos y exportadas con `pdf-text`. Ningún token escondido ni valor tapado en el texto que relee pdfjs; la hoja de referencia, las páginas tapadas y las de `hiddenLayerInWords` sin texto (`core/Export_Engine.md` §14, `tests/security/pdf-text.test.ts`) |
 | `metadata-strip` | integration | export no contiene `author`/`creator`/`title` del original |
 | `no-password-in-logs` | unit | spy de logger no recibe password |
 | `csp-under-app-protocol` | E2E (shell) | la CSP de §3.2 y los headers de aislamiento llegan bajo `app://` — reemplaza a `csp-strict`, que leía response headers de un servidor que ya no existe |

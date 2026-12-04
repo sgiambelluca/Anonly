@@ -35,14 +35,14 @@ relevamiento del código y una investigación de librerías (§4 y §5).
   Pasado a los contratos y los specs el mismo día, con el spec nuevo
   `core/OOXML.md` y las precisiones de su §9. Los dos números del techo
   esperan la medición de memoria.
-- **Falta auditar los specs** de los ADR-238 a 243 antes de implementar.
+- **Falta auditar los specs** de los ADR-238 a 245 antes de implementar.
 - **ADR-244**, el PDF con texto: aceptado por el mantenedor el 2026-12-03,
-  después de cuatro rondas de spike (§8.10). Un escaneo que ya trae una
-  capa invisible sale sin texto en la 1.2 (§3). Falta pasarlo a los
-  contratos y los specs.
+  después de cuatro rondas de spike (§8.10), y pasado a los contratos y los
+  specs el mismo día. Con la opción de ADR-245 apagada, un escaneo que ya
+  trae una capa invisible sale sin texto (§3).
 - **ADR-245**, el escaneo con capa invisible se lee con OCR al importar:
-  aceptado por el mantenedor el 2026-12-03, con la medición de §8.11.
-  Enmienda ADR-244 §4. Falta pasarlo a los contratos y los specs.
+  aceptado por el mantenedor el 2026-12-03, con la medición de §8.11, y
+  pasado a los contratos y los specs el mismo día. Enmienda ADR-244 §4.
 - Los demás ADR esperan sus spikes (§10).
 - **El mantenedor pidió cerrar todos los puntos de la 1.2 en los docs**
   (mediciones, ADR y specs) antes de abrir el PR de docs a develop y de
@@ -1265,7 +1265,8 @@ del mantenedor del 2026-12-03 (§3), y lo usa ADR-245.
 3. **Word**: entrada por el conversor, visor y salida PDF.
 4. **Word limpio**: lectura del XML, alineación, rearmado y su gate.
 5. **Excel y PowerPoint**: entrada por el conversor y paginado.
-6. **Texto preservado y PDF/A**: en el Export Engine.
+6. **Texto preservado y PDF/A**: en el Export Engine, con la prueba de visibilidad del Render Engine y la relectura del PDF Engine (ADR-244).
+   - El escaneo con capa invisible (ADR-245) va en un PR propio, antes: cambia la importación y la detección (PDF Engine, Regex, NER, Grouping, Orchestrator y la preferencia del cliente), no el export.
 7. **Interfaz**: la zona de carga, los textos que hoy dicen «PDF», el
    diálogo de exportar con la salida, y el visor con páginas que no son A4.
 8. **Cierre**: E2E por formato, suite pesada y memoria con documentos
@@ -1282,8 +1283,8 @@ Se numeran al escribirse.
 | Office con contraseña, con el descifrado, el evento y el reintento: **ADR-242**, aceptado | `Contracts.md`, `Orchestrator.md`, `Convert_Engine.md` |
 | Imágenes sueltas: qué formatos y cómo se decodifican: **ADR-239**, aceptado | `Contracts.md`, `Convert_Engine.md` (nuevo), `Orchestrator.md`, `05_Worker_Architecture.md`, `06_Pipeline.md` |
 | El Word limpio: se limpia al entrar, qué significa «no recuperable» y su verificación: **ADR-243**, aceptado | ADR-009, ADR-240 §5, ADR-242, `Contracts.md`, `Convert_Engine.md`, `Export_Engine.md`, `Render_Engine.md`, `Orchestrator.md`, `08_Security_Model.md`, `core/OOXML.md` (nuevo) |
-| El PDF con texto preservado: **ADR-244**, aceptado | ADR-004, ADR-009, ADR-059 §4, `08_Security_Model.md` S-3, `Contracts.md`, `Render_Engine.md`, `Export_Engine.md`, `PDF_Engine.md`, `Orchestrator.md` |
-| El escaneo con capa invisible se lee con OCR al importar: **ADR-245**, aceptado | ADR-244 §4, `Contracts.md`, `03_Data_Model.md`, `PDF_Engine.md`, `Regex_Engine.md`, `NER_Engine.md`, `Grouping_Engine.md`, `Orchestrator.md`, `ui/React_Client.md` |
+| El PDF con texto preservado: **ADR-244**, aceptado y pasado a los specs (2026-12-03) | ADR-004, ADR-009, ADR-059 §4, `08_Security_Model.md` S-3 y S-3ter, `Contracts.md`, `03_Data_Model.md`, `Render_Engine.md`, `Export_Engine.md`, `PDF_Engine.md`, `Orchestrator.md` |
+| El escaneo con capa invisible se lee con OCR al importar: **ADR-245**, aceptado y pasado a los specs (2026-12-03) | ADR-244 §4, `Contracts.md`, `03_Data_Model.md`, `PDF_Engine.md`, `Regex_Engine.md`, `NER_Engine.md`, `Grouping_Engine.md`, `Orchestrator.md`, `ui/React_Client.md` |
 | PDF/A, con la decisión reabierta de ADR-241 | ADR-009 |
 | Seguir con pdf-lib o pasar al fork: **ADR-241**, reabierto el 2026-12-03. El mantenedor eligió el fork, y lo formaliza el ADR de PDF/A | — |
 | La interfaz de carga y de exportar en la 1.2 | `Components.md`, `UX_Guidelines.md` |

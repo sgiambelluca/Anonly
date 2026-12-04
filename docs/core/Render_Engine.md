@@ -5,14 +5,16 @@
 > Renderiza páginas del PDF (original o anonimado) a imágenes usando OffscreenCanvas en Web Workers. Produce highlight de grupos habilitados y aplica reemplazos visualmente según `ReplacementMode`. Soporta preview incremental y render full para export.
 
 **EngineId**: `render`
-**Versión del spec**: 1.22.0
+**Versión del spec**: 1.23.0
+
+> **Nota (v1.23.0, ADR-244 §3, 2026-12-03 — la prueba de visibilidad del PDF con texto)**: `RenderPageInput` gana `visibilityWords` y `RenderPageOutput` gana `textVisibility`, solo en el render del export y solo con `output: "pdf-text"`. En el mismo trabajo, el kernel guarda el dibujo de la página antes de tapar, tapa y codifica la imagen como siempre, dibuja la página otra vez sin el texto y compara los dos dibujos en la caja de cada palabra nativa, con el área propia y un tramo por carácter. Cuatro comprobaciones de la lista filtrada fallan cerrado con `status: "unavailable"`, sin lanzar. El `cleanup()` de ADR-232 pasa a después del segundo dibujo. La imagen del export no cambia. Ver §6, §9, §10, §13 casos 42-49, §14 y §15 ítem 36.
 
 > **Nota (v1.22.0, ADR-243 §9, 2026-11-24 — tapar una imagen del Word)**: el motor gana `coverImagePart`, que tapa una parte de imagen de un Word para el Word limpio, con el mismo kernel que pinta los reemplazos de una página. Mismo perfil que `renderLegendPages`: sin documento, sin eventos, sin cache y sin supersede. Cruza como sexto caso de `render-page`. Lo invoca el Orchestrator para `RenderPageProvider.coverImagePart`. Ver §6 y §14.
 
 > **Nota (v1.21.1, ADR-219 §6, 2026-11-20 — precisiones de la auditoría de F4b, sin conducta nueva)**: el ítem 1.1 de §15 tenía el número 8f, repetido con un ítem viejo, y pasa a 8h. El caso 40 nombra la única excepción a «cada fila entera», que §6 ya describía (una fila más alta que la página va sola y se recorta), y suma su fila de §14. El ítem 8e aclara que desde la 1.1 el método es `renderLegendPages`.
 
 > **Nota (v1.21.0, ADR-232, 2026-11-05 — el render suelta las imágenes de la página al terminar de dibujarla, solo en OCR y export)**: el kernel llama a `pageProxy.cleanup()` después de dibujar una página en `kernelRasterizePage` (la imagen que va al OCR) y en `kernelRenderPage` cuando `mode === "full"` (export). **El preview (`mode: "preview"`) no cambia**: conserva lo que dibujó, así que un zoom o un cambio de vista no vuelve a decodificar la imagen. En pdfjs-dist 4.10.38, después de `render()` con intent `display` pdf.js solo programa una limpieza, con 5 s de retardo y cancelable si la página se vuelve a dibujar, y solo si alguna imagen superó 10e6 bytes; las más chicas quedan en `pageProxy.objs` y `_intentStates` hasta `destroy()`. Cada worker de Render retenía así lo que dibujó para el OCR hasta cerrar el documento. Medido con A/B intercalado (P2 sin NER, Linux): −328 a −383 MB de pico a 144 dpi y −178 a −232 MB a 216 dpi, unos 370 y 160 MB menos después de `Ready`, el mismo texto de OCR y los mismos grupos; a 216 dpi, ~1,1 s más sobre ~26 s (`roadmap/memoria/Reduccion_De_Pico_Nube_2026-11.md` §4.4). El cleanup va **después** de que la imagen quedó dibujada en el canvas: no cambia ningún píxel de lo que se entrega. Si la misma página se vuelve a dibujar, pdf.js la decodifica de nuevo desde el PDF. Sin cambios de tipos, eventos, errores ni configuración. Ver §13 caso 41, §14, §15 ítem 35.
-**Última actualización**: 2026-11-20
+**Última actualización**: 2026-12-03
 
 > **Nota (v1.20.0, ADR-219 §6, 2026-10-19 — la hoja de referencia se pagina)**: con tipos propios, la hoja de referencia de marcadores deja de tener una cota de 13 filas. `renderLegendPage` pasa a `renderLegendPages` y devuelve una o más imágenes. El kernel dibuja una página por job, desde `RenderLegendPayload.startRow`, con las filas que entran enteras, y devuelve cuántas dibujó (`RenderLegendPageResult`, `03_Data_Model.md`). El host repite hasta terminar. Cada página repite el título. El resto del perfil de ADR-059 §5 no cambia: sin documento, sin eventos, sin cache y sin supersede. Ver §6, caso 29 ampliado, caso nuevo 40, §14 y §15.
 
@@ -161,6 +163,7 @@ export interface RenderPageInput {
   readonly imageFormat?: "png" | "jpeg";               // default png preview, jpeg full
   readonly lineWords?: ReadonlyArray<Word>;             // ADR-058 §5; ver abajo
   readonly interactionRevision?: number;               // ADR-204; default 0
+  readonly visibilityWords?: ReadonlyArray<Word>;       // ADR-244 §3; solo anonymized + full; ver abajo
 }
 
 export interface RenderPageOutput {
@@ -172,6 +175,7 @@ export interface RenderPageOutput {
                                        // (imageFormat efectivo + config.render.jpegQuality),
                                        // generados donde vive el canvas (ADR-034 §3)
   readonly interactionGeometry?: PreviewInteractionGeometry; // ADR-204: solo preview anonimizado
+  readonly textVisibility?: TextVisibility; // ADR-244 §3: presente si y solo si vino visibilityWords
   readonly durationMs: number;
 }
 
@@ -255,6 +259,32 @@ coverImagePart(input: CoverImagePartInput, ctx: EngineContext): Promise<CoveredI
 - Cruza al RenderWorker como `CoverImagePartPayload` bajo `jobType: "render-page"`, sin `WorkerJobType` nuevo: el entry-point lo discrimina por forma, como sexto caso del orden de ADR-043 §4. Los bytes se clonan, como en `rasterizePage`.
 - Una imagen que `createImageBitmap` no decodifica, o una tapa fuera de la imagen, es `RenderPageFailedError`, y el Export lo trata como fallo del export, sin reintentos (`Export_Engine.md` §10.1).
 
+Semántica de `visibilityWords` y `textVisibility` (ADR-244 §3, la prueba de visibilidad del PDF con texto):
+
+- **Quién la pide**: el Orchestrator, implementando `RenderPageProvider.renderFullWithText` para `export-engine`, solo con `ExportOptions.output: "pdf-text"`. Pasa las palabras que le da el Export Engine, que son las `Page.words` de la página. El campo con `kind: "original"` o con `mode: "preview"` es `InvalidInputError`. Sin el campo, el render del export no cambia en nada.
+- **Qué palabras se prueban**: solo las de `source: "pdf"`. Las de `source: "ocr"` van siempre en `visibleWordIndices`, sin probar, porque salen de la tinta. Una página sin palabras de `source: "pdf"` no hace el segundo dibujo y devuelve `status: "ok"` con las de OCR.
+- **El orden**, en el mismo trabajo `render-page`, sin un trabajo nuevo:
+  1. Dibuja la página como siempre (dibujo A) y guarda una copia de sus píxeles **antes** de pintar ningún reemplazo.
+  2. Pinta los reemplazos y codifica la imagen del export, que sale idéntica a la de un render sin el campo.
+  3. Dibuja la página otra vez, en otro canvas del mismo tamaño, con la lista de operaciones filtrada (dibujo B): sin las operaciones de texto de pdfjs, de `beginText` a `endText` con todo lo que va entre ellas, y con el testigo.
+  4. Corre las cuatro comprobaciones y, si pasan, la prueba por palabra.
+  5. Recién ahí llama a `pageProxy.cleanup()` (ADR-232). Sacar el texto deja la página de pdfjs sin texto hasta esa limpieza: si la imagen del export se dibujara después, saldría sin texto.
+- **Falla cerrada.** Filtrar la lista exige tocar `_intentStates`, una parte interna de pdfjs 4.10. Cada página comprueba:
+  1. la lista filtrada no tiene operaciones de texto;
+  2. se sacaron tantas operaciones de texto como cuenta `getOperatorList()`, la API pública;
+  3. las demás operaciones no cambiaron, en orden ni en argumentos;
+  4. el testigo, un cuadradito agregado al final de la lista filtrada, aparece en el dibujo B y no en el A. Prueba que B salió de la lista filtrada. Sus píxeles no cuentan para ninguna palabra.
+
+  Si una falla, o si `_intentStates` no existe o no tiene la forma esperada, la página devuelve `textVisibility: { status: "unavailable" }` y la imagen del export igual. **No lanza**: no es un fallo de la página que un reintento arregle. El Export Engine falla con `EXPORT_PDF_TEXT_VERIFY_FAILED` (`Export_Engine.md` §11).
+- **La prueba por palabra.** La luma de cada píxel es la de Rec. 601 (0,299 R + 0,587 G + 0,114 B, en 0–255), y un píxel cambia si su luma difiere entre A y B en más de `TEXT_VISIBILITY_LUMA_DELTA`. Una palabra de `source: "pdf"` pasa si cumple las tres reglas:
+  1. **Alto**: su caja mide al menos `TEXT_VISIBILITY_MIN_HEIGHT_PT` de alto, en puntos.
+  2. **Área propia**: la caja se pasa a píxeles a la escala del render, redondeando hacia afuera y recortada al canvas. Se miran solo los píxeles que no caen en la caja de ninguna otra palabra de `visibilityWords`, de cualquier `source`, con esas cajas ensanchadas `TEXT_VISIBILITY_OWN_AREA_MARGIN_PX` por lado y redondeadas hacia afuera. En esos píxeles cambian al menos `TEXT_VISIBILITY_MIN_PIXELS` y al menos `TEXT_VISIBILITY_MIN_AREA_RATIO` de ellos. Sin un solo píxel propio, la palabra no pasa.
+  3. **Tramos**: la caja en píxeles se parte a lo largo de su lado mayor en un tramo por carácter de `Word.text`, contado en code points, todos del mismo ancho. En cada tramo, sobre todos sus píxeles, cambian al menos `TEXT_VISIBILITY_MIN_PIXELS` y al menos `TEXT_VISIBILITY_MIN_AREA_RATIO` de ellos. Si un tramo no pasa, la palabra entera no pasa, también su parte visible.
+- **Escala**: la prueba corre a la escala del export. Los dos valores en píxeles se midieron a 150 dpi; a otro dpi se multiplican por `dpi / 150` y se redondean hacia arriba.
+- **Lo que devuelve**: `visibleWordIndices` son índices en `visibilityWords`, ascendentes y sin repetir. El kernel no decide nada de las tapas: eso lo hace el Export Engine (`Export_Engine.md` §6).
+- **Costo**: un segundo dibujo por página con las comprobaciones, unos 30 ms a 150 dpi medidos en Node (ADR-244 §9). Solo con `pdf-text`.
+- **La versión de pdfjs** queda fijada por un test (§14): al actualizar pdfjs, las comprobaciones se vuelven a probar contra sus fallas simuladas antes de aceptar la versión nueva.
+
 Semántica de `loadDocument`/`unloadDocument` (ADR-030; precisiones de modo worker por ADR-043 §3-§5):
 
 - `loadDocument` invoca `getDocument({ data: buffer, password })` de pdfjs-dist (el `password` solo si el caller lo pasó — ADR-050 §1) y guarda el `PDFDocumentProxy` en un `Map<string, PDFDocumentProxy>` interno. **Toma posesión del buffer**: el caller no debe reutilizarlo (coherente con la semántica de transferencia del Hito 9). En modo worker (PR13), el host retiene `{ buffer, pageCount }` (el `pageCount` lo devuelve el `COMPLETED` del broadcast `load-document`; los proxies viven en cada worker — buffer clonado por worker, `05_Worker_Architecture.md` §2.3) y usa el buffer para re-primear workers nuevos/reemplazados.
@@ -331,6 +361,7 @@ RenderPageInput {
 - `scale` si se omite usa `previewScale` o `fullScale` según `mode`, salvo en una invocación directa con `mode: "preview"`, que usa la escala vigente de su `kind` si existe (ADR-189 §2).
 - `imageFormat` default: `"png"` para preview (calidad), `"jpeg"` para full (tamaño).
 - `lineWords` es **opcional y su ausencia no es un error** (ADR-058 §5): habilita el repintado de línea cuando está, y el motor cae al shrink-to-fit cuando no. No se valida contra `Page.words` ni contra `pageIndex`: el motor confía en la selección host-side y, si viniera vacío o incoherente, las condiciones de §13 caso 26 lo llevan al fallback sin error.
+- `visibilityWords` (ADR-244 §3) solo con `kind: "anonymized"` y `mode: "full"`; con otra combinación, `InvalidInputError`. Vacío es válido: devuelve `status: "ok"` sin índices y no hace el segundo dibujo.
 
 ---
 
@@ -343,9 +374,12 @@ RenderPageOutput {
   kind: "original" | "anonymized";
   imageData?: ImageData;  // ADR-156: opcional, ausente en la práctica en los dos `mode`
   encoded?: EncodedPageImage; // solo mode "full" (ADR-034 §3)
+  textVisibility?: TextVisibility; // ADR-244 §3: si y solo si la entrada trajo visibilityWords
   durationMs: number;
 }
 ```
+
+`textVisibility` (ADR-244 §3) sale del mismo trabajo que `encoded`. Con `status: "unavailable"`, `encoded` está igual: la imagen no depende de la prueba.
 
 `imageData` es opcional desde ADR-156 y ningún consumidor de hoy lo puebla en ninguno de los dos `mode` — se conserva por si algún día hace falta reintroducirlo, no porque algo lo lea. El blob del preview (`PREVIEW_UPDATED.canvasBlobUrl`) **no** sale de acá: lo arma `emitPreviewUpdated` desde `entry.encoded.bytes` (la entrada interna del cache, siempre codificada — §12), nunca desde `imageData`. En `mode: "full"`, `encoded` trae los bytes PNG/JPEG ya codificados (`convertToBlob` donde vive el canvas, `07_Performance_Strategy.md` §10): es lo que consume el `RenderPageProvider` del Orchestrator para el Export (ADR-034 §3).
 
@@ -441,7 +475,16 @@ RenderPageOutput {
 40. **La hoja de referencia se pagina (ADR-219 §6)**: con más filas de las que entran en una página, `renderLegendPages` devuelve varias imágenes. Cada fila aparece **exactamente una vez**, entera, en el orden recibido; cada página repite el título; ninguna página sale vacía. Con las filas de la 1.0.2 (13 tipos como máximo) sigue siendo una sola página, idéntica a la de antes. La única fila que no sale entera es una más alta que la página entera (§6): va sola en su página, recortada, y la fila siguiente arranca la página siguiente.
 
 
-41. **Cleanup de página después de dibujar, solo en OCR y export** (ADR-232): `kernelRasterizePage` llama a `pageProxy.cleanup()` una vez por página, después de que `renderPageOntoContext` resolvió y antes de codificar o devolver la imagen. `kernelRenderPage` lo hace solo con `mode === "full"`; con `mode: "preview"` no lo llama nunca. Si el render falla o se cancela, no se llama (el error se propaga como hasta hoy, y la página se libera al descargar el documento). La imagen entregada es bit a bit la misma que sin el cleanup.
+41. **Cleanup de página después de dibujar, solo en OCR y export** (ADR-232): `kernelRasterizePage` llama a `pageProxy.cleanup()` una vez por página, después de que `renderPageOntoContext` resolvió y antes de codificar o devolver la imagen. `kernelRenderPage` lo hace solo con `mode === "full"`; con `mode: "preview"` no lo llama nunca. Si el render falla o se cancela, no se llama (el error se propaga como hasta hoy, y la página se libera al descargar el documento). La imagen entregada es bit a bit la misma que sin el cleanup. **Con `visibilityWords`** (ADR-244 §3), la limpieza va después del segundo dibujo (§6).
+
+42. **La imagen del export no cambia con la prueba** (ADR-244 §3): un render con `visibilityWords` devuelve en `encoded` los mismos bytes que el mismo render sin el campo, en una página con texto. Es el test del orden: si el segundo dibujo fuera antes, la imagen saldría sin texto.
+43. **Las palabras escondidas no pasan** (ADR-244 §3): texto debajo de una caja negra, blanco sobre blanco, con opacidad 0, debajo de una imagen, en modo de dibujo invisible (`Tr 3`), recortado y de 0,1 pt. Ninguna está en `visibleWordIndices`; las visibles de la misma página sí.
+44. **Área propia** (ADR-244 §3): una palabra invisible que pisa una visible, con solape de 1 a 100 %, de costado, dos o tres apiladas, y girada 90, 180 y 270°, no pasa; la visible de abajo sí. Una palabra cuyas cajas ensanchadas de las demás no le dejan ningún píxel propio no pasa.
+45. **Tramos** (ADR-244 §3): una palabra fundida por el PDF Engine con letras escondidas al principio, en el medio o al final no pasa entera, tampoco su parte visible. Con un solo carácter escondido tampoco, que es la trampa que el spike no midió.
+46. **Palabras de OCR**: van siempre en `visibleWordIndices`, sin probar. Una página con solo palabras de OCR no hace el segundo dibujo.
+47. **Falla cerrada** (ADR-244 §3): cada una de las fallas simuladas de la segunda ronda (el filtro que no se aplica, los códigos corridos, `_intentStates` que desaparece, otra lista, y el filtro que saca de más) da `status: "unavailable"`, sin lanzar, con `encoded` presente.
+48. **`visibilityWords` fuera del export**: con `kind: "original"` o `mode: "preview"`, `InvalidInputError`. Vacío: `status: "ok"`, sin índices y sin segundo dibujo.
+49. **La versión de pdfjs** (ADR-244 §3): un test falla si cambia la versión de `pdfjs-dist` respecto de la que pasó las fallas simuladas del caso 47.
 ---
 
 ## 14. Casos de prueba
@@ -586,6 +629,14 @@ RenderPageOutput {
 | `explicit scale bypasses the current scale` | `unit.test.ts` | unit | caso 38, ADR-189 §2 |
 | `invalid RENDER_REQUESTED scale leaves the current scale untouched` | `edge.test.ts` | edge | caso 38, ADR-189 §1 |
 | `current scale is cleared on unload and reload` | `edge.test.ts` | edge | caso 38, ADR-189 §1 |
+| `the export image is the same with and without the visibility test` | `text-visibility.test.ts` | contract | caso 42 (ADR-244 §3): bytes de `encoded` idénticos; pdfjs real |
+| `hidden words never pass the visibility test` | `text-visibility.test.ts` | unit | caso 43: una página trampa por forma de esconder; pdfjs real |
+| `a hidden word over visible text does not pass, the visible one does` | `text-visibility.test.ts` | unit | caso 44: solape 1-100 %, de costado, apiladas, giradas, sin píxeles propios |
+| `a word fused with hidden letters does not pass at all` | `text-visibility.test.ts` | unit | caso 45: principio, medio, final y una sola letra |
+| `ocr words pass without a second draw` | `text-visibility.test.ts` | unit | caso 46 |
+| `every simulated filter failure returns unavailable without throwing` | `text-visibility.test.ts` | edge | caso 47: las cinco fallas simuladas, `encoded` presente |
+| `visibilityWords outside the export render is rejected` | `edge.test.ts` | edge | caso 48 |
+| `pdfjs version is the one the visibility checks were proven on` | `text-visibility.test.ts` | contract | caso 49 |
 | `higher-priority waiter gets the next free slot` | `preview-scheduler.test.ts` | unit | ADR-144 §7: con N esperas de prioridad 20, una de 70 toma el siguiente cupo; FIFO dentro de la misma prioridad |
 | `cancelled waiter leaves the queue without leaking a slot` | `preview-scheduler.test.ts` | unit | ADR-144: cancelar una espera no bloquea a las que siguen ni pierde cupo |
 | `visible RENDER_REQUESTED preempts queued mediated previews` | `unit.test.ts` | unit | ADR-144 §7 de punta a punta: el pedido del visor pasa delante de los renders mediados encolados |
@@ -654,6 +705,8 @@ Fixtures: `tests/fixtures/text-10p.pdf`, `scanned-10p.pdf`, una página con rota
 - [x] 34. (1.0.x, Confianza — enmienda de **ADR-210**) Condición (e) del plan de repintado: si la zona tocada (de `bbox.x` al extremo derecho de la última vecina más el desplazamiento, sobre la banda sin redondear) se superpone por `rectsOverlap` con la caja de otro reemplazo de la página, `planLineRepaint` no devuelve plan y se cae al caso 25. Los dos tests de §14 con sus nombres exactos; los vigentes no cambian.
 
 - [x] 35. (1.1 — ADR-232) `pageProxy.cleanup()` en `kernelRasterizePage` después de `renderPageOntoContext`, y en `kernelRenderPage` solo con `mode === "full"`. El preview no cambia. Tests de §14 con los nombres exactos. Caso 41.
+
+- [ ] 36. (1.2, frente 6 — **ADR-244 §3**) `visibilityWords` en `RenderPageInput` y en `RenderPagePayload` (`@anonly/shared`, `03_Data_Model.md` §18), y `textVisibility` en `RenderPageOutput` y en el resultado del job. En `kernelRenderPage`: copia del dibujo A antes de tapar, segundo dibujo con la lista filtrada y el testigo, las cuatro comprobaciones, la prueba por palabra con el alto, el área propia y los tramos, y el `cleanup()` de ADR-232 al final. Las constantes `TEXT_VISIBILITY_*` de `Contracts.md` §6 van en `@anonly/shared`. Las páginas trampa de las rondas 1 a 4 del spike (`roadmap/formatos/`) se rearman como fixtures sintéticos, más las cuatro que el spike no midió (ADR-244 §3). Casos 42-49 de §13 y ocho filas de §14.
 
 ---
 

@@ -5,12 +5,14 @@
 > Extrae texto y posiciones de cada página del PDF. Marca las páginas sin texto para que OCR las procese. Descarta metadata sensible.
 
 **EngineId**: `pdf` (valor del enum `EngineId`)
-**Versión del spec**: 1.21.0 (ADR-230: el parseo suelta las imágenes de cada página)
+**Versión del spec**: 1.23.0 (ADR-244 y ADR-245: la relectura del PDF exportado y el escaneo con capa invisible)
+
+> **Nota (v1.23.0, ADR-245 §2-§3 y ADR-244 §7, 2026-12-03 — el escaneo con capa invisible y la relectura del PDF con texto)**: en el mismo recorrido del operator list, `parsePage` reconoce un escaneo con capa invisible: una imagen que cubre al menos el 60 % de la página y al menos un carácter que no se ve por cómo está escrito. `PdfEngineInput` gana `readHiddenLayer`, que el Orchestrator pasa desde la config efectiva. Prendida, la página va al OCR de página entera, con la capa en `Page.hiddenLayer`; apagada, queda como hasta la 1.1 y lleva `Page.hiddenLayerInWords`. La función pura nueva `applyHiddenLayerOption` hace ese paso en los dos sentidos, para el parseo y para `reanalyze`, y `fuseOcrPage` conserva `hiddenLayer`. Además, el motor gana `readExportedText`, que relee el PDF que armó el Export Engine para su verificación, sin eventos. Ver §6, §9, §10, §12, §13 casos 73 a 84, §14 y §15 ítems 37 y 38.
 
 > **Nota (v1.22.0, ADR-243 §9, 2026-11-24 — el Word limpio)**: `PdfEngineInput` gana `pageIndexOffset` y `pageOrigin`, para leer las páginas del texto que LibreOffice no dibuja: numera desde el offset, les pone `origin: "unseen-text"` y no emite `DOCUMENT_PARSED`. `PdfEngineOutput` gana `drawnImages`, solo con `sourceFormat: "docx"`: por cada imagen que dibuja una página, su caja, su matriz y una miniatura de 16×16, leída de `pageProxy.objs` **antes** del `cleanup()` de ADR-230. Sin errores ni configuración nuevos. Ver §6, §10, §13 casos y §14.
 
 > **Nota (v1.21.0, ADR-230, 2026-11-05 — el parseo suelta las imágenes de cada página al terminar de leerla)**: `parsePage` llama a `pageProxy.cleanup()` apenas termina de recibir `getOperatorList()`, antes de recorrerlo. En pdfjs-dist 4.10.38 armar el operator list de una página escaneada decodifica su imagen, que queda en `pageProxy.objs`, y `PDFDocumentProxy` conserva cada página en `#pageCache` hasta `destroy()`: el parseo acumulaba las imágenes de **todas** las páginas escaneadas. Medido con A/B intercalado (P2 sin NER, Linux): −620 MB de pico del parseo, el mismo texto de OCR y los mismos grupos (`roadmap/memoria/Reduccion_De_Pico_Nube_2026-11.md`). El recorrido del operator list no usa `objs`, y `rotate`/viewport siguen disponibles. Sin cambios de `Page`, eventos, errores ni configuración. Corrige §13 caso 2, que suponía que pdf.js descartaba las páginas procesadas.
-**Última actualización**: 2026-10-05
+**Última actualización**: 2026-12-03
 
 > **Nota (v1.20.0, ADR-203):** el experimento local ADR-202 terminó con H2
 > refutada. El workspace vuelve a **100 pt por ambos lados del bbox
@@ -135,6 +137,10 @@ export interface PdfEngineInput {
   // ADR-243 §9, punto 2: las páginas extra de un Word. Juntos o ninguno.
   readonly pageIndexOffset?: number;    // índice de la primera página que se lee
   readonly pageOrigin?: "unseen-text";  // se copia a Page.origin de cada página
+  // ADR-245 §3: OcrConfig.readHiddenLayer de la config efectiva del documento.
+  // Decide qué pasa con una página que la regla de §12 reconoce como escaneo
+  // con capa invisible. No cambia nada en las demás.
+  readonly readHiddenLayer: boolean;
 }
 
 export interface PdfEngineOutput {
@@ -156,8 +162,35 @@ export class PdfEngine implements IEngine {
   readonly id = EngineId.Pdf;
   init(ctx: EngineContext): Promise<void>;
   process(input: PdfEngineInput, ctx: EngineContext): Promise<PdfEngineOutput>;
+  // ADR-244 §7: relee el PDF que armó el Export Engine, para su verificación.
+  // Una entrada por página, en orden, con las palabras que arma parsePage. Sin
+  // eventos, sin compuertas de OCR, sin la regla del escaneo con capa y sin
+  // anotaciones. El buffer llega clonado. Ver la semántica abajo.
+  readExportedText(buffer: ArrayBuffer, ctx: EngineContext): Promise<ReadonlyArray<ReadonlyArray<Word>>>;
   dispose(): Promise<void>;
 }
+
+// ADR-245 §3 y §5: función pura y síncrona, del mismo perfil que fuseOcrPage
+// (ADR-041). Pasa una página reconocida como escaneo con capa invisible al
+// estado que pide la opción:
+//   - readHiddenLayer true sobre una página con hiddenLayerInWords: words y
+//     text pasan a hiddenLayer; words = [], text = "", requiresOCR = true,
+//     ocrCompleted = false, sin dpi ni hiddenLayerInWords.
+//   - readHiddenLayer false sobre una página con hiddenLayer: hiddenLayer
+//     vuelve a words y text, se descartan las palabras del OCR,
+//     requiresOCR = false, ocrCompleted = false, sin dpi ni ocrDpiCap, y
+//     hiddenLayerInWords = true.
+//   - Si la página ya está en el estado pedido, devuelve el mismo Document.
+// Lanza InvalidInputError si pageIndex no existe o si la página no tiene
+// ninguno de los dos campos: no es una página reconocida, y llamarla es un bug
+// de wiring. parsePage hace el mismo paso sobre la página que arma, con la
+// opción de la entrada, y comparte el código; el Orchestrator la llama en
+// reanalyze.
+export function applyHiddenLayerOption(
+  document: Document,
+  pageIndex: number,
+  readHiddenLayer: boolean,
+): Document;
 
 // ADR-041: función pura y síncrona, sin instancia ni estado retenido. El caller
 // (Orchestrator) provee el Document que él mismo retiene y persiste el resultado
@@ -169,6 +202,7 @@ export class PdfEngine implements IEngine {
 // las nativas (03_Data_Model.md §137). Esta función no reescala nada — no
 // conoce el DPI del raster ni tiene por qué; la conversión px→pt es
 // responsabilidad de `ocr-engine` (OCR_Engine.md §10).
+// ADR-245 §3: conserva Page.hiddenLayer tal cual. Solo reemplaza words y text.
 export function fuseOcrPage(
   document: Document,
   pageIndex: number,
@@ -217,6 +251,15 @@ export function fuseOcrRegion(
 export function decodePdfEngineOutput(value: unknown): PdfEngineOutput;
 ```
 
+Semántica de `readExportedText` (ADR-244 §7, la relectura del PDF con texto):
+
+- **Quién la llama**: el Orchestrator, implementando `ExportedPdfReader.readText` para `export-engine`, que no tiene pdfjs (P-1). Solo con `output: "pdf-text"`, después del `save` y antes de entregar.
+- **Qué devuelve**: una entrada por página del PDF, en orden, con las `Word` que arma `parsePage` de esa página, en el marco de `03_Data_Model.md` §6. Las arma el mismo código que las de un documento importado, también el empalme de ítems de ADR-142: la verificación compara contra lo que pdfjs lee, no contra lo que se escribió. Es independiente de quien escribió la capa.
+- **Qué no hace**: no emite eventos, no corre las compuertas de OCR por región ni la regla del escaneo con capa, no lee anotaciones (el PDF exportado no tiene), no arma un `Document` y no retiene nada.
+- **El buffer llega clonado**: el Export Engine lo tiene que entregar después. Se lee con `getDocument` sin contraseña; el motor lo descarta con `destroy()` al terminar, también si falla.
+- **Transporte**: en el PdfPool, como un job `pdf-parse` con su propio payload, `ReadExportedTextPayload` (`03_Data_Model.md` §18), que el entry-point del PdfWorker distingue por forma. Sin `WorkerJobType` nuevo. El plazo es `timeouts["pdf-parse"]` por página leída.
+- **Si falla**, lanza el error de pdfjs como `PdfCorruptedError`, sin emitir `PDF_INVALID`: no es el documento del usuario. El Export Engine lo convierte en `EXPORT_FAILED` (`core/Export_Engine.md` §10.2, paso 6).
+
 ---
 
 ## 7. Eventos que emite
@@ -253,6 +296,7 @@ PdfEngineInput {
   documentId: string;            // UUID v4, ya generado por el Orchestrator
   buffer: ArrayBuffer;           // PDF binario completo; se transfiere al worker
   password?: string;             // optional; si el PDF está protegido
+  readHiddenLayer: boolean;      // ADR-245 §3: de la config efectiva; ver §12
 }
 ```
 
@@ -287,6 +331,7 @@ PdfEngineOutput {
 - **`Word.bbox` vive en el marco de la página presentada, no en el crudo de PDF** (ADR-141 §1, definición normativa completa en `03_Data_Model.md` §6): origen arriba-izquierda tal como se ve, `x` a la derecha, `y` hacia abajo, en puntos a `scale: 1`, con `0 ≤ x ≤ Page.width` y `0 ≤ y ≤ Page.height` — los mismos `Page.width`/`Page.height` de esta salida, que ya vienen del `viewport` (§9 de este documento no lo dice dos veces: es el mismo marco, una sola definición). `bbox.rotation` sigue siendo el ángulo visual de ADR-090 §4, ahora medido sobre el `dir` ya compuesto con `viewport.transform`.
 - `document.pages[i].words` está **agrupado en renglones** y, dentro de cada renglón, ordenado por `bbox.x` asc (ADR-110 §1). No hay una clave escalar de orden: el renglón es un grupo, no una coordenada.
 - `textlessPages` está ordenado asc.
+- **Escaneo con capa invisible** (ADR-245 §3, regla en §12): con `readHiddenLayer` prendida, la página reconocida tiene `requiresOCR: true`, `words: []`, `text: ""` y la capa en `hiddenLayer`; está en `textlessPages`, no en `ocrRegions`, y `sourceKind` la cuenta como escaneada. Con la opción apagada tiene `hiddenLayerInWords: true` y todo lo demás como hasta la 1.1. Una página no reconocida no lleva ninguno de los dos campos.
 - `sourceKind === "scanned"` si todas las páginas son `requiresOCR`, `"text"` si ninguna, `"mixed"` si hay mix. **No lo afectan las `ocrRegions`** (ADR-065 §10): una página con texto nativo y una imagen con texto oculto *tiene* texto nativo, y `sourceKind` describe de dónde sale el texto de las páginas, no cuánto OCR se va a correr.
 - `ocrRegions` está ordenado asc por `pageIndex`, tiene como máximo una entrada por página (ADR-065 §2) y **ningún `pageIndex` suyo aparece en `textlessPages`** (ADR-065 §4). Cada `bbox` está contenido en el rectángulo de la imagen que lo originó.
 
@@ -366,6 +411,16 @@ PdfEngineOutput {
     parámetro u override nuevo ni modificar ocupación/área para cerrar el gate.
   - Si una página tiene más de una candidata se emite **solo la mayor** (ADR-065 §2).
   - La métrica está normalizada **por el área de la imagen, no de la página**: es lo que separa un escaneo con capa OCR previa (11-20%) de una imagen con texto oculto (102%). Dos métricas más simples —área de imagen sin texto, y mayor región contigua— se probaron primero y **fallan** sobre el escaneo ya buscable (ADR-065, Contexto §2).
+- **Escaneo con capa invisible (ADR-245 §2-§3)**, dentro de `parsePage`, en el mismo recorrido del operator list que ya da el rectángulo de cada imagen (compuerta 1) y el origen de cada `showText` (ADR-068). Cuesta 0,14 ms por página medido. Una página es un escaneo con capa invisible si tiene palabras nativas y se cumplen las dos cosas:
+  1. **una imagen** cubre al menos `HIDDEN_LAYER_MIN_IMAGE_COVERAGE` (60 %) de la página: el área de su rectángulo recortado a la página, sobre el área de la página, por rectángulo y nunca sumando imágenes;
+  2. **al menos un glifo** de un `showText`/`showSpacedText` de página, que no es un espacio, no se ve por cómo está escrito:
+     - con modo de dibujo 3 (invisible) o 7 (solo recorte), de `setTextRenderingMode`;
+     - con opacidad de relleno 0 (`ca` del `ExtGState` vigente) y un modo que rellena, o con opacidad de trazo 0 (`CA`) y el modo 1 (solo trazo);
+     - o dibujado **antes** de una imagen que cubre al menos `HIDDEN_LAYER_COVERING_IMAGE_COVERAGE` (50 %) de la página y cuyo rectángulo contiene el origen del glifo.
+
+  La regla no usa la prueba de visibilidad de ADR-244 ni ningún dibujo de la página. **No reconoce**, y quedan como hasta la 1.1 (ADR-245 §2): el texto blanco escrito encima de la foto, una imagen de menos del 60 % o partida en tiras, y el texto en Type3, con máscaras suaves o con patrones de mosaico, que no se probaron. Las anotaciones (ADR-066) no cuentan para la regla.
+
+  **Qué hace con la página reconocida**: la arma como hasta la 1.1 y le pone `hiddenLayerInWords: true`. Con `PdfEngineInput.readHiddenLayer` prendida, además le aplica el mismo paso que `applyHiddenLayerOption` (§6): la capa pasa a `hiddenLayer` y la página queda `requiresOCR`, en `textlessPages` y sin región de OCR, porque los dos caminos de OCR son disjuntos (ADR-065 §4). `ocrDpiCap` sigue la regla de ADR-163, como en cualquier página `requiresOCR`. Con la opción apagada, la página sigue su camino de siempre, compuertas de región incluidas.
 - **Preparación para Hito 9 (normativa)**: `parsePage(pdfDoc, documentId, pageIndex, timeoutMs)` es una función pura a nivel de módulo, sin supuestos host/worker. Devuelve `ParsePageResult { page: Page; ocrRegionBbox?: BoundingBox }` desde ADR-065: las compuertas corren adentro (necesitan el `pageProxy` que la función ya obtuvo **y** las `Word` que acaba de construir, así que separarlas en un helper obligaría a exponer el proxy o a pagar un `getPage` de más). **`ParsePageResult` es interno**: no se exporta ni aparece en §6 — la superficie pública que este spec fija es la de esa sección, y ahí `PdfEngineOutput` es lo que cambia. Lo que el mandato de ADR-013 §6 exige de `parsePage` es pureza y portabilidad host/worker, no un tipo de retorno literal; las dos se conservan (Hito 9 la envuelve en un job del worker sin modificarla). La emisión de eventos (`PAGE_PARSED`, `DOCUMENT_PARSED`) queda en el engine (host), no en el worker. No buildar lógica de `Transferable.consume()` en Hito 2.
 
 ---
@@ -454,6 +509,19 @@ PdfEngineOutput {
 
 
 72. **Imágenes decodificadas para el operator list** (ADR-230): en una página escaneada, `getOperatorList()` hace que pdf.js decodifique la imagen y la guarde en `pageProxy.objs`. `parsePage` llama a `pageProxy.cleanup()` una vez por página, inmediatamente después de recibir el operator list y antes de recorrerlo, así que el parseo nunca retiene las imágenes de más de una página a la vez. La salida (`Page`, `ocrRegionBbox`, `ocrDpiCap`) es idéntica a la de antes del cambio. Si `getOperatorList()` falla, el error se propaga como hasta hoy y el documento se destruye en el camino de fallo; no hace falta el cleanup.
+
+73. **Escaneo con capa en modo invisible** (ADR-245 §2): una imagen a página completa y la capa en `Tr 3`. Con `readHiddenLayer: true`: `requiresOCR`, `words: []`, la capa en `hiddenLayer`, en `textlessPages`, `sourceKind` `"scanned"` si es la única página. Con `false`: las palabras en `words` y `hiddenLayerInWords: true`.
+74. **La capa escrita de otras formas**: `Tr 7`, opacidad de relleno 0, opacidad de trazo 0 con `Tr 1`, y el texto dibujado antes de la imagen que tapa su origen. Las cuatro se reconocen.
+75. **La imagen al 60, 70 y 79 % de la página**, y la capa en media página: se reconocen. Con la imagen al 59 %, no.
+76. **Lo que no se reconoce** (ADR-245 §2): un fondo a página completa con texto visible, una foto grande con texto visible, un escaneo sin capa con un sello tipeado, y el texto blanco escrito encima de la foto. Quedan sin ninguno de los dos campos.
+77. **Una palabra escondida a propósito sobre una imagen** en una página nativa: se reconoce, y está bien, porque hay texto que no se ve sobre una imagen.
+78. **Un espacio invisible no cuenta**: una página con la imagen al 80 % cuyo único glifo con `Tr 3` es un espacio no se reconoce.
+79. **El texto dibujado antes de una imagen chica** (menos del 50 % de la página) que tapa su origen no cuenta para la condición 2.
+80. **Una página reconocida con la opción prendida no lleva región de OCR**, aunque las compuertas de ADR-065 la hubieran dado.
+81. **`applyHiddenLayerOption`**: de apagada a prendida y de vuelta deja la página igual a la que dio el parseo con la opción apagada, sin `dpi`. Pedir el estado que ya tiene devuelve el mismo `Document`. Sobre una página sin ninguno de los dos campos, o con un `pageIndex` que no existe, lanza `InvalidInputError`.
+82. **`fuseOcrPage` sobre una página con `hiddenLayer`**: reemplaza `words` y `text` con las del OCR y conserva `hiddenLayer` tal cual.
+83. **`readExportedText`**: sobre un PDF de tres páginas, una con capa de texto, una sin texto y una con texto girado, devuelve tres entradas en orden, con las palabras en su lugar, y no emite ningún evento.
+84. **`readExportedText` sobre bytes que no son un PDF**: lanza `PdfCorruptedError` y no emite `PDF_INVALID`.
 
 ---
 
@@ -598,6 +666,16 @@ PdfEngineOutput {
 | `a Word reports the images each page draws (ADR-243)` | `unit.test.ts` | unit | 1.2 | §10: caja, matriz con giro y espejo, miniatura de 1024 bytes |
 | `drawn images are read before the page cleanup (ADR-243, ADR-230)` | `unit.test.ts` | unit | 1.2 | §10: el mock registra el orden `getOperatorList` → `objs.get` → `cleanup` |
 | `a non-Word source has no drawnImages (ADR-243)` | `unit.test.ts` | unit | 1.2 | §10: con `"pdf"` y con `"xlsx"` el campo está ausente y `objs` no se lee |
+| `a scan with an invisible layer goes to OCR with the layer aside (ADR-245)` | `hidden-layer.test.ts` | contract | 1.2 | caso 73, con las dos posiciones de la opción |
+| `every way of writing the hidden layer is recognized (ADR-245)` | `hidden-layer.test.ts` | unit | 1.2 | casos 74 y 75 |
+| `visible text over a full-page image is not recognized (ADR-245)` | `hidden-layer.test.ts` | unit | 1.2 | caso 76 |
+| `a hidden word over an image in a native page is recognized (ADR-245)` | `hidden-layer.test.ts` | unit | 1.2 | caso 77 |
+| `a hidden space or text under a small image does not count (ADR-245)` | `hidden-layer.test.ts` | edge | 1.2 | casos 78 y 79 |
+| `a recognized page with the option on has no OCR region (ADR-245)` | `hidden-layer.test.ts` | edge | 1.2 | caso 80: invariante de ADR-065 §4 |
+| `applyHiddenLayerOption moves the layer both ways (ADR-245)` | `hidden-layer.test.ts` | unit | 1.2 | caso 81, con los dos `InvalidInputError` |
+| `fuseOcrPage keeps the hidden layer (ADR-245)` | `contract.test.ts` | contract | 1.2 | caso 82 |
+| `readExportedText rereads every page without events (ADR-244)` | `contract.test.ts` | contract | 1.2 | caso 83, pdfjs real |
+| `readExportedText on bytes that are not a PDF throws without PDF_INVALID (ADR-244)` | `edge.test.ts` | edge | 1.2 | caso 84 |
 | `hoja escaneada con /Rotate 90: la censura cae sobre la entidad y el texto vecino sobrevive (ADR-140 §2, PDF_Engine.md item 35)` | `tests/e2e/scanned-rotated-export.spec.ts` | e2e | ADR-140 §2, §15 ítem 35: export real leído píxel a píxel, con control sobre el original |
 
 **Fixtures**: los binarios `.pdf` siguen el patrón definido en `tests/fixtures/README.md` (source of truth: PDFs < 5 MB commiteados en `tests/fixtures/`, ≥ 5 MB a Git LFS en Hito 11; `generate.ts` ya commiteado en Hito 1). Estado actual en Hito 2: commiteados `text-10p.pdf`, `empty.pdf`, `corrupt.pdf` (generados por `generate.ts`); `protected.pdf` pendiente (Hito 2b, requiere `qpdf`); `huge-1000p.pdf` y resto pendientes Hito 11. Los tests **unit / contract / edge / snapshot** (Hito 2) mockean la frontera `pdfjs-dist` (deterministas, sin wasm, sin dependencia de binarios físicos — consistente con `tests/fixtures/README.md`). Los tests **stress / cancel / perf** (Hito 11) usarán PDFs reales generados por `generate.ts`. `generate.ts` debe saber producir: `text-10p`, `scanned-10p`, `protected` (password "test1234"), `corrupt`, `empty`, `text-50p`, `huge-1000p`, `mixed-30p`.
@@ -661,6 +739,8 @@ PdfEngineOutput {
 - [x] 35. (ADR-140 §2, revisión de la ronda A, B-5) Verificar el export de una **hoja escaneada con `/Rotate 90`** sobre el producto: escenario E2E en Electron con `tests/e2e/support/scannedPdf.ts` más `setRotation(degrees(90))`, export y comprobación de los píxeles del PDF exportado sobre la entidad (tapada, en su lugar, con el texto vecino intacto). Si sale rojo, el guard se ensancha según ADR-140 §2, con decisión del planificador. El test de integración `scanned-rotated-export.test.ts` cubre la fusión y el render `full`, pero no reemplaza esta verificación. Verde el 2026-09-27 (`tests/e2e/scanned-rotated-export.spec.ts`). Queda sin cubrir la variante inversa, la más común en escáneres: imagen almacenada de costado y `/Rotate` que la endereza (revisión de la ronda A, N-8).
 
 - [x] 36. (1.1 — ADR-230) `parsePage` llama a `pageProxy.cleanup()` inmediatamente después de `getOperatorList()`, dentro del mismo `try`, antes de recorrer el operator list. Tests de §14 con los nombres exactos. Caso 72.
+- [ ] 37. (1.2 — **ADR-245 §2-§3**) La regla del escaneo con capa invisible en el recorrido del operator list de `parsePage` (§12), `PdfEngineInput.readHiddenLayer`, `applyHiddenLayerOption` exportada como función pura, y `fuseOcrPage` que conserva `hiddenLayer`. Las constantes `HIDDEN_LAYER_*` de `Contracts.md` §6 y los campos de `Page` en `@anonly/shared`. Las páginas armadas de la medición (`roadmap/formatos/OCR_Al_Importar_2026-12-03.md`) se rearman como fixtures sintéticos. Casos 73-82 de §13 y sus filas de §14.
+- [ ] 38. (1.2, frente 6 — **ADR-244 §7**) `readExportedText` (§6), con su `ReadExportedTextPayload` en `@anonly/shared` y su caso en el entry-point del PdfWorker. Casos 83-84 y sus filas de §14.
 
 ---
 

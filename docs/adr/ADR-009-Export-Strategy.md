@@ -4,6 +4,7 @@
 
 - **Estado**: Accepted
 - **Fecha**: 2026-06-17
+- **Enmendado por**: ADR-244 (2026-12-03), para la salida `pdf-text` de la 1.2: el PDF se sigue reconstruyendo desde cero, y encima de cada imagen va una capa de texto invisible con solo el texto que se ve, verificada antes de entregar. La salida `pdf-image` no cambia.
 - **Decidido por**: Planificación inicial
 - **Relacionado con**: ADR-004-Rendering
 
