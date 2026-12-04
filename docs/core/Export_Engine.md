@@ -5,8 +5,10 @@
 > Construye el PDF final reconstruido desde cero, adjuntando las imágenes renderizadas (lado anonimizado) como páginas con pdf-lib. Garantiza no-recuperabilidad y metadata mínima.
 
 **EngineId**: `export`
-**Versión del spec**: 1.5.0
-**Última actualización**: 2026-11-24
+**Versión del spec**: 1.6.0
+**Última actualización**: 2026-12-03
+
+> **Nota (v1.6.0, ADR-244 y ADR-245 §6, 2026-12-03 — el PDF con texto)**: con `output: "pdf-text"`, cada página lleva la misma imagen que en `pdf-image` y encima una capa de texto invisible con solo el texto que se ve. Las palabras nativas pasan por la prueba de visibilidad del Render Engine (`RenderPageProvider.renderFullWithText`); las de OCR pasan siempre. Una palabra que toca una tapa no entra, y en el lugar de cada tapa va su reemplazo. El ExportWorker escribe la capa con una fuente propia sin glifos. Antes de entregar, el motor relee el PDF por un puerto nuevo, `ExportedPdfReader`, que implementa el Orchestrator con el PDF Engine, y falla cerrado con `EXPORT_PDF_TEXT_VERIFY_FAILED`. Las páginas de `hiddenLayerInWords` salen sin texto. Se retira `pdf-text` de la regla de transición de ADR-238 §6. Ver §2, §3, §6, §9, §10, §10.2, §11, §13 casos 34 a 45, §14 y §15 ítem 32.
 
 > **Nota (v1.5.0, ADR-243, 2026-11-24 — el Word limpio)**: con `output: "docx"`, el motor escribe el Word limpio desde el paquete limpio retenido, con `@anonly/ooxml` (`core/OOXML.md`), en vez de armar un PDF. Ubica cada reemplazo en el XML; si alguno no se ubica, falla con `EXPORT_DOCX_UNLOCATED` y la lista de los que no se ubicaron. Las imágenes tapadas las dibuja el Render Engine por `RenderPageProvider.coverImagePart`. Antes de entregar, relee el Word y falla cerrado con `EXPORT_DOCX_VERIFY_FAILED`. En las salidas PDF, las páginas de `origin: "unseen-text"` no se exportan. Se retira de la regla de transición de ADR-238 §6 la salida `docx`. Ver §2, §6, §9, §10, §11, §13 casos 26 a 33 y §14.
 
@@ -48,7 +50,8 @@ Ejecutar el flujo de export al ser invocado por el Orchestrator (que escucha `EX
 - Generar metadata mínima (`ExportMetadata`) sin copiar nada del original — se arma y sanitiza en host y viaja en `ExportSavePayload`, que es donde pdf-lib la aplica.
 - Serializar el `PDFDocument` a `ArrayBuffer` y transferirlo al host.
 - Emitir `EXPORT_STARTED`, `EXPORT_PROGRESS`, `EXPORT_FINISHED`, `EXPORT_FAILED`.
-- Garantizar no-recuperabilidad (sin capas de texto, sin bookmarks, sin JS, sin forms, sin XMP del original).
+- Garantizar no-recuperabilidad (sin capas de texto, sin bookmarks, sin JS, sin forms, sin XMP del original). Con `output: "pdf-text"`, la única capa de texto es la de §10.2, con solo el texto que se ve, y se verifica antes de entregar.
+- **Con `output: "pdf-text"`, armar, escribir y verificar la capa de texto** (ADR-244, §10.2 de este spec).
 - **En las salidas PDF, no exportar las páginas de `origin: "unseen-text"`** (ADR-243 §4): el PDF sale de las páginas del documento.
 - **Con `output: "docx"`, escribir el Word limpio** (ADR-243 §5 y §6, §10 de este spec): ubicar los reemplazos, pedir las imágenes tapadas, escribir y verificar, con `@anonly/ooxml`.
 
@@ -62,7 +65,8 @@ Ejecutar el flujo de export al ser invocado por el Orchestrator (que escucha `EX
 - Conocer React ni UI.
 - Persistir nada.
 - Hacer OCR.
-- Conservar texto seleccionable (out of scope MVP; ver `roadmap/Version_2.0.md`).
+- Conservar texto que no se ve en la imagen. Con `output: "pdf-text"`, la capa lleva solo el texto que se ve (ADR-244 §1); el texto del original no se copia nunca.
+- Hacer OCR de la imagen exportada para la capa: la vía de OCR al exportar no entra en la 1.2 (ADR-244 §4).
 
 ---
 
@@ -116,6 +120,9 @@ export interface ExportEngineInput {
     readonly cleanPackage: ArrayBuffer;
     readonly alignment: ArrayBuffer;   // formato de core/OOXML.md §6.5
   };
+  // ADR-244 §7: obligatorio con options.output "pdf-text". Relee el PDF ya
+  // armado; lo implementa el Orchestrator con el PDF Engine (P-1).
+  readonly exportedPdfReader?: ExportedPdfReader;
 }
 
 // ADR-243 §9, punto 4: una parte de imagen del Word, tapada.
@@ -153,6 +160,15 @@ export interface RenderPageProvider {
   // como una página, con la caja y el texto del reemplazo, y la devuelve en el
   // mismo formato (JPEG sigue JPEG; lo demás, PNG). Solo con output "docx".
   coverImagePart(input: CoverImagePartInput, abortSignal: AbortSignal): Promise<CoveredImagePart>;
+  // ADR-244 §3: la imagen del export y la prueba de visibilidad, del mismo
+  // trabajo render-page. `words` son las Page.words de la página; los índices
+  // de textVisibility son de ese array. Solo con output "pdf-text".
+  renderFullWithText(
+    pageIndex: number,
+    replacements: ReadonlyArray<Replacement>,
+    words: ReadonlyArray<Word>,
+    abortSignal: AbortSignal,
+  ): Promise<RenderedPageWithText>;
 }
 
 export interface ExportEngineOutput {
@@ -217,6 +233,7 @@ ExportEngineInput {
   options: ExportOptions;
   renderPageProvider: RenderPageProvider;
   userTypes: ReadonlyArray<UserEntityTypeDefinition>;  // ADR-219 §6: guardados y del documento
+  exportedPdfReader?: ExportedPdfReader;  // ADR-244 §7: obligatorio con output "pdf-text"
 }
 
 ExportOptions {
@@ -242,7 +259,8 @@ ExportOptions {
   - si `options.output` no está en `exportOutputsFor(document.sourceFormat)`;
   - si `options.pdfA` es `true` con `options.output === "docx"`;
   - si `options.filename` no termina en `exportExtension(options.output)`, sin importar mayúsculas.
-- **Regla de transición** (ADR-238 §5 y §6): mientras no exista el ADR de cada salida, `output: "pdf-text"` y `pdfA: true` lanzan `InvalidInputError`. Con `output: "pdf-image"` y `pdfA: false`, el export es el de siempre (ADR-009), byte por byte salvo la fecha. La salida `docx` tiene su ADR desde ADR-243.
+- **Regla de transición** (ADR-238 §5 y §6): mientras no exista su ADR, `pdfA: true` lanza `InvalidInputError`. Con `output: "pdf-image"` y `pdfA: false`, el export es el de siempre (ADR-009), byte por byte salvo la fecha. La salida `docx` tiene su ADR desde ADR-243, y `pdf-text` desde ADR-244.
+- **Con `output: "pdf-text"`** (ADR-244 §7), además lanza `InvalidInputError` si falta `input.exportedPdfReader`, antes de rasterizar ninguna página.
 - **Con `output: "docx"`** (ADR-243 §7), además lanza `InvalidInputError`:
   - si `document.docxUnavailable` está;
   - si falta `input.docx`.
@@ -263,7 +281,8 @@ ExportEngineOutput {
 ```
 
 Garantías del PDF final:
-- Sin capas de texto del original. **Sin capas de texto, punto** (ADR-059 §4): ninguna página del export contiene objetos de texto, incluida la de leyenda, que se rasteriza como cualquier otra. Verificado por el test `export-has-no-text-objects` (`08_Security_Model.md` §11), que convierte "el export es 100% imagen" en una aserción de CI en vez de una convención.
+- Sin capas de texto del original. **Con `output: "pdf-image"`, sin capas de texto, punto** (ADR-059 §4): ninguna página del export contiene objetos de texto, incluida la de leyenda, que se rasteriza como cualquier otra. Verificado por el test `export-has-no-text-objects` (`08_Security_Model.md` §11), que convierte "el export es 100% imagen" en una aserción de CI en vez de una convención.
+- **Con `output: "pdf-text"`** (ADR-244), la única capa de texto es la de §10.2: invisible, con solo el texto que se ve en la imagen, y releída y verificada antes de entregar. La hoja de referencia, las páginas de `coveredPages` y las de `hiddenLayerInWords` no llevan texto.
 - Sin bookmarks, links, JavaScript, forms del original.
 - Sin XMP ni metadata sensible del original.
 - Metadata propia: `producer = "Anonly"`, `creator = "Anonly"`, `creationDate = now`, `title` opcional.
@@ -288,6 +307,42 @@ ADR-243 §5 y §6. El buffer de salida es el Word limpio, no un PDF.
 - **Metadata**: el Word limpio no lleva `docProps` (ADR-243 §1). `options.title` no se escribe en el Word.
 - **Lo que no hace**: rasterizar páginas, llamar a `renderFull` o `renderLegend`. `includeMarkerLegend` no aplica al Word.
 
+### 10.2 El PDF con texto (`output: "pdf-text"`)
+
+ADR-244, con la enmienda de ADR-245 §6. Es el PDF de `pdf-image`, con la misma imagen por página, y una capa de texto invisible encima. **La regla que manda todo lo demás: el texto de la capa es el que se ve en la imagen, ni más ni menos.**
+
+1. **Qué páginas llevan capa.** Todas las del documento salvo estas, que salen como en `pdf-image`:
+   - las de `coveredPages` (ADR-190 §5), que salen negras;
+   - las de `hiddenLayerInWords` (ADR-244 §4, ADR-245 §6): un escaneo con capa invisible analizado con la opción apagada;
+   - las de la hoja de referencia (ADR-059), que siguen siendo solo imagen.
+
+   Las de `origin: "unseen-text"` no salen (ADR-243 §4). Una página con `hiddenLayer` lleva el texto de `Page.words`, que es el del OCR; `hiddenLayer` no se lee nunca acá (ADR-245 §6).
+2. **Imagen y prueba** (ADR-244 §3), por cada página que lleva capa:
+   - Con al menos una palabra de `source: "pdf"`: `renderPageProvider.renderFullWithText(pageIndex, replacements, page.words, abortSignal)`. Las palabras que pasan son las de `visibleWordIndices`. Si `textVisibility.status` es `"unavailable"`, el export falla con `EXPORT_PDF_TEXT_VERIFY_FAILED`, `check: "visibility"` y ese `pageIndex`, sin reintentar.
+   - Sin ninguna (una página escaneada, o vacía): `renderFull`, como en `pdf-image`, y pasan todas sus palabras, que salen de la tinta.
+   - El plazo y el reintento por página son los de `renderFull` (§11): un render que falla se reintenta igual.
+3. **Las tapas** (ADR-244 §5), sobre las palabras que pasaron. Los reemplazos son los mismos que dibuja la imagen (`buildPageReplacements`).
+   - Una palabra cuya caja tiene área de intersección mayor que cero con cualquier fragmento (`fragments ?? [bbox]`) de cualquier reemplazo de la página **no entra**, aunque la toque apenas.
+   - Cada reemplazo que no es `redact` suma una palabra con su `replacementValue`, **una sola vez**, en su fragmento más ancho (empate: el primero en orden de lectura) y con la `rotation` de ese fragmento, como lo dibuja la imagen (ADR-074 §4).
+   - `redact` no suma nada: en la imagen hay una caja negra sin texto.
+   - Una palabra que no pasó la prueba no deja marca: no se reemplaza por nada, ni por `[####]`.
+4. **Orden y recorte.** La capa va en el orden de lectura de la página (`03_Data_Model.md` §4): las palabras que quedaron, en el orden de `Page.words`, y cada reemplazo donde estaba la primera palabra que tapó. Un reemplazo que no tapó ninguna palabra se intercala por la posición de su fragmento: después de los renglones de arriba y, en su renglón, por `x`. Cada caja se recorta a la página, porque pdfjs descarta el texto que cae fuera de la hoja; una caja que queda sin área sale de la capa. El texto va en NFC.
+5. **La escritura** (ADR-244 §6), en el ExportWorker: `append-page` lleva la capa en `ExportPagePayload.textLayer`, y el worker la escribe encima de la imagen.
+   - **La fuente**: un TrueType mínimo, constante del motor, con dos glifos vacíos. Se embebe una vez por documento como Type0 con `CIDFontType2` e `Identity-H`. Cada carácter distinto del documento recibe un CID, y todos van al glifo vacío, con el mismo avance. `save` escribe el `ToUnicode` del documento con todos los CID usados. Sirve para cualquier escritura.
+   - **Una palabra por objeto de texto**, en modo de render 3 (invisible), con el cuerpo del alto de su caja, `Tz` para que el ancho del texto coincida con el de la caja, y `Tm` para los giros de 90, 180 y 270°. Un espacio entre palabras consecutivas de la capa, para que la relectura las separe.
+   - **Contenido comprimido.** La imagen de la página es la misma que en `pdf-image`, byte por byte.
+   - Con pdf-lib (ADR-241). El cambio a su copia mantenida lo formaliza el ADR de PDF/A.
+6. **La verificación** (ADR-244 §7), después de `save` y antes de entregar. Es independiente de quien escribió la capa: la lee pdfjs, por `input.exportedPdfReader.readText(buffer, abortSignal)`.
+   - Por cada página del PDF, con lo que se planeó para ella (vacío en las páginas sin capa):
+     - **`check: "covered"`**: una palabra releída cuya caja tiene intersección mayor que cero con un fragmento de un reemplazo de esa página pasa solo si su texto es el `replacementValue` de alguno de esos reemplazos, un pedazo contiguo de él (pdfjs relee partido el texto de una caja angosta), o uno de esos con palabras planeadas vecinas pegadas que no tocan ninguna tapa. Sobre un `redact` no pasa ninguna.
+     - **`check: "text"`**: los caracteres releídos, sin espacios y en NFC, son los planeados, comparados como bolsa de caracteres. Una comparación exacta marcaría de más: pdfjs pega palabras y reordena el texto bidireccional. Una página que no lleva capa no tiene que releer ningún carácter.
+   - `pageIndex` es el índice de la página en el PDF exportado. Para las páginas del documento coincide con `Page.index`, porque las de `origin: "unseen-text"` van al final y no salen.
+   - **Si algo no da**, falla con `EXPORT_PDF_TEXT_VERIFY_FAILED`, su `check` y su `pageIndex`, sin el texto ni el valor. No se entrega el archivo ni se crea el blob URL.
+   - **Si la relectura misma falla**, el export falla con `EXPORT_FAILED`, sin reintentar: no se entrega un archivo que no se pudo verificar.
+   - **Lo que no ve**: una palabra del original que además es un pedazo del reemplazo (1 de 461 tapas en el spike, ADR-244 §7). Esa palabra ya está a la vista en el reemplazo.
+7. **Progreso**: `EXPORT_PROGRESS` como en `pdf-image`, con un paso más al final para la verificación.
+8. **Costo** (ADR-244 §9): unos 65 ms más por página con texto nativo, medidos en Node: 30 ms de la prueba, menos de 1 ms de la capa y 35 ms de la relectura. Una página escaneada casi no suma.
+
 ---
 
 ## 11. Errores posibles
@@ -299,6 +354,7 @@ ADR-243 §5 y §6. El buffer de salida es el Word limpio, no un PDF.
 | `EXPORT_TIMEOUT` | `ExportTimeoutError` | timeout (default 30 s por página) | sí | reintentar 1 vez; en el camino del Word, sin reintento (§10.1) |
 | `EXPORT_DOCX_UNLOCATED` | `ExportDocxUnlocatedError` | §10.1, paso 2. `details: { replacements: { pageIndex, bbox }[] }`, sin valores | no | la interfaz muestra los reemplazos y ofrece el PDF (ADR-243 §5) |
 | `EXPORT_DOCX_VERIFY_FAILED` | `ExportDocxVerifyFailedError` | §10.1, paso 5. `details: { check: "value" \| "part" \| "structure" }`, sin el valor | no | la interfaz ofrece el PDF; no se escribe ningún archivo |
+| `EXPORT_PDF_TEXT_VERIFY_FAILED` | `ExportPdfTextVerifyFailedError` | §10.2, pasos 2 y 6. `details: { check: "visibility" \| "covered" \| "text"; pageIndex }`, sin el texto ni el valor | no | la interfaz ofrece el PDF imagen; no se entrega ningún archivo (ADR-244 §7) |
 | `ENGINE_NOT_INITIALIZED` | `EngineNotInitializedError` | `export` antes de `init` | no | bug del caller |
 | `ENGINE_DISPOSED` | `EngineDisposedError` | `export` tras `dispose` | no | bug del caller |
 | `INVALID_INPUT` | `InvalidInputError` | input null/undefined o `options` inválidas | no | bug del caller |
@@ -359,6 +415,18 @@ ADR-243 §5 y §6. El buffer de salida es el Word limpio, no un PDF.
 31. **Una imagen tapada**: `coverImagePart` una vez por parte, y la parte nueva reemplaza a la vieja.
 32. **`coveredPages` con `output: "docx"`**: todas las palabras de esa página se reemplazan por `█` del largo de cada una, y sus imágenes se tapan enteras; lo que no se ubique es un reemplazo sin ubicar (§10.1, paso 1).
 33. **`output: "docx"` con `docxUnavailable`, o sin `input.docx`**: `InvalidInputError` antes de cualquier trabajo (§9).
+34. **PDF con texto de una página nativa** (ADR-244): la imagen es la misma que en `pdf-image`, byte por byte, y la capa releída tiene las palabras visibles en su lugar.
+35. **Las palabras que no pasan la prueba no llegan a la capa ni dejan marca**: ninguna de las escondidas, y ningún `[####]` en su lugar (§10.2, pasos 2 y 3).
+36. **Una página escaneada o con una región de OCR** (ADR-065): sus palabras de OCR van a la capa sin la prueba. Una página sin palabras de `source: "pdf"` usa `renderFull`, no `renderFullWithText`.
+37. **Tapas**: una palabra que toca un fragmento de un reemplazo, aunque sea un poco, no entra. El `replacementValue` va una sola vez, en el fragmento más ancho y con su giro, donde estaba la primera palabra tapada. `redact` no suma texto. Un reemplazo que no tapó ninguna palabra se intercala por posición.
+38. **Una caja que se sale de la página** se recorta; una que queda sin área sale de la capa.
+39. **Páginas sin capa con `pdf-text`**: las de `coveredPages`, las de `hiddenLayerInWords` y la hoja de referencia salen como en `pdf-image`, sin texto releído. Una página con `hiddenLayer` lleva el texto del OCR y nada de la capa vieja (ADR-245 §6).
+40. **La prueba no se pudo correr**: `textVisibility.status: "unavailable"` → `EXPORT_PDF_TEXT_VERIFY_FAILED` con `check: "visibility"` y el `pageIndex`, sin reintento ni archivo.
+41. **Una palabra del original queda bajo una tapa en la relectura** (un plan alterado en el test): `check: "covered"` con su `pageIndex`, sin el texto.
+42. **El texto releído no es el planeado** (una palabra de más o de menos, alterada en el test): `check: "text"`. Las palabras pegadas o reordenadas por pdfjs, con los mismos caracteres, no disparan nada.
+43. **Escrituras no latinas** (árabe, hebreo, chino, cirílico): se escriben con la fuente sin glifos y se releen. La Helvetica estándar no las codificaba (ADR-244 §6).
+44. **La relectura falla** (el reader lanza): `EXPORT_FAILED`, sin reintento y sin archivo.
+45. **`output: "pdf-text"` sin `exportedPdfReader`**: `InvalidInputError` antes de rasterizar ninguna página (§9).
 
 
 ## 14. Casos de prueba
@@ -417,7 +485,7 @@ ADR-243 §5 y §6. El buffer de salida es el Word limpio, no un PDF.
 | `an output the source format does not admit throws InvalidInputError` | `edge.test.ts` | edge | ADR-238 §5: `output: "docx"` con `sourceFormat: "pdf"`, sin render de ninguna página |
 | `pdfA with a docx output throws InvalidInputError` | `edge.test.ts` | edge | ADR-238 §5 |
 | `a filename without the output extension throws InvalidInputError` | `edge.test.ts` | edge | ADR-238 §5: `anonimizado.docx` con `pdf-image`; `ANONIMIZADO.PDF` sí pasa |
-| `outputs without their ADR are rejected` | `edge.test.ts` | edge | regla de transición de ADR-238 §6: `pdf-text` y `pdfA: true` (`docx` tiene su ADR desde ADR-243); se borra cuando cada salida tiene su ADR |
+| `outputs without their ADR are rejected` | `edge.test.ts` | edge | regla de transición de ADR-238 §6: solo `pdfA: true` (`docx` tiene su ADR desde ADR-243, `pdf-text` desde ADR-244); se borra cuando PDF/A tiene su ADR |
 | `unseen-text pages are left out of every PDF output` | `contract.test.ts` | contract | caso 27 (ADR-243 §4): `renderFull` no se llama para esas páginas |
 | `a docx export writes and verifies the clean Word` | `contract.test.ts` | contract | §10.1, caso 28, con `@anonly/ooxml` real y un paquete sintético |
 | `a docx export with an unlocated replacement fails with its page and box` | `contract.test.ts` | contract | caso 29: `EXPORT_DOCX_UNLOCATED`, sin `coverImagePart` ni archivo |
@@ -429,6 +497,19 @@ ADR-243 §5 y §6. El buffer de salida es el Word limpio, no un PDF.
 | `cancel during a docx export discards the plan` | `edge.test.ts` | edge | §10.1: `CANCEL` en el ExportWorker |
 | `un Word se exporta como Word limpio y se abre sin ningún dato` | `tests/security/docx-clean.test.ts` | security | ADR-243 §6: la misma verificación sobre los sintéticos, como ADR-148 con el PDF |
 | `pdf-image without pdfA exports exactly as before` | `contract.test.ts` | contract | ADR-238 §5: no-regresión contra el export de la 1.1 |
+| `a pdf-text export keeps the pdf-image page image and adds the visible words` | `contract.test.ts` | contract | caso 34 (ADR-244), pdf-lib y pdfjs reales |
+| `words that fail the visibility test leave no mark in the layer` | `unit.test.ts` | unit | caso 35 |
+| `ocr words skip the visibility test` | `unit.test.ts` | unit | caso 36: `renderFull` en una página sin palabras nativas |
+| `a word touching a cover is left out and the replacement goes once in its widest fragment` | `unit.test.ts` | unit | caso 37, con `redact`, giro y reemplazo sin palabras |
+| `layer boxes are clipped to the page` | `unit.test.ts` | unit | caso 38 |
+| `covered pages, hidden-layer-in-words pages and the legend carry no text` | `contract.test.ts` | contract | caso 39 (ADR-244 §1, §4; ADR-245 §6) |
+| `an unavailable visibility test fails the export without a file` | `edge.test.ts` | edge | caso 40: `EXPORT_PDF_TEXT_VERIFY_FAILED`, `check: "visibility"` |
+| `an original word under a cover in the reread fails the export` | `edge.test.ts` | edge | caso 41: `check: "covered"`, sin el texto en `details` |
+| `a reread text that is not the planned one fails the export` | `edge.test.ts` | edge | caso 42: `check: "text"`; pegadas y reordenadas no disparan |
+| `non-latin scripts are written and reread` | `contract.test.ts` | contract | caso 43 |
+| `a failed reread fails the export without retry` | `edge.test.ts` | edge | caso 44 |
+| `pdf-text without an exported pdf reader is rejected` | `edge.test.ts` | edge | caso 45 |
+| `el PDF con texto no deja copiar nada escondido ni tapado` | `tests/security/pdf-text.test.ts` | security | ADR-244 §8: las páginas trampa de las rondas 1 a 4 del spike, rearmadas como sintéticos, exportadas con `pdf-text`; ningún token escondido ni valor tapado en el texto que relee pdfjs |
 
 Fixtures: `tests/fixtures/text-10p.pdf`, `text-50p.pdf`, `huge-1000p.pdf`.
 
@@ -476,6 +557,8 @@ Fixtures: `tests/fixtures/text-10p.pdf`, `text-50p.pdf`, `huge-1000p.pdf`.
 - [ ] 30. Tests de §14, **incluidos los dos de `tests/security/`**. Verificación manual: abrir el PDF exportado e **intentar seleccionar texto en cualquier página, incluida la leyenda — no debe seleccionarse nada**. Es la verificación de un segundo que motivó rasterizarla (ADR-059 §4).
 
 - [x] 31. (ADR-190 §5) `coveredPages`: validación en §9, página negra con las dimensiones del documento y sin `renderFull`, tests de §14.
+
+- [ ] 32. (1.2, frente 6 — **ADR-244**) `output: "pdf-text"` (§10.2): validación de `exportedPdfReader` en §9; imagen y prueba con `renderFullWithText` o `renderFull`; tapas, orden y recorte; `ExportPagePayload.textLayer` (`@anonly/shared`); en el ExportWorker, la fuente sin glifos, la capa por página y el `ToUnicode` en `save`; la verificación con el reader; `ExportPdfTextVerifyFailedError` y el código en `@anonly/shared`. Sacar `pdf-text` de la regla de transición. Casos 34-45 de §13, las filas de §14 y el test de `tests/security/`. Precondición: el ítem 36 de `core/Render_Engine.md` y el de la relectura de `core/PDF_Engine.md`.
 
 ---
 

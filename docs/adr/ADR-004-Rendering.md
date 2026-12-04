@@ -4,6 +4,7 @@
 
 - **Estado**: Accepted
 - **Fecha**: 2026-06-17
+- **Enmendado por**: ADR-244 (2026-12-03), para la salida `pdf-text` de la 1.2: la misma imagen por página, con una capa de texto invisible que lleva solo el texto que se ve. El PDF imagen sigue siendo 100 % imagen y es la salida que viene elegida.
 - **Decidido por**: Planificación inicial
 
 ## Contexto

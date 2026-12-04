@@ -20,6 +20,8 @@
 
 > **1.2 / ADR-240, ADR-242 y ADR-243, aceptados el 2026-11-24**: Word, Excel y PowerPoint entran por un LibreOffice compilado por nosotros, un Office con contraseña se descifra antes de convertir, y el Word se limpia al entrar y el Word limpio sale de ese paquete. §2 gana `OFFICE_PASSWORD_REQUIRED`; §3.5 nombra el caso de Office en `retryWithPassword`; §4, `OFFICE_CONVERT_FAILED`, `OFFICE_PASSWORD_REQUIRED`, `EXPORT_DOCX_UNLOCATED` y `EXPORT_DOCX_VERIFY_FAILED`, y los `details` de `CONVERT_TIMEOUT` pasan a opcionales; §5, `WorkerJobType` `"convert-office"`, `"decrypt-office"` y `"align-docx"`, y `Page.origin`; §5.3, `UnsupportedFormatReason` `"office-encryption"`, `DocxUnavailableReason`, `DrawnImage`, `Document.docxUnavailable`, y los campos nuevos de `PdfEngineInput` y `PdfEngineOutput` (precisiones de ADR-243 §9); §6, `ConvertConfig.officeAssetsBase`, `docxCloseWorkerChars` y `docxMaxChars`, y los defaults de los tres jobs; §8, `OfficePasswordRequired`. El paquete puro `@anonly/ooxml` tiene su spec, `core/OOXML.md`. **Contrato escrito, implementación pendiente** (frentes 3 a 5).
 
+> **1.2 / ADR-244 y ADR-245, aceptados el 2026-12-03**: el PDF con texto lleva solo el texto que se ve, y un escaneo con capa invisible se lee con OCR al importar. §3.1 y §6, `OcrConfig.readHiddenLayer`, que viene en `true`; §3.5, `ReanalyzeConfigPatch.ocr.readHiddenLayer`; §4, `EXPORT_PDF_TEXT_VERIFY_FAILED`; §5, `Page.hiddenLayer` y `Page.hiddenLayerInWords`; §5.4, los tipos de la prueba de visibilidad, de la capa de texto y de la relectura del PDF exportado, `Occurrence.fromHiddenLayer`, y los campos nuevos de `PdfEngineInput`, `RenderPageInput`, `RenderPageOutput`, `RenderPageProvider`, `ExportEngineInput` y `ExportPagePayload`; §6, las constantes de la prueba de visibilidad. Se retira `pdf-text` de la regla de transición de §5.3. **Contrato escrito, implementación pendiente** (frente 6).
+
 > Define **todos** los tipos, interfaces, enums, error codes y contratos compartidos entre motores. Es el único paquete del que un motor puede importar tipos. Un implementador debe leer este archivo **completo** antes de tocar cualquier motor.
 
 **Paquete**: `@anonly/shared`
@@ -181,7 +183,7 @@ export interface EngineConfig {
 }
 ```
 
-`EngineConfig` es fija para la vida de un `createCore`, con una única excepción: `IPipelineOrchestrator.reanalyze` (§3.5) puede actualizar `ner.enabled`/`ocr.languages` en runtime vía una config efectiva mantenida por el Orchestrator (ADR-038 §1). Ningún otro campo es mutable en runtime.
+`EngineConfig` es fija para la vida de un `createCore`, con una única excepción: `IPipelineOrchestrator.reanalyze` (§3.5) puede actualizar `ner.enabled`/`ocr.languages`, y desde ADR-245 §5 `ocr.readHiddenLayer`, en runtime vía una config efectiva mantenida por el Orchestrator (ADR-038 §1). Ningún otro campo es mutable en runtime.
 
 `detection` (ADR-223 §1-§2) **no** entra en `ReanalyzeConfigPatch`: se cambia solo sin documento abierto, y el cambio recrea el Core por el camino de ADR-125 §2. La leen `regex-engine` (catálogo, formatos y referencias) y `grouping-engine` (país y tipos propios), cada uno de su `ctx.config`.
 
@@ -426,14 +428,21 @@ export interface EditPreview {
 }
 
 // ─── Re-análisis parcial preservando ediciones (Hito 10, ADR-038 §1) ───
-// Cubre exactamente los dos settings de UI que afectan detección
-// (React_Client.md §3.6/§3.7). Ampliar el patch (p. ej. otros campos de
+// Cubre exactamente los settings de UI que afectan detección
+// (React_Client.md §3.6/§3.7; ADR-245 §5 suma el tercero). Ampliar el patch (p. ej. otros campos de
 // NerConfig) requiere ADR nuevo. La inmutabilidad de EngineConfig por sesión
 // (§3.1) se relaja únicamente por esta vía: el Orchestrator mantiene una
 // config efectiva que reanalyze actualiza mergeando el patch.
+// ADR-245 §5: `readHiddenLayer` se suma a `ocr`. Es opcional para que un patch
+// de solo idiomas siga valiendo; ausente ≡ el valor de la config efectiva.
+// `languages` sigue obligatorio: el cliente manda los idiomas vigentes cuando
+// solo cambia la opción.
 export interface ReanalyzeConfigPatch {
   readonly ner?: { readonly enabled: boolean };
-  readonly ocr?: { readonly languages: ReadonlyArray<string> };
+  readonly ocr?: {
+    readonly languages: ReadonlyArray<string>;
+    readonly readHiddenLayer?: boolean;
+  };
 }
 
 // ─── Transporte de Web Workers reales (Hito 10, ADR-036 §2) ───
@@ -557,6 +566,11 @@ export enum EngineErrorCode {
   // lleva un valor original en details.
   EXPORT_DOCX_UNLOCATED = "EXPORT_DOCX_UNLOCATED",         // details: { replacements: ReadonlyArray<{ pageIndex: number; bbox: BoundingBox }> }
   EXPORT_DOCX_VERIFY_FAILED = "EXPORT_DOCX_VERIFY_FAILED", // details: { check: "value" | "part" | "structure" }
+  // ADR-244 §3 y §7, el PDF con texto, retryable false. La prueba de
+  // visibilidad no se pudo correr ("visibility"), una palabra del original
+  // quedó bajo una tapa ("covered") o el texto releído no es el planeado
+  // ("text"). Sin el valor ni el texto en details.
+  EXPORT_PDF_TEXT_VERIFY_FAILED = "EXPORT_PDF_TEXT_VERIFY_FAILED", // details: { check: "visibility" | "covered" | "text"; pageIndex: number }
   // Generic
   ENGINE_NOT_INITIALIZED = "ENGINE_NOT_INITIALIZED",
   ENGINE_DISPOSED = "ENGINE_DISPOSED",
@@ -667,6 +681,23 @@ export interface Page {
   // todo Page previo sigue valiendo. Los detectores la leen como a las demás;
   // ninguna salida PDF la lleva.
   readonly origin?: "unseen-text";
+  // ADR-245 §3: un escaneo con capa invisible (la regla de §2 del ADR), con
+  // OcrConfig.readHiddenLayer prendida. La capa sale de `words`, que pasan a
+  // ser las del OCR, y queda acá. La leen solo Regex y NER. Ausente en
+  // cualquier otra página.
+  readonly hiddenLayer?: HiddenLayer;
+  // ADR-245 §3: la misma página con la opción apagada. La capa sigue en
+  // `words`, como hasta la 1.1, y la página sale sin texto en el PDF con
+  // texto (ADR-244 §4). Nunca junto con `hiddenLayer`.
+  readonly hiddenLayerInWords?: true;
+}
+
+// ADR-245 §3. `words` tienen source "pdf" y el mismo pageIndex que la
+// página; `text` se arma con ellas como Page.text con las suyas. El wordSpan
+// de una ocurrencia con fromHiddenLayer apunta a estas palabras.
+export interface HiddenLayer {
+  readonly words: ReadonlyArray<Word>;
+  readonly text: string;
 }
 
 /**
@@ -1234,7 +1265,60 @@ export function exportExtension(output: ExportOutput): ".pdf" | ".docx";
 > - **`PdfEngineOutput.drawnImages?: ReadonlyArray<DrawnImage>`** (ADR-243 §9, punto 3). Solo con `sourceFormat: "docx"` y sin `pageOrigin`; con otro formato queda ausente.
 > - **`Page.origin?: "unseen-text"`** (ADR-243 §4; `03_Data_Model.md` §4). Esas páginas van siempre al final de `Document.pages`, después de todas las del documento, y solo en un Word. Cuentan en `Document.pageCount`, pero no en el `DocumentParsed.pageCount` del documento, que se emite antes de que existan; sus `PAGE_PARSED` llegan después, con su índice final (`core/Orchestrator.md`). No salen en ninguna salida PDF (`core/Export_Engine.md`).
 >
-> **Regla de transición** (ADR-238 §5 y §6): mientras un formato admitido no tenga su camino de entrada, el Orchestrator lo rechaza con `FORMAT_UNSUPPORTED` y `reason: "unknown"`, y lo mismo vale para un Office cifrado. Mientras una salida no tenga su ADR, el Export Engine rechaza `pdf-text`, `docx` y `pdfA: true` con `InvalidInputError`. Es un estado de la branch de trabajo; la 1.2 sale junta.
+> **Regla de transición** (ADR-238 §5 y §6): mientras un formato admitido no tenga su camino de entrada, el Orchestrator lo rechaza con `FORMAT_UNSUPPORTED` y `reason: "unknown"`, y lo mismo vale para un Office cifrado. Mientras una salida no tenga su ADR, el Export Engine la rechaza con `InvalidInputError`: queda solo `pdfA: true`. `docx` salió de la regla con ADR-243, y `pdf-text` con ADR-244. Es un estado de la branch de trabajo; la 1.2 sale junta.
+
+### 5.4 Texto preservado y escaneos con capa invisible (1.2)
+
+ADR-244 (el PDF con texto) y ADR-245 (el escaneo con capa invisible). Reglas completas en los ADR; el reparto entre motores, en `core/Render_Engine.md`, `core/Export_Engine.md`, `core/PDF_Engine.md` y `core/Orchestrator.md`.
+
+```ts
+// ADR-244 §3: lo que el Render Engine devuelve de la prueba de visibilidad,
+// en el mismo trabajo render-page que dibuja la imagen del export.
+export type TextVisibility =
+  | {
+      readonly status: "ok";
+      // Índices en RenderPageInput.visibilityWords de las palabras que pasan,
+      // ascendentes y sin repetir. Las de source "ocr" están siempre: salen
+      // de la tinta y no se prueban.
+      readonly visibleWordIndices: ReadonlyArray<number>;
+    }
+  // Falló una de las cuatro comprobaciones de ADR-244 §3, o falta la parte
+  // interna de pdfjs que usa la prueba. El export con texto falla cerrado.
+  | { readonly status: "unavailable" };
+
+// ADR-244 §3: la imagen del export y la prueba, del mismo trabajo.
+export interface RenderedPageWithText {
+  readonly image: EncodedPageImage;
+  readonly textVisibility: TextVisibility;
+}
+
+// ADR-244 §5 y §6: una palabra de la capa de texto, ya decidida. La arma el
+// Export Engine y la escribe el ExportWorker.
+export interface TextLayerWord {
+  readonly text: string;       // NFC: una palabra del original, o un replacementValue
+  readonly bbox: BoundingBox;  // en puntos de la página, recortada a la página, con su rotation
+}
+
+// ADR-244 §7: la relectura del PDF exportado. La implementa el Orchestrator
+// con PdfEngine.readExportedText; el Export Engine no tiene pdfjs.
+export interface ExportedPdfReader {
+  // Una entrada por página del PDF, en orden, con las palabras que arma el
+  // PDF Engine de esa página (marco de 03_Data_Model.md §6). Sin eventos.
+  // El buffer se clona: el Export Engine todavía lo tiene que entregar.
+  readText(buffer: ArrayBuffer, abortSignal: AbortSignal): Promise<ReadonlyArray<ReadonlyArray<Word>>>;
+}
+```
+
+> **Campos nuevos sobre tipos que ya existen** (ADR-244 y ADR-245; declarados acá primero por §10 regla 1):
+>
+> - **`Page.hiddenLayer?: HiddenLayer` y `Page.hiddenLayerInWords?: true`** (ADR-245 §3; §5 de este archivo y `03_Data_Model.md` §4). Una página tiene uno, el otro o ninguno, nunca los dos.
+> - **`Occurrence.fromHiddenLayer?: true`** (ADR-245 §4; `03_Data_Model.md` §7). La ponen el Regex Engine y el NER Engine en lo que encuentran en `Page.hiddenLayer`, y su `wordSpan` apunta a `hiddenLayer.words`. El Grouping Engine la usa para fundir las dos fuentes y no la copia a `OccurrenceRef`.
+> - **`PdfEngineInput.readHiddenLayer: boolean`**, obligatorio (ADR-245 §3; `core/PDF_Engine.md` §6). Lo pasa el Orchestrator desde la config efectiva del documento.
+> - **`RenderPageInput.visibilityWords?: ReadonlyArray<Word>` y `RenderPageOutput.textVisibility?: TextVisibility`** (ADR-244 §3; `core/Render_Engine.md` §6). Solo con `kind: "anonymized"` y `mode: "full"`. La salida trae el campo si y solo si la entrada lo trajo.
+> - **`RenderPageProvider.renderFullWithText(pageIndex, replacements, words, abortSignal): Promise<RenderedPageWithText>`** (ADR-244 §3; `core/Export_Engine.md` §6). Solo con `output: "pdf-text"`.
+> - **`ExportEngineInput.exportedPdfReader?: ExportedPdfReader`** (ADR-244 §7; `core/Export_Engine.md` §6). Obligatorio con `output: "pdf-text"`: sin él, el Export Engine rechaza con `InvalidInputError`.
+> - **`ExportPagePayload.textLayer?: ReadonlyArray<TextLayerWord>`** (ADR-244 §6; `03_Data_Model.md` §18). Solo con `output: "pdf-text"`, en el orden de lectura de la página. Ausente o vacío, la página sale sin capa.
+> - **`ReadExportedTextPayload`** (ADR-244 §7; `03_Data_Model.md` §18), el payload de `PdfEngine.readExportedText` en el PdfWorker, bajo `jobType: "pdf-parse"`. Sin `WorkerJobType` nuevo.
 
 ## 6. Configuración por motor
 
@@ -1359,6 +1443,11 @@ export interface OcrConfig {
   // rasterizar). Un descriptor cuyo estimatedBytes lo supera por sí solo
   // falla la página (OCR_PAGE_FAILED), no se encoge en silencio.
   readonly maxLiveImageBytes: number; // OCR_MAX_LIVE_IMAGE_BYTES, default 128 MiB
+  // ADR-245 §5: leer con OCR un escaneo con capa invisible. Default true. La
+  // pasa el Orchestrator al PDF Engine (PdfEngineInput.readHiddenLayer) y la
+  // cambia reanalyze. Un consumidor que no la conoce recibe el default por
+  // mergeConfig.
+  readonly readHiddenLayer: boolean;
 }
 
 export interface GroupingConfig {
@@ -1398,6 +1487,14 @@ export interface ExportConfig {
 | `REPLACEMENT_FONT_HEIGHT_RATIO` | `0.64` | Fracción de `bbox.height` que el render usa como tamaño de fuente del reemplazo. Deja de ser número mágico de `fontForMode` (ADR-057 §5; **valor recalibrado por ADR-109 §4**, de `0.7`) |
 | `AVG_GLYPH_ADVANCE_RATIO` | `0.6` | Avance medio de glifo como fracción del tamaño de fuente, para estimar ancho sin canvas (ADR-057 §5) |
 | `MAX_EDIT_CHECKPOINTS` | `50` | Puntos de restauración de edición por documento; al pasarse se descarta el más viejo (ADR-172 §1) |
+| `TEXT_VISIBILITY_LUMA_DELTA` | `6` | Prueba de visibilidad (ADR-244 §3): un píxel cambia si su luma difiere en **más** de este valor entre los dos dibujos. Constante del kernel de Render, no config |
+| `TEXT_VISIBILITY_MIN_PIXELS` | `2` | Prueba de visibilidad: mínimo de píxeles que cambian en el área que se mira, a 150 dpi. Constante del kernel |
+| `TEXT_VISIBILITY_MIN_AREA_RATIO` | `0.01` | Prueba de visibilidad: mínimo de píxeles que cambian, como fracción del área que se mira. Se piden los dos mínimos. Constante del kernel |
+| `TEXT_VISIBILITY_MIN_HEIGHT_PT` | `2` | Prueba de visibilidad: una palabra con la caja más baja no entra. Constante del kernel |
+| `TEXT_VISIBILITY_OWN_AREA_MARGIN_PX` | `2` | Prueba de visibilidad, área propia: cuánto se ensanchan las cajas de las otras palabras, a 150 dpi, redondeando hacia afuera. Constante del kernel |
+| `HIDDEN_LAYER_MIN_IMAGE_COVERAGE` | `0.6` | Escaneo con capa invisible (ADR-245 §2, condición 1): fracción de la página que cubre una imagen. Constante del PDF Engine |
+| `HIDDEN_LAYER_COVERING_IMAGE_COVERAGE` | `0.5` | Escaneo con capa invisible (ADR-245 §2, condición 2): una imagen de al menos esta fracción de la página, dibujada después del texto, lo tapa. Constante del PDF Engine |
+| `HIDDEN_LAYER_FUSION_MIN_OVERLAP` | `0.5` | Fusión de las dos fuentes (ADR-245 §4): fracción del área de la caja más chica en que se pisan. Constante del Grouping Engine |
 | `DEGRADED_FONT_RATIO` | `0.5` | Umbral del aviso de degradación: se marca cuando **`anchoDisponible / anchoNatural`** cae por debajo, donde `anchoNatural` es lo que el texto mediría a `boxHeight × REPLACEMENT_FONT_HEIGHT_RATIO` (ADR-058 §7, **criterio y valor reemplazados por ADR-086**) |
 | `FORMAT_MAX_VARIANTS` | `8` | Variantes de un `FormatDefinition` (ADR-220 §1) |
 | `FORMAT_MAX_PIECES` | `16` | Piezas por variante, contadas como `pieceIndex`: el `optional` y las de adentro (ADR-220 §1) |

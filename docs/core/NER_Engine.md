@@ -5,10 +5,12 @@
 > Detecta personas, organizaciones, direcciones y fechas mediante un modelo NER local (Transformers.js + ONNX Runtime Web). Emite `Occurrence[]` con `source: "ner"` y `confidence` según el modelo.
 
 **EngineId**: `ner`
-**Versión del spec**: 1.13.0
+**Versión del spec**: 1.14.0
+
+> **Nota (v1.14.0, ADR-245 §4, 2026-12-03 — la capa invisible de un escaneo también se lee)**: `NerPageInput` gana `fromHiddenLayer`. En una página con `Page.hiddenLayer`, el Orchestrator arma un segundo input con `hiddenLayer.text` y `hiddenLayer.words`, con la marca; el motor lo procesa como a cualquier página, marca cada ocurrencia con `fromHiddenLayer: true` y no emite `NER_PAGE_FINISHED` por él. Las dos fuentes no se concatenan. Ver §2, §6, §9, §10, §13 casos y §14.
 
 > **Nota (v1.13.0, ADR-231, 2026-11-05 — el motor vuelve a exponer una baja de su pool)**: `NerEngine.releaseIdleWorkers(): void` da de baja los workers ociosos del pool de NER **sin disponer el motor**, que sigue usable y recarga el modelo perezoso en el próximo `processPage` (ADR-080). La invoca el Orchestrator al **empezar** la etapa de OCR (`Orchestrator.md` §13 caso 55): en caliente, el modelo del documento anterior seguía residente durante el OCR del documento nuevo y el pico pasaba a ser OCR + NER. No es la baja que ADR-167 retiró: aquella corría al terminar la detección y trasladaba la recarga a cualquier documento siguiente; esta solo actúa si el documento nuevo hace OCR, y la recarga cae en la detección, cuando el pool de OCR ya se dio de baja (ADR-157). Guarda innegociable: **no hace nada mientras haya un `processPage` o `processPages` en curso** (vuelven los contadores que ADR-167 §1 retiró por no tener llamador). Delega en `NerJobPool.releaseIdleWorkers(): boolean`, el mismo método de `WorkerPool` (ADR-080), con su propia guarda. El ciclo del modelo se reabre por el listener de `onWorkersReleased` que ya existe (ADR-167 §3), sin duplicar la lógica: una baja efectiva reinicia `modelWarm` y la recarga emite `NER_MODEL_LOADING`/`NER_MODEL_READY`. Sin pool inyectado (`IMMEDIATE_POOL`), `releaseIdleWorkers()` del puerto devuelve `false` y no notifica: no-op. Sin tipos, eventos, errores ni configuración nuevos (por eso no toca `Contracts.md`, mismo criterio que la baja de OCR de ADR-157 §1bis). Ver §6, §13 casos 35-37, §14, §15 ítem 35.
-**Última actualización**: 2026-10-07
+**Última actualización**: 2026-12-03
 
 > **Nota (v1.12.0, ADR-212, 2026-10-07 — la dirección incluye la altura que la sigue)**: el modelo marca la calle y deja el número afuera (§14.1): «con domicilio en Maipú 1434» daba `Maipú`, con la altura a la vista. Un span de `Address` se **extiende** hasta el número que lo sigue, **siempre**, también cuando el número tiene forma de año («Rosario 2019»). Es un paso posterior al modelo, sin contrato nuevo. La v1.11.0, del mismo día, no sumaba un número con forma de año salvo que hubiera una palabra de dirección cerca; el mantenedor la descartó con la medición M-D1 a la vista (ADR-212, «La regla que se probó y se descartó»). Ver caso 34, §14, §14.1 y §15 ítem 34.
 
@@ -59,6 +61,7 @@ Aplicar un modelo NER local sobre `Page.text` y emitir `Occurrence[]` para entid
 - Mapear los spans detectados a `Occurrence` con `bbox` (resolviendo offsets de tokenización a spans de `Word`) — **host-side**: el kernel devuelve spans con offsets relativos al texto del batch y no conoce las `Word[]`.
 - Emitir `NER_STARTED`, `NER_MODEL_LOADING`, `NER_MODEL_READY`, `NER_PAGE_FINISHED`, `NER_FINISHED`.
 - Emitir `ENTITY_FOUND` por ocurrencia (evento interno, escuchado por Grouping).
+- **Con un input de `fromHiddenLayer`** (ADR-245 §4), la capa invisible de un escaneo: marcar cada ocurrencia con `fromHiddenLayer: true` y no emitir `NER_PAGE_FINISHED` por ese input.
 - Traducir el ciclo de vida del modelo reportado por el kernel (`PROGRESS.partial.phase`, ADR-046 §4) a `NER_MODEL_LOADING`/`NER_MODEL_READY`, deduplicando `NER_MODEL_READY` a uno por **ciclo de carga** (ADR-135 + ADR-167 §3: **cualquier** baja del pool —por inactividad o explícita— reinicia el flag).
 - Marcar ocurrencias con `confidence < NER_CONFIDENCE_THRESHOLD` para que Grouping las marque conflicto `low_confidence`.
 - ~~Cache del modelo en Cache Storage del navegador, versionado por `modelId`.~~ **Retirado (ADR-132 §7, 2026-09-04)**: `configureTransformersEnv()` fija `env.useBrowserCache = false`. Ver §12 para el razonamiento y para la condición que lo revierte.
@@ -138,6 +141,10 @@ export interface NerPageInput {
   readonly pageIndex: number;
   readonly text: string;                      // Page.text
   readonly words: ReadonlyArray<Word>;        // Page.words, para mapear bbox
+  // ADR-245 §4: el input arma text y words desde Page.hiddenLayer. Cada
+  // ocurrencia sale con fromHiddenLayer: true, y el input no emite
+  // NER_PAGE_FINISHED (la página lo emite con su input de Page.text).
+  readonly fromHiddenLayer?: true;
 }
 
 export interface NerPageOutput {
@@ -236,6 +243,7 @@ NerPageInput {
 - `text.length > 0`. Si `text === ""`, retorna con `occurrences = []` sin error.
 - `words` debe estar ordenado por `bbox.y` asc, luego `bbox.x` asc (lo garantiza PDF Engine).
 - `pageIndex >= 0`.
+- **`fromHiddenLayer`** (ADR-245 §4): lo arma el Orchestrator, solo para una página con `Page.hiddenLayer`, con `text: hiddenLayer.text` y `words: hiddenLayer.words`. El motor no mira el `Document`: confía en el input, como con `Page.text`. Los dos inputs de una página van por separado, así que un dato no empieza en una fuente y termina en la otra.
 
 ---
 
@@ -258,6 +266,7 @@ Cada `Occurrence`:
 - `fragments?: ReadonlyArray<BoundingBox>` — **la descomposición por línea del span (ADR-074 §2)**, y acá pega más fuerte que en Regex: **el caso medido es de este motor**. Sobre la pericia real, `Diego Ramos Vargas` (`Person`) tiene `Diego` al final de un renglón y `Ramos Vargas,` al principio del siguiente, y la envolvente da **557,2 × 18,2 pt** — casi el ancho útil de la página, dos líneas de alto, todo tapado. El span se parte en corridas de la misma línea con `sharesVerticalBand` de `@anonly/shared` (§4) y se emite un rectángulo por corrida, en orden de lectura; con **una sola** corrida el campo queda **ausente** (≡ `[bbox]`) y la ocurrencia es idéntica a la previa. `bbox` sigue siendo la envolvente y no cambia de valor ni de usos. **El span rotado no se fragmenta** (ADR-074 §3): con `rotation` presente en alguna palabra, un run vertical daría un fragmento por palabra y su envolvente ya es apretada. Mismo criterio y misma función que `Regex_Engine.md` §10, de la que ésta es adaptación.
 - `normalizedValue` lowercase, sin puntuación redundante
 - `wordSpan: WordSpan` referenciando las `Word` que componen la entidad
+- `fromHiddenLayer: true` si y solo si el input lo trae (ADR-245 §4). Su `wordSpan` apunta entonces a `hiddenLayer.words`, que son las `words` del input.
 
 Las `Occurrence` también se emiten vía `ENTITY_FOUND` (incremental).
 
@@ -351,6 +360,8 @@ Las `Occurrence` también se emiten vía `ENTITY_FOUND` (incremental).
 35. **Baja explícita con el pool ocioso** (ADR-231): `releaseIdleWorkers()` sin ningún `processPage`/`processPages` en curso llama una vez a `NerJobPool.releaseIdleWorkers()`. Si la baja es efectiva, el pool notifica a `onWorkersReleased` y el listener de ADR-167 §3 reinicia `modelWarm` (y descarta el kernel in-process si estaba cargado, caso 33). La página siguiente recarga el modelo y emite `NER_MODEL_LOADING`/`NER_MODEL_READY`. El motor sigue usable: no es `dispose()`.
 36. **Baja explícita con trabajo en curso** (ADR-231): mientras haya un `processPage` o `processPages` sin resolver, `releaseIdleWorkers()` no llama al pool ni cambia `modelWarm`. Un job en vuelo nunca se interrumpe. Los contadores se decrementan en un `finally`, también si la página falla o se cancela.
 37. **Baja explícita sin pool inyectado** (ADR-231): con `IMMEDIATE_POOL`, `releaseIdleWorkers()` del puerto devuelve `false` y no notifica; el motor no cambia de estado.
+38. **Un input con `fromHiddenLayer`** (ADR-245 §4): cada ocurrencia sale con `fromHiddenLayer: true` y su `wordSpan` apunta a las `words` del input. No se emite `NER_PAGE_FINISHED` por ese input; sí sus `ENTITY_FOUND`.
+39. **Los dos inputs de una página**: `processPages` con el de `Page.text` y el de la capa da las ocurrencias de cada uno por separado, un solo `NER_PAGE_FINISHED` para la página y un solo `NER_FINISHED` al final. Sin inputs con la marca, la salida es la de la v1.13.0.
 
 ---
 
@@ -456,6 +467,8 @@ Verificación del propio test: revirtiendo el decoder, el primero de los tres ti
 | `external-data arm loads through app:// with the real NER worker and no third-party requests` | `tests/perf/` | integration opt-in | caso 32, ADR-179 §4: falta de sidecar o de `NER_MODEL_READY` aborta antes de medir |
 | `external-data arm matches exact NER occurrences on the measured synthetic corpus` | `tests/perf/` | quality opt-in | caso 32, ADR-179 §4: página, tipo, valor, normalizado, confidence y geometría; cero diferencias por entidad |
 | `packaging A/B alternates order and reports paired time, M1, M2 and post-Ready peak` | `tests/perf/` | perf opt-in | ADR-179 §5: mínimo tres pares, mismo fixture y controles de instrumento; la ausencia de observación se reporta como tal |
+| `a hidden layer input marks its occurrences and emits no NER_PAGE_FINISHED` | `contract.test.ts` | contract | caso 38 (ADR-245 §4) |
+| `a page with a hidden layer input emits one NER_PAGE_FINISHED` | `unit.test.ts` | unit | caso 39 |
 
 Fixtures: `tests/fixtures/text-10p.pdf` con nombres/organizaciones/direcciones/fechas conocidos (fechas tanto numéricas como escritas en palabras), dataset de referencia para recall/precision.
 
@@ -538,6 +551,7 @@ Nada de esto lo frena hoy el umbral de sugerencia de ADR-094 (`MIN_SUGGESTION_CO
 - [x] 33. (Enmienda de ADR-167, 2026-09-30) El listener de `onWorkersReleased` descarta el kernel in-process si el motor lo cargó, y la siguiente carga in-process espera ese descarte. Caso 33.
 
 - [x] 35. (1.1 — ADR-231) `releaseIdleWorkers(): void` en `NerEngine`, con contadores de `processPage`/`processPages` en curso como guarda (decrementados en `finally`), y `releaseIdleWorkers(): boolean` en `NerJobPool` e `IMMEDIATE_POOL` (este devuelve `false`). Reusar el listener de `onWorkersReleased`; no reiniciar `modelWarm` en otro lado. Tests de §14 con los nombres exactos. Casos 35-37.
+- [ ] 36. (1.2 — **ADR-245 §4**) `NerPageInput.fromHiddenLayer`: marcar las ocurrencias y no emitir `NER_PAGE_FINISHED` por ese input. El input lo arma el Orchestrator (`core/Orchestrator.md` §15 ítem 41). Casos 38-39 y sus filas de §14.
 
 ---
 

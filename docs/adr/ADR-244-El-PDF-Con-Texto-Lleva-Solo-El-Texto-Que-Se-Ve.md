@@ -4,8 +4,8 @@
 
 - **Estado**: Aceptado por el mantenedor el 2026-12-03, con las rondas 1 a
   4 del spike y su decisión sobre los escaneos con capa invisible (§4),
-  que es reabrible en la 1.3. Falta pasarlo a los contratos y los specs
-  (Consecuencias).
+  que es reabrible en la 1.3. Pasado a los contratos y los specs el
+  2026-12-03, con la enmienda de ADR-245.
 - **Enmendado por**: ADR-245 (2026-12-03), en §4. La página se reconoce al
   importar, y con la opción de leerla con OCR prendida lleva el texto del
   OCR, como cualquier escaneo.

@@ -492,6 +492,13 @@ interface SettingsSlice {
   readonly defaultReplacementMode: ReplacementMode;
   readonly nerEnabled: boolean;
   readonly ocrLanguages: ReadonlyArray<string>;
+  /**
+   * ADR-245 §5: leer con OCR un escaneo que ya trae una capa de texto
+   * invisible. Default `true`. Persistido; un valor guardado que no es
+   * booleano se ignora y queda el default. El control y su texto van con el
+   * ADR de la interfaz de la 1.2.
+   */
+  readonly readHiddenLayer: boolean;
   // `scrollSyncEnabled` retirado por ADR-087 §2: sin lado a lado no hay dos
   // scrolls que sincronizar.
   readonly theme: "system" | "light" | "dark";
@@ -588,6 +595,7 @@ Se guarda por página, y no como un `Set` plano de `groupId`, porque sin la clav
 |---|---|---|
 | `nerEnabled` | `ner.enabled` | directo. **Ya no es un setting del usuario** (ADR-126): sin control en el formulario, `persist()` no lo escribe y ningún camino de producto lo apaga. `load()` lo lee si está presente, que es el canal de override de los E2E |
 | `ocrLanguages` | `ocr.languages` | directo |
+| `readHiddenLayer` | `ocr.readHiddenLayer` | directo (ADR-245 §5). Sigue el mismo camino que `ocrLanguages`: con documento abierto, `reanalyze`; sin documento, recrear el core |
 | `performancePreset` | `workerPool.*PoolSize`, `ocr.maxLiveImageBytes` | **ADR-194.** El override se deriva del **nivel**: `low` = `{ pdf: 1, ocr: 1, ner: 1, render: 1 }`; `medium` = `{ ocr: 2, ner: 2 }`; `high` = `{ ocr: 4, ner: 2 }` con `ocr.maxLiveImageBytes` de 136 MiB; `ultra` = `{ ocr: 6, ner: 2 }` con 200 MiB. Lo que un nivel no nombra queda en el default del Core (`05_Worker_Architecture.md` §1.1). `auto` **se resuelve a un nivel** con la regla de ADR-194 §3 (RAM instalada que informa el shell en `window.anonlyDevice.totalMemoryBytes`, y `navigator.hardwareConcurrency`) y manda el override de ese nivel |
 | `language` | (UI-only) | i18n del cliente; el Core no lo conoce |
 | `defaultReplacementMode` | (UI-only) | se materializa como regla global default vía `RULE_CREATED` |
@@ -606,7 +614,9 @@ Se guarda por página, y no como un `Set` plano de `groupId`, porque sin la clav
 - **Solo si el override derivado cambió** (`sameEngineConfigOverrides`): `language` es UI pura, no entra al `EngineConfig`, y cambiarlo no puede costar la recreación de cinco workers.
 - **Con el diálogo todavía abierto** (ADR-125 §3): entre el `dispose` y el `init` no hay core y `getCore()` lanza. El modal es lo que garantiza que no haya dónde soltar un PDF en esa ventana; un fallo va al mensaje de error del propio diálogo.
 
-Sin documento abierto, `nerEnabled`/`ocrLanguages` se persisten y aplican al **próximo `createCore`** — que desde PR16.5 es un momento real (recarga de la pestaña), no una promesa vacía.
+**`readHiddenLayer` con documento abierto** (ADR-245 §5): el mismo `ConfirmDialog` y `actions.reanalyze({ ocr: { languages, readHiddenLayer } })`, con los idiomas vigentes, porque `ReanalyzeConfigPatch.ocr.languages` es obligatorio. Si cambian los idiomas y la opción a la vez, va un solo patch con los dos. Sin documento abierto, recrea el core como `ocrLanguages`.
+
+Sin documento abierto, `nerEnabled`/`ocrLanguages`/`readHiddenLayer` se persisten y aplican al **próximo `createCore`** — que desde PR16.5 es un momento real (recarga de la pestaña), no una promesa vacía.
 
 **`performancePreset` con documento abierto**: **no** dispara `reanalyze` (no afecta resultados de detección, solo tamaños de pool) — el cambio queda persistido (`settings.persist()`) y aplica recién al próximo documento (hint visible en el `SettingsDialog`): al quedar la app sin documento, si el override derivado difiere del que tiene el Core vivo, el Core se recrea (ADR-194 §9; antes de ese ADR el cambio regía recién al reiniciar); efecto inmediato exigiría redimensionar pools en caliente, fuera de alcance MVP (ADR-038 §7, Q3).
 

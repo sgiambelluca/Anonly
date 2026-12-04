@@ -66,6 +66,7 @@ Notas: el archivo se lee como `ArrayBuffer` en el main thread y se mantiene en m
 
 **Entra**: `{ documentId, buffer, password?, sourceFormat }` → `PdfPool.dispatch({ type: "pdf-parse", payload })`. `sourceFormat` es el reconocido en la etapa 0 (ADR-238 §3), y `buffer` es el PDF intermedio cuando el archivo no era PDF. El `buffer` se **transfiere** (zero-copy). Lo transferido es una **copia**: el Orchestrator retiene el `ArrayBuffer` original de la etapa 0 para alimentar después `RenderEngine.loadDocument` (ADR-030).
 **Sale**: `DocumentModel` con `Page[]` (con `Word[]` y `BoundingBox`), `textlessPages: number[]`, `sourceKind`.
+**Un escaneo con capa invisible** (ADR-245): con `OcrConfig.readHiddenLayer` prendida, que es lo que viene, la página va a `textlessPages` como un escaneo sin capa, y su capa queda en `Page.hiddenLayer`, que solo leen Regex y NER en la Etapa 4. Con la opción apagada, la página sigue como hasta la 1.1 y lleva `hiddenLayerInWords`.
 **Eventos emitidos**: `PAGE_PARSED` (por página), `DOCUMENT_PARSED`, `PDF_PASSWORD_REQUIRED`, `PDF_INVALID`.
 **Errores**:
 - `PDF_PASSWORD_REQUIRED` → recuperable: UI pide password, se reenvía con `password`.
@@ -83,7 +84,7 @@ Notas: el archivo se lee como `ArrayBuffer` en el main thread y se mantiene en m
 **Sale**: `Word[]` por página con `confidence` y `source: "ocr"`. El PDF Engine fusiona esas palabras en `Page.words` (vía `OCR_PAGE_FINISHED`).
 **Eventos emitidos**: `OCR_STARTED`, `OCR_PAGE_FINISHED`, `OCR_FINISHED`, `OCR_PAGE_FAILED`.
 **Errores**:
-- `OCR_PAGE_FAILED` → reintentable hasta `maxRetries = 2`. Si agota, esa página queda con `requiresOCR = true` y `ocrCompleted = false`; las detecciones posteriores se saltan sus ocurrencias (warning al usuario). **Excepción: si el job que falló era una región** (ADR-065 §9), la página **conserva su texto nativo** y su `requiresOCR` sigue en `false` — solo se pierde el contenido de esa región, y queda con `ocrCompleted = false`.
+- `OCR_PAGE_FAILED` → reintentable hasta `maxRetries = 2`. Si agota, esa página queda con `requiresOCR = true` y `ocrCompleted = false`; las detecciones posteriores se saltan sus ocurrencias (warning al usuario). **Excepción: si el job que falló era una región** (ADR-065 §9), la página **conserva su texto nativo** y su `requiresOCR` sigue en `false` — solo se pierde el contenido de esa región, y queda con `ocrCompleted = false`. **Una página con `hiddenLayer`** (ADR-245) cuyo OCR falla queda sin palabras, como cualquier escaneo, pero Regex y NER siguen leyendo su capa.
 - Timeout por página → reintento (2) → `OCR_PAGE_FAILED`.
 **Cancelación**: entre líneas reconocidas (Tesseract expone progreso), SLA < 200 ms.
 **Métricas**: `pagesProcessed`, `avgConfidence`, `durationMs` por página y total.
@@ -263,11 +264,13 @@ Render/Orchestrator, sin una nueva etapa del pipeline.
 
 **Garantía de no recuperabilidad**:
 - El PDF final se reconstruye desde cero con pdf-lib sobre las imágenes renderizadas.
-- No se conserva ninguna capa de texto del original.
+- No se conserva ninguna capa de texto del original. El PDF con texto (abajo) lleva una capa armada de cero, con solo el texto que se ve en la imagen.
 - No se conserva metadata sensible del original (ver `08_Security_Model.md`).
 - No se conservan bookmarks, JavaScript embebido, ni forms del original (se descartan).
 
 **El Word limpio** (ADR-243, `output: "docx"`): entra el paquete limpio y la alineación que retiene el Orchestrator, y sale el `.docx`. No se rasteriza ninguna página: solo las imágenes que llevan una tapa, por `RenderPageProvider.coverImagePart`. Si un reemplazo no se ubica en el XML (`EXPORT_DOCX_UNLOCATED`) o la verificación encuentra algo (`EXPORT_DOCX_VERIFY_FAILED`), no se escribe ningún archivo, el documento vuelve a la etapa en que estaba y el usuario puede exportar en PDF. Las salidas PDF de un Word no llevan las páginas de `origin: "unseen-text"`.
+
+**El PDF con texto** (ADR-244, `output: "pdf-text"`): las mismas imágenes que el PDF imagen, y encima de cada página una capa de texto invisible con solo el texto que se ve. Las palabras nativas pasan por la prueba de visibilidad del Render Engine, en el mismo trabajo que dibuja la página; las de OCR pasan siempre; una palabra que toca una tapa no entra y en su lugar va el reemplazo. Antes de entregar, el PDF se relee con el PDF Engine. Si la prueba no se puede correr o la relectura encuentra algo (`EXPORT_PDF_TEXT_VERIFY_FAILED`), no se entrega ningún archivo, el documento vuelve a la etapa en que estaba y el usuario puede exportar el PDF imagen (`core/Export_Engine.md` §10.2).
 
 **Etapa siguiente**: `Done`. El documento sigue cargado para más ediciones/exports.
 
