@@ -35,9 +35,10 @@ relevamiento del código y una investigación de librerías (§4 y §5).
   `core/OOXML.md` y las precisiones de su §9. Los dos números del techo
   esperan la medición de memoria.
 - **Falta auditar los specs** de los ADR-238 a 243 antes de implementar.
-- **ADR-244**, el PDF con texto: borrador del planificador, 2026-11-25.
-  Espera la segunda ronda del spike y la decisión del mantenedor sobre los
-  escaneos que ya traen una capa invisible (§8.10).
+- **ADR-244**, el PDF con texto: aceptado por el mantenedor el 2026-12-03,
+  después de cuatro rondas de spike (§8.10). Un escaneo que ya trae una
+  capa invisible sale sin texto en la 1.2 (§3). Falta pasarlo a los
+  contratos y los specs.
 - Los demás ADR esperan sus spikes (§10).
 - **El mantenedor pidió cerrar todos los puntos de la 1.2 en los docs**
   (mediciones, ADR y specs) antes de abrir el PR de docs a develop y de
@@ -471,8 +472,9 @@ Para el ADR del conversor, el planificador propone además:
   - **calidad de detección**: en escaneos con una capa buena, una mala y una
     falsa, qué encuentran los detectores leyendo la capa y qué encuentran
     leyendo la imagen con OCR. Es también el hallazgo de §6.4;
-  - **memoria**: el pico de volver a cargar el OCR al exportar, en la
-    medición de memoria de abajo, en la app real.
+  - **memoria**: ya no hace falta medirla. El mantenedor eligió que esas
+    páginas salgan sin texto, así que el export no vuelve a cargar el OCR
+    (ADR-244 §4).
 - **PDF/A**: un PDF imagen y uno con texto, armados con pdf-lib y validados
   con veraPDF. Se prueba también `convertToPDFA()` del fork
   `@cantoo/pdf-lib`, porque ADR-241 se reabre con este ADR.
@@ -485,8 +487,7 @@ Para el ADR del conversor, el planificador propone además:
   propia memoria a la del pipeline, y los techos de ADR-192 son por perfil.
   Fija también los dos números del Word limpio (ADR-243 §3): a partir de
   qué tamaño se cierra el conversor antes de alinear, y cuántos caracteres
-  entran en los 3,0 GB. Y mide el pico de exportar con texto un escaneo con
-  capa invisible, con el OCR cargado de nuevo al exportar (ADR-244 §4).
+  entran en los 3,0 GB.
 - **Documentos reales**: además de los sintéticos, por `ANONLY_REAL_DOC_*`.
   Cada informe dice qué sale solo de sintéticos.
   - Ninguna medición de la 1.2 usó documentos reales todavía.
@@ -1218,7 +1219,7 @@ Se numeran al escribirse.
 | Office con contraseña, con el descifrado, el evento y el reintento: **ADR-242**, aceptado | `Contracts.md`, `Orchestrator.md`, `Convert_Engine.md` |
 | Imágenes sueltas: qué formatos y cómo se decodifican: **ADR-239**, aceptado | `Contracts.md`, `Convert_Engine.md` (nuevo), `Orchestrator.md`, `05_Worker_Architecture.md`, `06_Pipeline.md` |
 | El Word limpio: se limpia al entrar, qué significa «no recuperable» y su verificación: **ADR-243**, aceptado | ADR-009, ADR-240 §5, ADR-242, `Contracts.md`, `Convert_Engine.md`, `Export_Engine.md`, `Render_Engine.md`, `Orchestrator.md`, `08_Security_Model.md`, `core/OOXML.md` (nuevo) |
-| El PDF con texto preservado: **ADR-244**, borrador | ADR-004, ADR-009, ADR-059 §4, `08_Security_Model.md` S-3, `Contracts.md`, `Render_Engine.md`, `Export_Engine.md`, `PDF_Engine.md`, `Orchestrator.md` |
+| El PDF con texto preservado: **ADR-244**, aceptado | ADR-004, ADR-009, ADR-059 §4, `08_Security_Model.md` S-3, `Contracts.md`, `Render_Engine.md`, `Export_Engine.md`, `PDF_Engine.md`, `Orchestrator.md` |
 | PDF/A, con la decisión reabierta de ADR-241 | ADR-009 |
 | Seguir con pdf-lib o pasar al fork: **ADR-241**, aceptado. Sigue `pdf-lib`, y se reabre en el ADR de PDF/A | — |
 | La interfaz de carga y de exportar en la 1.2 | `Components.md`, `UX_Guidelines.md` |
