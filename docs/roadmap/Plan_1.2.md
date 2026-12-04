@@ -40,6 +40,10 @@ relevamiento del código y una investigación de librerías (§4 y §5).
   después de cuatro rondas de spike (§8.10). Un escaneo que ya trae una
   capa invisible sale sin texto en la 1.2 (§3). Falta pasarlo a los
   contratos y los specs.
+- **ADR-245**, el escaneo con capa invisible se lee con OCR al importar:
+  borrador del planificador, 2026-12-03, sobre la decisión del mantenedor
+  del mismo día (§3) y la medición de §8.11. Espera que el mantenedor lo
+  acepte.
 - Los demás ADR esperan sus spikes (§10).
 - **El mantenedor pidió cerrar todos los puntos de la 1.2 en los docs**
   (mediciones, ADR y specs) antes de abrir el PR de docs a develop y de
@@ -478,6 +482,9 @@ Para el ADR del conversor, el planificador propone además:
   - **memoria**: ya no hace falta medirla. El mantenedor eligió que esas
     páginas salgan sin texto, así que el export no vuelve a cargar el OCR
     (ADR-244 §4).
+- **OCR al importar los escaneos con capa** (hecho, §8.11): cómo reconocer
+  esas páginas al importar, cómo encaja en la importación de hoy, dónde vive
+  la opción, y cómo se agrupan las detecciones de dos fuentes.
 - **PDF/A**: un PDF imagen y uno con texto, armados con el fork
   `@cantoo/pdf-lib` y su `convertToPDFA()`, y validados con veraPDF. El
   mantenedor eligió el fork el 2026-12-03 (§3). Mide también el pase:
@@ -1194,6 +1201,46 @@ También es todo sintético.
 - **Los 36 DNI de más de la ronda 3** eran el importe `1.250.000` de las
   páginas armadas.
 
+### 8.11 OCR al importar los escaneos con capa invisible (2026-12-03)
+
+Informe en
+[`formatos/OCR_Al_Importar_2026-12-03.md`](./formatos/OCR_Al_Importar_2026-12-03.md).
+Es sintético, salvo las 239 páginas nativas del corpus. Lo pidió la decisión
+del mantenedor del 2026-12-03 (§3), y lo usa ADR-245.
+
+- **Cómo se reconoce la página.** Se midieron tres reglas:
+  - **una imagen que cubre el 80 % de la página**: cae en todos los
+    escaneos con capa, pero también en todo fondo a página completa, toda
+    foto grande y todo escaneo con un sello visible;
+  - **esa imagen, más texto que no se ve por cómo está escrito** (modo
+    invisible, opacidad 0 o debajo de la imagen), leído de la lista de
+    operaciones que el PDF Engine ya recorre: cae en todos los escaneos con
+    capa y en ninguna página de más. Cuesta 0,14 ms por página;
+  - **la prueba de visibilidad**, que dibuja la página dos veces: da lo
+    mismo, no ve una palabra escondida sobre texto visible, cuesta 350 ms
+    por página, y al importar no hay un dibujo donde correrla.
+- **Con el 60 % de imagen** en vez del 80 %, la segunda regla también toma
+  las páginas con la imagen al 60-79 %, y sigue sin caer ninguna de más.
+- **Lo que ninguna regla reconoce**: el texto blanco escrito encima de la
+  foto, una imagen de menos del 60 % y una foto partida en tiras. Ahí la
+  capa sigue siendo la única fuente, como hoy.
+- **Cómo encaja**: el PDF Engine decide hoy que una página necesita OCR solo
+  si no tiene palabras. Ya recorre la lista de operaciones y calcula cada
+  imagen, y lo que falta mirar cabe en la misma pasada. Hoy nunca conviven
+  en una página palabras del texto nativo y del OCR en el mismo lugar.
+- **La opción** encaja en las preferencias que el cliente ya guarda, y pasa
+  al Core como los idiomas del OCR.
+- **El agrupado con dos fuentes**, con el Grouping Engine real:
+  - sin fundir, quedan 197 lugares con dos miembros en el mismo grupo con
+    la capa buena, y con la capa mala una misma entidad se parte en dos
+    grupos 56 y 83 veces;
+  - fundiendo antes de agrupar (mismo tipo y al menos el 50 % del área de la
+    más chica), quedan 0 miembros dobles;
+  - conviene que quede el valor del OCR: con la capa mala, el valor exacto
+    sube del 65,3 al 93,6 %.
+- **El OCR en la app** tarda de 0,6 a 1,7 s por página, según lo ya medido
+  en la 1.0.
+
 ## 9. Frentes, orden tentativo
 
 1. **Contrato**: el formato de origen en `ImportDocumentInput`, `Document` y
@@ -1229,6 +1276,7 @@ Se numeran al escribirse.
 | Imágenes sueltas: qué formatos y cómo se decodifican: **ADR-239**, aceptado | `Contracts.md`, `Convert_Engine.md` (nuevo), `Orchestrator.md`, `05_Worker_Architecture.md`, `06_Pipeline.md` |
 | El Word limpio: se limpia al entrar, qué significa «no recuperable» y su verificación: **ADR-243**, aceptado | ADR-009, ADR-240 §5, ADR-242, `Contracts.md`, `Convert_Engine.md`, `Export_Engine.md`, `Render_Engine.md`, `Orchestrator.md`, `08_Security_Model.md`, `core/OOXML.md` (nuevo) |
 | El PDF con texto preservado: **ADR-244**, aceptado | ADR-004, ADR-009, ADR-059 §4, `08_Security_Model.md` S-3, `Contracts.md`, `Render_Engine.md`, `Export_Engine.md`, `PDF_Engine.md`, `Orchestrator.md` |
+| El escaneo con capa invisible se lee con OCR al importar: **ADR-245**, borrador | ADR-244 §4, `Contracts.md`, `03_Data_Model.md`, `PDF_Engine.md`, `Regex_Engine.md`, `NER_Engine.md`, `Grouping_Engine.md`, `Orchestrator.md`, `ui/React_Client.md` |
 | PDF/A, con la decisión reabierta de ADR-241 | ADR-009 |
 | Seguir con pdf-lib o pasar al fork: **ADR-241**, reabierto el 2026-12-03. El mantenedor eligió el fork, y lo formaliza el ADR de PDF/A | — |
 | La interfaz de carga y de exportar en la 1.2 | `Components.md`, `UX_Guidelines.md` |
