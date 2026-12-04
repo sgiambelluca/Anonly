@@ -30,14 +30,15 @@ relevamiento del código y una investigación de librerías (§4 y §5).
   2026-11-24, y lo reabrió el 2026-12-03: la app pasa al fork mantenido,
   por su `convertToPDFA()` (§3). Lo formaliza **ADR-246**, que lo reemplaza.
 - **ADR-246**, PDF/A con el fork de pdf-lib: aceptado por el mantenedor el
-  2026-12-03, con el spike de §8.12.
+  2026-12-03, con el spike de §8.12, y pasado a los contratos y los specs el
+  mismo día.
 - **ADR-243**, el Word limpio: el Word se limpia al entrar, y el Word
   limpio sale de ese paquete con una verificación al exportar. Lo aceptó
   el mantenedor el 2026-11-24, con el techo de tamaño por memoria (§3).
   Pasado a los contratos y los specs el mismo día, con el spec nuevo
   `core/OOXML.md` y las precisiones de su §9. Los dos números del techo
   esperan la medición de memoria.
-- **Falta auditar los specs** de los ADR-238 a 245 antes de implementar.
+- **Falta auditar los specs** de los ADR-238 a 246 antes de implementar.
 - **ADR-244**, el PDF con texto: aceptado por el mantenedor el 2026-12-03,
   después de cuatro rondas de spike (§8.10), y pasado a los contratos y los
   specs el mismo día. Con la opción de ADR-245 apagada, un escaneo que ya
@@ -1315,7 +1316,7 @@ Se numeran al escribirse.
 | El Word limpio: se limpia al entrar, qué significa «no recuperable» y su verificación: **ADR-243**, aceptado | ADR-009, ADR-240 §5, ADR-242, `Contracts.md`, `Convert_Engine.md`, `Export_Engine.md`, `Render_Engine.md`, `Orchestrator.md`, `08_Security_Model.md`, `core/OOXML.md` (nuevo) |
 | El PDF con texto preservado: **ADR-244**, aceptado y pasado a los specs (2026-12-03) | ADR-004, ADR-009, ADR-059 §4, `08_Security_Model.md` S-3 y S-3ter, `Contracts.md`, `03_Data_Model.md`, `Render_Engine.md`, `Export_Engine.md`, `PDF_Engine.md`, `Orchestrator.md` |
 | El escaneo con capa invisible se lee con OCR al importar: **ADR-245**, aceptado y pasado a los specs (2026-12-03) | ADR-244 §4, `Contracts.md`, `03_Data_Model.md`, `PDF_Engine.md`, `Regex_Engine.md`, `NER_Engine.md`, `Grouping_Engine.md`, `Orchestrator.md`, `ui/React_Client.md` |
-| PDF/A con el fork de pdf-lib, que reemplaza a ADR-241: **ADR-246**, aceptado (2026-12-03) | ADR-009, ADR-196 §2quater, ADR-241, ADR-244 §6, `Contracts.md`, `03_Data_Model.md`, `Export_Engine.md`, `Convert_Engine.md`, `08_Security_Model.md`, `07_Performance_Strategy.md` §11.4 |
+| PDF/A con el fork de pdf-lib, que reemplaza a ADR-241: **ADR-246**, aceptado y pasado a los specs (2026-12-03) | ADR-009, ADR-196 §2quater, ADR-241, ADR-244 §6, `Contracts.md`, `03_Data_Model.md`, `Export_Engine.md`, `Convert_Engine.md`, `08_Security_Model.md`, `07_Performance_Strategy.md` §11.4 |
 | Seguir con pdf-lib o pasar al fork: **ADR-241**, reabierto el 2026-12-03. El mantenedor eligió el fork, y lo formaliza ADR-246 | — |
 | La interfaz de carga y de exportar en la 1.2 | `Components.md`, `UX_Guidelines.md` |
 

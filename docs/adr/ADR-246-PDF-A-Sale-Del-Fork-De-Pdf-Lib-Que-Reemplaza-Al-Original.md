@@ -3,6 +3,7 @@
 # ADR-246 — PDF/A sale del fork de pdf-lib, que reemplaza al original
 
 - **Estado**: Aceptado por el mantenedor el 2026-12-03. Reemplaza a ADR-241.
+  Pasado a los contratos y los specs el 2026-12-03.
 - **Fecha**: 2026-12-03.
 - **Decidido por**: el mantenedor eligió el fork el 2026-12-03, y también
   que sus dependencias no se fijen (`Plan_1.2.md` §3). Este ADR lo

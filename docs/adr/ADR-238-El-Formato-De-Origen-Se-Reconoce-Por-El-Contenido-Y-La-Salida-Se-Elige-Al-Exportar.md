@@ -243,7 +243,7 @@ export interface ExportFinished {
   - `pdf-image` es el export de hoy (ADR-009), sin cambios.
   - `pdf-text` va en el ADR del texto preservado.
   - `docx` va en el ADR del Word limpio.
-  - `pdfA` va en el ADR de PDF/A.
+  - `pdfA` va en el ADR de PDF/A (ADR-246, aceptado el 2026-12-03).
 
   Hasta que cada uno exista, el Export Engine rechaza esa opción con
   `InvalidInputError`: `pdf-text`, `docx` y `pdfA: true`. Ningún build
