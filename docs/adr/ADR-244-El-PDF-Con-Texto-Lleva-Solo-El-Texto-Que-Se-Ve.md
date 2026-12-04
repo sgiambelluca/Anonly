@@ -6,6 +6,9 @@
   4 del spike y su decisión sobre los escaneos con capa invisible (§4),
   que es reabrible en la 1.3. Falta pasarlo a los contratos y los specs
   (Consecuencias).
+- **Enmendado por**: ADR-245 (2026-12-03), en §4. La página se reconoce al
+  importar, y con la opción de leerla con OCR prendida lleva el texto del
+  OCR, como cualquier escaneo.
 - **Fecha**: 2026-11-25.
 - **Decidido por**: el planificador, sobre la decisión del mantenedor del
   2026-11-23 de que el texto preservado entra en la 1.2 (`Plan_1.2.md` §3).
