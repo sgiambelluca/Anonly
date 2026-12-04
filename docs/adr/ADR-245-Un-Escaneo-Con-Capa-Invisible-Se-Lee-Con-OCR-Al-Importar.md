@@ -2,9 +2,8 @@
 
 # ADR-245 — Un escaneo con capa invisible se lee con OCR al importar
 
-- **Estado**: Borrador del planificador, 2026-12-03, sobre la decisión del
-  mantenedor del mismo día (`Plan_1.2.md` §3). Espera que el mantenedor lo
-  acepte, con la pregunta de §6.
+- **Estado**: Aceptado por el mantenedor el 2026-12-03, entero, con §6.
+  Falta pasarlo a los contratos y los specs (Consecuencias).
 - **Fecha**: 2026-12-03.
 - **Decidido por**: el mantenedor eligió leer esas páginas con OCR al
   importar, detectar con la capa y con el OCR a la vez, y que sea una
@@ -164,7 +163,7 @@ detectores.
 
 ### 6. El PDF con texto
 
-**Propuesta, a confirmar por el mantenedor**: con la opción prendida, esas
+**Decidido por el mantenedor el 2026-12-03**: con la opción prendida, esas
 páginas llevan en el PDF con texto el texto del OCR, como cualquier escaneo.
 
 - Es el texto de `Page.words`, que sale de la tinta, con las mismas reglas y
