@@ -116,6 +116,13 @@ export interface Page {
   readonly dpi?: number;                     // si fue OCR-ada
   readonly ocrDpiCap?: number;               // cap seguro derivado del único ráster fuente (ADR-163)
   readonly origin?: "unseen-text";           // ADR-243 §4; ausente ≡ página del documento
+  readonly hiddenLayer?: HiddenLayer;        // ADR-245 §3; escaneo con capa invisible, opción prendida
+  readonly hiddenLayerInWords?: true;        // ADR-245 §3; la misma página, opción apagada
+}
+
+export interface HiddenLayer {               // ADR-245 §3
+  readonly words: ReadonlyArray<Word>;
+  readonly text: string;
 }
 ```
 
@@ -127,6 +134,18 @@ del Word limpio. **Ninguna salida PDF la lleva**: el PDF sale de las páginas
 del documento, que no tienen ese texto. Un `Page` sin `origin` es una página
 del documento, así que todo `Page` previo sigue valiendo.
 
+**`hiddenLayer` y `hiddenLayerInWords`** (ADR-245 §3): un escaneo que ya trae
+una capa de texto invisible, que el PDF Engine reconoce con la regla de
+ADR-245 §2. Con `OcrConfig.readHiddenLayer` prendida, que es lo que viene, la
+página va por el OCR de página entera como un escaneo sin capa: `words` y
+`text` son las del OCR, y la capa queda en `hiddenLayer`. La leen solo el
+Regex Engine y el NER Engine, que buscan datos en las dos fuentes. Ningún otro
+consumidor la lee: ni la vista previa, ni la lupa, ni la búsqueda, ni el
+export. Con la opción apagada, la capa sigue en `words`, como hasta la 1.1, y
+la página lleva `hiddenLayerInWords: true`, que sirve para avisar y para que
+el PDF con texto la saque sin texto (ADR-244 §4). Un `Page` sin ninguno de los
+dos es una página como las de siempre.
+
 **Invariantes**
 - `words` está **agrupado en renglones** y, dentro de cada renglón, ordenado por `bbox.x` asc (ADR-110 §1). No hay una clave escalar con tolerancia: un word entra al renglón vigente si su centro vertical cae dentro de la banda de ese renglón (mediana de sus centros ± 0,5 × la mediana de sus altos), y si no, abre uno nuevo. Hasta ADR-110 el orden salía de un comparador con tolerancia, que **no es transitivo** — sobre un escaneo eso rompía uno de cada tres pares de palabras consecutivos. **ADR-067**: los words con `bbox.rotation` 90/180/270 se agrupan en *runs* —misma coordenada transversal (tolerancia 1) y contiguos sobre el eje de avance (hueco ≤ 2 cuerpos)—, cada run se ordena en su dirección de avance, y los runs se emiten **enteros y contiguos, en una pasada aparte después de todo el texto horizontal** (nunca intercalados: intercalarlos parte una línea horizontal al medio, porque el comparador con tolerancia no es transitivo). Para `rotation` ausente o `0` el orden es literalmente el de la primera oración, en **cualquier** página tenga o no texto rotado.
 - Si `requiresOCR === false`, entonces `words.length > 0` o la página es genuinamente vacía.
@@ -137,6 +156,9 @@ del documento, así que todo `Page` previo sigue valiendo.
   densidad; ausente significa conservar `OcrConfig.dpi`. No es el `dpi` al que
   ya se ejecutó OCR.
 - `text` es la concatenación de `words.map(w => w.text).join(" ")` con normalización NFC.
+- `hiddenLayer` y `hiddenLayerInWords` nunca están juntos, y ninguno está en una página con `origin` (ADR-245 §3).
+- `hiddenLayer` presente implica `requiresOCR === true` y `hiddenLayer.words.length > 0`. Sus `words` tienen `source: "pdf"` y el `pageIndex` de la página, van agrupadas en renglones como `words`, y `hiddenLayer.text` se arma con ellas con la misma regla que `text`.
+- `hiddenLayerInWords` presente implica `requiresOCR === false`.
 
 ### 4.1 `OcrRegion`
 
@@ -216,6 +238,7 @@ export interface Occurrence {
   readonly wordSpan?: WordSpan;              // referencia a palabras del Document, opcional
   readonly formatId?: string;                // ADR-222 §2: formato o patrón que matcheó; solo source Regex
   readonly formatOrigin?: "base" | "user";   // ADR-222 §2: "user" = propio, copia editada o referencia de otro país
+  readonly fromHiddenLayer?: true;           // ADR-245 §4: encontrada en Page.hiddenLayer; wordSpan apunta a sus words
 }
 
 export interface WordSpan {
@@ -230,6 +253,7 @@ export interface WordSpan {
 - `entityType` debe estar dentro de los tipos que el `source` puede emitir (ver `core/Regex_Engine.md` y `core/NER_Engine.md`). NER emite solo tipos base; Regex emite un tipo propio solo desde un formato del generador (ADR-220); `Manual` puede traer cualquier tipo, incluido uno del documento (ADR-219 §5).
 - `formatId` y `formatOrigin` (ADR-222 §2) van juntos y solo en `source: Regex`: los dos presentes o los dos ausentes. `formatOrigin: "base"` es un formato del catálogo del país activo; `"user"`, un formato propio, una copia editada (ADR-220 §4) o una referencia a otro país (ADR-221 §5).
 - `maskFormat` de un formato propio bajo un tipo base es `maskByCharacters(value)`; bajo un tipo propio no se emite (ADR-220 §5).
+- `fromHiddenLayer` (ADR-245 §4) solo en una ocurrencia de una página con `hiddenLayer`, encontrada en `hiddenLayer.text` por el Regex Engine (también por `findLiteral`) o por el NER Engine. Su `wordSpan`, `bbox` y `fragments`, y la frase alrededor si la lleva (ADR-105), salen de `hiddenLayer.words`. Un dato no empieza en una fuente y termina en la otra. El Grouping Engine funde las dos fuentes con este campo (`core/Grouping_Engine.md`) y no lo copia a `OccurrenceRef` (§8).
 
 **`bbox` y `fragments`** (ADR-074 §1). Una entidad puede cruzar un salto de línea: `"Diego Ramos Vargas"` con `Diego` al final de un renglón y `Ramos Vargas` al principio del siguiente. La unión de esas palabras es la **envolvente**, un rectángulo que abarca las dos líneas enteras — correcto como región, destructivo como censura (medido: 557,2 × 18,2 pt, casi el ancho útil de la página).
 
@@ -631,6 +655,16 @@ export interface PdfParsePayload {
   readonly pageRange?: ReadonlyArray<number>;
 }
 
+// ADR-244 §7: la relectura del PDF con texto, bajo jobType "pdf-parse" y sin
+// WorkerJobType nuevo. El entry-point del PdfWorker la distingue de
+// PdfParsePayload por forma (tiene `readExportedText`). El buffer es una
+// copia del PDF exportado. Devuelve una entrada de Word por página, sin
+// eventos (core/PDF_Engine.md §6).
+export interface ReadExportedTextPayload {
+  readonly readExportedText: true;
+  readonly buffer: ArrayBuffer;
+}
+
 export interface OcrPagePayload {
   readonly documentId: string;
   readonly pageIndex: number;
@@ -685,6 +719,10 @@ export interface RenderPagePayload {
   // normal y nunca es un error: sin ellas el kernel cae al shrink-to-fit de
   // ADR-058 §1. Incluye palabras de OCR (source: "ocr") igual que las de PDF.
   readonly lineWords?: ReadonlyArray<Word>;
+  // ADR-244 §3: solo kind "anonymized" + mode "full", con output "pdf-text".
+  // Las Page.words de la página; el kernel devuelve textVisibility en el
+  // resultado del mismo job (core/Render_Engine.md §6).
+  readonly visibilityWords?: ReadonlyArray<Word>;
 }
 
 // ADR-047 §3: la forma previa ({ documentId, pageIndex, pageImage, metadata })
@@ -699,6 +737,11 @@ export interface ExportPagePayload {
   readonly imageFormat: "png" | "jpeg";
   readonly pageWidthPt: number;             // document.pages[i].width
   readonly pageHeightPt: number;            // document.pages[i].height
+  // ADR-244 §6: solo con output "pdf-text". La capa de texto invisible de la
+  // página, ya decidida por el Export Engine, en el orden de lectura. Ausente
+  // o vacía, la página sale sin capa. El worker la escribe con la fuente sin
+  // glifos y suma sus caracteres al ToUnicode del documento, que escribe save.
+  readonly textLayer?: ReadonlyArray<TextLayerWord>;
 }
 ```
 

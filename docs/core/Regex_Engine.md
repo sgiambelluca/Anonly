@@ -5,8 +5,10 @@
 > Detecta patrones determinísticos (DNI, CUIT, teléfono, email, IBAN, tarjeta, fecha, matrícula, patente) y los formatos que arma el usuario con el generador (ADR-220) en el texto de cada página. Emite `Occurrence[]` con `source: "regex"` y `confidence: 1.0`. Es determinista: mismo input → mismo output.
 
 **EngineId**: `regex`
-**Versión del spec**: 2.1.0
-**Última actualización**: 2026-11-21
+**Versión del spec**: 2.2.0
+**Última actualización**: 2026-12-03
+
+> **Nota (v2.2.0, ADR-245 §4, 2026-12-03 — la capa invisible de un escaneo también se recorre)**: en una página con `Page.hiddenLayer` (un escaneo con capa invisible que pasó por OCR), `process` y `findLiteral` recorren además `hiddenLayer.text`, **por separado** de `Page.text`: un dato no empieza en una fuente y termina en la otra. Lo que encuentran ahí lleva `Occurrence.fromHiddenLayer: true`, y su `wordSpan`, su caja y sus fragmentos salen de `hiddenLayer.words`. `searchText` no cambia: la lupa busca en lo que se ve. Versión menor: suma un campo a la salida y no retira nada. Ver §2, §9, §10, §13 casos 53 a 57, §14 y §15 ítem 29.
 
 > **Nota (v2.1.0, ADR-233, 2026-11-21 — una variante puede tener nombre)**: versión menor porque **suma contrato público** sin retirar nada. `FormatDefinition` gana `variantNames`, opcional y en paralelo a `variants`, y `validateFormat` gana dos códigos: `variant_name_too_long` (con `variantIndex`) y `variant_names_mismatch` (del formato entero) (`Contracts.md` §5.2). El nombre **no cambia qué se reconoce**: el autómata, `process` y `testFormat` no lo leen, `testFormat` no cuenta los dos códigos como problema de forma, y `compareFormat` lo deja fuera de la forma canónica. `init` descarta un formato con esos códigos como a cualquier inválido. Ver §6, caso 49 y dos filas nuevas en §14.
 
@@ -100,6 +102,7 @@ Recorrer el `Document` (con texto ya fusionado PDF+OCR) y emitir `Occurrence[]` 
 
 - Cargar el catálogo del país activo (`detection.country`, ADR-221) más los formatos universales, sin los apagados por `detection.baseFormats` ni los reemplazados por una copia editada (§6). En la 1.1 el único país es `AR`: los quince patrones de siempre (DNI, CUIT/CUIL, teléfono, email, IBAN, tarjeta, fecha, matrícula, patente, carátula y dirección con palabra clave).
 - Aplicar cada patrón a `Page.text` y mapear matches a `Occurrence` con `bbox`, `pageIndex`, `entityType`, y —cuando el match cruza un salto de línea— la descomposición por línea en `fragments` (ADR-074 §2).
+- **En una página con `Page.hiddenLayer`** (ADR-245 §4), aplicar además cada patrón a `hiddenLayer.text`, por separado, mapear contra `hiddenLayer.words` y marcar esas ocurrencias con `fromHiddenLayer: true`. Lo mismo en `findLiteral`. No en `searchText`.
 - Descartar el match que es un **tramo de un identificador alfanumérico más largo**: sin letras en el match y con letras en su corrida (ADR-075 §2, ver §6).
 - Compilar y recorrer en tiempo lineal los formatos del usuario (`detection.userFormats`, `FormatDefinition`), y correr las referencias a otros catálogos (`detection.catalogRefs`) (ADR-220, ADR-221 §5).
 - Exponer las funciones puras del generador: `getCatalog`, `validateFormat`, `testFormat` y `compareFormat` (ADR-220 §3).
@@ -408,7 +411,16 @@ RegexEngineInput {
 
 **Restricciones**:
 - `document.pages` no vacío (si está vacío, retorna con `occurrenceCount = 0`).
-- `Page.text` debe estar normalizado (NFC) por la etapa 3 del pipeline.
+- `Page.text` debe estar normalizado (NFC) por la etapa 3 del pipeline. `hiddenLayer.text` también: lo arma el PDF Engine con la misma regla (`03_Data_Model.md` §4).
+
+**La capa invisible de un escaneo** (ADR-245 §4). En una página con `Page.hiddenLayer`, el motor corre sobre `hiddenLayer.text` todo lo que corre sobre `Page.text`, como si fuera otra página con el mismo `pageIndex`:
+
+- **Por separado**: los dos textos no se concatenan. Un match no puede empezar en uno y terminar en el otro, y la resolución de solapamientos (caso 10, ADR-222) se hace dentro de cada fuente.
+- **Lo que sale de la capa** lleva `fromHiddenLayer: true`. `mapSpanToWords` lo mapea contra `hiddenLayer.words`, así que su `wordSpan`, su `bbox` y sus `fragments` son de esas palabras, y la frase alrededor (ADR-105) sale de `hiddenLayer.text`. Todo lo demás (`formatId`, `formatOrigin`, `maskFormat`, `normalizedValue`, checksums, el descarte del caso 23 de ADR-075) es igual.
+- **`findLiteral`** también busca en la capa, con la misma marca: un dato agregado a mano se tapa donde la capa lo tiene y el OCR lo leyó mal. El Grouping Engine funde lo que se repite.
+- **`searchText`** no busca en la capa: la lupa muestra y resalta lo que se ve, que son las palabras del OCR.
+- **Fallos y plazos**: un formato que falla en la capa cuenta como falla en esa página (`skippedFormats`, ADR-220 §6), y el plazo por página cubre los dos textos.
+- Sin `hiddenLayer`, nada cambia.
 
 ---
 
@@ -608,6 +620,11 @@ Casos del catálogo, los formatos del generador y las colisiones (v2.0.0; ADR-22
     - el de `tests/quality` usa las páginas de `buildReferenceDocSpecs()` (`tests/fixtures/generate.ts`), de donde sale la línea de base de calidad. Un paquete no importa de `tests/`, por eso va aparte y en su propio commit.
 51. **Referencias en la 1.1** (ADR-221 §7). No hay otro catálogo, así que una `CatalogFormatRef` en la configuración se descarta con `warn` y figura en `skippedFormats`, sin romper el análisis.
 52. **`formatId` y `formatOrigin`** (ADR-222 §2). Están presentes, y juntos, en toda `Occurrence` de `process`. Faltan en las de `findLiteral`.
+53. **Una página con `hiddenLayer`** (ADR-245 §4): un DNI en `Page.text` y un correo en `hiddenLayer.text` dan dos ocurrencias; la del correo lleva `fromHiddenLayer: true` y su `wordSpan` apunta a `hiddenLayer.words`. La del DNI no lleva el campo.
+54. **El mismo dato en las dos fuentes** da dos ocurrencias, una de cada una. Las funde el Grouping Engine, no este motor.
+55. **Un dato partido entre las dos fuentes** (el principio al final de `Page.text` y el resto al principio de `hiddenLayer.text`) no se encuentra: las fuentes no se concatenan.
+56. **`findLiteral` con la capa**: encuentra el literal en `hiddenLayer.text` con la marca. `searchText` con la misma consulta no lo encuentra en la capa.
+57. **Sin `hiddenLayer`**: la salida es idéntica a la de la v2.1.0, sin el campo en ninguna ocurrencia.
 
 ---
 
@@ -757,6 +774,10 @@ Casos del catálogo, los formatos del generador y las colisiones (v2.0.0; ADR-22
 | `a catalog reference is skipped in 1.1` | `edge.test.ts` | edge | caso 51 |
 | `every process occurrence carries formatId and formatOrigin, findLiteral none` | `contract.test.ts` | contract | caso 52 |
 | `REGEX_FINISHED omits skippedFormats when every format ran` | `contract.test.ts` | contract | ADR-220 §6: ausente ≡ ninguno |
+| `occurrences found in the hidden layer are marked and point to its words` | `contract.test.ts` | contract | casos 53 y 54 (ADR-245 §4) |
+| `a match never spans the page text and the hidden layer` | `edge.test.ts` | edge | caso 55 |
+| `findLiteral searches the hidden layer and searchText does not` | `unit.test.ts` | unit | caso 56 |
+| `pages without a hidden layer give the same output as before` | `unit.test.ts` | unit | caso 57 |
 | `snapshot of occurrences for text-10p.pdf stable` | `snapshot.test.ts` | snapshot | fixture; desde la v2.0.0 cada ocurrencia suma `formatId`/`formatOrigin` y nada más |
 
 Fixtures: `tests/fixtures/text-10p.pdf` (con DNIs, CUITs, emails, teléfonos conocidos).
@@ -817,6 +838,7 @@ Fixtures: `tests/fixtures/text-10p.pdf` (con DNIs, CUITs, emails, teléfonos con
     - Si `snapshot.test.ts` cambia por algo más que `formatId` y `formatOrigin`, se para y se reporta.
 - [x] 27. (1.1, frente F2 — **ADR-222**) **Colisiones.** `formatId` y `formatOrigin` en cada `Occurrence` de los formatos base y de las referencias (los del generador los llevan desde el ítem 25), y la resolución de solapamientos de §6 (origen en el orden y `emitirAmbos`). Casos 46 y 52. Con el origen en el orden, el test del caso 40 vuelve a los literales del spec: en F1 usa otros largos, porque `"20 12345678"` empata con `phone-mobile-ar` y `digit 8..8` con `dni-ar`, y con la resolución de siempre gana el base.
 - [x] 28. (1.1, frente F2 — **ADR-220 §6**) **Fallos.** Fallo por página (solo formatos del generador) y por definición: saltear el formato, `warn` sin texto (§11) y `REGEX_FINISHED.skippedFormats`, armado en `process` como dice §6 (ausente si no hay). El caso 47 completo, con su `skippedFormats`, y el 48.
+- [ ] 29. (1.2 — **ADR-245 §4**) `process` y `findLiteral` recorren `hiddenLayer.text` por separado, mapean contra `hiddenLayer.words` y marcan `fromHiddenLayer`; `searchText` no cambia. El campo de `Occurrence` en `@anonly/shared` es precondición. Casos 53-57 de §13 y sus filas de §14.
 
 > **Estado Hito 4**: items 1–18 implementados, incluyendo el comportamiento funcional de cancelación
 > cooperativa (chequeo de `abortSignal` entre páginas) y de timeout por patrón custom (1000 ms).

@@ -3,7 +3,10 @@
 # ADR-245 — Un escaneo con capa invisible se lee con OCR al importar
 
 - **Estado**: Aceptado por el mantenedor el 2026-12-03, entero, con §6.
-  Falta pasarlo a los contratos y los specs (Consecuencias).
+  Pasado a los contratos y los specs el mismo día. Los nombres quedaron
+  como los propone §3 a §5. El paso de una página de un estado al otro es
+  la función pura `applyHiddenLayerOption` del PDF Engine, y la fusión se
+  hace en `finishSession` del Grouping Engine.
 - **Fecha**: 2026-12-03.
 - **Decidido por**: el mantenedor eligió leer esas páginas con OCR al
   importar, detectar con la capa y con el OCR a la vez, y que sea una
