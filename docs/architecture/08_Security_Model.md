@@ -136,7 +136,7 @@ Notas:
 El PDF exportado se reconstruye desde cero:
 
 1. Cada página se renderiza a imagen (PNG/JPEG) con los reemplazos ya aplicados visualmente.
-2. `pdf-lib` crea un `PDFDocument` nuevo y adjunta las imágenes como páginas.
+2. `@cantoo/pdf-lib`, el fork mantenido de `pdf-lib` (ADR-246), crea un `PDFDocument` nuevo y adjunta las imágenes como páginas.
 3. No se copia ninguna capa de texto, ningún bookmark, ningún JavaScript, ningún form, ninguna XMP del original.
 4. La metadata del nuevo PDF es mínima y generada por Anonly (no contiene autor, título ni datos del original).
 
@@ -286,9 +286,17 @@ export interface ExportMetadata {
 
 Nunca se copian campos del original. El test de no-recuperabilidad valida esto.
 
+**Con PDF/A** (ADR-246 §4), el fork suma tres cosas, todas de la app:
+
+- un XMP escrito de cero, copiado de estos mismos campos, más `dc:format`, la parte y el nivel (`pdfaid`) y el nombre de la librería (`x:xmptk`);
+- un `/ID` de 16 bytes aleatorios, distinto en cada export, que no sale del contenido;
+- un intento de salida con el perfil sRGB, constante.
+
+Nada de eso sale del documento original. Lo verifica `pdfa-xmp-only-app-fields` (§11).
+
 ### 5.3 XMP, JavaScript y forms
 
-- XMP del original: descartado, no se replica.
+- XMP del original: descartado, no se replica. Con PDF/A, el XMP del archivo es el de §5.2, escrito de cero.
 - JavaScript embebido en el PDF original: descartado (los PDFs pueden tener JS; Anonly no lo ejecuta ni lo replica).
 - Forms (AcroForm) del original: descartados. El export no contiene forms.
 
@@ -445,7 +453,8 @@ Para evitar reidentificación por patrones:
 | `no-recuperability-with-legend` | integration | ídem sobre el camino con `includeMarkerLegend: true`: la leyenda es la única página cuyo contenido no proviene del render de una página del documento, así que es el único lugar donde un valor original podría entrar por otra vía (ADR-059 §8) |
 | `export-has-no-text-objects` | integration | con `output: "pdf-image"`, ninguna página del export contiene objetos de texto — hace **verificable** la propiedad "el export es 100% imagen" en vez de dejarla como convención (ADR-004, ADR-059 §4). Con `pdf-text` no aplica: lo cubre la fila siguiente (ADR-244 §8) |
 | `pdf-text-only-visible-text` | integration | ADR-244 §8, S-3ter: las páginas trampa de las rondas 1 a 4 del spike, rearmadas como sintéticos y exportadas con `pdf-text`. Ningún token escondido ni valor tapado en el texto que relee pdfjs; la hoja de referencia, las páginas tapadas y las de `hiddenLayerInWords` sin texto (`core/Export_Engine.md` §14, `tests/security/pdf-text.test.ts`) |
-| `metadata-strip` | integration | export no contiene `author`/`creator`/`title` del original |
+| `metadata-strip` | integration | export no contiene `author`/`creator`/`title` del original. Sin PDF/A, el catálogo no tiene `/Metadata` (ADR-246 §6) |
+| `pdfa-xmp-only-app-fields` | integration | ADR-246 §6: un export con PDF/A, con cadenas centinela en el título, el productor y el nombre del `Document` de entrada. El XMP tiene solo los campos de §5.2, y ninguna centinela aparece en el archivo |
 | `no-password-in-logs` | unit | spy de logger no recibe password |
 | `csp-under-app-protocol` | E2E (shell) | la CSP de §3.2 y los headers de aislamiento llegan bajo `app://` — reemplaza a `csp-strict`, que leía response headers de un servidor que ya no existe |
 | `shell-no-egress` | E2E (shell) | un pipeline completo no emite **ninguna** request a un host `http(s)`. Reemplaza a `no-third-party-connect`, que solo prohibía dominios ajenos: acá no se permite ninguno. **No cubre el actualizador**: los E2E corren la app desempaquetada, donde el `Info.plist` no tiene `SUPublicEDKey` y Sparkle no arranca, así que el único componente que habla con la red nunca está presente — hoy pasa por ausencia. Eso lo cubren `network-destinations` y `updater-payload-clean` (ADR-132 §5) |

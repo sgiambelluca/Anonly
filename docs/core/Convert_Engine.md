@@ -43,7 +43,7 @@
   para TIFF.
 - Aplicar la orientación: la EXIF la aplica Chromium; la del TIFF, el motor.
 - Calcular el tamaño de cada página desde la resolución declarada.
-- Armar el PDF intermedio con `pdf-lib`: un JPEG sin rotar va tal cual, y
+- Armar el PDF intermedio con `@cantoo/pdf-lib`: un JPEG sin rotar va tal cual, y
   todo lo demás va sin pérdida.
 - Emitir `CONVERSION_PAGE_FINISHED` por página.
 - Correr en un Worker propio. El Orchestrator lo termina al terminar la
@@ -56,7 +56,7 @@
   - cargar LibreOffice solo cuando llega un `convert-office` o un
     `align-docx` que lo necesita, en un Worker clásico anidado (§6.4);
   - preprocesar por la API de LibreOffice, exportar con los `FilterData` de
-    ADR-240 §3 y limpiar el PDF intermedio con `pdf-lib`;
+    ADR-240 §3 y limpiar el PDF intermedio con `@cantoo/pdf-lib`;
   - con un Word, alinear, armar el documento chico del texto que no se ve,
     convertirlo con el mismo LibreOffice y sumarlo al PDF intermedio
     (ADR-243 §4 y §9).
@@ -88,9 +88,11 @@
 ## 4. Dependencias permitidas
 
 - `@anonly/shared`: tipos, contratos y errores.
-- `pdf-lib`, en la **misma versión exacta** que `export-engine`. Si un ADR
-  posterior pasa al fork `@cantoo/pdf-lib`, cambian los dos motores juntos
-  (ADR-239 §5).
+- `@cantoo/pdf-lib` **2.11.1**, el fork mantenido de `pdf-lib`, en la **misma
+  versión exacta** que `export-engine`, con su peer `html-entities` `^2.6.0`
+  (ADR-246 §1, que reemplaza a ADR-241). Los dos motores cambian de versión
+  juntos (ADR-239 §5). `pdf-lib` no se importa: ESLint lo bloquea en
+  `packages/`.
 - `utif2` **4.1.0**, versión exacta (ADR-239 §7), con su dependencia
   `pako` 1.x. Entra al aviso de licencias de terceros (ADR-196).
 - Las APIs del Worker: `createImageBitmap`, `OffscreenCanvas`,
@@ -314,7 +316,7 @@ ADR-240 §3 a §5 y ADR-243 §1. En orden:
    `impress_pdf_Export`, con `UseTaggedPDF=false`, `ExportNotes=false`,
    `ExportNotesPages=false` y `ExportNotesInMargin=false`. Si falla,
    `phase: "export"`.
-5. **Limpiar el PDF intermedio** con `pdf-lib` (ADR-240 §3, paso 4): sin
+5. **Limpiar el PDF intermedio** con `@cantoo/pdf-lib` (ADR-240 §3, paso 4): sin
    `Info` ni XMP, sin `Annots` en ninguna página, sin `Outlines`, `Names`,
    `AcroForm`, `StructTreeRoot`, `MarkInfo` ni `OpenAction`, y con un barrido
    de los objetos huérfanos antes de guardar.
@@ -339,7 +341,7 @@ del PDF intermedio:
 3. **Las páginas del texto que no se ve**: si quedaron pedazos sin par, arma
    el documento chico con `buildUnseenDocx` y lo convierte con el conversor
    anidado, que abre si estaba cerrado (§6.4). Limpia ese PDF como en §6.6,
-   paso 5, y lo suma al final de una copia del intermedio con `pdf-lib`.
+   paso 5, y lo suma al final de una copia del intermedio con `@cantoo/pdf-lib`.
 4. **Devolver** la alineación codificada (`encodeAlignment`), con las
    imágenes ubicadas y los pedazos con su lugar en el XML adentro, y los dos
    PDF si hay páginas extra. Las palabras de las páginas extra todavía no
@@ -415,7 +417,7 @@ Ninguno. El Orchestrator lo invoca directamente, como al PDF Engine
   - todo lo demás va **sin pérdida**: los píxeles comprimidos con Flate,
     en `DeviceGray` si todos los píxeles son grises (R = G = B) y en
     `DeviceRGB` si no.
-- **Metadatos del PDF intermedio**: `pdf-lib` por defecto. No se copian
+- **Metadatos del PDF intermedio**: `@cantoo/pdf-lib` por defecto. No se copian
   los metadatos de la imagen; el EXIF de un JPEG que va tal cual queda
   adentro de sus bytes, y no sale de la memoria (ADR-239, Consecuencias).
 - `pageCount === ` páginas del PDF, `> 0`.
@@ -555,7 +557,7 @@ sintéticos y documentos de prueba de LibreOffice, sin documentos reales):
 Los tests de Node mockean `decode-native.ts` (§6.2) y el conversor anidado
 por su frontera de mensajes (`office-host-port.ts`, §6.4): ningún test de
 Node carga LibreOffice. Los lectores de cabecera, el tamaño de página,
-`utif2`, `pdf-lib`, `@anonly/ooxml` y `crypto.subtle` corren sin mock. Los
+`utif2`, `@cantoo/pdf-lib`, `@anonly/ooxml` y `crypto.subtle` corren sin mock. Los
 fixtures son sintéticos, generados en el test o en `tests/fixtures/`, con
 datos inventados; los Word cifrados son los cuatro del árbol de LibreOffice.
 
@@ -596,7 +598,7 @@ datos inventados; los Word cifrados son los cuatro del árbol de LibreOffice.
 | `decryptOffice does not load the converter` | `unit.test.ts` | unit | §6.4: el mock del host no se crea |
 | `convertOffice converts the clean package, not the original` | `contract.test.ts` | contract | §6.6, paso 1, caso 15: lo que recibe el host es la salida de `cleanDocx` |
 | `convertOffice returns cleanPackage and docxTextLength only for a Word` | `contract.test.ts` | contract | §6, caso 18 |
-| `the intermediate PDF has no Info, XMP, Annots or catalog extras` | `unit.test.ts` | unit | §6.6, paso 5, con `pdf-lib` real: tampoco quedan como objetos huérfanos |
+| `the intermediate PDF has no Info, XMP, Annots or catalog extras` | `unit.test.ts` | unit | §6.6, paso 5, con `@cantoo/pdf-lib` real: tampoco quedan como objetos huérfanos |
 | `the export filter data disables tags and notes` | `unit.test.ts` | unit | §6.6, paso 4 |
 | `a package with tracked changes left fails in phase preprocess` | `edge.test.ts` | edge | caso 16 |
 | `a protected sheet hides its notes instead of deleting them` | `unit.test.ts` | unit | caso 17, con tope de vueltas |
@@ -624,7 +626,7 @@ Cobertura ≥ 85 % de líneas del paquete (R-13), con su glob en
 - [ ] 2. Las clases de §11 en `convert.errors.ts`.
 - [ ] 3. Lectores de cabecera (§6.1).
 - [ ] 4. `decode-native.ts` (§6.2) y el camino de TIFF (§6.3).
-- [ ] 5. Tamaño de página y armado con `pdf-lib` (§10).
+- [ ] 5. Tamaño de página y armado con `@cantoo/pdf-lib` (§10).
 - [ ] 6. `convertImage` con el tope, el plazo por página, la cancelación y
   `CONVERSION_PAGE_FINISHED`.
 - [ ] 7. `decodeConvertOutput`.

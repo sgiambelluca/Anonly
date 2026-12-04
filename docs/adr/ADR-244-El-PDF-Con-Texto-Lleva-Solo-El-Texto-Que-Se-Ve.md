@@ -8,7 +8,8 @@
   2026-12-03, con la enmienda de ADR-245.
 - **Enmendado por**: ADR-245 (2026-12-03), en §4. La página se reconoce al
   importar, y con la opción de leerla con OCR prendida lleva el texto del
-  OCR, como cualquier escaneo.
+  OCR, como cualquier escaneo. Y por ADR-246 (2026-12-03), en §6: la capa
+  se escribe con `@cantoo/pdf-lib`, el fork mantenido de `pdf-lib`.
 - **Fecha**: 2026-11-25.
 - **Decidido por**: el planificador, sobre la decisión del mantenedor del
   2026-11-23 de que el texto preservado entra en la 1.2 (`Plan_1.2.md` §3).
@@ -247,7 +248,9 @@ diciendo ese nombre.
 
 ### 6. Cómo se escribe la capa
 
-Con `pdf-lib` 1.17.1, sin dependencias nuevas (ADR-241):
+Con `pdf-lib` 1.17.1, sin dependencias nuevas (ADR-241). Desde ADR-246, con
+`@cantoo/pdf-lib`: el spike de PDF/A armó esta misma capa con las dos
+librerías. La capa es así:
 
 - **Una fuente propia sin glifos**: un TrueType mínimo de 412 bytes, con dos
   glifos vacíos, como Type0 y `CIDFontType2`, `Identity-H`, todos los CID al
@@ -330,7 +333,8 @@ vista previa y el PDF imagen no cambian.
 ### 10. Lo que este ADR no decide
 
 - **PDF/A**: va en su ADR, con veraPDF. La fuente de §6 debería servir para
-  PDF/A-2u, por su `ToUnicode`; no se verificó.
+  PDF/A-2u, por su `ToUnicode`; no se verificó. Lo verificó el spike de
+  ADR-246: pasa 2U y 3U, y sin `ToUnicode` falla 2U.
 - **Cómo se llaman las dos salidas `.pdf` en el diálogo de exportar**: va en
   el ADR de la interfaz.
 - **Que los detectores lean un escaneo con capa invisible desde esa capa.**
