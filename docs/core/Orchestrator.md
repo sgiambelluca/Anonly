@@ -6,8 +6,10 @@
 
 **Componente**: Orchestrator + façade `@anonly/anonymization-core` (no es un motor: **no tiene `EngineId`** y no implementa `IEngine`; este spec adapta la plantilla de 15 secciones de `ai/Module_Specification_Template.md` a un componente host)
 **Ubicación**: `packages/anonymization-core/src/`
-**Versión del spec**: 1.19.0
-**Última actualización**: 2026-12-03
+**Versión del spec**: 1.20.0
+**Última actualización**: 2026-12-11
+
+> **Nota (v1.20.0, ADR-243 §10.2 y ADR-245 §1, 2026-12-11 — enmiendas al cerrar la interfaz)**: con un Word, `convert-office` devuelve además `docxFigureText`, y el Orchestrator pone `Document.figureText: true` cuando es `true` (caso 62). `OcrConfig.readHiddenLayer` pasa a tener default `false` en `mergeConfig`; los casos 56 a 60 no cambian, porque ya cubren las dos posiciones.
 
 > **Nota (v1.19.0, ADR-244 y ADR-245, 2026-12-03 — el PDF con texto y el escaneo con capa invisible)**: al importar, `PdfEngineInput` lleva `readHiddenLayer` desde la config efectiva; una página reconocida con la opción prendida sale en `textlessPages` y va al OCR como cualquier escaneo. `ReanalyzeConfigPatch.ocr` gana `readHiddenLayer`: cambiarla pasa las páginas reconocidas de un estado al otro con `applyHiddenLayerOption` y vuelve a detectar solo en ellas, con OCR si la opción se prende. En el export con `output: "pdf-text"`, el `RenderPageProvider` gana `renderFullWithText`, sobre `renderPage` con `visibilityWords`, y el input lleva `exportedPdfReader`, sobre `PdfEngine.readExportedText`. Un `EXPORT_FAILED` con `EXPORT_PDF_TEXT_VERIFY_FAILED` devuelve el documento a su etapa, como el Word limpio. Ver §2, §6, §8, §13 casos 56 a 61, §14 y §15 ítems 41 y 42.
 
@@ -101,7 +103,7 @@ Coordinar el ciclo de vida completo de un documento (etapas 0–11 de `06_Pipeli
 - **Convertir un Office antes del PDF Engine (ADR-240 §2 y §7)**: con `sourceFormat` `docx`, `xlsx` o `pptx`, todavía en `Importing`, despacha `convert-office` al pool `convert` con una copia del buffer, y decodifica con `decodeConvertOfficeOutput`. Emite `PIPELINE_PROGRESS` con `stage: Importing`, `current: 0` y `total: 1` al despachar, y `current: 1` al recibir el PDF. Con un Excel o un PowerPoint, termina el pool al terminar, como con una imagen. Los errores del motor (`OFFICE_CONVERT_FAILED`, `CONVERT_TIMEOUT`) terminan en `PIPELINE_FAILED` (§13 caso 4quater).
 - **Descifrar un Office cifrado (ADR-242 §3)**: cuando `source-format.ts` reconoce el contenedor OLE cifrado, despacha `decrypt-office` sin contraseña. Con `OFFICE_PASSWORD_REQUIRED` (reconocido por `code`), deja el documento en `Importing` esperando `retryWithPassword`, que vuelve a despachar `decrypt-office` con la contraseña. Con el paquete en claro, corre `source-format.ts` sobre él y sigue con `convert-office` con ese `sourceFormat`. **La contraseña no se retiene**: no entra a `retainedInputs`, y los bytes cifrados se sueltan (§13 caso 4quinquies).
 - **El Word: paquete limpio, alineación y páginas extra (ADR-243 §7 y §9)**. Con `sourceFormat: "docx"`:
-  1. `convert-office` devuelve el PDF intermedio, `cleanPackage` y `docxTextLength`. El pool `convert` **no se termina** todavía.
+  1. `convert-office` devuelve el PDF intermedio, `cleanPackage`, `docxTextLength` y `docxFigureText`. Con `docxFigureText: true`, el documento lleva `figureText: true` (ADR-243 §10.2); con `false` o ausente, el campo no está. El pool `convert` **no se termina** todavía.
   2. El PDF Engine lee el intermedio como cualquier PDF y devuelve también `drawnImages`.
   3. Si `docxTextLength > ctx.config.convert.docxMaxChars`, no despacha `align-docx`: termina el pool y el documento queda con `docxUnavailable: "too-large"`.
   4. Si no, despacha `align-docx`, todavía en `Extracting`, con copias del paquete limpio y del intermedio, las palabras de cada página y `drawnImages`.
@@ -439,6 +441,7 @@ El Orchestrator define **un solo código propio**, `FORMAT_UNSUPPORTED` (ADR-238
 59. **`ocr` con `languages` y `readHiddenLayer` cambiados en el mismo patch**: un solo pase. Las páginas que la opción manda al OCR se suman a las del caso 20, y las que vuelven a la capa no se OCR-ean. Con solo `readHiddenLayer` cambiado, `languages` llega igual a la config efectiva y no dispara el caso 20.
 60. **Importar con `readHiddenLayer: true`** (ADR-245 §3): `PdfEngineInput.readHiddenLayer` viene de la config efectiva. Una página reconocida está en `textlessPages`, pasa por la etapa de OCR como cualquier escaneo, y después de `fuseOcrPage` conserva `hiddenLayer`. Con `false`, la página no va al OCR y lleva `hiddenLayerInWords`.
 61. **Export con `output: "pdf-text"`** (ADR-244 §3 y §7): `renderFullWithText` llama a `renderPage` con `kind: "anonymized"`, `mode: "full"`, el mismo `lineWords` que `renderFull` y `visibilityWords`, y devuelve `encoded` y `textVisibility`. `exportedPdfReader.readText` llama a `PdfEngine.readExportedText` con una copia del buffer. Un `EXPORT_FAILED` con `EXPORT_PDF_TEXT_VERIFY_FAILED` devuelve el stage al que tenía antes de `Exporting`, sin `PIPELINE_FAILED`, y un export en PDF imagen después anda.
+62. **Un Word con una marca de agua o un WordArt** (ADR-243 §10.2): `docxFigureText: true` → `Document.figureText: true`, también con `docxUnavailable`. Con `false`, y en cualquier otro formato, `figureText` no está.
 
 ---
 
@@ -614,6 +617,7 @@ la nueva clave. Fakes remotos resuelven el sobre real, no ejecutan run().
 | `the import passes readHiddenLayer from the effective config (ADR-245)` | `contract.test.ts` | contract | caso 60, con las dos posiciones |
 | `a pdf-text export wires renderFullWithText and the exported pdf reader (ADR-244)` | `contract.test.ts` | contract | caso 61: `visibilityWords`, `lineWords`, copia del buffer |
 | `an unverified pdf-text export returns to the previous stage (ADR-244)` | `edge.test.ts` | edge | caso 61: `EXPORT_PDF_TEXT_VERIFY_FAILED` sin `PIPELINE_FAILED` |
+| `a Word with figure text sets Document.figureText (ADR-243)` | `contract.test.ts` | contract | caso 62: con `true`, con `false` y con un Excel |
 
 Los tests de contract/unit/edge mockean los motores (interfaces de `Contracts.md`); la integración real con motores vive en `tests/integration/` (Hito 9) y E2E (Hito 10). Pares críticos mínimos de `tests/integration/` (ADR-034 §6): Regex+NER → Grouping vía `ENTITY_FOUND`; `OCR_PAGE_FINISHED` → Orchestrator → `fuseOcrPage` (función pura, ADR-014/ADR-041); happy path `createCore` → `PIPELINE_READY` con motores reales y fronteras de libs mockeadas (ADR-021 §5). Corre bajo `pnpm test` y con `pnpm test:integration` (filtro posicional, ADR-033); al crearla, quitar `integration/**` del `exclude` de `tests/tsconfig.json` y agregar alias/`paths` por motor a demanda.
 
@@ -680,6 +684,7 @@ Los tests de contract/unit/edge mockean los motores (interfaces de `Contracts.md
 - [x] 40. (1.1 — ADR-231) `runOcrStage` llama a `this.engines.ner.releaseIdleWorkers()` antes de despachar la primera página de OCR. Actualizar los dobles de `NerEngine` de los tests del Orchestrator con el método nuevo. Tests de §14 con los nombres exactos. Caso 55.
 - [ ] 41. (1.2 — **ADR-245 §3 y §5**) `readHiddenLayer` en `PdfEngineInput` desde la config efectiva; `ReanalyzeConfigPatch.ocr.readHiddenLayer` con los flujos de los casos 56 a 59, sobre `applyHiddenLayerOption` de `pdf-engine`; el default `true` en la config. Casos 56-60 y sus filas de §14.
 - [ ] 42. (1.2, frente 6 — **ADR-244 §3 y §7**) `renderFullWithText` en el `RenderPageProvider` y `exportedPdfReader` sobre `PdfEngine.readExportedText`, solo con `output: "pdf-text"`; `EXPORT_PDF_TEXT_VERIFY_FAILED` en la lista de los códigos que devuelven el documento a su etapa (§8). Caso 61 y sus filas de §14.
+- [ ] 43. (1.2 — **ADR-243 §10.2 y ADR-245 §1**) `docxFigureText` → `Document.figureText` (caso 62), y el default `false` de `readHiddenLayer` en `mergeConfig`.
 
 ---
 

@@ -55,6 +55,7 @@ export interface Document {
   readonly sourceKind: "text" | "scanned" | "mixed";
   readonly sourceFormat: SourceFormat;       // ADR-238 §3; core/Contracts.md §5.3
   readonly docxUnavailable?: DocxUnavailableReason; // ADR-243 §7; solo con sourceFormat "docx"
+  readonly figureText?: true;                // ADR-243 §10.2; solo con sourceFormat "docx"
   readonly importedAt: number;               // epoch ms
 }
 ```
@@ -71,6 +72,7 @@ export interface Document {
 | `sourceKind` | `"text" \| "scanned" \| "mixed"` | `mixed` si al menos una página requirió OCR. Una imagen suelta es `scanned`. |
 | `sourceFormat` | `SourceFormat` | El formato del archivo que eligió el usuario, no el del PDF intermedio (ADR-238 §1). Lo copia el PDF Engine de su entrada. |
 | `docxUnavailable` | `"too-large" \| "align-failed"` | Solo en un Word que entró sin el Word limpio como salida: su texto pasa el techo, o la alineación falló (ADR-243 §7). Ausente, el Word limpio se ofrece. Lo pone el Orchestrator. |
+| `figureText` | `true` | Solo en un Word cuyo paquete limpio tiene una marca de agua o un WordArt con texto (ADR-243 §10.2). Un dato escrito ahí no se detecta, y la revisión lo avisa (ADR-247 §3). Ausente, no tiene ninguna. Lo pone el Orchestrator desde `ConvertOfficeOutput.docxFigureText`. Solo informa: no cambia la detección ni el export. |
 | `importedAt` | `number` | Para UX y métricas. |
 
 **Invariantes**
@@ -136,7 +138,7 @@ del documento, así que todo `Page` previo sigue valiendo.
 
 **`hiddenLayer` y `hiddenLayerInWords`** (ADR-245 §3): un escaneo que ya trae
 una capa de texto invisible, que el PDF Engine reconoce con la regla de
-ADR-245 §2. Con `OcrConfig.readHiddenLayer` prendida, que es lo que viene, la
+ADR-245 §2. Con `OcrConfig.readHiddenLayer` prendida (viene apagada desde la enmienda de ADR-245 §1, 2026-12-11), la
 página va por el OCR de página entera como un escaneo sin capa: `words` y
 `text` son las del OCR, y la capa queda en `hiddenLayer`. La leen solo el
 Regex Engine y el NER Engine, que buscan datos en las dos fuentes. Ningún otro
@@ -907,7 +909,9 @@ export interface ExportOptions {
   readonly filename: string;                // default "anonimizado.pdf"
   // ADR-059 §1: página final con la referencia `prefijo → tipo` de los marcadores
   // que ADR-057 pudo abreviar. Default false: sin el flag, el export no cambia en
-  // nada. Con el flag, el PDF tiene document.pageCount + 1 páginas.
+  // nada. Con el flag, el PDF tiene document.pageCount + 1 páginas. ADR-243
+  // §10.1: con output "docx", la referencia va como una tabla al final del
+  // Word limpio.
   readonly includeMarkerLegend: boolean;    // default false
   // ADR-190 §5: páginas que se exportan enteramente negras, con sus mismas
   // dimensiones, sin pedir su render. Fuera de rango → InvalidInputError;
@@ -918,7 +922,9 @@ export interface ExportOptions {
   readonly output: ExportOutput;
   // ADR-238 §5: variante PDF/A de una salida PDF. true con output "docx" →
   // InvalidInputError. ADR-246 §2: el nivel lo fija la salida, PDF/A-2B con
-  // pdf-image y PDF/A-2U con pdf-text; el usuario no lo elige.
+  // pdf-image y PDF/A-2U con pdf-text; el usuario no lo elige. Enmienda de
+  // ADR-246 §2 (2026-12-11): el cliente manda siempre true con pdf-image y
+  // pdf-text; false sigue siendo válido para el Core.
   readonly pdfA: boolean;
 }
 

@@ -6,7 +6,9 @@
   tamaño de §3 por memoria en lugar de por caracteres. Pasado a los
   contratos y los specs el mismo día, con las precisiones de §9 y el spec
   nuevo `core/OOXML.md`. Los dos números de §3 esperan la medición de
-  memoria.
+  memoria. **Enmendado el 2026-12-11** (§10): la hoja de marcadores va
+  también en el Word limpio, y la revisión avisa si el Word trae una marca
+  de agua o un WordArt.
 - **Fecha**: 2026-11-24.
 - **Decidido por**: el planificador, sobre las decisiones del mantenedor de
   `Plan_1.2.md` §3.
@@ -432,7 +434,7 @@ Ninguno de los nombres nuevos (`EXPORT_DOCX_UNLOCATED`,
 
 - Cómo muestra la interfaz las páginas de §4 y qué dice el diálogo de
   exportar cuando el Word no se puede exportar: va en el ADR de la
-  interfaz.
+  interfaz. Lo decide ADR-247 §3 y §5.
 - El Word como salida de un Excel o un PowerPoint: no existe (`Plan_1.2.md`
   §11).
 
@@ -499,6 +501,59 @@ los datos entre motores, sin cambiar nada de lo que el usuario ve.
    emite `PIPELINE_FAILED`: el documento vuelve a la etapa en que estaba,
    para que el usuario pueda exportar en PDF, que es lo que ofrece §5,
    paso 2.
+
+### 10. Enmiendas del 2026-12-11
+
+> **Decisiones del mantenedor al cerrar la interfaz de la 1.2** (ADR-247).
+> Las dos suman conducta al Word; ninguna cambia lo que ya se decidió.
+
+#### 10.1 La hoja de referencia de marcadores también va en el Word limpio
+
+`includeMarkerLegend` deja de ignorarse con `output: "docx"`. La hoja ayuda
+a quien lee el documento a entender los marcadores, sea cual sea el
+archivo que recibe.
+
+- **Las filas son las del PDF**: las arma `buildMarkerLegend` (ADR-059 §2,
+  ADR-219 §6), con la misma validación de `userTypes`. Nunca llevan un
+  valor original (ADR-059 §3).
+- **Va al final del cuerpo**, antes del `w:sectPr` final, y la escribe
+  `writeCleanDocx` con un argumento nuevo, `legendRows`:
+  1. un párrafo con un salto de página;
+  2. un párrafo con el título de la hoja del PDF, «Anonimizado con Anonly —
+     Referencia de marcadores», en negrita;
+  3. una tabla de tres columnas, «Marcadores», «Tipo» y «Cantidad», con una
+     fila de encabezado y una fila por `MarkerLegendRow` (`prefixes`,
+     `typeName`, `countLabel`).
+- **Con formato directo**: negrita en los runs y bordes simples en la tabla,
+  sin estilos nuevos en `styles.xml`, para no chocar con los del documento.
+- **Sin filas**, porque ningún grupo está en modo `placeholder`, no se
+  agrega nada y se avisa como en el PDF (`Export_Engine.md` caso 23).
+- **La verificación la lee como al resto** (§6): `verifyCleanDocx` corre
+  después de escribirla.
+- **El progreso no cambia**: la tabla se escribe en el paso de escritura.
+- **No rasteriza nada**: el Word sigue sin llamar a `renderLegend`.
+
+#### 10.2 El Word avisa si trae una marca de agua o un WordArt
+
+Un dato escrito en una marca de agua o en un WordArt no se detecta: es una
+limitación conocida de la 1.2 (ADR-240 §4, `Plan_1.2.md` §3). Para que el
+usuario lo sepa y lo tape a mano, **la revisión avisa cuando el Word trae
+una**.
+
+- **`cleanDocx` lo reconoce** en el paquete limpio, en todas las partes que
+  quedan (cuerpo, encabezados y pies), y lo devuelve en
+  `CleanDocxResult.figureText: boolean`. Cuenta como figura con texto:
+  - un `v:textpath` con `string` no vacío: es la marca de agua de Word y el
+    WordArt de VML;
+  - un `wps:wsp` con texto cuyo `wps:bodyPr` tiene un `a:prstTxWarp` con
+    `prst` distinto de `textNoShape`: es el WordArt de DrawingML.
+- **Llega al documento** por `ConvertOfficeOutput.docxFigureText?: boolean`,
+  que el Orchestrator copia a `Document.figureText?: true`. Ausente, el
+  Word no tiene ninguna; nunca está en otro formato.
+- **Es solo un aviso**: no cambia la detección, la exportación ni las páginas
+  de §4. Cómo se ve lo fija ADR-247 §3.
+- **Excel y PowerPoint no se revisan**: no pasan por `cleanDocx`. Un WordArt
+  de PowerPoint sigue siendo la limitación conocida, sin aviso.
 
 ## Consecuencias
 

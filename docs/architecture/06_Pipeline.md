@@ -66,7 +66,7 @@ Notas: el archivo se lee como `ArrayBuffer` en el main thread y se mantiene en m
 
 **Entra**: `{ documentId, buffer, password?, sourceFormat }` → `PdfPool.dispatch({ type: "pdf-parse", payload })`. `sourceFormat` es el reconocido en la etapa 0 (ADR-238 §3), y `buffer` es el PDF intermedio cuando el archivo no era PDF. El `buffer` se **transfiere** (zero-copy). Lo transferido es una **copia**: el Orchestrator retiene el `ArrayBuffer` original de la etapa 0 para alimentar después `RenderEngine.loadDocument` (ADR-030).
 **Sale**: `DocumentModel` con `Page[]` (con `Word[]` y `BoundingBox`), `textlessPages: number[]`, `sourceKind`.
-**Un escaneo con capa invisible** (ADR-245): con `OcrConfig.readHiddenLayer` prendida, que es lo que viene, la página va a `textlessPages` como un escaneo sin capa, y su capa queda en `Page.hiddenLayer`, que solo leen Regex y NER en la Etapa 4. Con la opción apagada, la página sigue como hasta la 1.1 y lleva `hiddenLayerInWords`.
+**Un escaneo con capa invisible** (ADR-245): con `OcrConfig.readHiddenLayer` prendida (viene apagada desde la enmienda de ADR-245 §1, 2026-12-11), la página va a `textlessPages` como un escaneo sin capa, y su capa queda en `Page.hiddenLayer`, que solo leen Regex y NER en la Etapa 4. Con la opción apagada, la página sigue como hasta la 1.1 y lleva `hiddenLayerInWords`.
 **Eventos emitidos**: `PAGE_PARSED` (por página), `DOCUMENT_PARSED`, `PDF_PASSWORD_REQUIRED`, `PDF_INVALID`.
 **Errores**:
 - `PDF_PASSWORD_REQUIRED` → recuperable: UI pide password, se reenvía con `password`.

@@ -73,7 +73,7 @@ necesita eso:
 ## 4. Dependencias permitidas
 
 - `@anonly/shared`: solo tipos (`Word`, `Page`, `Replacement`,
-  `BoundingBox`, `DrawnImage`, `ReplacementMode`).
+  `BoundingBox`, `DrawnImage`, `ReplacementMode`, `MarkerLegendRow`).
 - Las APIs estándar que existen en un Worker y en Node 22:
   `DecompressionStream`, `CompressionStream`, `TextEncoder`, `TextDecoder`.
 
@@ -118,6 +118,9 @@ export interface ImageRecoder {
 export interface CleanDocxResult {
   readonly package: ArrayBuffer;   // el paquete limpio
   readonly textLength: number;     // caracteres del texto que lee §6.3
+  // ADR-243 §10.2: una marca de agua o un WordArt con texto en el paquete
+  // limpio. Ver §6.2.
+  readonly figureText: boolean;
 }
 export function cleanDocx(original: ArrayBuffer, recoder: ImageRecoder): Promise<CleanDocxResult>;
 
@@ -186,6 +189,9 @@ export function writeCleanDocx(input: {
   readonly cleanPackage: ArrayBuffer;
   readonly plan: DocxReplacementPlan;             // con unlocated vacío
   readonly coveredImages: ReadonlyMap<string, { readonly bytes: Uint8Array; readonly mime: "image/png" | "image/jpeg" }>;
+  // ADR-243 §10.1: las filas de la hoja de referencia de marcadores. Ausente
+  // o vacío, no se agrega nada.
+  readonly legendRows?: ReadonlyArray<MarkerLegendRow>;
 }): Promise<ArrayBuffer>;
 
 // §6.8
@@ -251,6 +257,13 @@ no entra.
 - **Vectoriales**: en un EMF se vacía la descripción de la cabecera y se
   quitan los registros de comentario que no son EMF+; en un SVG, `metadata`,
   `title`, `desc` y los comentarios.
+
+- **`figureText`** (ADR-243 §10.2): se calcula sobre el paquete limpio, en
+  el cuerpo, los encabezados y los pies que quedan. Es `true` si hay:
+  - un `v:textpath` con `string` no vacío (la marca de agua de Word y el
+    WordArt de VML);
+  - o un `wps:wsp` con texto cuyo `wps:bodyPr` tiene un `a:prstTxWarp` con
+    `prst` distinto de `textNoShape` (el WordArt de DrawingML).
 
 Si el paquete no es un `.docx` válido (falta `word/document.xml`, el
 contenido no es XML bien formado), `OoxmlError("structure")` o `("xml")`.
@@ -352,6 +365,14 @@ ADR-243 §5, pasos 3, 4 y 7.
   primer token, con un índice por token.
 - **Imágenes**: los bytes de `coveredImages` reemplazan a los de su parte, y
   se vuelven a sacar los segmentos de §6.2.
+- **La hoja de referencia** (ADR-243 §10.1): con `legendRows` no vacío,
+  agrega al final del cuerpo, antes del `w:sectPr` final, un párrafo con un
+  salto de página, un párrafo con «Anonimizado con Anonly — Referencia de
+  marcadores» en negrita, y una tabla de tres columnas, «Marcadores»,
+  «Tipo» y «Cantidad», con una fila de encabezado en negrita y una fila por
+  `MarkerLegendRow` (`prefixes`, `typeName`, `countLabel`). Formato directo,
+  con bordes simples, sin estilos nuevos en `styles.xml`. Se escribe después
+  de los reemplazos, así que ni el reemplazo por valor la toca.
 - Escribe con `writeZip` (§6.1).
 
 ### 6.8 `verifyCleanDocx`
@@ -418,6 +439,7 @@ Ninguno.
   corpus abrieron 2.089 de 2.090, y el que no abre tampoco abría como
   original (ADR-243 §1).
 - **`textLength`** es el largo del mismo texto que lee §6.3.
+- **`figureText`** no cambia el paquete: es solo una lectura (§6.2).
 - **El Word limpio** abre en LibreOffice y da en el validador de Microsoft
   los mismos errores que el paquete limpio: el escritor no agrega ninguno
   (ADR-243 §6).
@@ -500,6 +522,16 @@ El prototipo de referencia, sin valor normativo, está fuera del repo, en
     `{ ok: false }` sin un dato real (3 de 2.089 en el corpus); falla
     cerrado.
 22. **Una alineación de otra versión del formato**: `OoxmlError("alignment")`.
+23. **Una marca de agua de Word** (`v:textpath` en un encabezado):
+    `figureText: true` (ADR-243 §10.2).
+24. **Un WordArt de DrawingML** (`a:prstTxWarp`) y uno de VML: `figureText:
+    true`. Un cuadro de texto común, con `prst="textNoShape"` o sin
+    `a:prstTxWarp`, no cuenta.
+25. **Una marca de agua en un encabezado que no se usa**: se va con la
+    limpieza, así que `figureText: false`.
+26. **La hoja de referencia en el Word** (ADR-243 §10.1): una tabla al
+    final, con una fila por `MarkerLegendRow`; con `legendRows` vacío o
+    ausente, el Word sale igual que sin hoja.
 
 ---
 
@@ -548,6 +580,12 @@ doble que devuelve un PNG fijo y registra lo que recibe.
 | `an unknown alignment version is rejected` | `edge.test.ts` | edge | caso 22 |
 | `errors never carry document text` | `edge.test.ts` | edge | §11 |
 | `verification and value replacement stay linear` | `edge.test.ts` | edge | §6.7: 2 millones de caracteres por debajo de 1 s |
+| `cleanDocx reports figureText for a watermark and for WordArt` | `unit.test.ts` | unit | casos 23 y 24 |
+| `a plain text box is not figure text` | `edge.test.ts` | edge | caso 24 |
+| `figure text in an unused header is cleaned and not reported` | `edge.test.ts` | edge | caso 25 |
+| `writeCleanDocx appends the marker legend as a table at the end` | `unit.test.ts` | unit | caso 26: salto de página, título y una fila por `MarkerLegendRow`, antes del `w:sectPr` final |
+| `without legendRows the clean Word is byte-identical` | `contract.test.ts` | contract | caso 26: no regresión |
+| `the legend table passes verifyCleanDocx and holds no original value` | `edge.test.ts` | edge | caso 26 y ADR-059 §3 |
 
 Cobertura ≥ 85 % de líneas del paquete (R-13), con su glob en
 `vitest.config.ts` en el mismo PR.
@@ -567,6 +605,8 @@ Cobertura ≥ 85 % de líneas del paquete (R-13), con su glob en
   (§6.6 y §6.7).
 - [ ] 8. `verifyCleanDocx`, independiente del lector (§6.8).
 - [ ] 9. Tests de §14.
+- [ ] 9b. (ADR-243 §10) `figureText` en `cleanDocx` y `legendRows` en
+  `writeCleanDocx` (§6.2 y §6.7, casos 23 a 26).
 - [ ] 10. `CLAUDE.md` y `ai/Code_Standards.md` §12 nombran el paquete como
   importable por los motores.
 

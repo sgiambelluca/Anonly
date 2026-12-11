@@ -132,6 +132,13 @@ trabajo, no entregas.
 | **En el Word limpio, los comentarios y el control de cambios se borran.** Los cambios pendientes quedan aceptados y lo borrado no viaja en el archivo | 11-23 |
 | **La salida que viene elegida al exportar es el formato que entró**: un Word sale como Word limpio, y todo lo demás como PDF imagen | 11-23 |
 | **En el diálogo de exportar, el nombre y la salida van en una fila**: un campo más corto con el nombre solo («anonimizado» o el que se elija), y a la derecha un desplegable con la extensión («.docx», «.pdf»…) donde se elige la salida | 11-23 |
+| **El lienzo de la interfaz de la 1.2 queda aprobado** («Anonly 1.2 — UI de otros formatos», en claro y en oscuro), con los textos de los avisos de carga como están. Lo formaliza ADR-247 | 12-11 |
+| **Todo PDF que exporta la app sale como PDF/A, sin casilla**: el usuario no distingue un PDF/A de uno común, y una casilla a la vista lo hace dudar. Cuesta unos 4 KB y menos de 1 ms por archivo (§8.12). Enmienda a ADR-246 §2 | 12-11 |
+| **La opción de leer también la imagen de los escaneos que ya traen texto viene apagada.** Se llama así en Configuración y no nombra el OCR. Se acepta el riesgo de una capa mala, con los avisos de ADR-245 §7. Enmienda a ADR-245 §1 | 12-11 |
+| **La hoja de referencia de marcadores también va en el Word limpio**, como una tabla al final: ayuda a quien lee el documento, sea cual sea el archivo. Enmienda a ADR-243 (§10.1) | 12-11 |
+| **La revisión de un Word avisa si trae una marca de agua o un WordArt**, para que el usuario tape a mano un dato escrito ahí. Enmienda a ADR-243 (§10.2) | 12-11 |
+| **Al exportar el Word limpio, el diálogo pide revisar las páginas del texto que no se ve**, solo si el documento las tiene (ADR-247 §5) | 12-11 |
+| **La salida elegida no se recuerda entre exportaciones**: cada vez viene la del formato que entró. Si el Word limpio no sale por datos sin ubicar, el botón principal exporta el PDF de imagen y «Elegir otra salida» vuelve al diálogo (ADR-247 §5) | 12-11 |
 | El acceso directo de Google tiene su propio aviso, que explica cómo descargarlo (§3.1) | 11-23 |
 | **El tamaño del instalador no es un problema**: es un costo aceptado, sea cual sea | 11-23 |
 | **El LibreOffice de escritorio queda descartado como conversor**: la app no depende de otro programa de escritorio | 11-23 |
@@ -396,7 +403,7 @@ marca de agua y el WordArt, la última versión del Word, las escrituras no
 latinas, y el texto que LibreOffice no dibuja, que se muestra en la vista
 previa y donde los detectores también buscan.
 
-Queda:
+Resuelta el 2026-12-11, y pasada a §3 y a ADR-247:
 
 1. **El diseño del diálogo de exportar**, con un lienzo en claro y en
    oscuro. El mantenedor fijó la fila del nombre con el desplegable de la
@@ -1318,7 +1325,7 @@ Se numeran al escribirse.
 | El escaneo con capa invisible se lee con OCR al importar: **ADR-245**, aceptado y pasado a los specs (2026-12-03) | ADR-244 §4, `Contracts.md`, `03_Data_Model.md`, `PDF_Engine.md`, `Regex_Engine.md`, `NER_Engine.md`, `Grouping_Engine.md`, `Orchestrator.md`, `ui/React_Client.md` |
 | PDF/A con el fork de pdf-lib, que reemplaza a ADR-241: **ADR-246**, aceptado y pasado a los specs (2026-12-03) | ADR-009, ADR-196 §2quater, ADR-241, ADR-244 §6, `Contracts.md`, `03_Data_Model.md`, `Export_Engine.md`, `Convert_Engine.md`, `08_Security_Model.md`, `07_Performance_Strategy.md` §11.4 |
 | Seguir con pdf-lib o pasar al fork: **ADR-241**, reabierto el 2026-12-03. El mantenedor eligió el fork, y lo formaliza ADR-246 | — |
-| La interfaz de carga y de exportar en la 1.2 | `Components.md`, `UX_Guidelines.md` |
+| La interfaz de carga y de exportar en la 1.2: **ADR-247**, aceptado (2026-12-11), con las enmiendas del mismo día a ADR-243 (§10), ADR-245 §1 y ADR-246 §2 | `Components.md`, `UX_Guidelines.md`, `ui/React_Client.md`, `Contracts.md`, `03_Data_Model.md`, `OOXML.md`, `Convert_Engine.md`, `Export_Engine.md`, `Orchestrator.md` |
 
 Cada dependencia nueva lleva su ADR (R-12).
 

@@ -494,9 +494,9 @@ interface SettingsSlice {
   readonly ocrLanguages: ReadonlyArray<string>;
   /**
    * ADR-245 §5: leer con OCR un escaneo que ya trae una capa de texto
-   * invisible. Default `true`. Persistido; un valor guardado que no es
-   * booleano se ignora y queda el default. El control y su texto van con el
-   * ADR de la interfaz de la 1.2.
+   * invisible. Default `false` (enmienda de ADR-245 §1, 2026-12-11).
+   * Persistido; un valor guardado que no es booleano se ignora y queda el
+   * default. El control y su texto: ADR-247 §6.
    */
   readonly readHiddenLayer: boolean;
   // `scrollSyncEnabled` retirado por ADR-087 §2: sin lado a lado no hay dos

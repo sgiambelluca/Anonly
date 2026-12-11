@@ -1,4 +1,4 @@
-<!-- CONTEXT: scope=ux | dependencias=adr/ADR-224-Lo-Que-La-1.1-Cambia-En-El-Panel-De-Entidades-Y-El-Visor.md,adr/ADR-225-Un-Tipo-Del-Documento-Se-Edita-Se-Borra-Y-Se-Guarda.md,adr/ADR-226-El-Formato-Se-Nombra-Solo-Cuando-Es-Del-Usuario.md,adr/ADR-227-Los-Formatos-De-Deteccion-Se-Abren-Desde-Inicio-Y-Se-Guardan-A-Pedido.md,adr/ADR-228-El-Generador-Se-Arma-Con-Piezas-Que-Se-Arrastran.md,adr/ADR-229-La-Pantalla-De-Trabajo-En-La-1.1.md,00_Project_Vision.md,ui/React_Client.md,ADR-011-Grouping-First.md,ADR-012-Replacement-Modes.md,adr/ADR-036-Auditoria-Pre-Hito10-React-Client-Workers.md,adr/ADR-150-La-Pantalla-De-Escaneo-Dura-Lo-Que-Dura-El-Escaneo.md,adr/ADR-151-La-Primera-Pagina-Ya-Esta-Dibujada-Cuando-Se-Abre-El-Panel.md,adr/ADR-152-La-Pantalla-De-Escaneo-Dice-En-Que-Pagina-Va.md,adr/ADR-168-Pantallas-De-Carga-Y-Escaneo-Tras-Pruebas-De-Usuario.md,adr/ADR-169-La-Pantalla-De-Trabajo-Tras-Pruebas-De-Usuario.md,adr/ADR-170-Las-Vistas-Previas-De-Edicion-Las-Calcula-El-Core.md,adr/ADR-171-El-Usuario-Puede-Eliminar-Una-Entidad.md,adr/ADR-172-Deshacer-Y-Rehacer-Exactos.md,adr/ADR-174-Un-Agregado-Manual-Que-Choca-Se-Resuelve-En-El-Momento.md,adr/ADR-175-Un-Choque-Manual-No-Queda-Colgado.md,adr/ADR-176-Un-Choque-Pendiente-Bloquea-El-Export.md,adr/ADR-177-Una-Entidad-Eliminada-No-Ocupa-Lugar.md,adr/ADR-178-Lo-Contenido-Se-Oculta-Solo-Si-Su-Contenedor-Se-Elimina.md | audiencia=IA-implementador-ui+humanos | fase=4 (§3.1 aclarado en fase 10, ADR-036 §9; §3.3/§5.4 en fase 10.5 por ADR-057 —tokens abreviados— y ADR-058 —el reemplazo no se derrama, marca de degradado—, §8.2 por ADR-059 —checkbox de referencia de marcadores—; §3.3/§5.4 en fase 10.6 por ADR-060 —género— y por ADR-071/ADR-072 —el control de género pasa a ser un botón de tres estados visible solo en `placeholder`/`synthetic`, con la marca de "sin determinar" fusionada adentro, y el sintético respeta el género y deja de cambiar solo—; §5.4b en fase 10.7 por ADR-061 —agregado manual de entidades—; §5.4 en fase 10.9 por ADR-076 —un texto de reemplazo escrito a mano se conserva, qué lo reemplaza y cómo se vuelve al automático— y ADR-074 §6 —la marca de degradado se enciende más seguido porque ahora mide contra el rectángulo real—; §1/§2/§3/§4/§5/§7/§8/§11 reescritos en el rediseño post-10.9 por **ADR-087** —tres momentos en vez de cuatro paneles: un solo visor con toggle, el modo de reemplazo en tres niveles del árbol, el panel de Reglas retirado, el export sin controles técnicos, y la pantalla de escaneo con piso y techo—; §7.2/§7.3 en fase 11 por ADR-150/ADR-151/ADR-152 — la pantalla de escaneo pierde el techo y suelta cuando el stage es terminal, precalienta la página 1 para no entrar a un panel vacío, y muestra progreso real por etapa incluido el OCR) -->
+<!-- CONTEXT: scope=ux | dependencias=adr/ADR-247-La-Interfaz-De-La-1.2-Carga-Revisa-Y-Exporta-Otros-Formatos.md,adr/ADR-224-Lo-Que-La-1.1-Cambia-En-El-Panel-De-Entidades-Y-El-Visor.md,adr/ADR-225-Un-Tipo-Del-Documento-Se-Edita-Se-Borra-Y-Se-Guarda.md,adr/ADR-226-El-Formato-Se-Nombra-Solo-Cuando-Es-Del-Usuario.md,adr/ADR-227-Los-Formatos-De-Deteccion-Se-Abren-Desde-Inicio-Y-Se-Guardan-A-Pedido.md,adr/ADR-228-El-Generador-Se-Arma-Con-Piezas-Que-Se-Arrastran.md,adr/ADR-229-La-Pantalla-De-Trabajo-En-La-1.1.md,00_Project_Vision.md,ui/React_Client.md,ADR-011-Grouping-First.md,ADR-012-Replacement-Modes.md,adr/ADR-036-Auditoria-Pre-Hito10-React-Client-Workers.md,adr/ADR-150-La-Pantalla-De-Escaneo-Dura-Lo-Que-Dura-El-Escaneo.md,adr/ADR-151-La-Primera-Pagina-Ya-Esta-Dibujada-Cuando-Se-Abre-El-Panel.md,adr/ADR-152-La-Pantalla-De-Escaneo-Dice-En-Que-Pagina-Va.md,adr/ADR-168-Pantallas-De-Carga-Y-Escaneo-Tras-Pruebas-De-Usuario.md,adr/ADR-169-La-Pantalla-De-Trabajo-Tras-Pruebas-De-Usuario.md,adr/ADR-170-Las-Vistas-Previas-De-Edicion-Las-Calcula-El-Core.md,adr/ADR-171-El-Usuario-Puede-Eliminar-Una-Entidad.md,adr/ADR-172-Deshacer-Y-Rehacer-Exactos.md,adr/ADR-174-Un-Agregado-Manual-Que-Choca-Se-Resuelve-En-El-Momento.md,adr/ADR-175-Un-Choque-Manual-No-Queda-Colgado.md,adr/ADR-176-Un-Choque-Pendiente-Bloquea-El-Export.md,adr/ADR-177-Una-Entidad-Eliminada-No-Ocupa-Lugar.md,adr/ADR-178-Lo-Contenido-Se-Oculta-Solo-Si-Su-Contenedor-Se-Elimina.md | audiencia=IA-implementador-ui+humanos | fase=4 (§3.1 aclarado en fase 10, ADR-036 §9; §3.3/§5.4 en fase 10.5 por ADR-057 —tokens abreviados— y ADR-058 —el reemplazo no se derrama, marca de degradado—, §8.2 por ADR-059 —checkbox de referencia de marcadores—; §3.3/§5.4 en fase 10.6 por ADR-060 —género— y por ADR-071/ADR-072 —el control de género pasa a ser un botón de tres estados visible solo en `placeholder`/`synthetic`, con la marca de "sin determinar" fusionada adentro, y el sintético respeta el género y deja de cambiar solo—; §5.4b en fase 10.7 por ADR-061 —agregado manual de entidades—; §5.4 en fase 10.9 por ADR-076 —un texto de reemplazo escrito a mano se conserva, qué lo reemplaza y cómo se vuelve al automático— y ADR-074 §6 —la marca de degradado se enciende más seguido porque ahora mide contra el rectángulo real—; §1/§2/§3/§4/§5/§7/§8/§11 reescritos en el rediseño post-10.9 por **ADR-087** —tres momentos en vez de cuatro paneles: un solo visor con toggle, el modo de reemplazo en tres niveles del árbol, el panel de Reglas retirado, el export sin controles técnicos, y la pantalla de escaneo con piso y techo—; §7.2/§7.3 en fase 11 por ADR-150/ADR-151/ADR-152 — la pantalla de escaneo pierde el techo y suelta cuando el stage es terminal, precalienta la página 1 para no entrar a un panel vacío, y muestra progreso real por etapa incluido el OCR) -->
 
 # Anonly — UX Guidelines
 
@@ -44,6 +44,8 @@ existe para linealizar el trabajo —el usuario se queda en ②b, scrollea, edit
 sino para que los otros tres momentos dejen de robarle espacio.
 
 ### 2.1 ① Cargar
+
+> **1.2 (ADR-247 §2):** la zona de carga acepta PDF, Word, Excel, PowerPoint e imágenes, y un archivo que no entra vuelve con su aviso. Ver §11c.
 
 > **1.1 (ADR-227 §1):** la fila de tres tarjetas pasa a ser una sola, «Detección automática», que abre «Formatos de detección», y las dos garantías van debajo de la zona de carga. Ver §11b y `Components.md` §13b.1.
 
@@ -722,6 +724,8 @@ de montaje) y la página 1 ya dibujada.
 
 ### 7.3 Qué muestra la pantalla de escaneo
 
+> **1.2 (ADR-247 §2):** convertir un Office o armar las páginas de una imagen es parte de «Abriendo». Ver §11c.2.
+
 - **La animación del documento**: una página con renglones, una lupa que la recorre de arriba abajo
   encendiendo los renglones a su paso, y la página desplazándose y difuminándose contra los bordes
   para simular que se pasan páginas. Es lo que sostiene la paciencia: dice "está recorriendo todo el
@@ -837,6 +841,8 @@ resultado equivocado con cara de éxito. La salida de ese error es reintentar, y
 ### 8.2 Diálogo de export (ADR-087 §5)
 
 > **1.1 (ADR-229 §7):** suma el aviso de formatos que no se aplicaron. Ver §11b.13.
+>
+> **1.2 (ADR-247 §5):** el nombre va sin extensión, con la salida en un desplegable a su derecha. Donde el boceto de abajo muestra `anonimizado.pdf`, vale §11c.4.
 
 ```
 Exportar documento anonimizado
@@ -1296,8 +1302,62 @@ Vale para toda la aplicación.
   así que acompaña al tema claro y al oscuro (`Components.md` §10.3). En un navegador que no admite
   `::-webkit-scrollbar`, `scrollbar-width: thin` y `scrollbar-color` con los mismos colores.
 
+## 11c. Otros formatos (1.2, ADR-247)
+
+> Reglas de la interfaz de la 1.2. Los textos exactos están en ADR-247 y el detalle de cada
+> componente en `Components.md` §13c. Fuente visual: el lienzo «Anonly 1.2 — UI de otros
+> formatos», en claro y en oscuro, aprobado por el mantenedor el 2026-12-11.
+
+### 11c.1 Se dice «documento», no «PDF»
+
+Desde la 1.2 la app abre cinco formatos. Donde la 1.1 decía «PDF» por el archivo de entrada, dice
+«documento» («Arrastrá un documento acá», «Exportar»). «PDF» queda solo para las salidas que lo
+son, y para un archivo que es un PDF.
+
+### 11c.2 Convertir no es un paso más
+
+La espera sigue con cuatro pasos fijos. Convertir un Office o armar las páginas de una imagen es
+parte de «Abriendo», que cambia su descripción según el formato. Un Office lleva barra
+indeterminada, porque el conversor no avisa por página; una imagen cuenta «página N de M».
+
+### 11c.3 Lo que la app no ve, lo dice
+
+- **El texto del Word que no se ve** va en páginas al final, separadas y marcadas. Se revisa como el
+  resto, y el diálogo de exportar pide revisarlo antes de sacar el Word limpio.
+- **Los escaneos leídos con el texto del escáner** se avisan en la revisión y al exportar, con sus
+  páginas (ADR-245 §7).
+- **Una marca de agua o un WordArt en un Word** se avisa en la revisión: Anonly no busca datos ahí.
+  El aviso dice qué hacer, porque la app no tiene cómo taparlo (ADR-243 §10.2).
+- Todos van en la ranura de avisos del encabezado, la de la 1.1. Con más de uno, la ranura dice
+  cuántos y los muestra en un globo: nunca crece.
+
+### 11c.4 Una salida, una fila
+
+El nombre y la salida van en una fila: el campo sin extensión y, pegado, el desplegable con la
+extensión y el nombre de la salida. El desplegable lista solo lo que se puede sacar de ese
+documento, y cada salida dice en una línea qué cambia, también lo malo: que en el PDF con texto se
+copia lo que no se detectó. Viene elegida la del formato que entró, y no se recuerda la última.
+
+- **PDF/A no se ve**: todo PDF sale como PDF/A. Es un detalle técnico que el usuario no sabe
+  evaluar, y que no le cuesta nada (ADR-246 §2).
+- **La referencia de marcadores** se ofrece con todas las salidas.
+- **Una ranura fija** debajo dice lo que conviene saber de la salida elegida, para que el diálogo
+  no cambie de alto al cambiar de salida.
+
+### 11c.5 Si el Word limpio no sale, el PDF está a un clic
+
+Cuando el Word limpio no se puede armar o no pasa el control final, el diálogo dice por qué, sin
+guardar nada, y el botón principal exporta el PDF de imagen. «Elegir otra salida» vuelve al
+formulario. Un Word sin Word limpio desde que se abrió lo muestra deshabilitado, con el motivo.
+
+### 11c.6 Una opción se explica sin la palabra técnica
+
+La casilla de los escaneos que ya traen texto no dice «OCR» ni «capa»: dice qué es ese texto, qué
+riesgo tiene y cuánto tarda la alternativa. Viene destildada (ADR-245 §1).
+
 ## 12. Referencias
 
+- `adr/ADR-247-La-Interfaz-De-La-1.2-Carga-Revisa-Y-Exporta-Otros-Formatos.md` — la 1.2, §11c
 - `adr/ADR-087-La-Herramienta-Tiene-Tres-Momentos-No-Cuatro-Paneles.md` — reescribe §1, §2, §3, §4, §5, §7, §8 y §11
 - `00_Project_Vision.md` §8 (layout — describe el layout de 4 paneles retirado por ADR-087 §1)
 - `ui/React_Client.md` (UI Contract)
