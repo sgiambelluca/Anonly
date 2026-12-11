@@ -218,7 +218,7 @@ export interface ReanalyzeConfigPatch {
 
 export interface IPipelineOrchestrator {
   importDocument(input: ImportDocumentInput): Promise<void>;   // dispara etapas 0..7 (hasta Ready)
-  retryWithPassword(documentId: string, password: string): Promise<void>;
+  retryWithPassword(documentId: string, password: string): Promise<void>; // PDF (ADR-050) u Office cifrado (ADR-242 §3, caso 4quinquies)
   reanalyze(documentId: string, patch: ReanalyzeConfigPatch): Promise<void>;
   getPreviewInteractionRevision(documentId: string, pageIndex: number): number | null; // ADR-204
   // addManualEntity / findText / getPageWords / getPageSize: ver Contracts.md §3.5 (ADR-061).
@@ -355,7 +355,7 @@ El Orchestrator define **un solo código propio**, `FORMAT_UNSUPPORTED` (ADR-238
 3. **`PDF_PASSWORD_REQUIRED`**: stage queda en `Extracting`; la UI llama `retryWithPassword`; el pipeline reintenta desde la etapa 1. El fallo de extracción se reconoce **por `code`** (`isEngineErrorCode(err, EngineErrorCode.PDF_PASSWORD_REQUIRED)`), nunca por `instanceof PdfPasswordRequiredError`: con transporte real el error llega deserializado y el `instanceof` da `false`, con lo que el caso caía a `PIPELINE_FAILED` (v1.5.2, ADR-049). El despacho de `pdf-parse` **no** lleva `isRetryable` propio: el predicado por defecto del pool alcanza, porque `PdfPasswordRequiredError.retryable === false` (ADR-049 §4) y el flag sí sobrevive al boundary. `retryWithPassword` **reescribe `retainedInputs`** con el input que incluye la contraseña (v1.5.3, ADR-050 §4): todo lo que corre después lee de ahí — `ensureRenderDocumentLoaded` la pasa a `RenderEngine.loadDocument`, sin lo cual el documento protegido se abre en `PdfEngine` pero no en Render, y el pipeline muere igual con el banner genérico.
 4. **`PDF_INVALID`**: `PIPELINE_FAILED` inmediato; recursos de la importación liberados. Desde ADR-238 queda para lo que el reconocimiento de formato dio como PDF y pdf.js no puede abrir.
 
-4bis. **Formato no admitido (ADR-238 §4)**: el reconocimiento de §2 no reconoce el archivo, o lo reconoce como un formato que no se admite. Después de `DOCUMENT_IMPORTED`, `PIPELINE_FAILED` inmediato con `UnsupportedFormatError` serializado y su `details.reason`; recursos liberados; no se despacha nada al pool `pdf`. **Regla de transición** (ADR-238 §6): mientras un formato admitido no tenga su camino de entrada, y para un Office cifrado mientras no exista el ADR de su contraseña, el Orchestrator lo rechaza igual, con `reason: "unknown"`.
+4bis. **Formato no admitido (ADR-238 §4)**: el reconocimiento de §2 no reconoce el archivo, o lo reconoce como un formato que no se admite. Después de `DOCUMENT_IMPORTED`, `PIPELINE_FAILED` inmediato con `UnsupportedFormatError` serializado y su `details.reason`; recursos liberados; no se despacha nada al pool `pdf`. **Regla de transición** (ADR-238 §6): mientras un formato admitido no tenga su camino de entrada, el Orchestrator lo rechaza igual, con `reason: "unknown"`. Un Office cifrado ya tiene su camino (ADR-242, caso 4quinquies).
 
 4ter. **Imagen suelta (ADR-239)**: conversión en `Importing` (§2), progreso por página, pool `convert` terminado al final y PDF intermedio retenido. Si el motor lanza `IMAGE_TOO_LARGE`, `IMAGE_DECODE_FAILED` o `CONVERT_TIMEOUT`: `PIPELINE_FAILED` inmediato con el error serializado, pool terminado y recursos liberados, sin despachar al pool `pdf`.
 
@@ -610,7 +610,7 @@ la nueva clave. Fakes remotos resuelven el sobre real, no ejecutan run().
 | `runOcrStage releases idle NER workers before dispatching OCR (ADR-231)` | `unit.test.ts` | unit | caso 55: con un documento escaneado, `ner.releaseIdleWorkers` se llama una vez y antes de la primera llamada a `ocr.processSession` (el despacho de OCR desde ADR-143) |
 | `a document without OCR pages does not release the NER pool (ADR-231)` | `unit.test.ts` | unit | caso 55: documento con texto nativo y sin regiones OCR; `ner.releaseIdleWorkers` no se llama |
 | `reanalyze through OCR releases idle NER workers before its OCR stage (ADR-231)` | `unit.test.ts` | unit | caso 55: `runReanalyzeOcrFlow` reutiliza `runOcrStage` y hereda la llamada |
-| `turning readHiddenLayer on sends the recognized pages through OCR (ADR-245)` | `unit.test.ts` | unit | caso 56: el paso de cada página va junto con su `fuseOcrPage`; Regex y NER solo sobre esas páginas |
+| `turning readHiddenLayer on sends the recognized pages through OCR (ADR-245)` | `unit.test.ts` | unit | caso 56: el paso de cada página va junto con su `fuseOcrPage`; Regex sobre el documento completo y NER solo sobre esas páginas, como dice el caso |
 | `turning readHiddenLayer off puts the layer back without OCR (ADR-245)` | `unit.test.ts` | unit | caso 57 |
 | `cancelling a readHiddenLayer reanalyze in OCRing leaves the document as it was (ADR-245)` | `edge.test.ts` | edge | caso 58: ninguna página sin palabras ni sin ocurrencias; config efectiva de vuelta |
 | `languages and readHiddenLayer in one patch run a single pass (ADR-245)` | `edge.test.ts` | edge | caso 59 |
@@ -682,9 +682,13 @@ Los tests de contract/unit/edge mockean los motores (interfaces de `Contracts.md
 - [x] 35. (ADR-189 §3) `prewarmFirstPagePreview` solo en el primer `Ready` de cada documento; marca en el estado del documento, borrada por `closeDocument`. Test de §14 (caso 32).
 
 - [x] 40. (1.1 — ADR-231) `runOcrStage` llama a `this.engines.ner.releaseIdleWorkers()` antes de despachar la primera página de OCR. Actualizar los dobles de `NerEngine` de los tests del Orchestrator con el método nuevo. Tests de §14 con los nombres exactos. Caso 55.
-- [ ] 41. (1.2 — **ADR-245 §3 y §5**) `readHiddenLayer` en `PdfEngineInput` desde la config efectiva; `ReanalyzeConfigPatch.ocr.readHiddenLayer` con los flujos de los casos 56 a 59, sobre `applyHiddenLayerOption` de `pdf-engine`; el default `true` en la config. Casos 56-60 y sus filas de §14.
+- [ ] 41. (1.2 — **ADR-245 §3 y §5**) `readHiddenLayer` en `PdfEngineInput` desde la config efectiva; `ReanalyzeConfigPatch.ocr.readHiddenLayer` con los flujos de los casos 56 a 59, sobre `applyHiddenLayerOption` de `pdf-engine`. El default lo cubre el ítem 43. Casos 56-60 y sus filas de §14.
 - [ ] 42. (1.2, frente 6 — **ADR-244 §3 y §7**) `renderFullWithText` en el `RenderPageProvider` y `exportedPdfReader` sobre `PdfEngine.readExportedText`, solo con `output: "pdf-text"`; `EXPORT_PDF_TEXT_VERIFY_FAILED` en la lista de los códigos que devuelven el documento a su etapa (§8). Caso 61 y sus filas de §14.
 - [ ] 43. (1.2 — **ADR-243 §10.2 y ADR-245 §1**) `docxFigureText` → `Document.figureText` (caso 62), y el default `false` de `readHiddenLayer` en `mergeConfig`.
+- [ ] 44. (1.2, frente 1 — **ADR-238 §2 a §4**) `source-format.ts`: el reconocimiento por contenido en la etapa 0, `sourceFormat` en `PdfEngineInput`, y `FORMAT_UNSUPPORTED` después de `DOCUMENT_IMPORTED` con su `reason`. Caso 4bis y sus filas de §14.
+- [ ] 45. (1.2, frente 2 — **ADR-239**) Una imagen suelta pasa por `convert-image` en el pool `convert` antes de la etapa 1, y el PDF armado alimenta al PDF Engine y al Render Engine. Caso 4ter y sus filas de §14.
+- [ ] 46. (1.2, frentes 3 y 5 — **ADR-240 y ADR-242**) Un Office pasa por `convert-office`, y uno cifrado antes por `decrypt-office` con `OFFICE_PASSWORD_REQUIRED` y `retryWithPassword`. Casos 4quater y 4quinquies y sus filas de §14.
+- [ ] 47. (1.2, frente 4 — **ADR-243 §7 y §9**) El Word: `align-docx` con el techo `docxMaxChars`, las páginas extra con `pageIndexOffset` y `pageOrigin`, `docxUnavailable`, y `coverImagePart` en el `RenderPageProvider` del export. Caso 4sexies y sus filas de §14.
 
 ---
 

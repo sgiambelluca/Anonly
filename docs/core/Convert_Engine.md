@@ -1,4 +1,4 @@
-<!-- CONTEXT: scope=motor-convert | dependencias=core/Contracts.md,adr/ADR-238-El-Formato-De-Origen-Se-Reconoce-Por-El-Contenido-Y-La-Salida-Se-Elige-Al-Exportar.md,adr/ADR-239-Una-Imagen-Suelta-Entra-Como-Un-PDF-Armado-Por-Un-Motor-Nuevo.md,adr/ADR-163-El-DPI-De-OCR-No-Supera-Al-Raster-Fuente.md,adr/ADR-196-Las-Licencias-Del-Software-De-Terceros-Viajan-Con-El-Instalador.md,architecture/05_Worker_Architecture.md,architecture/06_Pipeline.md,roadmap/formatos/Spike_Imagenes_2026-11-23.md,adr/ADR-240-Word-Excel-Y-PowerPoint-Entran-Por-Un-LibreOffice-Compilado-Por-Nosotros.md,adr/ADR-242-Un-Office-Con-Contrasena-Se-Descifra-Antes-De-Convertir.md,adr/ADR-243-El-Word-Se-Limpia-Al-Entrar-Y-El-Word-Limpio-Sale-De-Ese-Paquete.md,core/OOXML.md | audiencia=IA-implementador | fase=1.2 -->
+<!-- CONTEXT: scope=motor-convert | dependencias=core/Contracts.md,adr/ADR-238-El-Formato-De-Origen-Se-Reconoce-Por-El-Contenido-Y-La-Salida-Se-Elige-Al-Exportar.md,adr/ADR-239-Una-Imagen-Suelta-Entra-Como-Un-PDF-Armado-Por-Un-Motor-Nuevo.md,adr/ADR-163-El-DPI-De-OCR-No-Supera-Al-Raster-Fuente.md,adr/ADR-196-Las-Licencias-Del-Software-De-Terceros-Viajan-Con-El-Instalador.md,architecture/05_Worker_Architecture.md,architecture/06_Pipeline.md,roadmap/formatos/Spike_Imagenes_2026-11-23.md,adr/ADR-240-Word-Excel-Y-PowerPoint-Entran-Por-Un-LibreOffice-Compilado-Por-Nosotros.md,adr/ADR-242-Un-Office-Con-Contrasena-Se-Descifra-Antes-De-Convertir.md,adr/ADR-243-El-Word-Se-Limpia-Al-Entrar-Y-El-Word-Limpio-Sale-De-Ese-Paquete.md,adr/ADR-246-PDF-A-Sale-Del-Fork-De-Pdf-Lib-Que-Reemplaza-Al-Original.md,core/OOXML.md | audiencia=IA-implementador | fase=1.2 -->
 
 # Convert Engine — Spec
 
@@ -283,7 +283,7 @@ clave, verificador y `EncryptedPackage`, con `crypto.subtle`:
 - **Agile** (SHA-1, SHA-256, SHA-384 y SHA-512): AES-CBC por segmentos de
   4096 B, con el HMAC del paquete verificado.
 - **Standard**: AES-ECB, emulado sobre AES-CBC.
-- **Sin contraseña**, o con un tipo que entra: `OfficePasswordRequiredError`
+- **Sin contraseña y con un tipo que entra**: `OfficePasswordRequiredError`
   con `incorrect: false`, y `OFFICE_PASSWORD_REQUIRED` en
   `EventChannel.Convert`.
 - **Con una contraseña que el verificador rechaza**: lo mismo con
@@ -334,13 +334,15 @@ El plazo es `timeouts["convert-office"]`, por documento. Al vencer,
 ADR-243 §3, §4 y §9. Corre después de que el PDF Engine leyó las páginas
 del PDF intermedio:
 
-1. **Ubicar las imágenes**: decodifica cada parte de `word/media` del
-   paquete limpio con `decode-native.ts` (§6.2) a una miniatura de 16×16, y
-   la compara con las `drawnImages` con `matchImages` de `@anonly/ooxml`,
-   probando los 8 giros y espejos (`core/OOXML.md` §6.4).
-2. **Alinear** el texto del paquete limpio con las palabras de `pages`, con
+1. **Alinear** el texto del paquete limpio con las palabras de `pages`, con
    `alignDocx` de `@anonly/ooxml` (`core/OOXML.md` §6.3): el cuerpo con
    patience diff y lo demás por unidad.
+2. **Ubicar las imágenes** sobre esa alineación: decodifica cada parte de
+   `word/media` del paquete limpio con `decode-native.ts` (§6.2) a una
+   miniatura de 16×16, y la compara con las `drawnImages` con `matchImages`
+   de `@anonly/ooxml`, que recibe la alineación del paso 1 y la devuelve con
+   las imágenes ubicadas, probando los 8 giros y espejos (`core/OOXML.md`
+   §6.4).
 3. **Las páginas del texto que no se ve**: si quedaron pedazos sin par, arma
    el documento chico con `buildUnseenDocx` y lo convierte con el conversor
    anidado, que abre si estaba cerrado (§6.4). Limpia ese PDF como en §6.6,
@@ -580,6 +582,7 @@ datos inventados; los Word cifrados son los cuatro del árbol de LibreOffice.
 | `a gray image is stored as DeviceGray` | `unit.test.ts` | unit | caso 7 |
 | `alpha is flattened on white` | `unit.test.ts` | unit | caso 6 |
 | `TIFF CMYK is converted without toRGBA8` | `unit.test.ts` | unit | caso 8, §6.3: no se crea `window` |
+| `an animated GIF or WebP gives one page with its first frame` | `unit.test.ts` | unit | caso 3 |
 | `TIFF orientation is applied by the engine` | `unit.test.ts` | unit | caso 9 |
 | `TIFF thumbnails and sub-IFDs are not pages` | `unit.test.ts` | unit | caso 2 |
 | `an image over the pixel cap throws IMAGE_TOO_LARGE before decoding` | `edge.test.ts` | edge | caso 11: el mock de `decode-native` no se llama |
@@ -612,8 +615,10 @@ datos inventados; los Word cifrados son los cuatro del árbol de LibreOffice.
 | `alignDocx returns the alignment and no extra PDF when everything is drawn` | `contract.test.ts` | contract | caso 25: el host no se abre si estaba cerrado |
 | `alignDocx appends the unseen-text pages after the intermediate ones` | `contract.test.ts` | contract | §10, caso 26: `mergedPdf` = intermedio idéntico + `extraPdf` |
 | `alignDocx reopens a closed converter only for extra pages` | `unit.test.ts` | unit | caso 24 |
-| `drawn images are matched to word/media parts by thumbnail` | `unit.test.ts` | unit | §6.7, paso 1, con un giro y un espejo |
-| `an align failure throws OFFICE_CONVERT_FAILED in phase align` | `edge.test.ts` | edge | §6.7 y caso 27 |
+| `drawn images are matched to word/media parts by thumbnail` | `unit.test.ts` | unit | §6.7, paso 2, con un giro y un espejo |
+| `an align failure throws OFFICE_CONVERT_FAILED in phase align` | `edge.test.ts` | edge | §6.7 |
+| `alignDocx over its timeout throws CONVERT_TIMEOUT with empty details` | `edge.test.ts` | edge | caso 27 |
+| `a word/media image that no page draws is left unlocated without error` | `unit.test.ts` | unit | caso 28 |
 | `decodeDecryptOfficeOutput, decodeConvertOfficeOutput and decodeAlignDocxOutput reject malformed values` | `edge.test.ts` | edge | §6, patrón ADR-055, los mismos casos que `decodeConvertOutput` |
 | `un Word, un Excel y un PowerPoint se importan, se anonimizan y se exportan en PDF` | `tests/e2e/office-import.spec.ts` | e2e | frente 8; app empaquetada, LibreOffice real, CSP real |
 | `un Word cifrado pide la contraseña, rechaza la equivocada y abre con la correcta` | `tests/e2e/office-import.spec.ts` | e2e | frente 8; ADR-242 §3 |
