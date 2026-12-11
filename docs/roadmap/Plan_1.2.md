@@ -8,7 +8,8 @@
 > planificador; las decisiones del mantenedor van con su fecha, y lo que no
 > tiene fecha es propuesta.
 
-**Estado (2026-11-23):** borrador. El mantenedor puso la 1.2 como próxima
+**Estado (2026-12-11):** documentación cerrada, a la espera del PR de docs a
+develop. Empezó como borrador el 2026-11-23. El mantenedor puso la 1.2 como próxima
 versión (ADR-237) y tomó las decisiones de alcance (§3). Hay un
 relevamiento del código y una investigación de librerías (§4 y §5).
 
@@ -38,7 +39,8 @@ relevamiento del código y una investigación de librerías (§4 y §5).
   Pasado a los contratos y los specs el mismo día, con el spec nuevo
   `core/OOXML.md` y las precisiones de su §9. Los dos números del techo
   esperan la medición de memoria.
-- **Falta auditar los specs** de los ADR-238 a 246 antes de implementar.
+- **La auditoría de los specs** de los ADR-238 a 247 la hizo el revisor el
+  2026-12-11, y sus hallazgos quedaron corregidos en los docs.
 - **ADR-244**, el PDF con texto: aceptado por el mantenedor el 2026-12-03,
   después de cuatro rondas de spike (§8.10), y pasado a los contratos y los
   specs el mismo día. Con la opción de ADR-245 apagada, un escaneo que ya
@@ -46,7 +48,10 @@ relevamiento del código y una investigación de librerías (§4 y §5).
 - **ADR-245**, el escaneo con capa invisible se lee con OCR al importar:
   aceptado por el mantenedor el 2026-12-03, con la medición de §8.11, y
   pasado a los contratos y los specs el mismo día. Enmienda ADR-244 §4.
-- Los demás ADR esperan sus spikes (§10).
+- **ADR-247**, la interfaz de la 1.2: aceptado por el mantenedor el
+  2026-12-11, con el lienzo aprobado ese día y las enmiendas a ADR-243 §10,
+  ADR-245 §1 y ADR-246 §2.
+- Todos los ADR de §10 están escritos y aceptados.
 - **El mantenedor pidió cerrar todos los puntos de la 1.2 en los docs**
   (mediciones, ADR y specs) antes de abrir el PR de docs a develop y de
   empezar a implementar.
@@ -112,14 +117,14 @@ trabajo, no entregas.
 | **En la 1.2, el conversor tiene que andar; optimizarlo viene después.** Hacer LibreOffice más rápido y liviano según lo que la app necesita es trabajo de una versión posterior (§11) | 11-24 |
 | **En la 1.2, un escaneo que ya trae una capa invisible sale sin texto en el PDF con texto**: esas páginas van solo como imagen. Es más peligroso arriesgar que un dato se filtre por una capa invisible que no poder buscar o copiar en esas páginas. Pasan a llevar texto solo si se demuestra que la vía con OCR es segura del todo, y se sigue buscando una mejor (ADR-244 §4). La reemplaza la fila siguiente en lo que decide para la 1.2 | 11-25 |
 | **El escaneo que ya trae una capa invisible, en el PDF con texto, se decide con números**: antes de elegir entre OCR al exportar y dejar esas páginas sin texto, se miden las dos en tiempo, memoria y calidad de detección (§8). La 1.2 sale con la que elija el mantenedor con los datos que hay. **La decisión es reabrible**: se revisa al diseñar los varios documentos de la 1.3, porque con varios documentos en memoria volver a cargar el OCR al exportar puede no ser eficiente (`Roadmap_1.x.md` §6, ADR-244 §4) | 11-25 |
-| **Un escaneo que ya trae una capa invisible se lee con OCR al importar, con una opción que viene prendida.** Los detectores buscan en la capa y en el OCR a la vez (§8.10, ronda 4): encuentran entre el 92,6 % y el 100 % de los datos, también con una capa mala o falsa, que hoy deja datos de la foto sin tapar, incluso en el PDF imagen (§6.4). Esas páginas pasan por el mismo OCR que un escaneo sin capa, al importar y no al exportar. Quien procese muchos escaneos de una fuente confiable puede apagar la opción en la configuración. Va en un ADR nuevo | 12-03 |
+| **Un escaneo que ya trae una capa invisible se lee con OCR al importar, con una opción que viene prendida.** Los detectores buscan en la capa y en el OCR a la vez (§8.10, ronda 4): encuentran entre el 92,6 % y el 100 % de los datos, también con una capa mala o falsa, que hoy deja datos de la foto sin tapar, incluso en el PDF imagen (§6.4). Esas páginas pasan por el mismo OCR que un escaneo sin capa, al importar y no al exportar. Quien procese muchos escaneos de una fuente confiable puede apagar la opción en la configuración. Va en un ADR nuevo. **Enmendada el 2026-12-11**: la opción viene apagada (fila de ese día) | 12-03 |
 | **ADR-245 queda aceptado**: la página se reconoce al importar, la capa queda aparte solo para los detectores, y las dos fuentes se juntan dejando el valor del OCR. Con la opción prendida, esas páginas llevan en el PDF con texto el texto del OCR, como cualquier escaneo, y la capa vieja nunca llega al archivo. Con la opción apagada siguen saliendo sin texto (enmienda ADR-244 §4) | 12-03 |
-| **La app pasa de `pdf-lib` al fork mantenido, `@cantoo/pdf-lib`**: trae `convertToPDFA()`, y es mejor usar algo ya escrito y probado que escribir a mano lo que pide PDF/A. Reabre ADR-241, y lo formaliza el ADR de PDF/A, que valida con veraPDF lo que sale del fork y compara los PDF exportados antes y después de pasar (§8). Hasta que se acepte, los specs siguen diciendo `pdf-lib` 1.17.1 | 12-03 |
-| **ADR-246 queda aceptado**. PDF/A es una sola casilla: el usuario no elige ni ve las siglas, y la app pone la parte 2 con el nivel de la salida (2B el PDF imagen, 2U el PDF con texto). La parte 3 solo suma adjuntos, que la app no usa. El fork va con versión exacta, y sus dependencias con rango. El perfil de color que trae el fork queda cubierto al nombrar el fork en el aviso de licencias | 12-03 |
+| **La app pasa de `pdf-lib` al fork mantenido, `@cantoo/pdf-lib`**: trae `convertToPDFA()`, y es mejor usar algo ya escrito y probado que escribir a mano lo que pide PDF/A. Reabre ADR-241, y lo formaliza el ADR de PDF/A, que valida con veraPDF lo que sale del fork y compara los PDF exportados antes y después de pasar (§8). Lo formaliza ADR-246, ya aceptado y en los specs | 12-03 |
+| **ADR-246 queda aceptado**. PDF/A es una sola casilla: el usuario no elige ni ve las siglas, y la app pone la parte 2 con el nivel de la salida (2B el PDF imagen, 2U el PDF con texto). La parte 3 solo suma adjuntos, que la app no usa. El fork va con versión exacta, y sus dependencias con rango. El perfil de color que trae el fork queda cubierto al nombrar el fork en el aviso de licencias. **Enmendada el 2026-12-11**: no hay casilla y todo PDF sale PDF/A (fila de ese día) | 12-03 |
 | **Una página tapada entera, en el Word limpio, se tapa palabra por palabra**: cada palabra de esa página pasa a `█` de su largo y cada imagen que dibuja se tapa entera, como la página negra del PDF. Si algo de esa página no se ubica en el XML, el Word no sale y se ofrece el PDF (ADR-243 §9, punto 7) | 11-24 |
 | **En el Word limpio, «Tapar con negro» escribe un bloque del largo del original**: tantos `█` como caracteres tiene el dato, espacios incluidos, para que se parezca lo más posible a la caja negra del PDF. Un bloque de largo fijo quedaría muy corto con un dato largo y muy largo con uno corto (ADR-243 §5) | 11-24 |
 | ~~Si un Word tiene marca de agua o WordArt, esas páginas pasan también por OCR~~. Reemplazada el mismo día por la fila siguiente, con la medición hecha (§8.6) | 11-24 |
-| **En la 1.2, un dato en una marca de agua o un WordArt es una limitación conocida**: el conversor los dibuja como figuras y la app no los detecta; se tapan a mano. Se trabaja en una versión posterior, con las dos vías medidas en §8.6 (§11). En el Word limpio, su texto aparece en las páginas que suma la vista previa con el texto que LibreOffice no dibuja (fila de arriba, §6.2) | 11-24 |
+| **En la 1.2, un dato en una marca de agua o un WordArt es una limitación conocida**: el conversor los dibuja como figuras y la app no los detecta; se tapan a mano. Se trabaja en una versión posterior, con las dos vías medidas en §8.6 (§11). La revisión de un Word avisa cuando trae una (ADR-243 §10.2, ADR-247 §3); en Excel y PowerPoint no hay aviso | 11-24 |
 | **El chino, el japonés y el tailandés son una limitación conocida**: el conversor no suma una fuente que los cubra, y esos caracteres no llegan al PDF (§8.4) | 11-23 |
 | **Las fuentes no latinas salen del conversor** (árabe, hebreo y las demás escrituras que no son latinas), para que cada conversión arranque 0,6 s antes. Un documento escrito en esas escrituras puede convertirse mal y sus datos quedar sin detectar: es una limitación conocida, y la comparación de calidad mide qué pasa | 11-23 |
 | **Las imágenes adentro de un Word o un PowerPoint pasan por OCR y sus datos se tapan.** En el Word limpio, la imagen se reemplaza por su versión tapada | 11-23 |
@@ -371,7 +376,8 @@ página.
   trae una capa de texto invisible, los detectores leen esa capa y no lo que
   se ve en la imagen. Con una capa falsa o mala, un dato visible puede
   quedar sin detectar, también en el PDF imagen. No es del ADR del texto
-  preservado; falta decidir cuándo se trata.
+  preservado. Lo resuelve ADR-245, con la opción apagada por defecto desde
+  su enmienda del 2026-12-11.
 
 ### 6.5 PDF/A
 
@@ -385,7 +391,7 @@ con la app.
 
 | Entra | Puede salir |
 |---|---|
-| PDF | PDF imagen, PDF con texto, cualquiera de los dos como PDF/A |
+| PDF | PDF imagen o PDF con texto, los dos siempre como PDF/A (enmienda de ADR-246 §2) |
 | Word | Word limpio, más las salidas de PDF |
 | Excel, PowerPoint, imagen | Las salidas de PDF |
 
@@ -407,13 +413,15 @@ Resuelta el 2026-12-11, y pasada a §3 y a ADR-247:
 
 1. **El diseño del diálogo de exportar**, con un lienzo en claro y en
    oscuro. El mantenedor fijó la fila del nombre con el desplegable de la
-   salida (§3). Falta:
+   salida (§3). Quedaban, y los resuelve ADR-247:
    - cómo se nombran en el desplegable las dos salidas que terminan en
      `.pdf`, la imagen y la que lleva texto;
-   - dónde se elige PDF/A;
+   - dónde se elige PDF/A: no se elige, todo PDF sale PDF/A (enmienda de
+     ADR-246 §2);
    - qué muestra el diálogo cuando el Word limpio no se puede exportar.
 
-Para el ADR del conversor, el planificador propone además:
+Lo que el planificador propuso para el ADR del conversor, y adoptó
+ADR-240:
 
 - **Que el PDF intermedio salga sin etiquetas** (`UseTaggedPDF=false`).
   Las etiquetas lo multiplican por treinta en una hoja grande (§8.3),
@@ -512,7 +520,7 @@ Para el ADR del conversor, el planificador propone además:
     fork;
   - que los metadatos que escribe `convertToPDFA()` sean solo los de la
     app, sin nada del documento original.
-- **CSP**: confirmar que ninguna librería candidata ejecuta código dinámico
+- **CSP** (hecho: lo verificaron los spikes de §8.2, §8.3 y §8.12): confirmar que ninguna librería candidata ejecuta código dinámico
   bajo la CSP sin `unsafe-eval`.
 - **Imágenes** (hecho, §8.2): qué decodifica el Electron real
   (`ImageDecoder.isTypeSupported`), un TIFF de varias páginas, y HEIC con
@@ -693,7 +701,7 @@ etiquetas.
     página que ZetaOffice no imprime.
   - **Hay un solo caso de texto perdido**: un Word con texto girado en una
     celda combinada verticalmente. El nuestro dibuja la celda vacía. Falta
-    saber si pasa con todo texto girado (§8, pendiente).
+    saber si pasa con todo texto girado (§8.5 lo midió: 33 de 36 salen igual, y esta celda sigue fallando sin causa conocida).
 - **La imagen.**
   - La mediana de píxeles distintos es de 0,01 % o menos, y el p90 está
     entre 0,6 y 2,5 %.
@@ -713,7 +721,7 @@ etiquetas.
   - Consolas ya no cae en una monoespaciada.
   - Esos dos cambios son de la versión, no del recorte. En nuestro build se
     corrigen con la tabla de reemplazos de LibreOffice, pero falta probarlo
-    (§8, pendiente).
+    (§8.5: la tabla no sirvió, y lo resolvió el recorte `rec-C`).
   - El recorte sacó la fuente matemática, así que `Cambria Math` y
     `Symbol` cambian de reemplazo. Propuesta: conservarla en el recorte,
     porque no es la fuente de una escritura no latina.
@@ -1288,8 +1296,8 @@ fork (§3), y lo usa ADR-246.
 
 ## 9. Frentes, orden tentativo
 
-1. **Contrato**: el formato de origen en `ImportDocumentInput`, `Document` y
-   `DocumentImported`; un código de error neutro para «formato no
+1. **Contrato**: el formato de origen en `Document` y `DocumentParsed`, sin cambiar las formas
+   de `ImportDocumentInput` ni de `DocumentImported` (ADR-238 §2 y §3); un código de error neutro para «formato no
    admitido»; el formato de salida en `ExportOptions` y en
    `ExportFinished`. Va primero, con su ADR.
 2. **Imágenes sueltas**: es el caso más barato y prueba el camino del
@@ -1320,10 +1328,10 @@ Se numeran al escribirse.
 | El conversor de Office y dónde corre, con el preproceso y el paginado de Excel y de PowerPoint: **ADR-240**, aceptado | `Contracts.md`, `Convert_Engine.md`, `Orchestrator.md`, `05_Worker_Architecture.md`, `06_Pipeline.md` |
 | Office con contraseña, con el descifrado, el evento y el reintento: **ADR-242**, aceptado | `Contracts.md`, `Orchestrator.md`, `Convert_Engine.md` |
 | Imágenes sueltas: qué formatos y cómo se decodifican: **ADR-239**, aceptado | `Contracts.md`, `Convert_Engine.md` (nuevo), `Orchestrator.md`, `05_Worker_Architecture.md`, `06_Pipeline.md` |
-| El Word limpio: se limpia al entrar, qué significa «no recuperable» y su verificación: **ADR-243**, aceptado | ADR-009, ADR-240 §5, ADR-242, `Contracts.md`, `Convert_Engine.md`, `Export_Engine.md`, `Render_Engine.md`, `Orchestrator.md`, `08_Security_Model.md`, `core/OOXML.md` (nuevo) |
+| El Word limpio: se limpia al entrar, qué significa «no recuperable» y su verificación: **ADR-243**, aceptado | ADR-009, ADR-240 §5, ADR-242, `Contracts.md`, `Convert_Engine.md`, `PDF_Engine.md`, `Export_Engine.md`, `Render_Engine.md`, `Orchestrator.md`, `08_Security_Model.md`, `core/OOXML.md` (nuevo) |
 | El PDF con texto preservado: **ADR-244**, aceptado y pasado a los specs (2026-12-03) | ADR-004, ADR-009, ADR-059 §4, `08_Security_Model.md` S-3 y S-3ter, `Contracts.md`, `03_Data_Model.md`, `Render_Engine.md`, `Export_Engine.md`, `PDF_Engine.md`, `Orchestrator.md` |
 | El escaneo con capa invisible se lee con OCR al importar: **ADR-245**, aceptado y pasado a los specs (2026-12-03) | ADR-244 §4, `Contracts.md`, `03_Data_Model.md`, `PDF_Engine.md`, `Regex_Engine.md`, `NER_Engine.md`, `Grouping_Engine.md`, `Orchestrator.md`, `ui/React_Client.md` |
-| PDF/A con el fork de pdf-lib, que reemplaza a ADR-241: **ADR-246**, aceptado y pasado a los specs (2026-12-03) | ADR-009, ADR-196 §2quater, ADR-241, ADR-244 §6, `Contracts.md`, `03_Data_Model.md`, `Export_Engine.md`, `Convert_Engine.md`, `08_Security_Model.md`, `07_Performance_Strategy.md` §11.4 |
+| PDF/A con el fork de pdf-lib, que reemplaza a ADR-241: **ADR-246**, aceptado y pasado a los specs (2026-12-03) | ADR-009, ADR-196 (con el criterio de su §2quinquies), ADR-241, ADR-244 §6, `Contracts.md`, `03_Data_Model.md`, `Export_Engine.md`, `Convert_Engine.md`, `08_Security_Model.md`, `07_Performance_Strategy.md` §11.4 |
 | Seguir con pdf-lib o pasar al fork: **ADR-241**, reabierto el 2026-12-03. El mantenedor eligió el fork, y lo formaliza ADR-246 | — |
 | La interfaz de carga y de exportar en la 1.2: **ADR-247**, aceptado (2026-12-11), con las enmiendas del mismo día a ADR-243 (§10), ADR-245 §1 y ADR-246 §2 | `Components.md`, `UX_Guidelines.md`, `ui/React_Client.md`, `Contracts.md`, `03_Data_Model.md`, `OOXML.md`, `Convert_Engine.md`, `Export_Engine.md`, `Orchestrator.md` |
 

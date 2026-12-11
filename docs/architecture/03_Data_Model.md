@@ -794,6 +794,17 @@ export interface RenderLegendPayload {
   readonly imageFormat?: "png" | "jpeg";
 }
 
+// ADR-243 §9, punto 4: tapar una parte de imagen del Word. Viaja bajo jobType
+// "render-page", sin WorkerJobType nuevo, y es el SEXTO caso de la
+// discriminación por forma del entry-point (ADR-043 §4): se reconoce por
+// `"covers" in payload`. Sin documentId, con el mismo perfil que
+// RenderLegendPayload. Los bytes se clonan. Responde CoveredImagePart.
+export interface CoverImagePartPayload {
+  readonly bytes: ArrayBuffer;
+  readonly mime: string;
+  readonly covers: CoverImagePartInput["covers"];
+}
+
 // ADR-219 §6: el kernel dibuja una página por job, con las filas que entran
 // enteras desde startRow (siempre al menos una), y dice cuántas dibujó. El host
 // repite hasta dibujarlas todas.
@@ -909,9 +920,10 @@ export interface ExportOptions {
   readonly filename: string;                // default "anonimizado.pdf"
   // ADR-059 §1: página final con la referencia `prefijo → tipo` de los marcadores
   // que ADR-057 pudo abreviar. Default false: sin el flag, el export no cambia en
-  // nada. Con el flag, el PDF tiene document.pageCount + 1 páginas. ADR-243
-  // §10.1: con output "docx", la referencia va como una tabla al final del
-  // Word limpio.
+  // nada. Con el flag, el PDF suma al final las páginas de la referencia (una
+  // o más, ADR-219 §6), después de las del documento que salen en un PDF: las
+  // de origin "unseen-text" no salen (ADR-243 §4). ADR-243 §10.1: con output
+  // "docx", la referencia va como una tabla al final del Word limpio.
   readonly includeMarkerLegend: boolean;    // default false
   // ADR-190 §5: páginas que se exportan enteramente negras, con sus mismas
   // dimensiones, sin pedir su render. Fuera de rango → InvalidInputError;
@@ -941,6 +953,7 @@ Sin `author`, `subject`, `keywords` ni XMP del original (`08_Security_Model.md` 
 **Validación de la salida** (ADR-238 §5), en el Export Engine, con `InvalidInputError` y sin exportar:
 - un `output` que no está en `exportOutputsFor(document.sourceFormat)`;
 - `pdfA: true` con `output: "docx"`;
+- `output: "docx"` con `document.docxUnavailable` presente (ADR-243 §7);
 - un `filename` que no termina en `exportExtension(output)`, sin importar mayúsculas.
 
 `filename` sigue siendo el nombre completo; la UI lo arma con el nombre y la extensión elegida. Qué significa cada salida lo fija su ADR: `pdf-image` es el export de ADR-009, sin cambios; `pdf-text` es el de ADR-244; `docx` es el Word limpio de ADR-243; y `pdfA: true` es la variante PDF/A de ADR-246. La regla de transición de ADR-238 §6 ya no rechaza ninguna salida.

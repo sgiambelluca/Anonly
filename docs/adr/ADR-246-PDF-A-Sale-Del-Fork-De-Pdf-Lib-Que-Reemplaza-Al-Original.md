@@ -10,7 +10,8 @@
   que sus dependencias no se fijen (`Plan_1.2.md` §3). Este ADR lo
   formaliza con los datos del spike de PDF/A. Al aceptarlo, el mantenedor
   eligió además:
-  - una sola casilla, con la parte 2 y el nivel fijo según la salida (§2);
+  - una sola casilla, con la parte 2 y el nivel fijo según la salida (§2;
+    enmendado el 2026-12-11: no hay casilla y todo PDF sale PDF/A);
   - la versión exacta del fork (§1);
   - que el perfil de color quede cubierto al nombrar el fork en el aviso de
     licencias (§5).

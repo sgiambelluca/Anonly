@@ -80,7 +80,7 @@ Ejecutar el flujo de export al ser invocado por el Orchestrator (que escucha `EX
 - `@anonly/shared`
 - `@cantoo/pdf-lib` **2.11.1**, versión exacta, y su peer `html-entities` con `^2.6.0` (ADR-246 §1). Reemplaza a `pdf-lib` (ADR-001, ADR-009, ADR-241). Sus dependencias (`fflate`, `culori`, `node-html-better-parser` y `tslib`) entran con los rangos que pide el fork. Actualizarlo es un commit propio, con los tests de §14 de PDF/A y la no-regresión.
 - `@anonly/ooxml` (ADR-243 §2, `core/OOXML.md`): el plan, la escritura y la verificación del Word limpio. Es un paquete puro, no un motor.
-- Tipos de `core/Contracts.md`: `IEngine`, `EngineContext`, `Document`, `Page`, `EntityGroup`, `Replacement`, `ExportOptions`, `ExportMetadata`, `ExportConfig`, `Rule`, `BoundingBox`, `ReplacementMode`
+- Tipos de `core/Contracts.md`: `IEngine`, `EngineContext`, `Document`, `Page`, `EntityGroup`, `Replacement`, `ExportOptions`, `ExportMetadata`, `ExportConfig`, `Rule`, `BoundingBox`, `ReplacementMode`, `Word`, `TextLayerWord`, `ExportedPdfReader`, `RenderedPageWithText`, `CoverImagePartInput`, `CoveredImagePart`, `MarkerLegendRow`, `ExportOutput`
 - `architecture/04_Event_System.md`: `EXPORT_STARTED`, `EXPORT_PROGRESS`, `EXPORT_FINISHED`, `EXPORT_FAILED` (solo emisión; Export no consume eventos — ADR-032 §2)
 - ~~Sintetizadores: `shared/synthesizer.ts` para valores sintéticos deterministas por seed.~~ **Retirado por ADR-072 §2**: este motor nunca lo usó y no debe usarlo. El valor sintético llega ya resuelto en `Replacement.replacementValue`; recomputarlo acá sería una segunda fuente de verdad capaz de discrepar del preview. Ver §"Sintetizadores (referencia)".
 
@@ -131,7 +131,8 @@ export interface ExportEngineInput {
   readonly exportedPdfReader?: ExportedPdfReader;
 }
 
-// ADR-243 §9, punto 4: una parte de imagen del Word, tapada.
+// ADR-243 §9, punto 4: una parte de imagen del Word, tapada. Declarados en
+// @anonly/shared (Contracts.md §5.3): Render y Export los usan sin importarse.
 export interface CoverImagePartInput {
   readonly bytes: ArrayBuffer;
   readonly mime: string;              // el de la parte: image/png, image/jpeg…
@@ -512,7 +513,7 @@ ADR-246. Es una variante de las dos salidas PDF, no una salida aparte.
 | `all 13 entity types still fit in a single legend page` | `edge.test.ts` | edge | caso 24 |
 | `renderLegend failure retries and then fails the export; never a half-assembled PDF` | `edge.test.ts` | edge | caso 25 (ADR-059 §8) |
 | `gender prefixes fall under the Person row without touching buildMarkerLegend` | `unit.test.ts` | unit | caso 22 (ADR-060 §8) |
-| **`export buffer with legend contains no canonicalValue nor originalValue`** | `tests/security/` | security | caso 22 — **el test que no puede faltar**; mismo criterio y dataset que el `no-recuperability` de ADR-009, corrido específicamente sobre el camino con leyenda |
+| **`export buffer with legend contains no canonicalValue nor originalValue`** | `tests/security/security.test.ts` | security | caso 22 — **el test que no puede faltar**; mismo criterio y dataset que el `no-recuperability` de ADR-009, corrido específicamente sobre el camino con leyenda |
 | **`no page of the export contains text objects`** | `tests/security/` | security | ADR-059 §4 — convierte "el export es 100% imagen" en una aserción de CI en vez de una convención |
 | `covered pages are exported fully black with the same size and no page render` | `contract.test.ts` | contract | ADR-190 §5 |
 | `coveredPages with an out-of-range index throws InvalidInputError` | `edge.test.ts` | edge | ADR-190 §5 |
@@ -556,7 +557,7 @@ ADR-246. Es una variante de las dos salidas PDF, no una salida aparte.
 | `a docx export without includeMarkerLegend passes no legend rows` | `contract.test.ts` | contract | caso 53 |
 | `a docx legend with no placeholder groups adds nothing and warns` | `edge.test.ts` | edge | caso 54 |
 | `a docx legend user type missing from userTypes rejects the export before planning` | `edge.test.ts` | edge | caso 54 |
-| **`clean Word with legend contains no canonicalValue nor originalValue`** | `tests/security/` | security | caso 52, con el mismo dataset que el test de la hoja del PDF |
+| **`clean Word with legend contains no canonicalValue nor originalValue`** | `tests/security/security.test.ts` | security | caso 52, con el mismo dataset que el test de la hoja del PDF |
 
 Fixtures: `tests/fixtures/text-10p.pdf`, `text-50p.pdf`, `huge-1000p.pdf`.
 
@@ -605,10 +606,12 @@ Fixtures: `tests/fixtures/text-10p.pdf`, `text-50p.pdf`, `huge-1000p.pdf`.
 
 - [x] 31. (ADR-190 §5) `coveredPages`: validación en §9, página negra con las dimensiones del documento y sin `renderFull`, tests de §14.
 
-- [ ] 32. (1.2, frente 6 — **ADR-244**) `output: "pdf-text"` (§10.2): validación de `exportedPdfReader` en §9; imagen y prueba con `renderFullWithText` o `renderFull`; tapas, orden y recorte; `ExportPagePayload.textLayer` (`@anonly/shared`); en el ExportWorker, la fuente sin glifos, la capa por página y el `ToUnicode` en `save`; la verificación con el reader; `ExportPdfTextVerifyFailedError` y el código en `@anonly/shared`. Sacar `pdf-text` de la regla de transición. Casos 34-45 de §13, las filas de §14 y el test de `tests/security/`. Precondición: el ítem 36 de `core/Render_Engine.md` y el de la relectura de `core/PDF_Engine.md`.
+- [ ] 32. (1.2, frente 6 — **ADR-244**) `output: "pdf-text"` (§10.2): validación de `exportedPdfReader` en §9; imagen y prueba con `renderFullWithText` o `renderFull`; tapas, orden y recorte; `ExportPagePayload.textLayer` (`@anonly/shared`); en el ExportWorker, la fuente sin glifos, la capa por página y el `ToUnicode` en `save`; la verificación con el reader; `ExportPdfTextVerifyFailedError` y el código en `@anonly/shared`. La regla de transición ya está vacía (ADR-246). Casos 34-45 de §13, las filas de §14 y el test de `tests/security/`. Precondición: el ítem 36 de `core/Render_Engine.md` y el de la relectura de `core/PDF_Engine.md`.
 
 - [ ] 33. (1.2, frente 6 — **ADR-246**) Pasar a `@cantoo/pdf-lib` 2.11.1 exacta, con `html-entities` `^2.6.0` (§4), sin cambiar el export sin PDF/A (caso 51), en un commit propio. Después, PDF/A (§10.3): `ExportSavePayload.pdfA` desde el host, `convertToPDFA` en `savePdf`, los casos 46 a 51 y los tests de §14, incluidos el gate `pnpm test:pdfa` y el de `tests/security/`.
 - [ ] 34. (1.2 — **ADR-243 §10.1**) `legendRows` en el camino del Word (§10.1), con la validación de §9; casos 52 a 54.
+- [ ] 35. (1.2, frente 1 — **ADR-238 §5**) La validación de la salida en §9: `output` dentro de `exportOutputsFor(document.sourceFormat)`, `pdfA: true` con `docx` y la extensión de `filename`, todas con `InvalidInputError`; `ExportFinished.output` y `ExportFinished.pdfA`. Las filas de §14 de ADR-238.
+- [ ] 36. (1.2, frente 4 — **ADR-243 §5 y §6**) El camino del Word limpio (§10.1): plan con `@anonly/ooxml`, `coverImagePart` por cada imagen tapada, `writeCleanDocx`, `verifyCleanDocx`, `EXPORT_DOCX_UNLOCATED` y `EXPORT_DOCX_VERIFY_FAILED`, el progreso y el rechazo con `docxUnavailable`. Casos 27 a 33 y sus filas de §14.
 
 ---
 

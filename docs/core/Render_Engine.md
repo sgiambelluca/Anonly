@@ -249,7 +249,7 @@ Semántica de `coverImagePart` (ADR-243 §5, paso 5, y §9, punto 4):
 
 ```ts
 coverImagePart(input: CoverImagePartInput, ctx: EngineContext): Promise<CoveredImagePart>;
-// CoverImagePartInput y CoveredImagePart: core/Export_Engine.md §6.
+// CoverImagePartInput y CoveredImagePart: @anonly/shared (core/Contracts.md §5.3).
 ```
 
 - Tapa una **parte de imagen de un Word** (`word/media`) para el Word limpio. Decodifica los bytes con `createImageBitmap`, los dibuja en un `OffscreenCanvas` del tamaño de la imagen, pinta cada tapa en píxeles de la parte **con el mismo kernel que pinta los reemplazos de una página** (caja opaca y, salvo `redact`, el texto del reemplazo una vez, con el mismo shrink-to-fit y la misma rotación), y devuelve la imagen codificada de nuevo.
@@ -707,6 +707,8 @@ Fixtures: `tests/fixtures/text-10p.pdf`, `scanned-10p.pdf`, una página con rota
 - [x] 35. (1.1 — ADR-232) `pageProxy.cleanup()` en `kernelRasterizePage` después de `renderPageOntoContext`, y en `kernelRenderPage` solo con `mode === "full"`. El preview no cambia. Tests de §14 con los nombres exactos. Caso 41.
 
 - [ ] 36. (1.2, frente 6 — **ADR-244 §3**) `visibilityWords` en `RenderPageInput` y en `RenderPagePayload` (`@anonly/shared`, `03_Data_Model.md` §18), y `textVisibility` en `RenderPageOutput` y en el resultado del job. En `kernelRenderPage`: copia del dibujo A antes de tapar, segundo dibujo con la lista filtrada y el testigo, las cuatro comprobaciones, la prueba por palabra con el alto, el área propia y los tramos, y el `cleanup()` de ADR-232 al final. Las constantes `TEXT_VISIBILITY_*` de `Contracts.md` §6 van en `@anonly/shared`. Las páginas trampa de las rondas 1 a 4 del spike (`roadmap/formatos/`) se rearman como fixtures sintéticos, más las cuatro que el spike no midió (ADR-244 §3). Casos 42-49 de §13 y ocho filas de §14.
+
+- [ ] 37. (1.2, frente 4 — **ADR-243 §9, punto 4**) `coverImagePart` (su semántica, junto a la de `renderLegendPages`), con `CoverImagePartPayload` en `@anonly/shared` como sexto caso de la discriminación por forma del entry-point (ADR-043 §4). Las filas de §14 de `coverImagePart` y la del sexto caso del entry-point.
 
 ---
 

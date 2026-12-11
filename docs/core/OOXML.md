@@ -477,8 +477,8 @@ sin documentos reales), en el Worker salvo donde dice Node:
 - Con el índice por token, verificar 2 millones de caracteres tarda 129 ms.
   Buscar cada valor en cada texto tardaba casi un minuto.
 
-El prototipo de referencia, sin valor normativo, está fuera del repo, en
-`C:\Anonly\spikes\lowa\harness\word-limpio-escritura\`: `limpiador.mjs`,
+El prototipo de referencia, sin valor normativo, está fuera del repo,
+en el arnés `word-limpio-escritura` del spike de LOWA: `limpiador.mjs`,
 `lector.mjs`, `align.mjs`, `escritor.mjs`, `gate.mjs`, `extra.mjs`,
 `zipw.mjs` y `xmlfull.mjs`.
 
@@ -557,6 +557,7 @@ doble que devuelve un PNG fijo y registra lo que recibe.
 | `JPEG APP segments and PNG text chunks are stripped after recoding` | `unit.test.ts` | unit | caso 6 |
 | `srcRect is applied as a real crop` | `unit.test.ts` | unit | caso 7: el recodificador recibe `crop` y el XML sale sin `srcRect` |
 | `EMF description and non EMF+ comments are removed` | `unit.test.ts` | unit | caso 9 |
+| `an animated GIF becomes a PNG of its first frame and a TIFF becomes a PNG` | `unit.test.ts` | unit | caso 8 |
 | `anchored bookmarks are renamed and still resolve` | `unit.test.ts` | unit | caso 10 |
 | `split equation runs are read, replaced and verified` | `unit.test.ts` | unit | caso 11 |
 | `a header repeated on many pages maps to one place` | `unit.test.ts` | unit | caso 3, segunda pasada |
@@ -574,6 +575,7 @@ doble que devuelve un PNG fijo y registra lo que recibe.
 | `writeCleanDocx refuses a plan with unlocated replacements` | `edge.test.ts` | edge | §6.7, precondición |
 | `a substring of a longer word is not a finding` | `edge.test.ts` | edge | caso 16 |
 | `numeric values are compared by digits` | `edge.test.ts` | edge | caso 17 |
+| `a document made of the letter x fails verification closed` | `edge.test.ts` | edge | caso 21: `{ ok: false }` sin un dato real, y el Word no sale |
 | `an unknown text node counts in verification` | `edge.test.ts` | edge | §6.8: independencia del lector |
 | `verification reports part and structure failures without the value` | `edge.test.ts` | edge | §6.8 |
 | `a zip with a parent path or a repeated name is rejected` | `edge.test.ts` | edge | §6.1 |

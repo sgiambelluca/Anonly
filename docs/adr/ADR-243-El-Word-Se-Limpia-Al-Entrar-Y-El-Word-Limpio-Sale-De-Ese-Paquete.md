@@ -423,7 +423,8 @@ Lo medido (`Plan_1.2.md` §8.9):
   - `EXPORT_DOCX_VERIFY_FAILED`: la verificación de §6 encontró algo;
     `details: { check: "value" | "part" | "structure" }`, sin el valor.
 - Al entrar, una falla de la limpieza es `OFFICE_CONVERT_FAILED` con
-  `details.phase: "clean"`, que se suma a las fases de ADR-240 §8.
+  `details.phase: "clean"`, y una falla al alinear es `details.phase: "align"`
+  (§9, punto 5). Las dos se suman a las fases de ADR-240 §8.
 
 Ninguno de los nombres nuevos (`EXPORT_DOCX_UNLOCATED`,
 `EXPORT_DOCX_VERIFY_FAILED`, `Page.origin`, `Document.docxUnavailable`,

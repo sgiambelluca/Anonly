@@ -9,7 +9,7 @@
 
 > **Nota (v1.23.0, ADR-245 §2-§3 y ADR-244 §7, 2026-12-03 — el escaneo con capa invisible y la relectura del PDF con texto)**: en el mismo recorrido del operator list, `parsePage` reconoce un escaneo con capa invisible: una imagen que cubre al menos el 60 % de la página y al menos un carácter que no se ve por cómo está escrito. `PdfEngineInput` gana `readHiddenLayer`, que el Orchestrator pasa desde la config efectiva. Prendida, la página va al OCR de página entera, con la capa en `Page.hiddenLayer`; apagada, queda como hasta la 1.1 y lleva `Page.hiddenLayerInWords`. La función pura nueva `applyHiddenLayerOption` hace ese paso en los dos sentidos, para el parseo y para `reanalyze`, y `fuseOcrPage` conserva `hiddenLayer`. Además, el motor gana `readExportedText`, que relee el PDF que armó el Export Engine para su verificación, sin eventos. Ver §6, §9, §10, §12, §13 casos 73 a 84, §14 y §15 ítems 37 y 38.
 
-> **Nota (v1.22.0, ADR-243 §9, 2026-11-24 — el Word limpio)**: `PdfEngineInput` gana `pageIndexOffset` y `pageOrigin`, para leer las páginas del texto que LibreOffice no dibuja: numera desde el offset, les pone `origin: "unseen-text"` y no emite `DOCUMENT_PARSED`. `PdfEngineOutput` gana `drawnImages`, solo con `sourceFormat: "docx"`: por cada imagen que dibuja una página, su caja, su matriz y una miniatura de 16×16, leída de `pageProxy.objs` **antes** del `cleanup()` de ADR-230. Sin errores ni configuración nuevos. Ver §6, §10, §13 casos y §14.
+> **Nota (v1.22.0, ADR-243 §9, 2026-11-24 — el Word limpio)**: `PdfEngineInput` gana `pageIndexOffset` y `pageOrigin`, para leer las páginas del texto que LibreOffice no dibuja: numera desde el offset, les pone `origin: "unseen-text"` y no emite `DOCUMENT_PARSED`. `PdfEngineOutput` gana `drawnImages`, solo con `sourceFormat: "docx"`: por cada imagen que dibuja una página, su caja, su matriz y una miniatura de 16×16, leída de `pageProxy.objs` **antes** del `cleanup()` de ADR-230. Sin errores ni configuración nuevos. Ver §6, §10 y §14.
 
 > **Nota (v1.21.0, ADR-230, 2026-11-05 — el parseo suelta las imágenes de cada página al terminar de leerla)**: `parsePage` llama a `pageProxy.cleanup()` apenas termina de recibir `getOperatorList()`, antes de recorrerlo. En pdfjs-dist 4.10.38 armar el operator list de una página escaneada decodifica su imagen, que queda en `pageProxy.objs`, y `PDFDocumentProxy` conserva cada página en `#pageCache` hasta `destroy()`: el parseo acumulaba las imágenes de **todas** las páginas escaneadas. Medido con A/B intercalado (P2 sin NER, Linux): −620 MB de pico del parseo, el mismo texto de OCR y los mismos grupos (`roadmap/memoria/Reduccion_De_Pico_Nube_2026-11.md`). El recorrido del operator list no usa `objs`, y `rotate`/viewport siguen disponibles. Sin cambios de `Page`, eventos, errores ni configuración. Corrige §13 caso 2, que suponía que pdf.js descartaba las páginas procesadas.
 **Última actualización**: 2026-12-03
@@ -297,6 +297,9 @@ PdfEngineInput {
   buffer: ArrayBuffer;           // PDF binario completo; se transfiere al worker
   password?: string;             // optional; si el PDF está protegido
   readHiddenLayer: boolean;      // ADR-245 §3: de la config efectiva; ver §12
+  sourceFormat: SourceFormat;    // ADR-238 §3: se copia a Document.sourceFormat
+  pageIndexOffset?: number;      // ADR-243 §9: índice de la primera página que se lee
+  pageOrigin?: "unseen-text";    // ADR-243 §9: el origin de esas páginas; sin DOCUMENT_PARSED
 }
 ```
 
@@ -741,6 +744,8 @@ PdfEngineOutput {
 - [x] 36. (1.1 — ADR-230) `parsePage` llama a `pageProxy.cleanup()` inmediatamente después de `getOperatorList()`, dentro del mismo `try`, antes de recorrer el operator list. Tests de §14 con los nombres exactos. Caso 72.
 - [ ] 37. (1.2 — **ADR-245 §2-§3**) La regla del escaneo con capa invisible en el recorrido del operator list de `parsePage` (§12), `PdfEngineInput.readHiddenLayer`, `applyHiddenLayerOption` exportada como función pura, y `fuseOcrPage` que conserva `hiddenLayer`. Las constantes `HIDDEN_LAYER_*` de `Contracts.md` §6 y los campos de `Page` en `@anonly/shared`. Las páginas armadas de la medición (`roadmap/formatos/OCR_Al_Importar_2026-12-03.md`) se rearman como fixtures sintéticos. Casos 73-82 de §13 y sus filas de §14.
 - [ ] 38. (1.2, frente 6 — **ADR-244 §7**) `readExportedText` (§6), con su `ReadExportedTextPayload` en `@anonly/shared` y su caso en el entry-point del PdfWorker. Casos 83-84 y sus filas de §14.
+- [ ] 39. (1.2, frente 1 — **ADR-238 §3**) `PdfEngineInput.sourceFormat`, copiado a `Document.sourceFormat` y a `DocumentParsed.sourceFormat`; sin `pdfVersion` cuando no es `"pdf"`. Sus filas de §14.
+- [ ] 40. (1.2, frente 4 — **ADR-243 §9**) `pageIndexOffset`, `pageOrigin` y `drawnImages` (§6 y §10), con la miniatura leída antes del `cleanup()` de ADR-230. Sus filas de §14.
 
 ---
 
