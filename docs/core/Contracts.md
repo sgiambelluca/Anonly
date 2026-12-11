@@ -24,6 +24,8 @@
 
 > **1.2 / ADR-246, aceptado el 2026-12-03**: PDF/A sale del fork `@cantoo/pdf-lib`, que reemplaza a `pdf-lib` en el Export Engine y el Convert Engine. La regla de transición de §5.3 queda vacía: `pdfA: true` ya tiene su ADR. El nivel lo fija la salida: PDF/A-2B con `pdf-image` y PDF/A-2U con `pdf-text`. `ExportSavePayload` (`03_Data_Model.md` §18, protocolo del ExportWorker) gana `pdfA?: "2B" | "2U"`. Sin eventos, códigos de error ni tipos públicos nuevos.
 
+> **1.2 / enmiendas del 2026-12-11 (ADR-243 §10, ADR-245 §1 y ADR-246 §2), al cerrar la interfaz (ADR-247)**: `Document.figureText?: true` (`03_Data_Model.md` §2): un Word con una marca de agua o un WordArt, para que la revisión lo avise. `includeMarkerLegend` deja de ignorarse con `output: "docx"`: la hoja va como una tabla al final del Word limpio. `OcrConfig.readHiddenLayer` pasa a tener default `false` (§6). `ExportOptions.pdfA` no cambia: el cliente manda siempre `true` con `pdf-image` y `pdf-text`. Sin eventos ni códigos de error nuevos.
+
 > Define **todos** los tipos, interfaces, enums, error codes y contratos compartidos entre motores. Es el único paquete del que un motor puede importar tipos. Un implementador debe leer este archivo **completo** antes de tocar cualquier motor.
 
 **Paquete**: `@anonly/shared`
@@ -1263,6 +1265,7 @@ export function exportExtension(output: ExportOutput): ".pdf" | ".docx";
 > - **`ExportOptions.output: ExportOutput` y `ExportOptions.pdfA: boolean`**, obligatorios (`03_Data_Model.md` §19). El Export Engine rechaza con `InvalidInputError` un `output` fuera de `exportOutputsFor(document.sourceFormat)`, `pdfA: true` con `output: "docx"` y un `filename` que no termina en `exportExtension(output)`, sin importar mayúsculas. Con `pdfA: true`, el nivel lo fija la salida (ADR-246 §2): PDF/A-2B con `pdf-image` y PDF/A-2U con `pdf-text`.
 > - **`Word.source` no cambia**: las palabras del PDF intermedio son `"pdf"`.
 > - **`Document.docxUnavailable?: DocxUnavailableReason`** (ADR-243 §7; `03_Data_Model.md` §2). Solo con `sourceFormat: "docx"`. Ausente, el Word limpio se ofrece. Presente, la salida `docx` no se ofrece, y el Export Engine rechaza `output: "docx"` con `InvalidInputError`. `exportOutputsFor` no cambia: quien arma la lista de salidas de un documento le saca `docx` cuando el campo está.
+> - **`Document.figureText?: true`** (ADR-243 §10.2; `03_Data_Model.md` §2). Solo con `sourceFormat: "docx"`: el paquete limpio tiene una marca de agua o un WordArt con texto. Ausente, no tiene ninguna. Solo informa: no cambia la detección ni el export.
 > - **`PdfEngineInput.pageIndexOffset?: number` y `PdfEngineInput.pageOrigin?: "unseen-text"`** (ADR-243 §9, punto 2; `core/PDF_Engine.md` §6). Los pasa el Orchestrator cuando lee las páginas extra de un Word: el motor numera las páginas desde `pageIndexOffset`, les pone ese `origin`, y no emite `DOCUMENT_PARSED`. Ausentes, el motor hace lo de siempre.
 > - **`PdfEngineOutput.drawnImages?: ReadonlyArray<DrawnImage>`** (ADR-243 §9, punto 3). Solo con `sourceFormat: "docx"` y sin `pageOrigin`; con otro formato queda ausente.
 > - **`Page.origin?: "unseen-text"`** (ADR-243 §4; `03_Data_Model.md` §4). Esas páginas van siempre al final de `Document.pages`, después de todas las del documento, y solo en un Word. Cuentan en `Document.pageCount`, pero no en el `DocumentParsed.pageCount` del documento, que se emite antes de que existan; sus `PAGE_PARSED` llegan después, con su índice final (`core/Orchestrator.md`). No salen en ninguna salida PDF (`core/Export_Engine.md`).
@@ -1445,7 +1448,8 @@ export interface OcrConfig {
   // rasterizar). Un descriptor cuyo estimatedBytes lo supera por sí solo
   // falla la página (OCR_PAGE_FAILED), no se encoge en silencio.
   readonly maxLiveImageBytes: number; // OCR_MAX_LIVE_IMAGE_BYTES, default 128 MiB
-  // ADR-245 §5: leer con OCR un escaneo con capa invisible. Default true. La
+  // ADR-245 §5: leer con OCR un escaneo con capa invisible. Default false
+  // (enmienda de ADR-245 §1, 2026-12-11). La
   // pasa el Orchestrator al PDF Engine (PdfEngineInput.readHiddenLayer) y la
   // cambia reanalyze. Un consumidor que no la conoce recibe el default por
   // mergeConfig.

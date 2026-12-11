@@ -170,6 +170,9 @@ export interface ConvertOfficeOutput extends ConvertOutput {
   // Orchestrator compara con docxMaxChars.
   readonly cleanPackage?: ArrayBuffer;
   readonly docxTextLength?: number;
+  // ADR-243 §10.2: CleanDocxResult.figureText. Solo con sourceFormat "docx";
+  // el Orchestrator lo copia a Document.figureText.
+  readonly docxFigureText?: boolean;
 }
 
 // ADR-243 §7 y §9
@@ -320,8 +323,8 @@ ADR-240 §3 a §5 y ADR-243 §1. En orden:
    `Info` ni XMP, sin `Annots` en ninguna página, sin `Outlines`, `Names`,
    `AcroForm`, `StructTreeRoot`, `MarkInfo` ni `OpenAction`, y con un barrido
    de los objetos huérfanos antes de guardar.
-6. **Devolver** el PDF y `pageCount`. Con un Word, también `cleanPackage` y
-   `docxTextLength`, y el conversor queda vivo o se cierra según §6.4.
+6. **Devolver** el PDF y `pageCount`. Con un Word, también `cleanPackage`,
+   `docxTextLength` y `docxFigureText` (ADR-243 §10.2), y el conversor queda vivo o se cierra según §6.4.
 
 El plazo es `timeouts["convert-office"]`, por documento. Al vencer,
 `CONVERT_TIMEOUT` con `details: {}`.
@@ -528,8 +531,8 @@ sintéticos y documentos de prueba de LibreOffice, sin documentos reales):
     limpieza): `OFFICE_CONVERT_FAILED` con `phase: "preprocess"`, sin PDF.
 17. **Un Excel con una hoja protegida y notas**: las notas se vacían, se
     ocultan y no se imprimen.
-18. **Un Excel o un PowerPoint**: sin `cleanPackage`, y el conversor se
-    cierra al terminar.
+18. **Un Excel o un PowerPoint**: sin `cleanPackage` ni `docxFigureText`, y
+    el conversor se cierra al terminar.
 19. **Un archivo que LibreOffice no abre**: `phase: "load"`.
 20. **El WebAssembly se cae** a mitad: `OFFICE_CONVERT_FAILED` en la fase
     en curso; el host se termina.
@@ -598,6 +601,7 @@ datos inventados; los Word cifrados son los cuatro del árbol de LibreOffice.
 | `decryptOffice does not load the converter` | `unit.test.ts` | unit | §6.4: el mock del host no se crea |
 | `convertOffice converts the clean package, not the original` | `contract.test.ts` | contract | §6.6, paso 1, caso 15: lo que recibe el host es la salida de `cleanDocx` |
 | `convertOffice returns cleanPackage and docxTextLength only for a Word` | `contract.test.ts` | contract | §6, caso 18 |
+| `convertOffice passes figureText from cleanDocx as docxFigureText` | `contract.test.ts` | contract | ADR-243 §10.2: con `true` y con `false`; ausente en Excel y PowerPoint |
 | `the intermediate PDF has no Info, XMP, Annots or catalog extras` | `unit.test.ts` | unit | §6.6, paso 5, con `@cantoo/pdf-lib` real: tampoco quedan como objetos huérfanos |
 | `the export filter data disables tags and notes` | `unit.test.ts` | unit | §6.6, paso 4 |
 | `a package with tracked changes left fails in phase preprocess` | `edge.test.ts` | edge | caso 16 |

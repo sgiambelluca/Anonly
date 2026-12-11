@@ -3,7 +3,8 @@
 # ADR-246 — PDF/A sale del fork de pdf-lib, que reemplaza al original
 
 - **Estado**: Aceptado por el mantenedor el 2026-12-03. Reemplaza a ADR-241.
-  Pasado a los contratos y los specs el 2026-12-03.
+  Pasado a los contratos y los specs el 2026-12-03. **Enmendado el
+  2026-12-11** (§2): no hay casilla, y todo PDF que exporta la app es PDF/A.
 - **Fecha**: 2026-12-03.
 - **Decidido por**: el mantenedor eligió el fork el 2026-12-03, y también
   que sus dependencias no se fijen (`Plan_1.2.md` §3). Este ADR lo
@@ -87,16 +88,43 @@ El spike dejó tres cosas para resolver acá:
 
 ### 2. Qué nivel sale
 
-PDF/A sigue siendo una casilla (`pdfA: boolean`, ADR-238 §5), no una lista
-de niveles. El nivel lo fija la salida:
+> **Enmienda del 2026-12-11, decisión del mantenedor.** La interfaz no
+> ofrece la casilla: **todo PDF que exporta la app sale como PDF/A**, con el
+> nivel de la tabla de abajo. El cliente manda siempre `pdfA: true` con
+> `pdf-image` y `pdf-text`, y `pdfA: false` con `docx` (ADR-247 §5).
+>
+> El motivo es que el usuario no distingue un PDF/A de un PDF común, y una
+> casilla a la vista en el diálogo lo hace dudar. El costo medido es fijo y
+> chico (`roadmap/formatos/PDFA_2026-12-03.md` §6):
+>
+> - unos 4 KB por archivo, sin importar las páginas: el perfil sRGB
+>   (2.597 bytes), el XMP (1.019) y unos 380 bytes de referencias;
+> - de 0,2 a 0,5 ms para `convertToPDFA()`, y el guardado no cambia de
+>   forma medible;
+> - 0 píxeles distintos y el mismo texto extraído.
+>
+> Lo único visible es la franja de «solo lectura» con que Acrobat abre un
+> PDF/A. La ganancia es que el archivo sirve donde se exige PDF/A, como en
+> la presentación electrónica de escritos ante los tribunales de España y
+> ante algunos tribunales federales de Estados Unidos, sin que el usuario
+> tenga que saberlo.
+>
+> **El contrato no cambia.** `ExportOptions.pdfA` sigue siendo un `boolean`
+> obligatorio, y el Core sigue exportando sin PDF/A cuando llega `false`:
+> lo usan los tests de no regresión de §6. Cambia solo lo que manda el
+> cliente.
+
+PDF/A es un `boolean` (`pdfA`, ADR-238 §5), no una lista de niveles. El
+nivel lo fija la salida:
 
 | Salida | Nivel | Por qué |
 |---|---|---|
 | `pdf-image` | PDF/A-2B | No tiene texto. B promete que el archivo se va a ver igual |
 | `pdf-text` | PDF/A-2U | U promete además que el texto se busca y se copia bien. Lo cumple el `ToUnicode` de ADR-244 §6 |
 
-- **El usuario no elige ni ve las siglas**: marca la casilla, y la app pone
-  el nivel que corresponde a la salida (mantenedor, 2026-12-03).
+- **El usuario no elige ni ve las siglas**: la app pone el nivel que
+  corresponde a la salida (mantenedor, 2026-12-03). Desde la enmienda de
+  arriba, tampoco elige si sale como PDF/A.
 - **Se usa la parte 2** porque pasa todo lo medido con los flujos de objetos
   que el export ya usa.
   - La parte 1 prohíbe los flujos de objetos y la transparencia.
@@ -109,7 +137,8 @@ de niveles. El nivel lo fija la salida:
 - **Ofrecer la parte 1 o la 3 pide un ADR.** La parte 1 obliga a guardar sin
   flujos de objetos, y el fork falla si no se hace.
 - **`docx` con `pdfA: true` sigue siendo `InvalidInputError`** (ADR-238 §5).
-- **Dónde se elige y cómo se ve** lo decide el ADR de la interfaz de la 1.2.
+- **Dónde se elige y cómo se ve**: no se elige ni se ve (enmienda de arriba
+  y ADR-247 §5).
 
 ### 3. Cómo se arma
 

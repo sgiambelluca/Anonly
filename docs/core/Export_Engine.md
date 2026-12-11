@@ -5,8 +5,10 @@
 > Construye el PDF final reconstruido desde cero, adjuntando las imágenes renderizadas (lado anonimizado) como páginas con `@cantoo/pdf-lib`, el fork mantenido de pdf-lib (ADR-246). Garantiza no-recuperabilidad y metadata mínima.
 
 **EngineId**: `export`
-**Versión del spec**: 1.7.0
-**Última actualización**: 2026-12-03
+**Versión del spec**: 1.8.0
+**Última actualización**: 2026-12-11
+
+> **Nota (v1.8.0, ADR-243 §10.1 y ADR-246 §2, 2026-12-11 — enmiendas al cerrar la interfaz)**: `includeMarkerLegend` deja de ignorarse con `output: "docx"`: las filas de `buildMarkerLegend` llegan a `writeCleanDocx` como `legendRows`, y el Word limpio termina con la tabla de la hoja (§10.1, casos 52 a 54). La validación de `userTypes` de §9 vale también para el Word. Con PDF/A, el motor no cambia: el cliente manda siempre `pdfA: true` con las salidas PDF, y `false` sigue siendo válido.
 
 > **Nota (v1.7.0, ADR-246, 2026-12-03 — PDF/A y el fork de pdf-lib)**: el motor pasa de `pdf-lib` a `@cantoo/pdf-lib` 2.11.1, el fork mantenido. El export sin PDF/A no cambia en lo que se ve ni en lo que contiene. Con `pdfA: true`, el host elige la conformidad según la salida (PDF/A-2B con `pdf-image` y PDF/A-2U con `pdf-text`) y la manda en `ExportSavePayload.pdfA`. El ensamblador llama a `convertToPDFA` antes de `save`, y el fork escribe el XMP, el `/ID` y el perfil sRGB, de cero y sin nada del original. Se vacía la regla de transición de ADR-238 §6, y el test de no-regresión deja de exigir igualdad byte por byte. Ver §2, §4, §5, §9, §10, §10.3, §12, §13 casos 46 a 51, §14 y §15 ítem 33.
 
@@ -309,7 +311,8 @@ ADR-243 §5 y §6. El buffer de salida es el Word limpio, no un PDF.
 - **Plazo**: `timeouts["export-page"]` por operación. **Sin reintentos** en el camino del Word: escribir y verificar es determinista, y un reintento no cambia el resultado.
 - **Progreso**: `EXPORT_PROGRESS` con `total` = cantidad de imágenes tapadas + 2, una vez después del plan, una por imagen y una al escribir.
 - **Metadata**: el Word limpio no lleva `docProps` (ADR-243 §1). `options.title` no se escribe en el Word.
-- **Lo que no hace**: rasterizar páginas, llamar a `renderFull` o `renderLegend`. `includeMarkerLegend` no aplica al Word.
+- **La hoja de referencia** (ADR-243 §10.1): con `options.includeMarkerLegend`, el paso 4 pasa a `writeCleanDocx` las filas de `buildMarkerLegend` como `legendRows`, las mismas que irían a `renderLegend` en un PDF. Sin filas, no pasa nada y avisa como el caso 23.
+- **Lo que no hace**: rasterizar páginas, llamar a `renderFull` o `renderLegend`.
 
 ### 10.2 El PDF con texto (`output: "pdf-text"`)
 
@@ -459,6 +462,9 @@ ADR-246. Es una variante de las dos salidas PDF, no una salida aparte.
 49. **El XMP de PDF/A** tiene solo los campos de §10.3, punto 4. Ningún dato del `Document` de entrada (título, productor ni nombre) aparece en el archivo. Sin `options.title`, no hay `dc:title`.
 50. **Dos exports del mismo documento con PDF/A** tienen `/ID` distintos.
 51. **Sin PDF/A, el export no cambia** contra el de la 1.1: las mismas páginas y los mismos píxeles, sin texto, con las mismas claves de Info, y sin `/Metadata`, `/ID` ni OutputIntent. El tamaño puede variar unos bytes (ADR-246 §6).
+52. **Hoja de referencia en el Word** (ADR-243 §10.1): con `output: "docx"` e `includeMarkerLegend: true`, `writeCleanDocx` recibe `legendRows` con las mismas filas que el caso 22; el progreso no cambia.
+53. **Word sin hoja**: con `includeMarkerLegend: false`, `legendRows` no se pasa y el Word limpio es igual al de la v1.7.0.
+54. **Hoja en el Word sin grupos en `placeholder`**: no se pasan filas y se avisa como el caso 23. Un tipo propio que falta en `userTypes` lanza `InvalidInputError` antes del plan, como en el PDF.
 
 
 ## 14. Casos de prueba
@@ -546,6 +552,11 @@ ADR-246. Es una variante de las dos salidas PDF, no una salida aparte.
 | `a pdfA export adds the XMP, a random ID and the sRGB output intent` | `unit.test.ts` | unit | casos 49 y 50, con el fork real |
 | `pdfA exports pass veraPDF` | `tests/pdfa/pdfa.test.ts` | pdfa | casos 46 a 48 con veraPDF, más un control: el mismo export sin PDF/A, validado como 2B, falla (ADR-246 §6) |
 | `el XMP de PDF/A tiene solo campos de la app` | `tests/security/security.test.ts` | security | caso 49 (ADR-246 §6), con cadenas centinela en el `Document` de entrada |
+| `a docx export with includeMarkerLegend passes the legend rows to writeCleanDocx` | `contract.test.ts` | contract | caso 52 (ADR-243 §10.1) |
+| `a docx export without includeMarkerLegend passes no legend rows` | `contract.test.ts` | contract | caso 53 |
+| `a docx legend with no placeholder groups adds nothing and warns` | `edge.test.ts` | edge | caso 54 |
+| `a docx legend user type missing from userTypes rejects the export before planning` | `edge.test.ts` | edge | caso 54 |
+| **`clean Word with legend contains no canonicalValue nor originalValue`** | `tests/security/` | security | caso 52, con el mismo dataset que el test de la hoja del PDF |
 
 Fixtures: `tests/fixtures/text-10p.pdf`, `text-50p.pdf`, `huge-1000p.pdf`.
 
@@ -597,6 +608,7 @@ Fixtures: `tests/fixtures/text-10p.pdf`, `text-50p.pdf`, `huge-1000p.pdf`.
 - [ ] 32. (1.2, frente 6 — **ADR-244**) `output: "pdf-text"` (§10.2): validación de `exportedPdfReader` en §9; imagen y prueba con `renderFullWithText` o `renderFull`; tapas, orden y recorte; `ExportPagePayload.textLayer` (`@anonly/shared`); en el ExportWorker, la fuente sin glifos, la capa por página y el `ToUnicode` en `save`; la verificación con el reader; `ExportPdfTextVerifyFailedError` y el código en `@anonly/shared`. Sacar `pdf-text` de la regla de transición. Casos 34-45 de §13, las filas de §14 y el test de `tests/security/`. Precondición: el ítem 36 de `core/Render_Engine.md` y el de la relectura de `core/PDF_Engine.md`.
 
 - [ ] 33. (1.2, frente 6 — **ADR-246**) Pasar a `@cantoo/pdf-lib` 2.11.1 exacta, con `html-entities` `^2.6.0` (§4), sin cambiar el export sin PDF/A (caso 51), en un commit propio. Después, PDF/A (§10.3): `ExportSavePayload.pdfA` desde el host, `convertToPDFA` en `savePdf`, los casos 46 a 51 y los tests de §14, incluidos el gate `pnpm test:pdfa` y el de `tests/security/`.
+- [ ] 34. (1.2 — **ADR-243 §10.1**) `legendRows` en el camino del Word (§10.1), con la validación de §9; casos 52 a 54.
 
 ---
 

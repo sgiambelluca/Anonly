@@ -6,7 +6,8 @@
   Pasado a los contratos y los specs el mismo día. Los nombres quedaron
   como los propone §3 a §5. El paso de una página de un estado al otro es
   la función pura `applyHiddenLayerOption` del PDF Engine, y la fusión se
-  hace en `finishSession` del Grouping Engine.
+  hace en `finishSession` del Grouping Engine. **Enmendado el 2026-12-11**
+  (§1 y §5): la opción viene apagada.
 - **Fecha**: 2026-12-03.
 - **Decidido por**: el mantenedor eligió leer esas páginas con OCR al
   importar, detectar con la capa y con el OCR a la vez, y que sea una
@@ -52,8 +53,25 @@ Al importar, una página que es un escaneo con capa invisible **pasa por el
 OCR de la app, como un escaneo sin capa**. Los detectores buscan datos en
 las dos fuentes: en el OCR y en la capa.
 
-- **Es una opción, y viene prendida.** Quien procesa muchos escaneos de una
-  fuente confiable la puede apagar en la configuración.
+> **Enmienda del 2026-12-11, decisión del mantenedor.** La opción **viene
+> apagada**. Quien la quiera la prende en Configuración, donde se llama
+> «Leer también la imagen de los escaneos que ya traen texto» y explica el
+> riesgo y el costo sin nombrar el OCR (ADR-247 §6).
+>
+> El motivo es que la mayoría de los usuarios no tiene escaneos con una capa
+> mala, y el costo de 0,6 a 1,7 s por página se pagaría en todos. El
+> mantenedor acepta el riesgo que pesaba en la alternativa descartada
+> «Opción apagada por defecto»: con la opción apagada, un dato que la capa
+> leyó mal sale destapado, también en el PDF imagen, como hasta la 1.1. Lo
+> mitigan los avisos de §7, que con la opción apagada se ven en cada
+> documento que tiene esas páginas.
+>
+> Lo que sigue en esta sección vale igual, con la opción en la posición que
+> el usuario elija.
+
+- **Es una opción.** Desde la enmienda de arriba viene apagada. Quien
+  procesa escaneos de una fuente poco confiable la prende en la
+  configuración.
 - **Con la opción apagada**, la página se analiza como hoy, solo con la
   capa, y la app avisa cuántas páginas se analizaron así (§7).
 - **Cuesta lo mismo que un escaneo sin capa**: de 0,6 a 1,7 s por página
@@ -156,10 +174,11 @@ detectores.
 ### 5. La opción
 
 - **En el cliente**, es un campo nuevo de las preferencias guardadas
-  (`SettingsSlice`), prendido por defecto, que `settingsToEngineConfig` pasa
-  al Core.
+  (`SettingsSlice`), que `settingsToEngineConfig` pasa al Core. **Por la
+  enmienda de §1 (2026-12-11), su default es `false`.**
 - **En el Core**, es un campo nuevo de `OcrConfig`. Nombre propuesto:
-  `readHiddenLayer: boolean`.
+  `readHiddenLayer: boolean`. Su default en `mergeConfig` también pasa a
+  `false`, para que el Core y el cliente digan lo mismo.
 - **Cambiarla con un documento abierto** se aplica re-analizando, como los
   idiomas del OCR: se suma a `ReanalyzeConfigPatch.ocr`. Sin re-analizar,
   vale para el próximo documento.
@@ -186,7 +205,9 @@ páginas llevan en el PDF con texto el texto del OCR, como cualquier escaneo.
   que esas páginas salen sin texto en el PDF con texto.
 - **Con la opción prendida**, no hace falta aviso: esas páginas son
   escaneos.
-- Cómo se ven los avisos va en el ADR de la interfaz.
+- Cómo se ven los avisos lo fija ADR-247 §3 y §5. Desde la enmienda de §1
+  son los avisos de lo que viene por defecto: hablan del «texto del
+  escáner», no del texto oculto.
 
 ## Consecuencias
 
@@ -219,7 +240,7 @@ todo escaneo que la regla de §2 reconoce.
 | Usar la capa solo si coincide con el OCR | Separa bien en páginas limpias, pero con escaneos reales el OCR trae errores propios y el corte se movería. Las dos juntas no necesitan ese corte |
 | OCR al exportar, solo para el PDF con texto | No arregla la detección, que es lo que deja datos destapados, y carga el OCR al exportar |
 | Siempre, sin opción | El mantenedor prefirió dar la salida a quien procesa escaneos de una fuente confiable |
-| Opción apagada por defecto | Casi nadie cambia lo que viene por defecto: el hueco quedaría para casi todos |
+| Opción apagada por defecto | Casi nadie cambia lo que viene por defecto: el hueco quedaría para casi todos. **Elegida por el mantenedor el 2026-12-11** (enmienda de §1), con ese riesgo aceptado |
 | Reconocer la página solo porque una imagen cubre el 80 % | Cae en todo fondo a página completa, toda foto grande y todo escaneo con un sello visible: OCR de más |
 | Reconocerla con la prueba de visibilidad | Da lo mismo, no ve una palabra escondida sobre texto visible, cuesta 350 ms por página y al importar no hay dibujo |
 | Fundir dejando el valor de la capa | Con la capa mala pierde lo que el OCR leyó bien: 65,3 % del valor exacto contra 93,6 % |

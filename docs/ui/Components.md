@@ -1,4 +1,4 @@
-<!-- CONTEXT: scope=componentes-ui | dependencias=ui/React_Client.md,ui/UX_Guidelines.md,adr/ADR-225-Un-Tipo-Del-Documento-Se-Edita-Se-Borra-Y-Se-Guarda.md,adr/ADR-226-El-Formato-Se-Nombra-Solo-Cuando-Es-Del-Usuario.md,adr/ADR-227-Los-Formatos-De-Deteccion-Se-Abren-Desde-Inicio-Y-Se-Guardan-A-Pedido.md,adr/ADR-228-El-Generador-Se-Arma-Con-Piezas-Que-Se-Arrastran.md,adr/ADR-229-La-Pantalla-De-Trabajo-En-La-1.1.md,ADR-001-Framework.md,adr/ADR-036-Auditoria-Pre-Hito10-React-Client-Workers.md,adr/ADR-037-Zoom-Rerender-RenderRequested-Scale.md,adr/ADR-054-Scroll-Independiente-Por-Panel.md,adr/ADR-038-Reanalisis-Parcial-Preservando-Ediciones.md,adr/ADR-056-RenderRequested-Kind-Por-Panel.md,adr/ADR-150-La-Pantalla-De-Escaneo-Dura-Lo-Que-Dura-El-Escaneo.md,adr/ADR-151-La-Primera-Pagina-Ya-Esta-Dibujada-Cuando-Se-Abre-El-Panel.md,adr/ADR-152-La-Pantalla-De-Escaneo-Dice-En-Que-Pagina-Va.md,adr/ADR-069-Lexico-De-Genero-Fuente-Unica-Y-Canal-Del-Usuario.md,adr/ADR-071-El-Genero-Se-Muestra-Solo-Donde-Se-Usa.md,adr/ADR-089-Buscar-No-Es-Agregar.md,adr/ADR-114-La-Seleccion-Del-Mouse-Es-De-Un-Renglon.md,adr/ADR-168-Pantallas-De-Carga-Y-Escaneo-Tras-Pruebas-De-Usuario.md,adr/ADR-169-La-Pantalla-De-Trabajo-Tras-Pruebas-De-Usuario.md,adr/ADR-170-Las-Vistas-Previas-De-Edicion-Las-Calcula-El-Core.md,adr/ADR-171-El-Usuario-Puede-Eliminar-Una-Entidad.md,adr/ADR-172-Deshacer-Y-Rehacer-Exactos.md,adr/ADR-174-Un-Agregado-Manual-Que-Choca-Se-Resuelve-En-El-Momento.md,adr/ADR-175-Un-Choque-Manual-No-Queda-Colgado.md,adr/ADR-176-Un-Choque-Pendiente-Bloquea-El-Export.md,adr/ADR-177-Una-Entidad-Eliminada-No-Ocupa-Lugar.md,adr/ADR-178-Lo-Contenido-Se-Oculta-Solo-Si-Su-Contenedor-Se-Elimina.md,adr/ADR-204-La-Interaccion-Anonimizada-Usa-La-Geometria-Visible.md,adr/ADR-205-El-Resultado-Exportado-Pertenece-A-Una-Revision.md,adr/ADR-206-Una-Busqueda-Omitida-No-Confirma-La-Version.md,adr/ADR-207-Los-Menus-De-Entidades-Se-Mantienen-Dentro-Del-Area-Visible.md | audiencia=IA-implementador-ui | fase=4 (reconciliado en fase 10 por ADR-036: PasswordDialog/SettingsDialog/ConfirmDialog agregados §2.6–2.7/§8.9, zoom §5.2, mapeo §12; §2.6/§5.2/§5.5/§12 reescritos por ADR-037 —zoom con re-render real— y ADR-038 —SettingsDialog dispara reanalyze, no recreación del core—; §2.1/§2.5/§13.9 ajustados 2026-07-22 por el bug #7 del Escenario 1 E2E: gate de visibilidad por stage vs. vida del diálogo hijo abierto; §5.2/§5.4 en fase 11 por ADR-056 —requestRender con kind por panel, canvas que no se borra—; §3.3/§3.4/§7.1/§12 en fase 10.5 por ADR-058 —marca de reemplazo degradado— y ADR-059 —checkbox de leyenda—; §3.3 por ADR-062 —el canal `PREVIEW_UPDATED.degraded` del que sale esa marca, y las tres reglas de su consumo; el checkbox de leyenda entra en el Hito 10.5 y la marca queda para después—; §3.3/§3.4b/§12 en fase 10.6 por ADR-060 —PersonGenderSelect y marca de género sin determinar— y ADR-069 —§3.4b actualizado: el patch usa `PersonGenderChoice`, "sin determinar" viaja como `"neutral"` explícito—; §3.3/§3.4b/§8.3/§12 reescritos en fase 10.6 por ADR-071 —`PersonGenderSelect` pasa a ser `PersonGenderToggle`: visible solo en `placeholder`/`synthetic`, botón cíclico de tres estados con SVG propios, la marca de "sin determinar" fusionada con el estado neutro, y `Select` sin apertura controlada—; §3.4c/§5.4b/§5.4c/§12 en fase 10.7 por ADR-061 —agregado manual, hit-test de selección y buscador—; §1/§2.6 en fase 10.6 por ADR-070 —sección "Acerca de" con la atribución CC-BY dentro del SettingsDialog, y `thirdPartyCredits.ts` como módulo de datos—; post-Hito 10.10: §3.3 por ADR-086 —la marca de degradado se enciende cuando el texto queda más angosto que `DEGRADED_FONT_RATIO` de su ancho natural, criterio y valor nuevos—); §1/§2/§3/§4/§5/§7 reescritos en el rediseño post-10.9 por **ADR-087** —tres momentos en vez de cuatro paneles: `SideBySideViewer`/`ScrollSyncToggle` y los cuatro componentes de `rules/` se retiran, aparecen `LoadScreen`/`ScanScreen`/`ViewerModeToggle`/`DocumentModeSelect`/`TypeModeSelect`, y `ExportDialog` queda con un solo control—; §5.4c en fase 11 por **ADR-089** —la lupa afloja el último sub-token por prefijo y "Agregar como…" no, porque barre el documento entero—; §5.4b en fase 11 por **ADR-114** —la selección del arrastre se recorta a un renglón y el resultado de `addManualEntity` se muestra—; §3.3/§3.4d en fase 11 por **ADR-094** —`NeedsReviewBadge`: el detector sugiere lo que duda, apagado y marcado, y la fila sugerida no se atenúa—; §2.10 en fase 11 por **ADR-150**/**ADR-151**/**ADR-152** — `ScanScreen` pierde el techo y suelta cuando el `stage` es terminal, precalienta y espera la página 1 antes de soltar, y muestra progreso real por etapa incluido el OCR -->
+<!-- CONTEXT: scope=componentes-ui | dependencias=adr/ADR-247-La-Interfaz-De-La-1.2-Carga-Revisa-Y-Exporta-Otros-Formatos.md,ui/React_Client.md,ui/UX_Guidelines.md,adr/ADR-225-Un-Tipo-Del-Documento-Se-Edita-Se-Borra-Y-Se-Guarda.md,adr/ADR-226-El-Formato-Se-Nombra-Solo-Cuando-Es-Del-Usuario.md,adr/ADR-227-Los-Formatos-De-Deteccion-Se-Abren-Desde-Inicio-Y-Se-Guardan-A-Pedido.md,adr/ADR-228-El-Generador-Se-Arma-Con-Piezas-Que-Se-Arrastran.md,adr/ADR-229-La-Pantalla-De-Trabajo-En-La-1.1.md,ADR-001-Framework.md,adr/ADR-036-Auditoria-Pre-Hito10-React-Client-Workers.md,adr/ADR-037-Zoom-Rerender-RenderRequested-Scale.md,adr/ADR-054-Scroll-Independiente-Por-Panel.md,adr/ADR-038-Reanalisis-Parcial-Preservando-Ediciones.md,adr/ADR-056-RenderRequested-Kind-Por-Panel.md,adr/ADR-150-La-Pantalla-De-Escaneo-Dura-Lo-Que-Dura-El-Escaneo.md,adr/ADR-151-La-Primera-Pagina-Ya-Esta-Dibujada-Cuando-Se-Abre-El-Panel.md,adr/ADR-152-La-Pantalla-De-Escaneo-Dice-En-Que-Pagina-Va.md,adr/ADR-069-Lexico-De-Genero-Fuente-Unica-Y-Canal-Del-Usuario.md,adr/ADR-071-El-Genero-Se-Muestra-Solo-Donde-Se-Usa.md,adr/ADR-089-Buscar-No-Es-Agregar.md,adr/ADR-114-La-Seleccion-Del-Mouse-Es-De-Un-Renglon.md,adr/ADR-168-Pantallas-De-Carga-Y-Escaneo-Tras-Pruebas-De-Usuario.md,adr/ADR-169-La-Pantalla-De-Trabajo-Tras-Pruebas-De-Usuario.md,adr/ADR-170-Las-Vistas-Previas-De-Edicion-Las-Calcula-El-Core.md,adr/ADR-171-El-Usuario-Puede-Eliminar-Una-Entidad.md,adr/ADR-172-Deshacer-Y-Rehacer-Exactos.md,adr/ADR-174-Un-Agregado-Manual-Que-Choca-Se-Resuelve-En-El-Momento.md,adr/ADR-175-Un-Choque-Manual-No-Queda-Colgado.md,adr/ADR-176-Un-Choque-Pendiente-Bloquea-El-Export.md,adr/ADR-177-Una-Entidad-Eliminada-No-Ocupa-Lugar.md,adr/ADR-178-Lo-Contenido-Se-Oculta-Solo-Si-Su-Contenedor-Se-Elimina.md,adr/ADR-204-La-Interaccion-Anonimizada-Usa-La-Geometria-Visible.md,adr/ADR-205-El-Resultado-Exportado-Pertenece-A-Una-Revision.md,adr/ADR-206-Una-Busqueda-Omitida-No-Confirma-La-Version.md,adr/ADR-207-Los-Menus-De-Entidades-Se-Mantienen-Dentro-Del-Area-Visible.md | audiencia=IA-implementador-ui | fase=4 (reconciliado en fase 10 por ADR-036: PasswordDialog/SettingsDialog/ConfirmDialog agregados §2.6–2.7/§8.9, zoom §5.2, mapeo §12; §2.6/§5.2/§5.5/§12 reescritos por ADR-037 —zoom con re-render real— y ADR-038 —SettingsDialog dispara reanalyze, no recreación del core—; §2.1/§2.5/§13.9 ajustados 2026-07-22 por el bug #7 del Escenario 1 E2E: gate de visibilidad por stage vs. vida del diálogo hijo abierto; §5.2/§5.4 en fase 11 por ADR-056 —requestRender con kind por panel, canvas que no se borra—; §3.3/§3.4/§7.1/§12 en fase 10.5 por ADR-058 —marca de reemplazo degradado— y ADR-059 —checkbox de leyenda—; §3.3 por ADR-062 —el canal `PREVIEW_UPDATED.degraded` del que sale esa marca, y las tres reglas de su consumo; el checkbox de leyenda entra en el Hito 10.5 y la marca queda para después—; §3.3/§3.4b/§12 en fase 10.6 por ADR-060 —PersonGenderSelect y marca de género sin determinar— y ADR-069 —§3.4b actualizado: el patch usa `PersonGenderChoice`, "sin determinar" viaja como `"neutral"` explícito—; §3.3/§3.4b/§8.3/§12 reescritos en fase 10.6 por ADR-071 —`PersonGenderSelect` pasa a ser `PersonGenderToggle`: visible solo en `placeholder`/`synthetic`, botón cíclico de tres estados con SVG propios, la marca de "sin determinar" fusionada con el estado neutro, y `Select` sin apertura controlada—; §3.4c/§5.4b/§5.4c/§12 en fase 10.7 por ADR-061 —agregado manual, hit-test de selección y buscador—; §1/§2.6 en fase 10.6 por ADR-070 —sección "Acerca de" con la atribución CC-BY dentro del SettingsDialog, y `thirdPartyCredits.ts` como módulo de datos—; post-Hito 10.10: §3.3 por ADR-086 —la marca de degradado se enciende cuando el texto queda más angosto que `DEGRADED_FONT_RATIO` de su ancho natural, criterio y valor nuevos—); §1/§2/§3/§4/§5/§7 reescritos en el rediseño post-10.9 por **ADR-087** —tres momentos en vez de cuatro paneles: `SideBySideViewer`/`ScrollSyncToggle` y los cuatro componentes de `rules/` se retiran, aparecen `LoadScreen`/`ScanScreen`/`ViewerModeToggle`/`DocumentModeSelect`/`TypeModeSelect`, y `ExportDialog` queda con un solo control—; §5.4c en fase 11 por **ADR-089** —la lupa afloja el último sub-token por prefijo y "Agregar como…" no, porque barre el documento entero—; §5.4b en fase 11 por **ADR-114** —la selección del arrastre se recorta a un renglón y el resultado de `addManualEntity` se muestra—; §3.3/§3.4d en fase 11 por **ADR-094** —`NeedsReviewBadge`: el detector sugiere lo que duda, apagado y marcado, y la fila sugerida no se atenúa—; §2.10 en fase 11 por **ADR-150**/**ADR-151**/**ADR-152** — `ScanScreen` pierde el techo y suelta cuando el `stage` es terminal, precalienta y espera la página 1 antes de soltar, y muestra progreso real por etapa incluido el OCR -->
 
 # Anonly — Catálogo de Componentes
 
@@ -133,6 +133,8 @@ apps/react-client/src/components/
 ### 2.6 `SettingsButton` + `SettingsDialog` (ADR-036 §7, vocabulario por ADR-087 §4)
 
 > **1.1 (ADR-229 §8):** `SettingsDialog` suma la sección «Atajos de teclado». Ver §13b.8.
+>
+> **1.2 (ADR-247 §6):** «Análisis» suma la casilla de los escaneos que ya traen texto. Ver §13c.5.
 
 > **Los campos no nombran el pipeline.** "Idiomas de OCR" pasa a "Idiomas del documento", y las
 > opciones pierden los códigos ISO ("Español (spa)" → "Español"), que son cómo se le pide el modelo
@@ -175,6 +177,8 @@ apps/react-client/src/components/
 
 ### 2.7 `PasswordDialog` (ADR-036 §7)
 
+> **1.2 (ADR-247 §2):** también pide la contraseña de un Office (ADR-242), con el mismo diálogo. Ver §13c.1.
+
 - **Se abre por**: `PDF_PASSWORD_REQUIRED` (suscripción **directa** de la UI al canal `pdf` — ADR-034 §4; el stage queda en `Extracting`). **La suscripción sigue al Core vivo** (ADR-194 §9): cada Core tiene su propio bus, así que tras una recreación (ADR-125, o al cerrar un documento con el perfil cambiado) el diálogo se suscribe al bus del Core nuevo y deja el anterior.
 - **Acción**: submit → `actions.retryWithPassword(password)` (`orchestrator.retryWithPassword`; **nunca** `engines.pdf.process` — Orchestrator.md §6). Si el evento vuelve a llegar, muestra "Contraseña incorrecta" y re-pide.
 - **Cancelar**: cierra el diálogo y ofrece cerrar el documento (`actions.closeDocument`).
@@ -194,6 +198,8 @@ apps/react-client/src/components/
 ---
 
 ### 2.9 `LoadScreen` (ADR-087 §1, momento ①)
+
+> **1.2 (ADR-247 §2):** la `DropZone` acepta todos los formatos y muestra los avisos de un archivo que no entra. Ver §13c.1.
 
 > **1.1 (ADR-227 §1):** las tres tarjetas de rasgos se reemplazan por `DetectionCard` y por las garantías debajo de la `DropZone`. Ver §13b.1. Donde esta sección dice «tres features» o «tres tarjetas de rasgos», vale §13b.1.
 
@@ -272,6 +278,8 @@ apps/react-client/src/components/
   panel abierto pasa al color del texto principal.
 
 ### 2.10 `ScanScreen` (ADR-087 §1/§6, momento ②a)
+
+> **1.2 (ADR-247 §2):** el paso «Abriendo» cambia su descripción según el formato. Ver §13c.2.
 
 - **Stores**: `pipeline` (stage y progreso), `entities` (el contador y los grupos que van
   apareciendo), `document` (nombre y `pageCount`).
@@ -916,6 +924,8 @@ hay nada que sincronizar: se retira junto con `SideBySideViewer` y `scrollSyncCo
 ### 7.1 `ExportDialog` (simplificado por ADR-087 §5)
 
 > **1.1 (ADR-229 §7):** suma el aviso de formatos que no se aplicaron. Ver §13b.8.
+>
+> **1.2 (ADR-247 §5):** el nombre va sin extensión, con el desplegable de la salida a su derecha; la casilla de la referencia se ofrece con todas las salidas, y PDF/A no se ve. Donde esta sección dice «default `anonimizado.pdf`» o «la extensión se completa sola», vale §13c.4.
 
 - **Stores**: `document`, `entities`.
 - **Render**: ver `UX_Guidelines.md` §8.2. **Dos controles**: el nombre del archivo (default
@@ -1706,10 +1716,123 @@ apps/react-client/src/components/
 | `DocumentTypeMenu` | Guardar para los próximos documentos | ninguna llamada al Core: `detection.store` (ADR-225 §5) |
 | `SkippedFormatsNotice` | — | `REGEX_FINISHED.skippedFormats` |
 
+## 13c. Componentes de la 1.2 — otros formatos (ADR-247)
+
+> Fuente visual: el lienzo «Anonly 1.2 — UI de otros formatos», en claro y en oscuro, aprobado por
+> el mantenedor el 2026-12-11. Los textos exactos están en ADR-247; acá va qué hace cada pieza y de
+> dónde saca los datos. Las secciones anteriores que esta cambia llevan una nota que apunta acá.
+
+**Archivos nuevos:**
+
+```
+apps/react-client/src/components/
+├── load/
+│   └── formatChips.ts                // los cinco formatos de la DropZone (datos, no componente)
+├── screens/
+│   └── scanStepFlow.ts               // ya existe: suma la descripción de «Abriendo» por formato
+├── viewer/
+│   ├── UnseenTextSeparator.tsx       // ADR-247 §3
+│   └── HeaderNotices.tsx             // la ranura de avisos del encabezado, con «N avisos»
+└── export/
+    ├── ExportOutputSelect.tsx        // el desplegable pegado al nombre
+    ├── ExportFootnoteSlot.tsx        // la ranura fija de 62 px
+    └── ExportDocxError.tsx           // los dos estados de error del Word limpio
+```
+
+### 13c.1 Entrada: `DropZone`, avisos de carga y `PasswordDialog`
+
+- **`DropZone`** dice «documento» y lista los formatos con un chip cada uno (ADR-247 §2). El
+  `accept` del input de archivo no filtra: el formato lo reconoce el Core por el contenido
+  (ADR-238 §1), y un archivo que no entra vuelve con su aviso.
+- **Avisos de carga**: el estado de error de la `DropZone` (ADR-168 §2) suma un título corto
+  arriba del texto. `pipelineErrorPresentation.ts` mapea cada `FORMAT_UNSUPPORTED` por su
+  `reason`, `IMAGE_TOO_LARGE` (por su `reason`: megapíxeles, lado o páginas), `IMAGE_DECODE_FAILED`,
+  `OFFICE_CONVERT_FAILED` (nombra el formato) y `CONVERT_TIMEOUT` (Office o imagen) a título y
+  texto, con la tabla de ADR-247 §2. Test: cada código y cada `reason` tiene su texto.
+- **`PasswordDialog`** se abre también por la contraseña de un Office (ADR-242), con el título «El
+  documento tiene contraseña» y el nombre del archivo. La acción y la seguridad no cambian.
+
+### 13c.2 Espera: `ScanSteps`
+
+- Cuatro pasos fijos, como en la 1.1. La descripción de «Abriendo», el texto de la barra y la nota
+  debajo salen de `document.store.sourceFormat` (ADR-247 §2), en una función pura con test.
+- **Barra**: indeterminada con un Office; con una imagen o un TIFF, «página N de M» del progreso
+  de `convert-image` (ADR-239 §2).
+- «Leyendo» terminado sin OCR dice «El documento ya tenía texto» (`READ_SKIPPED_DESCRIPTION`).
+
+### 13c.3 Revisión: visor, separador y ranura de avisos
+
+- **`PageCanvas`** usa la proporción de cada página (`Page.width` y `Page.height`), sin forzar A4.
+  La etiqueta nombra la forma de la página cuando no es vertical («hoja apaisada», «diapositiva
+  16:9»).
+- **Encabezado**: nombre del archivo, formato y páginas; con páginas del texto que no se ve, «9
+  páginas y 1 de texto que no se ve». El botón dice «Exportar».
+- **`UnseenTextSeparator`**: antes de la primera página con `origin: "unseen-text"`. Esas páginas
+  llevan borde punteado, la marca «No va en el PDF» y «Texto que no se ve · i de N».
+- **Panel de entidades**: una entidad cuyas apariciones están todas en esas páginas lleva la
+  etiqueta «Solo en texto que no se ve», con su explicación en el tooltip.
+- **`HeaderNotices`**: la ranura de ancho fijo que en la 1.1 tenía el análisis incompleto y los
+  formatos que no se aplicaron (`SkippedFormatsNotice`, §13b.8). Suma:
+  - las páginas leídas con el texto del escáner, de `Page.hiddenLayer` con
+    `ocr.readHiddenLayer: false` (ADR-245 §7), con «Ir a la página N»;
+  - la marca de agua o el WordArt, de `Document.figureText` (ADR-243 §10.2), con «Qué hacer» y su
+    globo.
+  - Con dos avisos o más, dice «N avisos» con «Ver avisos», que abre un globo flotante con cada uno.
+  - Sin avisos, «Análisis completo».
+- La página leída con el texto del escáner lleva en su etiqueta «Leída con el texto del escáner».
+
+### 13c.4 `ExportDialog` en la 1.2
+
+- **Nombre**: el campo tiene solo el nombre; default `<nombre del archivo>-anonimizado`.
+  `normalizeExportFilename(name, output)` saca una extensión que el usuario haya escrito y agrega
+  `exportExtension(output)`; vacío, cae al default.
+- **`ExportOutputSelect`**: lista `exportOutputsFor(document.sourceFormat)`, con extensión, nombre y
+  línea de ADR-247 §5. Viene elegida `defaultExportOutput(sourceFormat)`, salvo con
+  `document.docxUnavailable`, que deja el Word limpio deshabilitado y elige el PDF de imagen. **No se
+  persiste**: cada vez que se abre el diálogo empieza de nuevo.
+- **Opciones que manda**: `output`; `pdfA`, `true` con `pdf-image` y `pdf-text` y `false` con
+  `docx`, sin control a la vista (ADR-246 §2); `includeMarkerLegend` con las tres salidas.
+- **La casilla de la referencia** cambia su descripción con el Word limpio (ADR-247 §5).
+- **`ExportFootnoteSlot`** (62 px, alto fijo): el aviso de las páginas del texto que no se ve, con
+  «Ir a la página N», o lo que no lleva el Word limpio, o lo que no lleva el PDF. «Ir a la página
+  N» cierra el diálogo y lleva al visor, como en ADR-229 §7.
+- **Aviso de escaneos leídos con el texto del escáner**: arriba del formulario, con su texto según
+  la salida (ADR-247 §5). No bloquea.
+- **`ExportDocxError`**: con `EXPORT_DOCX_UNLOCATED`, la lista de datos sin ubicar sale de
+  `details.replacements` (página y caja); el tipo y el valor los pone la UI con la aparición de
+  esa caja, y nunca salen a un log, con «Ir a la página N» y «Elegir
+  otra salida»; con `EXPORT_DOCX_VERIFY_FAILED` o `EXPORT_PDF_TEXT_VERIFY_FAILED`, el texto del
+  control final. Botón principal: «Exportar en PDF de imagen», que vuelve a pedir el export con
+  `output: "pdf-image"` y el mismo nombre.
+- **El diálogo no cambia de alto** entre salidas ni entre el formulario y el error.
+
+### 13c.5 `SettingsDialog`: escaneos que ya traen texto
+
+- En «Análisis», debajo de los idiomas: el subtítulo «Escaneos que ya traen texto» y una
+  `Checkbox` (§8.4) con la etiqueta y la ayuda de ADR-247 §6. Destildada por defecto
+  (`settings.ocr.readHiddenLayer`, `React_Client.md`).
+- Con un documento abierto, cambiarla y guardar llama a `reanalyze` con
+  `ReanalyzeConfigPatch.ocr` (ADR-245 §5); la nota va en la ranura fija de los idiomas.
+
+### 13c.6 Mapeo al Core
+
+| Componente | Dato o acción | Core |
+|---|---|---|
+| `DropZone` | Abrir | `orchestrator.importDocument` (el formato lo reconoce el Core) |
+| Avisos de carga | — | `PIPELINE_FAILED.error.code` y `details.reason` |
+| `ScanSteps` | Descripción de «Abriendo» | `Document.sourceFormat` |
+| `UnseenTextSeparator` | — | `Page.origin === "unseen-text"` |
+| `HeaderNotices` | Escáner / marca de agua | `Page.hiddenLayer` / `Document.figureText` |
+| `ExportOutputSelect` | Salidas | `exportOutputsFor`, `defaultExportOutput`, `exportExtension`, `Document.docxUnavailable` |
+| `ExportDialog` | Exportar | `requestExport({ output, pdfA, includeMarkerLegend, … })` |
+| `ExportDocxError` | — | `EXPORT_DOCX_UNLOCATED`, `EXPORT_DOCX_VERIFY_FAILED`, `EXPORT_PDF_TEXT_VERIFY_FAILED` |
+| `SettingsDialog` | Escaneos que ya traen texto | `OcrConfig.readHiddenLayer`, `reanalyze` |
+
 ---
 
 ## 14. Referencias
 
+- `adr/ADR-247-La-Interfaz-De-La-1.2-Carga-Revisa-Y-Exporta-Otros-Formatos.md` (la 1.2: §13c)
 - `ui/React_Client.md` (UI Contract)
 - `ui/UX_Guidelines.md` (patrones UX)
 - `ADR-001-Framework.md` (stack)
