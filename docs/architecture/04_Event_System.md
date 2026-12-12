@@ -36,7 +36,7 @@
 | Evento | Emisor | Receptores | Payload | Timing | Idempotente | Orden | Notas |
 |---|---|---|---|---|---|---|---|
 | `PAGE_PARSED` | PDF Engine | Orchestrator | `{ documentId, pageIndex, wordCount, requiresOCR }` | async | sí | por-página | Una emisión por página. |
-| `DOCUMENT_PARSED` | PDF Engine | Orchestrator | `{ documentId, pageCount, textlessPages: number[], sourceKind }` | async | sí | none | Dispara OCR si `textlessPages.length > 0`. |
+| `DOCUMENT_PARSED` | PDF Engine | Orchestrator | `{ documentId, pageCount, textlessPages: number[], sourceKind, sourceFormat }` | async | sí | none | Dispara OCR si `textlessPages.length > 0`. |
 | `PDF_PASSWORD_REQUIRED` | PDF Engine | UI, Orchestrator | `{ documentId }` | async | sí | none | La UI se suscribe directo al canal `pdf` y pide el password (`retryWithPassword`); el Orchestrator solo deja el stage en `Extracting` a la espera (ADR-034 §4). |
 | `PDF_INVALID` | PDF Engine | Orchestrator | `{ documentId, reason }` | async | sí | none | Aborta pipeline. |
 
@@ -137,7 +137,7 @@ las reglas de propiedad de blob URLs permanecen en el Orchestrator.
 |---|---|---|---|---|---|---|---|
 | `EXPORT_STARTED` | Export Engine | UI | `{ documentId }` | async | sí | none | |
 | `EXPORT_PROGRESS` | Export Engine | UI | `{ documentId, current, total }` | async | sí | por-página | |
-| `EXPORT_FINISHED` | Export Engine | UI, Orchestrator | `{ documentId, blobUrl, sizeBytes, durationMs }` | async | sí | none | `blobUrl` es `URL.createObjectURL` creado por el motor (lado host). El Orchestrator lo escucha para transicionar `stage → Done` y registrar/revocar el URL (ADR-034 §5). |
+| `EXPORT_FINISHED` | Export Engine | UI, Orchestrator | `{ documentId, blobUrl, sizeBytes, durationMs, output, pdfA }` | async | sí | none | `blobUrl` es `URL.createObjectURL` creado por el motor (lado host). El Orchestrator lo escucha para transicionar `stage → Done` y registrar/revocar el URL (ADR-034 §5). |
 | `EXPORT_FAILED` | Export Engine | UI, Orchestrator | `{ documentId, error: SerializedEngineError }` | async | sí | none | El Orchestrator lo escucha para emitir `PIPELINE_FAILED` tras agotar reintentos (ver `06_Pipeline.md` §13). (Errata ADR-036 §9: decía `EngineError`.) |
 
 > `EXPORT_REQUESTED` es un evento emitido por la UI y viaja por el canal `ui` (ver §10 y ADR-015).
