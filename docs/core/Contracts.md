@@ -1392,8 +1392,8 @@ Con un Word, el Orchestrator deja vivo el pool entre `convert-office` y
 `align-docx`, y lo termina después (ADR-243 §7). `ConvertConfig` gana
 `officeAssetsBase`, la ruta de los archivos del conversor, que inyecta el
 host como `NerWasmPaths`, y los dos números del Word limpio,
-`docxCloseWorkerChars` y `docxMaxChars` (ADR-243 §9), que esperan la medición
-de memoria.
+`docxCloseWorkerChars` y `docxMaxChars` (ADR-243 §9), con valores provisorios
+hasta la medición de memoria (ADR-243 §11).
 
 ```ts
 export interface WorkerPoolConfig {
@@ -1428,11 +1428,11 @@ export interface ConvertConfig {
   readonly maxImagePixels: number; // default IMAGE_MAX_PIXELS (50 000 000, decisión del mantenedor)
   readonly maxImageSide: number;   // default IMAGE_MAX_SIDE (16 384, el límite de los canvas de Chromium)
   // ADR-243 §3 y §9: los dos números del Word limpio, en caracteres del
-  // texto del paquete limpio. Los fija la medición de memoria con documentos
-  // convertidos (roadmap/Plan_1.2.md §8); hasta entonces no tienen default y
-  // el frente del Word limpio no se cierra.
-  readonly docxCloseWorkerChars: number; // desde acá, el Worker se cierra antes de alinear
-  readonly docxMaxChars: number;         // por encima, docxUnavailable: "too-large"
+  // texto del paquete limpio. Los defaults son provisorios (ADR-243 §11): los
+  // confirma o los baja la medición de memoria con documentos convertidos
+  // (roadmap/Plan_1.2.md §8), y el frente del Word limpio no se cierra sin ella.
+  readonly docxCloseWorkerChars: number; // default DOCX_CLOSE_WORKER_CHARS (0): el Worker se cierra siempre antes de alinear
+  readonly docxMaxChars: number;         // default DOCX_MAX_CHARS (4 000 000); por encima, docxUnavailable: "too-large"
   // ADR-240 §6: prefijo same-origin de soffice.js, soffice.wasm y
   // soffice.data, que sirve el host desde app://, nunca un CDN. Solo un
   // string (EngineConfig viaja al worker en INIT). Ausente → "/lowa/".
@@ -1504,6 +1504,8 @@ export interface ExportConfig {
 | `CANCEL_SLA_MS` | `200` | `WorkerPoolConfig.cancelSlaMs` |
 | `IMAGE_MAX_PIXELS` | `50_000_000` | `ConvertConfig.maxImagePixels` (ADR-239 §3, decisión del mantenedor del 2026-11-23) |
 | `IMAGE_MAX_SIDE` | `16_384` | `ConvertConfig.maxImageSide` (ADR-239 §3: pasarlo da una página en blanco sin error) |
+| `DOCX_CLOSE_WORKER_CHARS` | `0` | `ConvertConfig.docxCloseWorkerChars` (ADR-243 §11, provisorio: con `0`, todo Word cierra LibreOffice antes de alinear) |
+| `DOCX_MAX_CHARS` | `4_000_000` | `ConvertConfig.docxMaxChars` (ADR-243 §11, provisorio, decisión del mantenedor del 2026-12-12; si la medición no lo confirma, baja a `3_000_000`) |
 | `MAX_QUEUE_PER_POOL` | `{ pdf: 32, ocr: 8, ner: 8, render: 32 }` | `WorkerPoolConfig.maxQueuePerPool` (ADR-034 §7) |
 | `PREVIEW_CACHE_PAGES` | `16` | `RenderConfig` |
 | `WORDS_CACHE_PAGES` | `32` | `EngineConfig.cache` |

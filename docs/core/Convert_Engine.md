@@ -496,10 +496,14 @@ sintéticos y documentos de prueba de LibreOffice, sin documentos reales):
 - Convertir las páginas extra con el conversor vivo: 35 ms de mediana;
   sumarlas al PDF, 9 ms. Con el conversor cerrado, volver a abrirlo suma
   unos 2,7 s.
-- El pico con el conversor vivo mientras el PDF Engine lee las páginas, y
-  los dos números del Word limpio (`docxCloseWorkerChars` y
-  `docxMaxChars`), los fija la medición de memoria con documentos
-  convertidos (`Plan_1.2.md` §8).
+- El pico con el conversor vivo mientras el PDF Engine lee las páginas lo
+  mide la medición de memoria con documentos convertidos (`Plan_1.2.md`
+  §8). Esa medición confirma o baja los dos números del Word limpio, que
+  hasta entonces son provisorios (ADR-243 §11):
+  - `docxCloseWorkerChars` = `0`: el conversor se cierra siempre antes de
+    alinear;
+  - `docxMaxChars` = `4 000 000` caracteres. Si no entra en el techo de
+    memoria, baja a `3 000 000`.
 
 ---
 
