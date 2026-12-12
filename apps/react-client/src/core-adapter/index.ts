@@ -39,6 +39,7 @@ import {
   type Unsubscribe,
   type WorkerJobType,
 } from "@anonly/anonymization-core";
+import ConvertWorker from "@anonly/convert-engine/worker?worker";
 import ExportWorker from "@anonly/export-engine/worker?worker";
 import NerWorker from "@anonly/ner-engine/worker?worker";
 import OcrOrientationWorker from "@anonly/ocr-engine/orientation-worker?worker";
@@ -260,6 +261,7 @@ const ENGINE_OVERRIDE_FIELDS = {
     cachePages: "number",
   },
   export: { defaultDpi: "number", defaultImageFormat: "imageFormat", defaultJpegQuality: "number" },
+  convert: { maxImagePixels: "number", maxImageSide: "number" },
 } as const satisfies OverrideFieldTypes;
 
 const ENGINE_CONFIG_SECTIONS: ReadonlySet<string> = new Set(Object.keys(ENGINE_OVERRIDE_FIELDS));
@@ -272,6 +274,7 @@ const JOB_TYPE_KEYS = [
   "ner-page",
   "render-page",
   "export-page",
+  "convert-image",
 ] as const satisfies ReadonlyArray<WorkerJobType>;
 const POOL_KEYS = ["pdf", "ocr", "ner", "render"] as const satisfies ReadonlyArray<
   keyof EngineConfig["workerPool"]["maxQueuePerPool"]
@@ -401,6 +404,7 @@ function mergeTestEngineOverrides(
     grouping: { ...config?.grouping, ...testOverrides.grouping },
     render: { ...config?.render, ...testOverrides.render },
     export: { ...config?.export, ...testOverrides.export },
+    convert: { ...config?.convert, ...testOverrides.convert },
     // `detection` no viaja por el canal de medición (ADR-223 §2): lo guardado
     // por el usuario pasa tal cual, sin que el merge lo descarte.
     ...(config?.detection !== undefined ? { detection: config.detection } : {}),
@@ -427,6 +431,9 @@ export async function initCore(config?: EngineConfigOverrides): Promise<IAnonymi
         "ocr-orientation": () => new OcrOrientationWorker(),
         ner: () => new NerWorker(),
         export: () => new ExportWorker(),
+        // ADR-239 §1: el ConvertWorker corre el motor completo; sin él, la
+        // conversión de una imagen correría en el hilo principal.
+        convert: () => new ConvertWorker(),
       },
     });
     unsubscribeBridge = subscribe(instance.bus, stores);

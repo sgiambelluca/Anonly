@@ -15,6 +15,7 @@
   },
   "dependencies": {
     "@anonly/anonymization-core": "workspace:*",
+    "@anonly/convert-engine": "workspace:*",
     "@anonly/export-engine": "workspace:*",
     "@anonly/ner-engine": "workspace:*",
     "@anonly/ocr-engine": "workspace:*",

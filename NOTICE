@@ -66,6 +66,8 @@ Electron y de Chromium van aparte, en `LICENSE.electron.txt` y
 - pdf.js — Apache-2.0 (sus cMaps, BSD-3-Clause; sus fuentes estándar,
   BSD-3-Clause y SIL OFL 1.1)
 - pdf-lib — MIT
+- @cantoo/pdf-lib — MIT
+- UTIF.js (utif2) — MIT
 - Tesseract (tesseract.js y tesseract.js-core) — Apache-2.0
 - Datos de idioma de Tesseract (tessdata: spa, eng, osd) — Apache-2.0
 - Transformers.js — Apache-2.0

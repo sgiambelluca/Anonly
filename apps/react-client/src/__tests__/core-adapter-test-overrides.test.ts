@@ -160,6 +160,7 @@ const ALL_JOB_TYPES = [
   "ner-page",
   "render-page",
   "export-page",
+  "convert-image",
 ] as const;
 
 function jobMap(value: number): Record<(typeof ALL_JOB_TYPES)[number], number> {
@@ -192,6 +193,8 @@ describe("core-adapter/index — tipos y mapas completos del canal de overrides 
       ocr: { languages: ["spa", "eng"], dpi: 200 },
       ner: { quantization: "q4", modelId: "m", enabled: false, wasmPaths: "/ort/" },
       export: { defaultImageFormat: "png", defaultJpegQuality: 0.9 },
+      // ADR-239 §3: el tope de una imagen suelta también viaja por este canal.
+      convert: { maxImagePixels: 1000, maxImageSide: 100 },
     };
     stubLocalStorage(JSON.stringify(override));
 
@@ -202,6 +205,7 @@ describe("core-adapter/index — tipos y mapas completos del canal de overrides 
     expect(received?.ocr).toEqual(override.ocr);
     expect(received?.ner).toMatchObject({ quantization: "q4", modelId: "m", wasmPaths: "/ort/" });
     expect(received?.export).toEqual(override.export);
+    expect(received?.convert).toEqual(override.convert);
   });
 
   it("acepta ner.wasmPaths como objeto { wasm, mjs } y lo deja pisar la inyección de la app", async () => {
