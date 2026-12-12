@@ -93,6 +93,12 @@
   (ADR-246 §1, que reemplaza a ADR-241). Los dos motores cambian de versión
   juntos (ADR-239 §5). `pdf-lib` no se importa: ESLint lo bloquea en
   `packages/`.
+  - **Estado intermedio de la 1.2** (precisión del 2026-12-12): el Convert
+    Engine nace con el fork (ADR-246 §8, punto 2), y el Export Engine sigue
+    con `pdf-lib` hasta el frente 6 de `Plan_1.2.md` §9. Hasta entonces las
+    versiones no coinciden, y ESLint todavía no bloquea `pdf-lib`. El frente 6
+    iguala las dos versiones y suma el bloqueo. Ningún build publicado pasa por
+    ese estado.
 - `utif2` **4.1.0**, versión exacta (ADR-239 §7), con su dependencia
   `pako` 1.x. Entra al aviso de licencias de terceros (ADR-196).
 - Las APIs del Worker: `createImageBitmap`, `OffscreenCanvas`,
