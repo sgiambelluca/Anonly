@@ -42,6 +42,13 @@ export const THIRD_PARTY_SOFTWARE: ReadonlyArray<ThirdPartySoftware> = [
   { id: "pdfjs", name: "pdf.js", usedFor: "Leer y mostrar los PDF.", license: "Apache-2.0" },
   { id: "pdf-lib", name: "pdf-lib", usedFor: "Escribir el PDF anonimizado.", license: "MIT" },
   {
+    id: "cantoo-pdf-lib",
+    name: "@cantoo/pdf-lib",
+    usedFor: "Armar el PDF intermedio de una imagen suelta.",
+    license: "MIT",
+  },
+  { id: "utif2", name: "UTIF.js (utif2)", usedFor: "Leer las imágenes TIFF.", license: "MIT" },
+  {
     id: "tesseract",
     name: "Tesseract",
     usedFor: "Reconocer el texto de los documentos escaneados (motor).",

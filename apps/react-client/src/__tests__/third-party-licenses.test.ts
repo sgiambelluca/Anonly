@@ -595,6 +595,8 @@ describe("dist/licenses/THIRD_PARTY_LICENSES.txt", () => {
     zustand: /^zustand \S+$/m,
     pdfjs: /^pdfjs-dist \S+$/m,
     "pdf-lib": /^pdf-lib \S+$/m,
+    "cantoo-pdf-lib": /^@cantoo\/pdf-lib \S+$/m,
+    utif2: /^utif2 \S+$/m,
     tesseract: /^tesseract\.js-core \S+$/m,
     "tesseract-data": /^tessdata /m,
     sparkle: /^Sparkle \S+$/m,
