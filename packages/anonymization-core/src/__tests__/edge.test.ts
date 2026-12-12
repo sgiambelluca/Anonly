@@ -1,3 +1,8 @@
+import {
+  ConvertTimeoutError,
+  ImageDecodeFailedError,
+  ImageTooLargeError,
+} from "@anonly/convert-engine";
 import { PdfInvalidError, PdfPasswordRequiredError } from "@anonly/pdf-engine";
 import {
   CancelledError,
@@ -42,6 +47,7 @@ import {
   PNG_BYTES,
 } from "./fixtures/source-format-fixtures.js";
 import {
+  createConvertWorkerHarness,
   createDeferred,
   createDocument,
   createEngineConfig,
@@ -65,6 +71,7 @@ import {
   runNerPage,
   runOcrPage,
   wireHappyPathSpies,
+  type ConvertWorkerHarness,
 } from "./fixtures/test-helpers.js";
 
 describe("Orchestrator — edge cases", () => {
@@ -430,19 +437,24 @@ describe("Orchestrator — edge cases", () => {
     expect(pdfCase.engines.pdf.process).toHaveBeenCalledTimes(1);
     expect(pdfCase.orchestrator.getState("doc-1").stage).not.toBe(PipelineStage.Failed);
 
-    // Bytes de PNG llamados .pdf no llegan al PDF Engine.
+    // Bytes de PNG llamados .pdf siguen el camino de la imagen: el PDF Engine
+    // no lee la imagen sino el PDF que arma el Convert Engine (ADR-239 §2).
     const pngCase = makeOrchestrator();
     await pngCase.orchestrator.importDocument(
       createImportInput({ name: "informe.pdf", buffer: PNG_BYTES }),
     );
-    expect(pngCase.engines.pdf.process).not.toHaveBeenCalled();
-    expect(pngCase.orchestrator.getState("doc-1").stage).toBe(PipelineStage.Failed);
+    expect(pngCase.engines.convert.convertImage).toHaveBeenCalledTimes(1);
+    expect(pngCase.engines.pdf.process).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(pngCase.engines.pdf.process).mock.calls[0]?.[0]).toMatchObject({
+      sourceFormat: "png",
+    });
+    expect(pngCase.orchestrator.getState("doc-1").stage).not.toBe(PipelineStage.Failed);
   });
 
   // Regla de transición de ADR-238 §6: se borra cuando el último formato tiene su camino.
   it("an admitted format without its entry path is rejected as unknown", async () => {
+    // Las siete imágenes ya tienen su camino (ADR-239); HEIC sigue fuera con su reason (arriba).
     const cases: ReadonlyArray<ArrayBuffer> = [
-      PNG_BYTES,
       await officeZip(DOCX_MAIN_TYPE),
       buildOle(["EncryptionInfo", "EncryptedPackage"]),
     ];
@@ -2721,5 +2733,126 @@ describe("Orchestrator — 1.1 F4 (casos límite)", () => {
     expect(codesOf(file("x"))).toEqual(["schema_invalid"]);
     expect(codesOf(file([1, "a"]))).toEqual(["schema_invalid"]);
     expect(codesOf(file(["solo una"]))).toEqual(["format_invalid"]);
+  });
+});
+
+// ─── Una imagen suelta: errores del Convert Engine (ADR-239 §6, caso 4ter) ───
+
+describe("Orchestrator — errores de la conversión de una imagen (ADR-239)", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  const convertErrors: ReadonlyArray<readonly [EngineErrorCode, EngineError]> = [
+    [
+      EngineErrorCode.IMAGE_TOO_LARGE,
+      new ImageTooLargeError({ reason: "pixels", width: 8000, height: 8000, pageIndex: 0 }),
+    ],
+    [EngineErrorCode.IMAGE_DECODE_FAILED, new ImageDecodeFailedError(0, "ilegible")],
+    [EngineErrorCode.CONVERT_TIMEOUT, new ConvertTimeoutError(0, 30_000)],
+  ];
+
+  function makeConvertOrchestrator(harness: ConvertWorkerHarness): {
+    readonly bus: ReturnType<typeof createRealBus>;
+    readonly engines: ReturnType<typeof createMockEngines>;
+    readonly orchestrator: PipelineOrchestrator;
+  } {
+    const bus = createRealBus();
+    const engines = createMockEngines();
+    wireHappyPathSpies(engines, bus);
+    const orchestrator = new PipelineOrchestrator({
+      bus,
+      logger: createMockLogger(),
+      cache: new LruCache(),
+      config: createEngineConfig(),
+      engines,
+      runtime: { workers: { convert: harness.factory } },
+    });
+    return { bus, engines, orchestrator };
+  }
+
+  it("a convert engine error emits PIPELINE_FAILED and frees resources", async () => {
+    for (const [code, error] of convertErrors) {
+      // El error cruza el Worker serializado: llega deserializado y se reconoce por code (ADR-049).
+      const harness = createConvertWorkerHarness({ kind: "failed", error: error.serialize() });
+      const { bus, engines, orchestrator } = makeConvertOrchestrator(harness);
+      const failedSpy = vi.fn();
+      bus.on(EventChannel.Pipeline, EngineEvents.PIPELINE_FAILED, failedSpy);
+
+      await orchestrator.importDocument(createImportInput({ buffer: PNG_BYTES }));
+
+      expect(orchestrator.getState("doc-1").stage).toBe(PipelineStage.Failed);
+      expect(failedSpy).toHaveBeenCalledTimes(1);
+      expect(failedSpy.mock.calls[0]?.[0]).toMatchObject({
+        documentId: "doc-1",
+        error: { code, engineId: "convert", retryable: false },
+      });
+      // Sin despachar al pool pdf, y con el pool convert terminado.
+      expect(engines.pdf.process).not.toHaveBeenCalled();
+      expect(harness.workers[0]?.terminate).toHaveBeenCalledTimes(1);
+
+      // Recursos liberados: se puede importar un documento distinto de inmediato.
+      await expect(
+        orchestrator.importDocument(createImportInput({ documentId: "doc-2", buffer: PNG_BYTES })),
+      ).resolves.toBeUndefined();
+    }
+  });
+
+  it("an in-process convert engine failure also ends in PIPELINE_FAILED", async () => {
+    const bus = createRealBus();
+    const engines = createMockEngines();
+    wireHappyPathSpies(engines, bus);
+    vi.mocked(engines.convert.convertImage).mockRejectedValue(
+      new ImageDecodeFailedError(0, "ilegible"),
+    );
+    const orchestrator = new PipelineOrchestrator({
+      bus,
+      logger: createMockLogger(),
+      cache: new LruCache(),
+      config: createEngineConfig(),
+      engines,
+    });
+    const failedSpy = vi.fn();
+    bus.on(EventChannel.Pipeline, EngineEvents.PIPELINE_FAILED, failedSpy);
+
+    await orchestrator.importDocument(createImportInput({ buffer: PNG_BYTES }));
+
+    expect(orchestrator.getState("doc-1").stage).toBe(PipelineStage.Failed);
+    expect(failedSpy.mock.calls[0]?.[0]).toMatchObject({
+      error: { code: EngineErrorCode.IMAGE_DECODE_FAILED },
+    });
+    expect(engines.pdf.process).not.toHaveBeenCalled();
+  });
+
+  it("cancelling during the conversion ends in Cancelled without reaching PdfEngine", async () => {
+    const bus = createRealBus();
+    const engines = createMockEngines();
+    wireHappyPathSpies(engines, bus);
+    const started = createDeferred<void>();
+    vi.mocked(engines.convert.convertImage).mockImplementation(
+      (_input, ctx) =>
+        new Promise((_resolve, reject) => {
+          started.resolve();
+          ctx.abortSignal.addEventListener("abort", () => reject(new CancelledError("doc-1")));
+        }),
+    );
+    const orchestrator = new PipelineOrchestrator({
+      bus,
+      logger: createMockLogger(),
+      cache: new LruCache(),
+      config: createEngineConfig(),
+      engines,
+    });
+    const failedSpy = vi.fn();
+    bus.on(EventChannel.Pipeline, EngineEvents.PIPELINE_FAILED, failedSpy);
+
+    const importing = orchestrator.importDocument(createImportInput({ buffer: PNG_BYTES }));
+    await started.promise;
+    await orchestrator.cancel("doc-1");
+    await importing;
+
+    expect(orchestrator.getState("doc-1").stage).toBe(PipelineStage.Cancelled);
+    expect(failedSpy).not.toHaveBeenCalled();
+    expect(engines.pdf.process).not.toHaveBeenCalled();
   });
 });

@@ -18,7 +18,7 @@ import type {
   UserEntityTypeDefinition,
   WorkerJobType,
 } from "@anonly/shared";
-import { DEFAULT_DETECTION_CONFIG } from "@anonly/shared";
+import { DEFAULT_DETECTION_CONFIG, IMAGE_MAX_PIXELS, IMAGE_MAX_SIDE } from "@anonly/shared";
 
 const DEFAULT_TIMEOUTS: Readonly<Record<WorkerJobType, number>> = {
   "pdf-parse": 30_000,
@@ -27,6 +27,7 @@ const DEFAULT_TIMEOUTS: Readonly<Record<WorkerJobType, number>> = {
   "ner-page": 20_000,
   "render-page": 10_000,
   "export-page": 30_000,
+  "convert-image": 30_000,
 };
 
 const DEFAULT_MAX_RETRIES: Readonly<Record<WorkerJobType, number>> = {
@@ -36,6 +37,7 @@ const DEFAULT_MAX_RETRIES: Readonly<Record<WorkerJobType, number>> = {
   "ner-page": 1,
   "render-page": 1,
   "export-page": 1,
+  "convert-image": 0,
 };
 
 // ADR-034 §7: default 32 para PDF/Render, 8 para OCR/NER.
@@ -120,6 +122,8 @@ export function buildDefaultEngineConfig(hints?: DeviceHints): EngineConfig {
     render: { previewScale: 1, fullScale: 2.08, jpegQuality: 0.85, cachePages: 16 },
     export: { defaultDpi: 150, defaultImageFormat: "jpeg", defaultJpegQuality: 0.85 },
     detection: DEFAULT_DETECTION_CONFIG,
+    // ADR-239 §3: el tope de una imagen suelta.
+    convert: { maxImagePixels: IMAGE_MAX_PIXELS, maxImageSide: IMAGE_MAX_SIDE },
   };
 }
 
@@ -149,6 +153,7 @@ export function mergeEngineConfig(
     // inválidos los descarta `sanitizeDetectionConfig` (ADR-223 §2), que
     // `createCore` aplica después de este merge.
     detection: { ...base.detection, ...overrides.detection },
+    convert: { ...base.convert, ...overrides.convert },
   };
 }
 

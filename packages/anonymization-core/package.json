@@ -35,6 +35,7 @@
   "dependencies": {
     "@anonly/shared": "workspace:*",
     "@anonly/event-system": "workspace:*",
+    "@anonly/convert-engine": "workspace:*",
     "@anonly/pdf-engine": "workspace:*",
     "@anonly/ocr-engine": "workspace:*",
     "@anonly/regex-engine": "workspace:*",

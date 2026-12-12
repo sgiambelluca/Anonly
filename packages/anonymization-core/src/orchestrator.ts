@@ -17,6 +17,8 @@
  * adicional basada en eventos para saber cuándo el pipeline llegó a `Ready`.
  */
 
+import { decodeConvertOutput } from "@anonly/convert-engine";
+import type { ConvertImageInput, ImageSourceFormat } from "@anonly/convert-engine";
 import { buildPageReplacements } from "@anonly/export-engine";
 import type { ExportEngineInput, RenderPageProvider } from "@anonly/export-engine";
 import type { NerPageInput } from "@anonly/ner-engine";
@@ -39,6 +41,7 @@ import {
   PipelineStage,
   UnsupportedFormatError,
   type CancelRequested,
+  type ConversionPageFinished,
   type CoreRuntimeOptions,
   type Document,
   type DocumentClosed,
@@ -235,6 +238,29 @@ const CHECKPOINT_BLOCKED_STAGES: ReadonlySet<PipelineStage> = new Set([
   PipelineStage.Grouping,
 ]);
 
+/**
+ * Límite de cola del pool `convert` (ADR-239 §1): no es una clave nueva de
+ * `WorkerPoolConfig.maxQueuePerPool` (Contracts.md §6) —recibe un job por
+ * documento—, así que se pasa como literal, igual que `EXPORT_QUEUE_LIMIT` en
+ * `create-core.ts`. Funcionalmente inerte con `size: 1` y un solo documento activo.
+ */
+const CONVERT_QUEUE_LIMIT = 8;
+
+const IMAGE_SOURCE_FORMATS: ReadonlySet<SourceFormat> = new Set<SourceFormat>([
+  "png",
+  "jpeg",
+  "webp",
+  "gif",
+  "bmp",
+  "tiff",
+  "avif",
+]);
+
+/** ADR-238 §1: los siete formatos de imagen suelta, que entran por el Convert Engine (ADR-239). */
+function isImageSourceFormat(format: SourceFormat): format is ImageSourceFormat {
+  return IMAGE_SOURCE_FORMATS.has(format);
+}
+
 export interface PipelineOrchestratorOptions {
   readonly bus: IEventBus;
   readonly logger: ILogger;
@@ -361,13 +387,17 @@ export class PipelineOrchestrator implements IPipelineOrchestrator {
       ...(options.runtime?.workers?.render !== undefined
         ? { render: options.runtime.workers.render }
         : {}),
+      ...(options.runtime?.workers?.convert !== undefined
+        ? { convert: options.runtime.workers.convert }
+        : {}),
     };
 
     this.pools = new WorkerPoolManager({
       bus: this.bus,
       logger: this.logger,
       getPoolSize: (key) => this.poolSizeFor(key),
-      getMaxQueue: (key) => this.config.workerPool.maxQueuePerPool[key],
+      getMaxQueue: (key) =>
+        key === "convert" ? CONVERT_QUEUE_LIMIT : this.config.workerPool.maxQueuePerPool[key],
       getMaxRetries: (jobType) => this.config.workerPool.maxRetries[jobType],
       baseRetryDelayMs: this.config.workerPool.baseRetryDelayMs,
       maxRetryDelayMs: this.config.workerPool.maxRetryDelayMs,
@@ -415,19 +445,73 @@ export class PipelineOrchestrator implements IPipelineOrchestrator {
     }
     this.sourceFormatByDocument.set(documentId, recognized);
 
+    let pipelineInput = input;
+    if (isImageSourceFormat(recognized)) {
+      // ADR-239 §2: una imagen suelta se convierte todavía en `Importing`, antes
+      // del PDF Engine. Lo retenido pasa a ser el PDF intermedio, no la imagen.
+      const intermediate = await this.convertImage(documentId, input, recognized, ctx);
+      if (intermediate === undefined) return;
+      pipelineInput = { documentId, name: input.name, buffer: intermediate };
+      this.retainedInputs.set(documentId, pipelineInput);
+      // Los bytes de la imagen se sueltan: este marco ya no la referencia
+      // (el caller es dueño de su propia copia, ADR-239 §2).
+      input = pipelineInput;
+      if (ctx.abortSignal.aborted || !this.state.has(documentId)) return;
+    }
+
     this.setStage(documentId, PipelineStage.Extracting);
 
-    await this.runPipelineFrom(documentId, input, ctx);
+    await this.runPipelineFrom(documentId, pipelineInput, ctx);
+  }
+
+  /**
+   * ADR-239 §2 (`Orchestrator.md` §2, caso 4ter): despacha `convert-image` al
+   * pool `convert` con una copia del buffer y decodifica el resultado con
+   * `decodeConvertOutput` (ADR-055). El progreso por página llega por
+   * `CONVERSION_PAGE_FINISHED` (`handleConversionPageFinished`). Con éxito, con
+   * error o cancelado, **termina el pool** sin esperar `idleDisposeMs`, para que
+   * su memoria vuelva antes del OCR (ADR-192). Devuelve el PDF intermedio, o
+   * `undefined` si el documento falló o se canceló (ya resuelto acá: sin despachar
+   * nada al pool `pdf`).
+   */
+  private async convertImage(
+    documentId: string,
+    input: ImportDocumentInput,
+    sourceFormat: ImageSourceFormat,
+    ctx: EngineContext,
+  ): Promise<ArrayBuffer | undefined> {
+    // Una copia (`slice(0)`): el buffer retenido nunca sale del Orchestrator, y
+    // con un worker real la copia es lo que se transfiere (v1.2.1, caso 23).
+    const payload: ConvertImageInput = { documentId, buffer: input.buffer.slice(0), sourceFormat };
+    try {
+      // `<unknown>` a propósito (ADR-055 §10): del otro lado de `run()` puede haber
+      // cruzado un `postMessage`, y el compilador obliga a pasar por el decoder.
+      const raw = await this.pools.getPool("convert").dispatch<unknown>({
+        run: () => this.engines.convert.convertImage(payload, ctx),
+        signal: ctx.abortSignal,
+        priority: 100,
+        payload,
+        transferList: [payload.buffer],
+      });
+      return decodeConvertOutput(raw).pdf;
+    } catch (err: unknown) {
+      if (this.handleCancellationIfAny(documentId, err)) return undefined;
+      this.failPipeline(documentId, err);
+      return undefined;
+    } finally {
+      this.pools.disposePool("convert");
+    }
   }
 
   /**
    * ADR-238 §2 y §6. Devuelve el formato que entra o el error que lo rechaza.
    *
    * Regla de transición (ADR-238 §6, `Orchestrator.md` §13 caso 4bis): mientras
-   * un formato admitido no tenga su camino de entrada (frentes 2 a 5 de
+   * un formato admitido no tenga su camino de entrada (frentes 3 a 5 de
    * `Plan_1.2.md` §9), se rechaza con `reason: "unknown"`, y lo mismo vale para
-   * un Office cifrado. Solo `pdf` entra hoy. Los `reason` específicos de lo que
-   * no se admite no cambian. Es un estado de la branch de trabajo: cada rama se
+   * un Office cifrado. Entran `pdf` y las siete imágenes (ADR-239, frente 2);
+   * HEIC sigue fuera, con su `reason`. Los `reason` específicos de lo que no se
+   * admite no cambian. Es un estado de la branch de trabajo: cada rama se
    * borra, con su test, cuando llega su frente.
    */
   private async recognizeSourceFormat(
@@ -435,7 +519,12 @@ export class PipelineOrchestrator implements IPipelineOrchestrator {
   ): Promise<SourceFormat | UnsupportedFormatError> {
     const detection = await detectSourceFormat(buffer);
     if (detection.kind === "unsupported") return new UnsupportedFormatError(detection.reason);
-    if (detection.kind === "supported" && detection.format === "pdf") return "pdf";
+    if (
+      detection.kind === "supported" &&
+      (detection.format === "pdf" || isImageSourceFormat(detection.format))
+    ) {
+      return detection.format;
+    }
     return new UnsupportedFormatError("unknown");
   }
 
@@ -1189,6 +1278,7 @@ export class PipelineOrchestrator implements IPipelineOrchestrator {
       this.engines.grouping.dispose(),
       this.engines.render.dispose(),
       this.engines.export.dispose(),
+      this.engines.convert.dispose(),
     ]);
   }
 
@@ -1744,6 +1834,11 @@ export class PipelineOrchestrator implements IPipelineOrchestrator {
       ),
       this.bus.on(EventChannel.Pdf, EngineEvents.PDF_INVALID, (p) => this.handlePdfInvalid(p)),
 
+      // ADR-239 §2: el progreso de la conversión de una imagen.
+      this.bus.on(EventChannel.Convert, EngineEvents.CONVERSION_PAGE_FINISHED, (p) =>
+        this.handleConversionPageFinished(p),
+      ),
+
       this.bus.on(EventChannel.Ocr, EngineEvents.OCR_STARTED, () => undefined),
       this.bus.on(EventChannel.Ocr, EngineEvents.OCR_PAGE_FINISHED, (p) =>
         this.handleOcrPageFinished(p),
@@ -1841,6 +1936,14 @@ export class PipelineOrchestrator implements IPipelineOrchestrator {
   private handlePdfInvalid(_payload: PdfInvalid): void {
     // PDF_INVALID también llega por el rechazo directo de pdfEngine.process()
     // (ver handleExtractionFailure → failPipeline). Suscripción para la matriz.
+  }
+
+  /**
+   * ADR-239 §2: `CONVERSION_PAGE_FINISHED` → `PIPELINE_PROGRESS` con el stage
+   * vigente (`Importing`), `current: pageIndex + 1` y `total: pageCount`.
+   */
+  private handleConversionPageFinished(payload: ConversionPageFinished): void {
+    this.emitProgress(payload.documentId, payload.pageIndex + 1, payload.pageCount);
   }
 
   private handleOcrPageFinished(payload: OcrPageFinished): void {
@@ -2365,6 +2468,9 @@ export class PipelineOrchestrator implements IPipelineOrchestrator {
         return this.config.workerPool.nerPoolSize;
       case "render":
         return this.config.workerPool.renderPoolSize;
+      case "convert":
+        // ADR-239 §1: tamaño fijo 1, un job por documento; no es un campo de config.
+        return 1;
     }
   }
 
