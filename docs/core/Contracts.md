@@ -1290,7 +1290,7 @@ export function exportExtension(output: ExportOutput): ".pdf" | ".docx";
 >
 > - **`CoverImagePartPayload`** (ADR-243 §9, punto 4; `03_Data_Model.md` §18), el payload de `coverImagePart` en el RenderWorker, bajo `jobType: "render-page"`. Sin `WorkerJobType` nuevo.
 >
-> **Regla de transición** (ADR-238 §5 y §6): mientras un formato admitido no tenga su camino de entrada, el Orchestrator lo rechaza con `FORMAT_UNSUPPORTED` y `reason: "unknown"`, y lo mismo vale para un Office cifrado. Las salidas ya tienen todas su ADR (`docx`, ADR-243; `pdf-text`, ADR-244; `pdfA: true`, ADR-246), pero hasta que su frente las implementa el Export Engine las rechaza con `InvalidInputError` (`core/Export_Engine.md` §9; precisión del 2026-12-12). Es un estado de la branch de trabajo; la 1.2 sale junta.
+> **Regla de transición** (ADR-238 §5 y §6): mientras un formato admitido no tenga su camino de entrada, el Orchestrator lo rechaza con `FORMAT_UNSUPPORTED` y `reason: "unknown"`, y lo mismo vale para un Office cifrado. Las salidas ya tienen todas su ADR (`docx`, ADR-243; `pdf-text`, ADR-244; `pdfA: true`, ADR-246), pero hasta que su frente las implementa el Export Engine las rechaza con `InvalidInputError` (`core/Export_Engine.md` §9; precisión del 2026-12-12). Por eso, hasta el frente 6, el cliente manda `pdfA: false`, aunque ADR-246 §2 lo pide en `true` con toda salida PDF. Es un estado de la branch de trabajo; la 1.2 sale junta.
 
 ### 5.4 Texto preservado y escaneos con capa invisible (1.2)
 
