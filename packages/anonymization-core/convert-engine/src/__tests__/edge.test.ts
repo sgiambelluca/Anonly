@@ -259,6 +259,28 @@ describe("Convert Engine — edge", () => {
     expect(ctx.bus.emit).not.toHaveBeenCalled();
   });
 
+  it("a TIFF page whose synchronous work overruns the timeout throws CONVERT_TIMEOUT", async () => {
+    const ctx = createConvertContext(undefined, createConvertConfig({ timeoutMs: 50 }));
+    const engine = await engineFor(ctx);
+    resetUtifLog();
+    // Reloj controlado: pasan 1000 ms apenas `utif2` termina de decodificar la página.
+    // No hay ningún `await` en el camino: el timer nunca llega a correr.
+    const now = vi
+      .spyOn(Date, "now")
+      .mockImplementation(() => (utifLog.toRGBA8Count > 0 ? 1000 : 0));
+    try {
+      const err = await rejection(
+        engine.convertImage(input(grayTiff([{ width: 4, height: 3 }]), "tiff"), ctx),
+      );
+
+      expect(err.code).toBe(EngineErrorCode.CONVERT_TIMEOUT);
+      expect(err.details).toEqual({ pageIndex: 0 });
+      expect(ctx.bus.emit).not.toHaveBeenCalled();
+    } finally {
+      now.mockRestore();
+    }
+  });
+
   it("maps a native decode failure to IMAGE_DECODE_FAILED", async () => {
     const ctx = createConvertContext();
     const engine = await engineFor(ctx);

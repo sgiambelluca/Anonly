@@ -14,6 +14,8 @@ import { ConvertEngine } from "../convert.engine.js";
 import { decodeConvertOutput } from "../decode-output.js";
 
 import {
+  buildAvif,
+  buildBmp,
   buildGif,
   buildJpeg,
   buildPng,
@@ -55,6 +57,8 @@ describe("ConvertEngine — contrato (ADR-239)", () => {
       ["jpeg", buildJpeg({ width: 12, height: 8 })],
       ["gif", buildGif({ width: 12, height: 8 })],
       ["webp", buildWebp({ kind: "VP8L", width: 12, height: 8 })],
+      ["bmp", buildBmp({ width: 12, height: 8 })],
+      ["avif", buildAvif({ primary: { width: 12, height: 8 } })],
     ] as const;
     for (const [sourceFormat, buffer] of formats) {
       const out = await engine.convertImage({ documentId: "doc-f", buffer, sourceFormat }, ctx);

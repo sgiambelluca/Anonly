@@ -64,26 +64,43 @@ function describeFailure(err: unknown): string {
  * Cede el turno al bucle de eventos entre páginas: sin esto, un TIFF de muchas
  * páginas, todo en microtareas, no dejaría correr un `CANCEL` hasta el final.
  */
-function yieldToEventLoop(): Promise<void> {
+function yieldToEventLoop(pending: Set<PendingYield>): Promise<void> {
   return new Promise<void>((resolve) => {
-    setTimeout(resolve, 0);
+    const entry: PendingYield = {
+      handle: setTimeout(() => {
+        pending.delete(entry);
+        resolve();
+      }, 0),
+      resolve,
+    };
+    pending.add(entry);
   });
+}
+
+/** Un turno cedido todavía no cumplido: `dispose()` limpia su handle y lo libera. */
+interface PendingYield {
+  readonly handle: ReturnType<typeof setTimeout>;
+  readonly resolve: () => void;
 }
 
 /**
  * Corre el trabajo de una página contra su plazo (`timeouts["convert-image"]`,
  * por página) y contra la cancelación. El trabajo en vuelo no se puede
  * interrumpir (`createImageBitmap`, `utif2`): su resultado, si llega tarde, se
- * descarta.
+ * descarta. El trabajo síncrono (decodificar un TIFF, comprimir) no deja correr el
+ * timer, así que el plazo se vuelve a medir contra el reloj cuando la página
+ * termina: si pasó, la página falla con `CONVERT_TIMEOUT` aunque haya resuelto.
  */
 function guardPage<T>(
-  work: Promise<T>,
+  run: () => Promise<T>,
   documentId: string,
   pageIndex: number,
   timeoutMs: number,
   signal: AbortSignal,
 ): Promise<T> {
   return new Promise<T>((resolve, reject) => {
+    const startedAt = Date.now();
+    const overdue = (): boolean => timeoutMs > 0 && Date.now() - startedAt > timeoutMs;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const onAbort = (): void => {
       cleanup();
@@ -100,14 +117,22 @@ function guardPage<T>(
       }, timeoutMs);
     }
     signal.addEventListener("abort", onAbort, { once: true });
+    let work: Promise<T>;
+    try {
+      work = run();
+    } catch (err: unknown) {
+      work = Promise.reject(err instanceof Error ? err : new Error(String(err)));
+    }
     work.then(
       (value) => {
         cleanup();
-        resolve(value);
+        if (overdue()) reject(new ConvertTimeoutError(pageIndex, timeoutMs));
+        else resolve(value);
       },
       (err: unknown) => {
         cleanup();
-        reject(err instanceof Error ? err : new Error(String(err)));
+        if (overdue()) reject(new ConvertTimeoutError(pageIndex, timeoutMs));
+        else reject(err instanceof Error ? err : new Error(String(err)));
       },
     );
   });
@@ -126,6 +151,7 @@ export class ConvertEngine implements IEngine {
 
   private initialized = false;
   private disposed = false;
+  private readonly pendingYields = new Set<PendingYield>();
 
   init(ctx: EngineContext): Promise<void> {
     // §8: sin suscripciones. El Orchestrator invoca el motor directamente.
@@ -165,7 +191,7 @@ export class ConvertEngine implements IEngine {
       // Una sola página decodificada vive a la vez (§12): se decodifica, se
       // comprime, se agrega al PDF y se sueltan sus píxeles antes de la siguiente.
       await guardPage(
-        this.convertPage(pdf, source),
+        () => this.convertPage(pdf, source),
         documentId,
         pageIndex,
         timeoutMs,
@@ -177,7 +203,8 @@ export class ConvertEngine implements IEngine {
         pageIndex,
         pageCount,
       });
-      await yieldToEventLoop();
+      await yieldToEventLoop(this.pendingYields);
+      if (this.disposed) throw new CancelledError(documentId);
     }
     if (ctx.abortSignal.aborted) throw new CancelledError(documentId);
     return { pdf: await savePdf(pdf), pageCount };
@@ -186,6 +213,11 @@ export class ConvertEngine implements IEngine {
   dispose(): Promise<void> {
     this.disposed = true;
     this.initialized = false;
+    for (const entry of this.pendingYields) {
+      clearTimeout(entry.handle);
+      entry.resolve();
+    }
+    this.pendingYields.clear();
     return Promise.resolve();
   }
 
