@@ -655,6 +655,7 @@ export interface PdfParsePayload {
   readonly buffer: ArrayBuffer;
   readonly password?: string;
   readonly pageRange?: ReadonlyArray<number>;
+  readonly sourceFormat: SourceFormat; // ADR-238 §3: PdfEngineInput.sourceFormat, que el motor copia al Document (06_Pipeline.md §2)
 }
 
 // ADR-244 §7: la relectura del PDF con texto, bajo jobType "pdf-parse" y sin
