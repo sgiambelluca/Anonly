@@ -5,10 +5,11 @@
 - **Estado**: Aceptado por el mantenedor el 2026-11-24, con el techo de
   tamaño de §3 por memoria en lugar de por caracteres. Pasado a los
   contratos y los specs el mismo día, con las precisiones de §9 y el spec
-  nuevo `core/OOXML.md`. Los dos números de §3 esperan la medición de
-  memoria. **Enmendado el 2026-12-11** (§10): la hoja de marcadores va
-  también en el Word limpio, y la revisión avisa si el Word trae una marca
-  de agua o un WordArt.
+  nuevo `core/OOXML.md`. **Enmendado el 2026-12-11** (§10): la hoja de
+  marcadores va también en el Word limpio, y la revisión avisa si el Word
+  trae una marca de agua o un WordArt. **Enmendado el 2026-12-12** (§11):
+  los dos números de §3 tienen valores provisorios hasta la medición de
+  memoria.
 - **Fecha**: 2026-11-24.
 - **Decidido por**: el planificador, sobre las decisiones del mantenedor de
   `Plan_1.2.md` §3.
@@ -474,8 +475,8 @@ los datos entre motores, sin cambiar nada de lo que el usuario ve.
    `OFFICE_CONVERT_FAILED` con `details.phase: "align"`, o
    `CONVERT_TIMEOUT`. El Orchestrator no lo propaga: el documento sigue sin
    páginas extra y con `docxUnavailable: "align-failed"`.
-6. **Los dos números de §3** van en `ConvertConfig` cuando los fije la
-   medición de memoria:
+6. **Los dos números de §3** van en `ConvertConfig`, con los valores
+   provisorios de §11 hasta la medición de memoria:
    - `docxCloseWorkerChars`, a partir del cual se cierra el Worker antes de
      alinear;
    - `docxMaxChars`, el techo.
@@ -555,6 +556,32 @@ una**.
   de §4. Cómo se ve lo fija ADR-247 §3.
 - **Excel y PowerPoint no se revisan**: no pasan por `cleanDocx`. Un WordArt
   de PowerPoint sigue siendo la limitación conocida, sin aviso.
+
+### 11. Enmienda del 2026-12-12: los números provisorios del techo
+
+> **Decisión del mantenedor**, a partir de la auditoría de los specs de la
+> 1.2. Sin valores, el implementador tendría que inventar los dos números
+> de §3. No cambia el criterio de §3: el techo sigue siendo el de memoria.
+
+- **`docxCloseWorkerChars` = `0`**: todo Word cierra el Worker de
+  LibreOffice antes de alinear, y `align-docx` lo vuelve a abrir solo si
+  hay páginas extra. Es lo más seguro en memoria; cuesta unos 2,7 s, solo
+  en los Word con páginas extra.
+- **`docxMaxChars` = `4 000 000` caracteres** del texto del paquete limpio.
+  Con el alineador del prototipo serían unos 960 MB, a 240 MB por millón
+  (§3). Si la medición muestra que no entra en los 3,0 GB, baja a
+  `3 000 000`.
+- **El techo es en caracteres, sin equivalencia en páginas**: la memoria de
+  alinear crece con el texto, y la cantidad de caracteres por página
+  cambia mucho de un documento a otro.
+- **La medición de memoria** (`Plan_1.2.md` §8) confirma o baja los dos
+  valores antes de cerrar el frente del Word limpio. Mide un Word de mucho
+  texto y uno con muchas imágenes: mientras se alinea, el paquete limpio y
+  el PDF intermedio, con sus imágenes, siguen en memoria. Si las imágenes
+  pesan bastante, el techo puede tener que contar también el tamaño del
+  paquete, y eso va en una enmienda nueva.
+- **El OCR no se suma**: el pool `convert` se termina después de
+  `align-docx` y antes del OCR y el NER (`Orchestrator.md`, el Word).
 
 ## Consecuencias
 

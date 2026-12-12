@@ -38,7 +38,8 @@ relevamiento del código y una investigación de librerías (§4 y §5).
   el mantenedor el 2026-11-24, con el techo de tamaño por memoria (§3).
   Pasado a los contratos y los specs el mismo día, con el spec nuevo
   `core/OOXML.md` y las precisiones de su §9. Los dos números del techo
-  esperan la medición de memoria.
+  tienen valores provisorios desde el 2026-12-12 (§11 del ADR): cerrar
+  siempre el conversor antes de alinear, y 4 millones de caracteres.
 - **La auditoría de los specs** de los ADR-238 a 247 la hizo el revisor el
   2026-12-11, y sus hallazgos quedaron corregidos en los docs.
 - **ADR-244**, el PDF con texto: aceptado por el mantenedor el 2026-12-03,
@@ -60,8 +61,8 @@ relevamiento del código y una investigación de librerías (§4 y §5).
   `docs/roadmap-formatos-primero`, y entra a develop en un único PR.
   Después viene un PR por frente de implementación (§9).
   - Los dos números del techo del Word limpio (ADR-243 §3) entran
-    provisorios: su medición de memoria necesita el conversor ya integrado,
-    y se fijan al implementar el Word limpio.
+    provisorios (ADR-243 §11): su medición de memoria necesita el conversor
+    ya integrado, y los confirma o los baja al implementar el Word limpio.
 
 ## 1. Alcance
 
@@ -144,6 +145,7 @@ trabajo, no entregas.
 | **La revisión de un Word avisa si trae una marca de agua o un WordArt**, para que el usuario tape a mano un dato escrito ahí. Enmienda a ADR-243 (§10.2) | 12-11 |
 | **Al exportar el Word limpio, el diálogo pide revisar las páginas del texto que no se ve**, solo si el documento las tiene (ADR-247 §5) | 12-11 |
 | **La salida elegida no se recuerda entre exportaciones**: cada vez viene la del formato que entró. Si el Word limpio no sale por datos sin ubicar, el botón principal exporta el PDF de imagen y «Elegir otra salida» vuelve al diálogo (ADR-247 §5) | 12-11 |
+| **El techo del Word limpio es provisorio: 4 millones de caracteres, y el conversor se cierra siempre antes de alinear.** Si la medición de memoria muestra que no entra en los 3,0 GB, baja a 3 millones. El techo se cuenta en caracteres, sin equivalencia en páginas, porque los caracteres por página cambian mucho entre documentos. ADR-243 §11 | 12-12 |
 | El acceso directo de Google tiene su propio aviso, que explica cómo descargarlo (§3.1) | 11-23 |
 | **El tamaño del instalador no es un problema**: es un costo aceptado, sea cual sea | 11-23 |
 | **El LibreOffice de escritorio queda descartado como conversor**: la app no depende de otro programa de escritorio | 11-23 |
@@ -527,9 +529,11 @@ ADR-240:
   su WASM bajo la CSP.
 - **Memoria**: el pico de un documento convertido. El conversor suma su
   propia memoria a la del pipeline, y los techos de ADR-192 son por perfil.
-  Fija también los dos números del Word limpio (ADR-243 §3): a partir de
-  qué tamaño se cierra el conversor antes de alinear, y cuántos caracteres
-  entran en los 3,0 GB.
+  Confirma o baja los dos números provisorios del Word limpio (ADR-243 §3
+  y §11): cerrar siempre el conversor antes de alinear, y 4 millones de
+  caracteres. Mide un Word de mucho texto y uno con muchas imágenes, porque
+  el paquete limpio y el PDF intermedio siguen en memoria mientras se
+  alinea.
 - **Documentos reales**: además de los sintéticos, por `ANONLY_REAL_DOC_*`.
   Cada informe dice qué sale solo de sintéticos.
   - Ninguna medición de la 1.2 usó documentos reales todavía.
