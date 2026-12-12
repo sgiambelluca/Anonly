@@ -27,6 +27,7 @@ vi.mock("@huggingface/transformers", () => ({
   env: { allowRemoteModels: true, localModelPath: "/models/", backends: { onnx: { wasm: {} } } },
 }));
 
+import { AbortRegistry } from "../abort-registry.js";
 import { exportBlobKey, previewBlobKey } from "../blob-tracker.js";
 import { LruCache } from "../cache.js";
 import { createCore, validateFormatsFile } from "../index.js";
@@ -45,6 +46,8 @@ import {
   GOOGLE_SHORTCUT_JSON,
   officeZip,
   PNG_BYTES,
+  PPTX_MAIN_TYPE,
+  XLSX_MAIN_TYPE,
 } from "./fixtures/source-format-fixtures.js";
 import {
   createConvertWorkerHarness,
@@ -56,6 +59,7 @@ import {
   createImportInput,
   createMockEngines,
   createInProcessNerPipelineMock,
+  createIntermediatePdf,
   createMockLogger,
   createOcrWorkerHarness,
   createPage,
@@ -245,6 +249,25 @@ describe("Orchestrator — edge cases", () => {
 
     expect(engines.pdf.process).toHaveBeenCalledTimes(2);
     expect(orchestrator.getState("doc-1").stage).toBe(PipelineStage.Ready);
+  });
+
+  it("retryWithPassword rejects without registering an abort controller when the source format is lost", async () => {
+    const { engines, orchestrator } = makeOrchestrator();
+    (engines.pdf.process as ReturnType<typeof vi.fn>).mockRejectedValueOnce(
+      new PdfPasswordRequiredError("doc-1"),
+    );
+    await orchestrator.importDocument(createImportInput());
+    orchestrator["sourceFormatByDocument"].delete("doc-1");
+    const create = vi.spyOn(AbortRegistry.prototype, "create");
+    const get = vi.spyOn(AbortRegistry.prototype, "get");
+
+    await expect(orchestrator.retryWithPassword("doc-1", "test1234")).rejects.toThrow(
+      InvalidInputError,
+    );
+
+    expect(create).not.toHaveBeenCalled();
+    expect(get).not.toHaveBeenCalled();
+    expect(engines.pdf.process).toHaveBeenCalledTimes(1);
   });
 
   // ─── Caso 3 (ADR-049 §6): el error debe inyectarse deserializado — un test
@@ -445,9 +468,15 @@ describe("Orchestrator — edge cases", () => {
     );
     expect(pngCase.engines.convert.convertImage).toHaveBeenCalledTimes(1);
     expect(pngCase.engines.pdf.process).toHaveBeenCalledTimes(1);
-    expect(vi.mocked(pngCase.engines.pdf.process).mock.calls[0]?.[0]).toMatchObject({
-      sourceFormat: "png",
-    });
+    const pdfInput = vi.mocked(pngCase.engines.pdf.process).mock.calls[0]?.[0];
+    expect(pdfInput).toMatchObject({ sourceFormat: "png" });
+    // El buffer es el PDF intermedio del Convert Engine, no los bytes del PNG.
+    expect(Array.from(new Uint8Array(pdfInput?.buffer ?? new ArrayBuffer(0)))).toEqual(
+      Array.from(new Uint8Array(createIntermediatePdf())),
+    );
+    expect(Array.from(new Uint8Array(pdfInput?.buffer ?? new ArrayBuffer(0)))).not.toEqual(
+      Array.from(new Uint8Array(PNG_BYTES)),
+    );
     expect(pngCase.orchestrator.getState("doc-1").stage).not.toBe(PipelineStage.Failed);
   });
 
@@ -456,6 +485,8 @@ describe("Orchestrator — edge cases", () => {
     // Las siete imágenes ya tienen su camino (ADR-239); HEIC sigue fuera con su reason (arriba).
     const cases: ReadonlyArray<ArrayBuffer> = [
       await officeZip(DOCX_MAIN_TYPE),
+      await officeZip(XLSX_MAIN_TYPE),
+      await officeZip(PPTX_MAIN_TYPE),
       buildOle(["EncryptionInfo", "EncryptedPackage"]),
     ];
     for (const buffer of cases) {

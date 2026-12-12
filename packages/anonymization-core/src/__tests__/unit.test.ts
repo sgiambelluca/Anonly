@@ -44,8 +44,8 @@ import { WorkerPool, WorkerPoolManager } from "../worker-pool.js";
 import {
   bmpBytes,
   buildOle,
+  buildZip,
   bytesOf,
-  contentTypesXml,
   DOCX_MAIN_TYPE,
   ftypBytes,
   GIF87_BYTES,
@@ -4985,8 +4985,26 @@ describe("source-format — reconocimiento por contenido (ADR-238 §2)", () => {
   });
 
   it("the content types are read from any ContentType attribute order", async () => {
-    const xml = contentTypesXml(DOCX_MAIN_TYPE);
-    expect(xml).toContain(DOCX_MAIN_TYPE);
+    // ContentType antes de PartName, con las dos comillas, y con el Default en medio.
+    const cases = [
+      [DOCX_MAIN_TYPE, "docx"],
+      [XLSX_MAIN_TYPE, "xlsx"],
+      [PPTX_MAIN_TYPE, "pptx"],
+    ] as const;
+    for (const [mainType, format] of cases) {
+      for (const quote of ['"', "'"] as const) {
+        const xml =
+          `<?xml version="1.0"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">` +
+          `<Default ContentType=${quote}application/xml${quote} Extension=${quote}xml${quote}/>` +
+          `<Override ContentType=${quote}${mainType}${quote} PartName=${quote}/main.xml${quote}/>` +
+          `</Types>`;
+        const zip = await buildZip([
+          { name: "[Content_Types].xml", data: xml },
+          { name: "main.xml", data: "<x/>" },
+        ]);
+        expect(await detectSourceFormat(zip)).toEqual({ kind: "supported", format });
+      }
+    }
   });
 });
 
