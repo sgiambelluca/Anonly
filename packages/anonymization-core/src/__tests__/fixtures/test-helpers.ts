@@ -17,6 +17,8 @@
  *
  * La integración con motores reales vive en `tests/integration/` (Hito 9).
  */
+import { ConvertEngine } from "@anonly/convert-engine";
+import type { ConvertOutput } from "@anonly/convert-engine";
 import { createEventBus, type EventBus } from "@anonly/event-system";
 import { ExportEngine } from "@anonly/export-engine";
 import { GroupingEngine } from "@anonly/grouping-engine";
@@ -44,6 +46,7 @@ import {
   type Page,
   type Replacement,
   type Rule,
+  type SerializedEngineError,
   type UserEntityTypeDefinition,
   type WorkerLike,
   type WorkerOutbound,
@@ -85,7 +88,7 @@ export function createEngineConfig(overrides?: Partial<EngineConfig>): EngineCon
   return mergeEngineConfig(overrides, {});
 }
 
-/** Instancias reales (no casteadas) de los 7 motores; ver nota de cabecera. */
+/** Instancias reales (no casteadas) de los 8 motores; ver nota de cabecera. */
 export function createMockEngines(): AnonymizationCoreEngines {
   return {
     pdf: new PdfEngine(),
@@ -95,6 +98,7 @@ export function createMockEngines(): AnonymizationCoreEngines {
     grouping: new GroupingEngine(),
     render: new RenderEngine(),
     export: new ExportEngine(),
+    convert: new ConvertEngine(),
   };
 }
 
@@ -112,6 +116,7 @@ export function createMockEnginesWithNerPool(nerPool: WorkerPool): Anonymization
     grouping: new GroupingEngine(),
     render: new RenderEngine(),
     export: new ExportEngine(),
+    convert: new ConvertEngine(),
   };
 }
 
@@ -267,8 +272,17 @@ export function createRule(overrides?: Partial<Rule>): Rule {
   };
 }
 
+/** Un PDF mínimo (`%PDF-` y un cuerpo) como el que armaría el Convert Engine: el Orchestrator no lo abre. */
+export function createIntermediatePdf(): ArrayBuffer {
+  return new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x2d, 0x31, 0x2e, 0x37, 9, 8, 7]).buffer;
+}
+
+export function createConvertOutput(overrides?: Partial<ConvertOutput>): ConvertOutput {
+  return { pdf: createIntermediatePdf(), pageCount: 1, ...overrides };
+}
+
 /**
- * Cablea los spies "happy path" de los 7 motores mockeados: cada llamada que
+ * Cablea los spies "happy path" de los 8 motores mockeados: cada llamada que
  * el Orchestrator hace resuelve con un resultado válido mínimo y, cuando el
  * motor real emitiría un evento síncronamente (Regex/NER emiten
  * `*_FINISHED`; Grouping emite `GROUPING_FINISHED` desde `finishSession`),
@@ -293,6 +307,19 @@ export function wireHappyPathSpies(
   // (función pura host-side + motor sin estado por documento) — nada que
   // espiar acá.
   vi.spyOn(engines.pdf, "dispose").mockResolvedValue(undefined);
+
+  // ADR-239 §2: una imagen suelta pasa por el Convert Engine antes del PDF
+  // Engine. Por defecto convierte en una página, y emite su
+  // CONVERSION_PAGE_FINISHED como el motor real.
+  vi.spyOn(engines.convert, "convertImage").mockImplementation((input) => {
+    bus.emit(EventChannel.Convert, EngineEvents.CONVERSION_PAGE_FINISHED, {
+      documentId: input.documentId,
+      pageIndex: 0,
+      pageCount: 1,
+    });
+    return Promise.resolve(createConvertOutput());
+  });
+  vi.spyOn(engines.convert, "dispose").mockResolvedValue(undefined);
 
   vi.spyOn(engines.ocr, "processSession").mockImplementation((requests) =>
     Promise.resolve(
@@ -736,4 +763,85 @@ export function runNerPage(core: IAnonymizationCore, pageIndex: number): Promise
       config: mergeEngineConfig({ workerPool: { nerIdleDisposeMs: 500 } }),
     },
   );
+}
+
+// ─── ADR-239: el ConvertWorker falso ───
+
+export type ConvertWorkerReply =
+  | { readonly kind: "completed"; readonly result: unknown }
+  | { readonly kind: "failed"; readonly error: SerializedEngineError }
+  | { readonly kind: "silent" };
+
+export interface ConvertWorkerHarness {
+  readonly workers: FakeWorker[];
+  readonly factory: () => FakeWorker;
+  /** Los `RUN` que recibieron los workers, en orden. */
+  runs(): ReadonlyArray<{
+    readonly jobType: string;
+    readonly payload: unknown;
+    readonly transfer: ReadonlyArray<unknown> | undefined;
+  }>;
+}
+
+/**
+ * Un ConvertWorker remoto que responde el sobre real sin ejecutar `run()`
+ * (Code_Standards.md §7, ADR-055): ante un `RUN`, postea lo que dice `reply`.
+ * `events` se reenvían como `EVENT` antes de la respuesta, como hace el worker real.
+ */
+export function createConvertWorkerHarness(
+  reply: ConvertWorkerReply,
+  events: ReadonlyArray<{
+    readonly channel: EventChannel;
+    readonly event: EngineEvents;
+    readonly payload: unknown;
+  }> = [],
+): ConvertWorkerHarness {
+  const workers: FakeWorker[] = [];
+  const runs: Array<{
+    readonly jobType: string;
+    readonly payload: unknown;
+    readonly transfer: ReadonlyArray<unknown> | undefined;
+  }> = [];
+  return {
+    workers,
+    runs: () => runs,
+    factory: () => {
+      const worker = createFakeWorker();
+      worker.postMessage.mockImplementation((message, transfer) => {
+        if (typeof message !== "object" || message === null || !("type" in message)) return;
+        if (message.type !== "RUN") return;
+        if (
+          !("jobId" in message) ||
+          typeof message.jobId !== "string" ||
+          !("jobType" in message) ||
+          typeof message.jobType !== "string"
+        ) {
+          throw new Error("The convert harness requires a RUN with jobId and jobType");
+        }
+        const jobId = message.jobId;
+        runs.push({
+          jobType: message.jobType,
+          payload: "payload" in message ? message.payload : undefined,
+          transfer,
+        });
+        setTimeout(() => {
+          for (const event of events) {
+            worker.emitMessage({
+              type: "EVENT",
+              channel: event.channel,
+              event: event.event,
+              payload: event.payload,
+            });
+          }
+          if (reply.kind === "completed") {
+            worker.emitMessage({ type: "COMPLETED", jobId, result: reply.result });
+          } else if (reply.kind === "failed") {
+            worker.emitMessage({ type: "FAILED", jobId, error: reply.error });
+          }
+        }, 0);
+      });
+      workers.push(worker);
+      return worker;
+    },
+  };
 }

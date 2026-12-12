@@ -1,13 +1,14 @@
 /**
  * `createCore()` — composition root del Core (Contracts.md §3.5,
  * `core/Orchestrator.md` §6). Instancia bus, engines, cache/logger y el
- * Orchestrator, inicializa los 7 motores y devuelve el façade listo para usar.
+ * Orchestrator, inicializa los 8 motores y devuelve el façade listo para usar.
  *
  * Vive en su propio archivo (no en `index.ts`) siguiendo la convención del
  * resto de los paquetes del Core (`Code_Standards.md` §3: "index.ts es el
  * único punto de export"; la lógica va en un archivo aparte).
  */
 
+import { ConvertEngine } from "@anonly/convert-engine";
 import { createEventBus, type EventBus } from "@anonly/event-system";
 import { ExportEngine } from "@anonly/export-engine";
 import { GroupingEngine } from "@anonly/grouping-engine";
@@ -211,6 +212,9 @@ export async function createCore(
     grouping: new GroupingEngine(),
     render: new RenderEngine(renderPool),
     export: new ExportEngine(exportPool),
+    // ADR-239 §1: sin pool inyectado. El Orchestrator despacha `convert-image` al
+    // pool `convert` que gestiona su `WorkerPoolManager` (Orchestrator.md §2).
+    convert: new ConvertEngine(),
   };
   renderEngineRef.current = engines.render;
 
@@ -236,6 +240,7 @@ export async function createCore(
     engines.grouping.init(initCtx),
     engines.render.init(initCtx),
     engines.export.init(initCtx),
+    engines.convert.init(initCtx),
   ]);
 
   const orchestrator = new PipelineOrchestrator({

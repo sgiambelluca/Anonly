@@ -57,10 +57,17 @@ import {
 // prioritaria multi-worker, sin clave propia en `WorkerPoolConfig`): por eso
 // `WorkerPoolManager` (que sí gestiona los cuatro pools "de verdad", con
 // creación perezosa y disposición por idle) lo excluye vía `ManagedPoolKey`.
-export type PoolKey = "pdf" | "ocr" | "ocr-orientation" | "ner" | "render" | "export";
+//
+// "convert" (ADR-239 §1): el ConvertWorker de `size: 1`. A diferencia de
+// "export", sí lo gestiona `WorkerPoolManager` (`ManagedPoolKey`): el
+// Orchestrator lo despacha directo (el motor convierte con su pool de un
+// worker, `Orchestrator.md` §2) y lo termina al terminar cada conversión
+// (`disposePool`), sin esperar `idleDisposeMs`.
+export type PoolKey = "pdf" | "ocr" | "ocr-orientation" | "ner" | "render" | "export" | "convert";
 
-// Unión de los cuatro pools que gestiona `WorkerPoolManager` (creación
-// perezosa, disposición por idle). Excluye "export": ese `WorkerPool` lo
+// Unión de los pools que gestiona `WorkerPoolManager` (creación perezosa; los
+// cuatro "de verdad" se disponen por idle, "convert" lo termina el
+// Orchestrator al terminar cada conversión). Excluye "export": ese `WorkerPool` lo
 // construye e inyecta `create-core.ts` directo al `ExportEngine` (ADR-047
 // §2, espejo de `ocrPool`/`nerPool`), sin pasar por el manager.
 export type ManagedPoolKey = Exclude<PoolKey, "export" | "ocr-orientation">;
@@ -1030,6 +1037,7 @@ const JOB_TYPE_BY_POOL: Readonly<Record<ManagedPoolKey, WorkerJobType>> = {
   ocr: "ocr-page",
   ner: "ner-page",
   render: "render-page",
+  convert: "convert-image",
 };
 
 /**
@@ -1063,17 +1071,32 @@ export class WorkerPoolManager {
       maxRetryDelayMs: this.options.maxRetryDelayMs,
       bus: this.options.bus,
       logger: this.options.logger,
+      // ADR-239 §1: el pool `convert` no usa `idleDisposeMs`: el Orchestrator lo
+      // termina al terminar cada conversión, para que su memoria (hasta ~1,8 GB
+      // con una imagen de 50 MP) vuelva antes del OCR.
       // ADR-080 §1: el temporizador vive en el POOL, que es el único que sabe
       // si de verdad está ocioso. El manager tenía el suyo propio, rearmado en
       // cada `getPool` — la definición que el propio ADR-080 Contexto §4
       // declara equivocada ("tiempo desde el último acceso", no "tiempo sin
       // trabajo"). Con dos temporizadores conviviendo, el del manager podía
       // liberar los workers de un `pdf-parse` largo a mitad del job.
-      idleDisposeMs: this.options.idleDisposeMs,
+      idleDisposeMs: key === "convert" ? 0 : this.options.idleDisposeMs,
       ...(workerFactory !== undefined ? { workerFactory } : {}),
     });
     this.pools.set(key, pool);
     return pool;
+  }
+
+  /**
+   * Termina un pool **ya**, sin esperar su inactividad, y lo olvida: el
+   * próximo `getPool(key)` construye uno nuevo. Lo usa el Orchestrator para
+   * el pool `convert` (ADR-239 §1). Sin pool creado, no hace nada.
+   */
+  disposePool(key: ManagedPoolKey): void {
+    const pool = this.pools.get(key);
+    if (pool === undefined) return;
+    this.pools.delete(key);
+    pool.dispose();
   }
 
   disposeAll(): void {

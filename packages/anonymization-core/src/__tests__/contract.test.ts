@@ -1,3 +1,4 @@
+import { ConvertEngine } from "@anonly/convert-engine";
 import { ExportEngine } from "@anonly/export-engine";
 import type { RenderPageProvider } from "@anonly/export-engine";
 import { GroupingEngine } from "@anonly/grouping-engine";
@@ -35,7 +36,9 @@ import {
 } from "../index.js";
 import { PipelineOrchestrator } from "../orchestrator.js";
 
+import { PNG_BYTES } from "./fixtures/source-format-fixtures.js";
 import {
+  createConvertOutput,
   createDocument,
   createEngineConfig,
   createEntityGroup,
@@ -73,6 +76,7 @@ describe("Orchestrator — contract tests", () => {
       expect(core.engines.grouping).toBeInstanceOf(GroupingEngine);
       expect(core.engines.render).toBeInstanceOf(RenderEngine);
       expect(core.engines.export).toBeInstanceOf(ExportEngine);
+      expect(core.engines.convert).toBeInstanceOf(ConvertEngine);
       expect(core.orchestrator).toBeInstanceOf(PipelineOrchestrator);
     } finally {
       await core.dispose();
@@ -675,13 +679,15 @@ describe("Orchestrator — contract tests", () => {
     const grouping = new GroupingEngine();
     const render = new RenderEngine();
     const exportEngine = new ExportEngine();
+    const convert = new ConvertEngine();
 
-    // PDF/OCR/Regex/NER/Export no registran ninguna suscripción (ADR-014, ADR-032).
+    // PDF/OCR/Regex/NER/Export/Convert no registran ninguna suscripción (ADR-014, ADR-032, Convert_Engine.md §8).
     await pdf.init(ctx);
     await ocr.init(ctx);
     await regex.init(ctx);
     await ner.init(ctx);
     await exportEngine.init(ctx);
+    await convert.init(ctx);
     expect(bus.channelCount()).toBe(0);
 
     // Grouping: ENTITY_FOUND + REGEX_FINISHED/NER_FINISHED (regex/ner) + canal ui + DOCUMENT_CLOSED.
@@ -708,7 +714,7 @@ describe("Orchestrator — contract tests", () => {
       logger: createMockLogger(),
       cache,
       config,
-      engines: { pdf, ocr, regex, ner, grouping, render, export: exportEngine },
+      engines: { pdf, ocr, regex, ner, grouping, render, export: exportEngine, convert },
     });
 
     expect(bus.subscriberCount(EventChannel.Pdf, EngineEvents.PAGE_PARSED)).toBeGreaterThan(0);
@@ -717,6 +723,10 @@ describe("Orchestrator — contract tests", () => {
       bus.subscriberCount(EventChannel.Pdf, EngineEvents.PDF_PASSWORD_REQUIRED),
     ).toBeGreaterThan(0);
     expect(bus.subscriberCount(EventChannel.Pdf, EngineEvents.PDF_INVALID)).toBeGreaterThan(0);
+    // ADR-239 §2: el Orchestrator traduce CONVERSION_PAGE_FINISHED a PIPELINE_PROGRESS.
+    expect(
+      bus.subscriberCount(EventChannel.Convert, EngineEvents.CONVERSION_PAGE_FINISHED),
+    ).toBeGreaterThan(0);
     expect(bus.subscriberCount(EventChannel.Ocr, EngineEvents.OCR_PAGE_FINISHED)).toBeGreaterThan(
       0,
     );
@@ -1669,5 +1679,105 @@ describe("Orchestrator — contract tests", () => {
       ok: false,
       issues: [{ code: "wrong_kind" }],
     });
+  });
+});
+
+// ─── Una imagen suelta (ADR-239, Orchestrator.md §2 y §13 caso 4ter) ───
+
+describe("Orchestrator — una imagen suelta pasa por el Convert Engine (ADR-239)", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  function makeImageOrchestrator(): {
+    readonly bus: ReturnType<typeof createRealBus>;
+    readonly engines: ReturnType<typeof createMockEngines>;
+    readonly orchestrator: PipelineOrchestrator;
+  } {
+    const bus = createRealBus();
+    const engines = createMockEngines();
+    wireHappyPathSpies(engines, bus);
+    const orchestrator = new PipelineOrchestrator({
+      bus,
+      logger: createMockLogger(),
+      cache: new LruCache(),
+      config: createEngineConfig(),
+      engines,
+    });
+    return { bus, engines, orchestrator };
+  }
+
+  it("an image is converted before PdfEngine and the intermediate PDF is retained", async () => {
+    const { bus, engines, orchestrator } = makeImageOrchestrator();
+    const intermediate = new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x2d, 0x31, 5, 6, 7, 8]).buffer;
+    const stagesSeenByConvert: string[] = [];
+    vi.mocked(engines.convert.convertImage).mockImplementation(() => {
+      stagesSeenByConvert.push(orchestrator.getState("doc-1").stage);
+      return Promise.resolve(createConvertOutput({ pdf: intermediate }));
+    });
+    const stages: string[] = [];
+    bus.on(EventChannel.Pipeline, EngineEvents.PIPELINE_STAGE_CHANGED, (p) => stages.push(p.stage));
+    const input = createImportInput({ name: "foto.png", buffer: PNG_BYTES });
+
+    await orchestrator.importDocument(input);
+
+    // Una copia del buffer, con el formato reconocido, todavía en Importing…
+    expect(engines.convert.convertImage).toHaveBeenCalledTimes(1);
+    const converted = vi.mocked(engines.convert.convertImage).mock.calls[0]?.[0];
+    expect(converted).toMatchObject({ documentId: "doc-1", sourceFormat: "png" });
+    expect(converted?.buffer).not.toBe(input.buffer);
+    expect([...new Uint8Array(converted?.buffer ?? new ArrayBuffer(0))]).toEqual([
+      ...new Uint8Array(PNG_BYTES),
+    ]);
+    expect(stagesSeenByConvert).toEqual([PipelineStage.Importing]);
+    expect(stages.slice(0, 2)).toEqual([PipelineStage.Importing, PipelineStage.Extracting]);
+
+    // …y el PDF Engine lee el PDF armado, con el sourceFormat original (ADR-238 §3).
+    expect(engines.pdf.process).toHaveBeenCalledTimes(1);
+    const parsed = vi.mocked(engines.pdf.process).mock.calls[0]?.[0];
+    expect(parsed).toMatchObject({ documentId: "doc-1", sourceFormat: "png" });
+    expect([...new Uint8Array(parsed?.buffer ?? new ArrayBuffer(0))]).toEqual([
+      ...new Uint8Array(intermediate),
+    ]);
+    expect(vi.mocked(engines.convert.convertImage).mock.invocationCallOrder[0]).toBeLessThan(
+      vi.mocked(engines.pdf.process).mock.invocationCallOrder[0] ?? 0,
+    );
+
+    // Lo retenido es el PDF intermedio, no la imagen: es lo que carga Render (ADR-239 §2).
+    expect(engines.render.loadDocument).toHaveBeenCalledTimes(1);
+    const loaded = vi.mocked(engines.render.loadDocument).mock.calls[0];
+    expect(loaded?.[0]).toBe("doc-1");
+    expect([...new Uint8Array(loaded?.[1] ?? new ArrayBuffer(0))]).toEqual([
+      ...new Uint8Array(intermediate),
+    ]);
+    expect(orchestrator.getState("doc-1").stage).toBe(PipelineStage.Ready);
+  });
+
+  it("CONVERSION_PAGE_FINISHED becomes PIPELINE_PROGRESS in Importing", async () => {
+    const { bus, engines, orchestrator } = makeImageOrchestrator();
+    vi.mocked(engines.convert.convertImage).mockImplementation((input) => {
+      for (const pageIndex of [0, 1, 2]) {
+        bus.emit(EventChannel.Convert, EngineEvents.CONVERSION_PAGE_FINISHED, {
+          documentId: input.documentId,
+          pageIndex,
+          pageCount: 3,
+        });
+      }
+      return Promise.resolve(createConvertOutput({ pageCount: 3 }));
+    });
+    const progress: Array<{ stage: string; current: number; total: number }> = [];
+    bus.on(EventChannel.Pipeline, EngineEvents.PIPELINE_PROGRESS, (p) => {
+      if (p.stage === PipelineStage.Importing) {
+        progress.push({ stage: p.stage, current: p.current, total: p.total });
+      }
+    });
+
+    await orchestrator.importDocument(createImportInput({ buffer: PNG_BYTES }));
+
+    expect(progress).toEqual([
+      { stage: PipelineStage.Importing, current: 1, total: 3 },
+      { stage: PipelineStage.Importing, current: 2, total: 3 },
+      { stage: PipelineStage.Importing, current: 3, total: 3 },
+    ]);
   });
 });

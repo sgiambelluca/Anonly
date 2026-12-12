@@ -6,6 +6,7 @@
  * `@anonly/anonymization-core` (`ui/React_Client.md` §4).
  */
 
+import type { ConvertEngine } from "@anonly/convert-engine";
 import type { ExportEngine } from "@anonly/export-engine";
 import type { GroupingEngine } from "@anonly/grouping-engine";
 import type { NerEngine } from "@anonly/ner-engine";
@@ -34,6 +35,7 @@ export interface AnonymizationCoreEngines {
   readonly grouping: GroupingEngine;
   readonly render: RenderEngine;
   readonly export: ExportEngine;
+  readonly convert: ConvertEngine; // ADR-239 §1; spec: core/Convert_Engine.md
 }
 
 export interface IAnonymizationCore {

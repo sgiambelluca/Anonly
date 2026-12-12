@@ -1,5 +1,6 @@
 import { getEventListeners } from "node:events";
 
+import { ImageDecodeFailedError } from "@anonly/convert-engine";
 import { GroupingEngine } from "@anonly/grouping-engine";
 import { PdfPasswordRequiredError, PdfTimeoutError } from "@anonly/pdf-engine";
 import { RenderEngine } from "@anonly/render-engine";
@@ -63,12 +64,14 @@ import {
   XLSX_MAIN_TYPE,
 } from "./fixtures/source-format-fixtures.js";
 import {
+  createConvertWorkerHarness,
   createDeferred,
   createDocument,
   createEngineConfig,
   createEntityGroup,
   createFakeWorker,
   createImportInput,
+  createIntermediatePdf,
   createMockEngines,
   createMockEnginesWithNerPool,
   createInProcessNerPipelineMock,
@@ -87,6 +90,7 @@ import {
   runNerPage,
   runOcrPage,
   wireHappyPathSpies,
+  type ConvertWorkerHarness,
 } from "./fixtures/test-helpers.js";
 
 describe("Orchestrator — unit tests", () => {
@@ -4983,5 +4987,135 @@ describe("source-format — reconocimiento por contenido (ADR-238 §2)", () => {
   it("the content types are read from any ContentType attribute order", async () => {
     const xml = contentTypesXml(DOCX_MAIN_TYPE);
     expect(xml).toContain(DOCX_MAIN_TYPE);
+  });
+});
+
+// ─── Una imagen suelta: el pool convert (ADR-239 §1, Orchestrator.md §2) ───
+
+describe("Orchestrator — el pool convert (ADR-239)", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  function makeConvertOrchestrator(
+    harness: ConvertWorkerHarness,
+    config?: Parameters<typeof createEngineConfig>[0],
+  ): {
+    readonly bus: ReturnType<typeof createRealBus>;
+    readonly engines: ReturnType<typeof createMockEngines>;
+    readonly orchestrator: PipelineOrchestrator;
+  } {
+    const bus = createRealBus();
+    const engines = createMockEngines();
+    wireHappyPathSpies(engines, bus);
+    const orchestrator = new PipelineOrchestrator({
+      bus,
+      logger: createMockLogger(),
+      cache: new LruCache(),
+      config: createEngineConfig(config),
+      engines,
+      runtime: { workers: { convert: harness.factory } },
+    });
+    return { bus, engines, orchestrator };
+  }
+
+  it("the convert pool is terminated after each conversion", async () => {
+    // Con éxito: el worker se termina apenas vuelve el PDF, sin esperar idleDisposeMs (60 s).
+    const ok = createConvertWorkerHarness({
+      kind: "completed",
+      result: { pdf: createIntermediatePdf(), pageCount: 1 },
+    });
+    const success = makeConvertOrchestrator(ok);
+
+    await success.orchestrator.importDocument(createImportInput({ buffer: PNG_BYTES }));
+
+    expect(ok.workers).toHaveLength(1);
+    expect(ok.workers[0]?.terminate).toHaveBeenCalledTimes(1);
+    // El job viaja como convert-image, con una copia del buffer que se transfiere.
+    const [run] = ok.runs();
+    expect(run?.jobType).toBe("convert-image");
+    const payload = run?.payload as {
+      documentId: string;
+      sourceFormat: string;
+      buffer: ArrayBuffer;
+    };
+    expect(payload).toMatchObject({ documentId: "doc-1", sourceFormat: "png" });
+    expect(run?.transfer).toEqual([payload.buffer]);
+    // El PDF Engine no corre en el pool convert: las imágenes no llegan al motor sin convertir.
+    expect(success.engines.convert.convertImage).not.toHaveBeenCalled();
+    expect(success.engines.pdf.process).toHaveBeenCalledTimes(1);
+    expect(success.orchestrator.getState("doc-1").stage).toBe(PipelineStage.Ready);
+
+    // Con error: también se termina, y el siguiente documento recrea el pool.
+    const failing = createConvertWorkerHarness({
+      kind: "failed",
+      error: new ImageDecodeFailedError(0, "ilegible").serialize(),
+    });
+    const failure = makeConvertOrchestrator(failing);
+    await failure.orchestrator.importDocument(createImportInput({ buffer: PNG_BYTES }));
+    expect(failing.workers[0]?.terminate).toHaveBeenCalledTimes(1);
+    expect(failure.orchestrator.getState("doc-1").stage).toBe(PipelineStage.Failed);
+
+    await failure.orchestrator.closeDocument("doc-1");
+    await failure.orchestrator.importDocument(createImportInput({ buffer: PNG_BYTES }));
+    expect(failing.workers).toHaveLength(2);
+    expect(failing.workers[1]?.terminate).toHaveBeenCalledTimes(1);
+  });
+
+  it("a worker EVENT of CONVERSION_PAGE_FINISHED reaches PIPELINE_PROGRESS", async () => {
+    const harness = createConvertWorkerHarness(
+      { kind: "completed", result: { pdf: createIntermediatePdf(), pageCount: 2 } },
+      [0, 1].map((pageIndex) => ({
+        channel: EventChannel.Convert,
+        event: EngineEvents.CONVERSION_PAGE_FINISHED,
+        payload: { documentId: "doc-1", pageIndex, pageCount: 2 },
+      })),
+    );
+    const { bus, orchestrator } = makeConvertOrchestrator(harness);
+    const progress: Array<readonly [string, number, number]> = [];
+    bus.on(EventChannel.Pipeline, EngineEvents.PIPELINE_PROGRESS, (p) => {
+      if (p.stage === PipelineStage.Importing) progress.push([p.stage, p.current, p.total]);
+    });
+
+    await orchestrator.importDocument(createImportInput({ buffer: PNG_BYTES }));
+
+    expect(progress).toEqual([
+      [PipelineStage.Importing, 1, 2],
+      [PipelineStage.Importing, 2, 2],
+    ]);
+  });
+
+  it("an unreadable result of the convert worker fails the pipeline instead of reaching PdfEngine", async () => {
+    const harness = createConvertWorkerHarness({
+      kind: "completed",
+      // Un resultado envuelto en el sobre: no es un ConvertOutput (ADR-055).
+      result: { output: { pdf: createIntermediatePdf(), pageCount: 1 } },
+    });
+    const { engines, orchestrator } = makeConvertOrchestrator(harness);
+
+    await orchestrator.importDocument(createImportInput({ buffer: PNG_BYTES }));
+
+    expect(orchestrator.getState("doc-1").stage).toBe(PipelineStage.Failed);
+    expect(engines.pdf.process).not.toHaveBeenCalled();
+    expect(harness.workers[0]?.terminate).toHaveBeenCalledTimes(1);
+  });
+
+  it("the pool manager terminates a convert pool on demand and ignores one that was never built", () => {
+    const manager = new WorkerPoolManager({
+      bus: createRealBus(),
+      logger: createMockLogger(),
+      getPoolSize: () => 1,
+      getMaxQueue: () => 8,
+      getMaxRetries: () => 0,
+      baseRetryDelayMs: 1,
+      maxRetryDelayMs: 1,
+      idleDisposeMs: 60_000,
+    });
+    expect(() => manager.disposePool("convert")).not.toThrow();
+    const first = manager.getPool("convert");
+    expect(manager.getPool("convert")).toBe(first);
+    manager.disposePool("convert");
+    expect(manager.getPool("convert")).not.toBe(first);
+    manager.disposeAll();
   });
 });
