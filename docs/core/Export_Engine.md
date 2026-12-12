@@ -80,7 +80,8 @@ Ejecutar el flujo de export al ser invocado por el Orchestrator (que escucha `EX
 - `@anonly/shared`
 - `@cantoo/pdf-lib` **2.11.1**, versión exacta, y su peer `html-entities` con `^2.6.0` (ADR-246 §1). Reemplaza a `pdf-lib` (ADR-001, ADR-009, ADR-241). Sus dependencias (`fflate`, `culori`, `node-html-better-parser` y `tslib`) entran con los rangos que pide el fork. Actualizarlo es un commit propio, con los tests de §14 de PDF/A y la no-regresión.
 - `@anonly/ooxml` (ADR-243 §2, `core/OOXML.md`): el plan, la escritura y la verificación del Word limpio. Es un paquete puro, no un motor.
-- Tipos de `core/Contracts.md`: `IEngine`, `EngineContext`, `Document`, `Page`, `EntityGroup`, `Replacement`, `ExportOptions`, `ExportMetadata`, `ExportConfig`, `Rule`, `BoundingBox`, `ReplacementMode`, `Word`, `TextLayerWord`, `ExportedPdfReader`, `RenderedPageWithText`, `CoverImagePartInput`, `CoveredImagePart`, `MarkerLegendRow`, `ExportOutput`
+- Tipos de `core/Contracts.md`: `IEngine`, `EngineContext`, `Document`, `Page`, `EntityGroup`, `Replacement`, `ExportOptions`, `ExportMetadata`, `ExportConfig`, `Rule`, `BoundingBox`, `ReplacementMode`, `Word`, `TextLayerWord`, `ExportedPdfReader`, `RenderedPageWithText`, `CoverImagePartInput`, `CoveredImagePart`, `ExportOutput`
+- Tipos de `architecture/03_Data_Model.md` §18: `MarkerLegendRow`
 - `architecture/04_Event_System.md`: `EXPORT_STARTED`, `EXPORT_PROGRESS`, `EXPORT_FINISHED`, `EXPORT_FAILED` (solo emisión; Export no consume eventos — ADR-032 §2)
 - ~~Sintetizadores: `shared/synthesizer.ts` para valores sintéticos deterministas por seed.~~ **Retirado por ADR-072 §2**: este motor nunca lo usó y no debe usarlo. El valor sintético llega ya resuelto en `Replacement.replacementValue`; recomputarlo acá sería una segunda fuente de verdad capaz de discrepar del preview. Ver §"Sintetizadores (referencia)".
 

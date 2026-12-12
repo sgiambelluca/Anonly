@@ -11,7 +11,8 @@
 - **Fecha**: 2026-12-03.
 - **Decidido por**: el mantenedor eligió leer esas páginas con OCR al
   importar, detectar con la capa y con el OCR a la vez, y que sea una
-  opción que viene prendida (enmendado el 2026-12-11: viene apagada, §1). El planificador propone cómo (§2 a §7).
+  opción que viene prendida (enmendado el 2026-12-11: viene apagada, §1).
+  El planificador propone cómo (§2 a §7).
 - **Origen**: el hallazgo de `Plan_1.2.md` §6.4, que pasa desde la 1.0, y
   las mediciones de §8.10 y §8.11.
 - **Enmienda**: ADR-244 §4, en cómo se reconoce la página y en qué texto
