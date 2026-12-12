@@ -14,6 +14,7 @@ import {
   type ILogger,
   type OcrRegion,
   type Page,
+  type SourceFormat,
   type PdfEngineConfig,
   type Word,
 } from "@anonly/shared";
@@ -2734,7 +2735,7 @@ export class PdfEngine implements IEngine {
       throw new InvalidInputError("Input es null o undefined.", { engineId: EngineId.Pdf });
     }
 
-    const { documentId, buffer, password } = input;
+    const { documentId, buffer, password, sourceFormat } = input;
 
     if (buffer.byteLength === 0) {
       operationCtx.bus.emit(EventChannel.Pdf, EngineEvents.PDF_INVALID, {
@@ -2889,7 +2890,7 @@ export class PdfEngine implements IEngine {
     ocrRegions.sort((a, b) => a.pageIndex - b.pageIndex);
     const sourceKind = this.determineSourceKind(textlessPages, pageCount);
 
-    const metadata = await this.extractMetadata(pdfDocument);
+    const metadata = await this.extractMetadata(pdfDocument, sourceFormat);
     void pdfDocument.destroy();
 
     const document: Document = {
@@ -2899,6 +2900,7 @@ export class PdfEngine implements IEngine {
       pages,
       metadata,
       sourceKind,
+      sourceFormat,
       importedAt: Date.now(),
     };
 
@@ -2907,6 +2909,7 @@ export class PdfEngine implements IEngine {
       pageCount,
       textlessPages,
       sourceKind,
+      sourceFormat,
     });
 
     operationCtx.logger.info(`Documento parseado: ${documentId}`, {
@@ -2954,7 +2957,10 @@ export class PdfEngine implements IEngine {
     return "mixed";
   }
 
-  private async extractMetadata(pdfDocument: PDFDocumentProxy): Promise<DocumentMetadata> {
+  private async extractMetadata(
+    pdfDocument: PDFDocumentProxy,
+    sourceFormat: SourceFormat,
+  ): Promise<DocumentMetadata> {
     let title: string | undefined;
     let producer: string | undefined;
     let creationTool: string | undefined;
@@ -2988,6 +2994,13 @@ export class PdfEngine implements IEngine {
       }
     } catch {
       // no se pudo determinar isEncrypted ni pdfVersion
+    }
+
+    // ADR-238 §3: con un formato que no es PDF, estos datos son del PDF
+    // intermedio y no del archivo del usuario: pdfVersion, title, producer y
+    // creationTool quedan afuera, y encrypted y hasForms valen false.
+    if (sourceFormat !== "pdf") {
+      return { encrypted: false, hasForms: false };
     }
 
     const md: DocumentMetadata = {

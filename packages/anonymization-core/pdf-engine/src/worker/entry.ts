@@ -260,6 +260,7 @@ startWorkerEntry({
     const input: PdfEngineInput = {
       documentId: parsePayload.documentId,
       buffer: parsePayload.buffer,
+      sourceFormat: parsePayload.sourceFormat,
       ...(parsePayload.password !== undefined ? { password: parsePayload.password } : {}),
     };
     const engineCtx: EngineContext = {

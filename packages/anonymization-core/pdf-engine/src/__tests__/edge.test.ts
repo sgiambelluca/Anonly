@@ -54,7 +54,11 @@ describe("PdfEngine — edge case tests", () => {
   describe("Empty buffer", () => {
     it("throws PdfInvalidError on empty buffer", async () => {
       await engine.init(ctx);
-      const input: PdfEngineInput = { documentId: "doc-empty-buf", buffer: new ArrayBuffer(0) };
+      const input: PdfEngineInput = {
+        documentId: "doc-empty-buf",
+        buffer: new ArrayBuffer(0),
+        sourceFormat: "pdf",
+      };
 
       await expect(engine.process(input, ctx)).rejects.toThrow(PdfInvalidError);
       await expect(engine.process(input, ctx)).rejects.toThrow("Buffer vacío");
@@ -66,7 +70,7 @@ describe("PdfEngine — edge case tests", () => {
     it("throws PdfInvalidError on non-pdf buffer", async () => {
       await engine.init(ctx);
       const buffer = new Uint8Array([0x48, 0x65, 0x6c, 0x6c, 0x6f]).buffer;
-      const input: PdfEngineInput = { documentId: "doc-nonpdf", buffer };
+      const input: PdfEngineInput = { documentId: "doc-nonpdf", buffer, sourceFormat: "pdf" };
 
       await expect(engine.process(input, ctx)).rejects.toThrow(PdfInvalidError);
       await expect(engine.process(input, ctx)).rejects.toThrow("no comienza con %PDF-");
@@ -75,7 +79,11 @@ describe("PdfEngine — edge case tests", () => {
     it("throws PdfInvalidError on corrupt header", async () => {
       await engine.init(ctx);
       const buffer = new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x00, 0x0a]).buffer;
-      const input: PdfEngineInput = { documentId: "doc-corrupt-header", buffer };
+      const input: PdfEngineInput = {
+        documentId: "doc-corrupt-header",
+        buffer,
+        sourceFormat: "pdf",
+      };
       await expect(engine.process(input, ctx)).rejects.toThrow(PdfInvalidError);
     });
 
@@ -672,6 +680,7 @@ describe("PdfEngine — edge case tests", () => {
       const input: PdfEngineInput = {
         documentId: "doc-no-pwd-field",
         buffer: createValidInput("tmp").buffer,
+        sourceFormat: "pdf",
       };
       const output = await engine.process(input, ctx);
       expect(output.pageCount).toBe(1);
