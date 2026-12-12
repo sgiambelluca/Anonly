@@ -8,6 +8,12 @@ on:
   # Para lanzar a mano, sobre cualquier branch, los gates que no corren en
   # cada PR (estrés). El de fugas corre solo en local (ADR-235).
   workflow_dispatch:
+  # Semanal: el audit detecta avisos nuevos aunque no haya PR, y revisa develop
+  # (ver el checkout del job audit). GitHub dispara el cron con el workflow de la
+  # rama por defecto, main, así que empieza a correr cuando esto llega a main.
+  # Los demás jobs no corren con este disparador.
+  schedule:
+    - cron: "17 6 * * 1"
 
 permissions:
   contents: read
@@ -72,6 +78,8 @@ jobs:
   lint:
     name: Lint
     needs: install
+    # El disparador `schedule` solo corre el audit (avisos nuevos sobre develop).
+    if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -93,6 +101,8 @@ jobs:
   typecheck:
     name: Typecheck
     needs: install
+    # El disparador `schedule` solo corre el audit (avisos nuevos sobre develop).
+    if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -109,6 +119,8 @@ jobs:
   test:
     name: Unit + Contract + Snapshot
     needs: install
+    # El disparador `schedule` solo corre el audit (avisos nuevos sobre develop).
+    if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -128,6 +140,8 @@ jobs:
   build:
     name: Build
     needs: install
+    # El disparador `schedule` solo corre el audit (avisos nuevos sobre develop).
+    if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -157,6 +171,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          # El cron corre sobre la rama por defecto (main); el audit semanal mira develop,
+          # que es donde entran los cambios y donde un aviso nuevo frena los PR.
+          ref: ${{ github.event_name == 'schedule' && 'develop' || '' }}
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
@@ -217,6 +234,8 @@ jobs:
   test-e2e-shard:
     name: E2E mitad ${{ matrix.shard }}/2
     needs: install
+    # El disparador `schedule` solo corre el audit (avisos nuevos sobre develop).
+    if: github.event_name != 'schedule'
     # ADR-208: corre en todo PR y push a main y develop, y a mano. Un PR a
     # develop exige los mismos gates que uno a main; antes el E2E solo
     # aparecía al integrar y el fallo llegaba tarde (ADR-199 §3, enmendado).
@@ -277,7 +296,7 @@ jobs:
   test-e2e:
     name: E2E (Playwright)
     needs: [test-e2e-shard, export-verification]
-    if: always()
+    if: always() && github.event_name != 'schedule'
     runs-on: ubuntu-latest
     steps:
       - name: Las dos mitades de E2E pasaron
@@ -297,6 +316,8 @@ jobs:
   export-verification:
     name: Export verification
     needs: install
+    # El disparador `schedule` solo corre el audit (avisos nuevos sobre develop).
+    if: github.event_name != 'schedule'
     # Mismos eventos que E2E (ADR-208): PR y push a main y develop, y dispatch.
     runs-on: macos-latest
     timeout-minutes: 45
@@ -336,6 +357,8 @@ jobs:
   test-perf:
     name: Performance
     needs: install
+    # El disparador `schedule` solo corre el audit (avisos nuevos sobre develop).
+    if: github.event_name != 'schedule'
     # Mismos eventos que E2E (ADR-208).
     # Perf mide Electron con ventana sobre un target nativo publicado, igual
     # que E2E; Ubuntu sin display medía otro entorno y podía omitir el gate.
@@ -390,6 +413,8 @@ jobs:
   test-cancel:
     name: Cancellation SLA
     needs: install
+    # El disparador `schedule` solo corre el audit (avisos nuevos sobre develop).
+    if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -467,6 +492,8 @@ jobs:
   test-security:
     name: Security gates
     needs: install
+    # El disparador `schedule` solo corre el audit (avisos nuevos sobre develop).
+    if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
