@@ -63,6 +63,7 @@ describe("ADR190 campaign instrument", () => {
       pages: Object.freeze([capped, uncapped]),
       metadata: { pdfVersion: "1.7", encrypted: false, hasForms: false },
       sourceKind: "scanned",
+      sourceFormat: "pdf",
       importedAt: 0,
     });
     const controlled = removeDpiCaps(original);

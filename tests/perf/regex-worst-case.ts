@@ -221,6 +221,7 @@ function documentFor(text: string, documentId: string, label: Label): Document {
     pages: [page],
     metadata: { pdfVersion: "1.7", encrypted: false, hasForms: false },
     sourceKind: "text",
+    sourceFormat: "pdf",
     importedAt: 0,
   };
 }

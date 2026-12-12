@@ -131,6 +131,7 @@ function createDocument(): Document {
     pages: [createPage(0, ["Juan", "Perez", "tiene", "DNI", "34.567.891"])],
     metadata: { pdfVersion: "1.7", encrypted: false, hasForms: false },
     sourceKind: "text",
+    sourceFormat: "pdf",
     importedAt: Date.now(),
   };
 }

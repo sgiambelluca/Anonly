@@ -56,6 +56,7 @@ function buildDocument(pages: ReadonlyArray<Page>): Document {
     pages,
     metadata: { pdfVersion: "1.7", encrypted: false, hasForms: false },
     sourceKind: "text",
+    sourceFormat: "pdf",
     importedAt: 0,
   };
 }

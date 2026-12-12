@@ -654,6 +654,7 @@ export async function auditForcedOcrEntityDetectors(
                     readonly hasForms: boolean;
                   };
                   readonly sourceKind: "scanned";
+                  readonly sourceFormat: "pdf";
                   readonly importedAt: number;
                 };
               },
@@ -725,6 +726,7 @@ export async function auditForcedOcrEntityDetectors(
                 ],
                 metadata: { pdfVersion: "1.7", encrypted: false, hasForms: false },
                 sourceKind: "scanned",
+                sourceFormat: "pdf",
                 importedAt: Date.now(),
               },
             },
