@@ -15,7 +15,8 @@
  * documentan que los valores fijos de abajo caen adentro.
  */
 
-import type { ExportOptions } from "@anonly/anonymization-core";
+import { defaultExportOutput } from "@anonly/anonymization-core";
+import type { ExportOptions, SourceFormat } from "@anonly/anonymization-core";
 
 export const MIN_EXPORT_DPI = 1;
 export const MAX_EXPORT_DPI = 600;
@@ -46,6 +47,12 @@ export const DEFAULT_EXPORT_FILENAME = "anonimizado.pdf";
 const PDF_EXTENSION = ".pdf";
 
 export interface ExportFormState {
+  /**
+   * ADR-238 §5: el formato del archivo que entró (`DocumentParsed.sourceFormat`).
+   * De acá sale la salida por defecto (`defaultExportOutput`). La elección de
+   * otra salida es del diálogo nuevo (frente 7 de `Plan_1.2.md` §9).
+   */
+  readonly sourceFormat: SourceFormat;
   /**
    * Nombre con el que se descarga. **Vuelve al formulario** tras la primera
    * versión de ADR-087 §5, que lo había fijado junto con los campos técnicos.
@@ -94,6 +101,12 @@ export function buildExportOptions(form: ExportFormState): ExportOptions {
     includeOriginalMetadata: false,
     filename: normalizeExportFilename(form.filename),
     includeMarkerLegend: form.includeMarkerLegend,
+    output: defaultExportOutput(form.sourceFormat),
+    // ADR-247: la regla final es `true` con las salidas PDF y `false` con docx.
+    // Hasta que el frente 6 implemente PDF/A, el Export Engine rechaza
+    // `pdfA: true` (regla de transición de ADR-238 §5), así que se manda `false`
+    // para que el export siga andando. Se cambia junto con ese frente.
+    pdfA: false,
     // `exactOptionalPropertyTypes`: no se puede pasar `coveredPages` en
     // `undefined` explícito a un campo opcional — se omite del todo cuando no
     // hay páginas a tapar, que es exactamente "deja el export sin cambios"

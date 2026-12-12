@@ -21,30 +21,53 @@ import {
 
 describe("buildExportOptions", () => {
   it("arma las opciones con los valores fijos de ADR-087 §5", () => {
-    expect(buildExportOptions({ filename: "anonimizado.pdf", includeMarkerLegend: false })).toEqual(
-      {
-        imageFormat: "jpeg",
-        jpegQuality: 0.92,
-        dpi: 150,
-        includeOriginalMetadata: false,
+    expect(
+      buildExportOptions({
+        sourceFormat: "pdf",
         filename: "anonimizado.pdf",
         includeMarkerLegend: false,
-      },
-    );
+      }),
+    ).toEqual({
+      imageFormat: "jpeg",
+      jpegQuality: 0.92,
+      dpi: 150,
+      includeOriginalMetadata: false,
+      filename: "anonimizado.pdf",
+      includeMarkerLegend: false,
+      output: "pdf-image",
+      pdfA: false,
+    });
+  });
+
+  it("la salida sale de defaultExportOutput del formato de origen (ADR-238 §5)", () => {
+    for (const sourceFormat of ["pdf", "png", "jpeg", "xlsx", "pptx"] as const) {
+      const options = buildExportOptions({
+        sourceFormat,
+        filename: "anonimizado.pdf",
+        includeMarkerLegend: false,
+      });
+      expect(options.output).toBe("pdf-image");
+    }
   });
 
   it("propaga el único control que queda", () => {
     expect(
-      buildExportOptions({ filename: "anonimizado.pdf", includeMarkerLegend: true })
-        .includeMarkerLegend,
+      buildExportOptions({
+        sourceFormat: "pdf",
+        filename: "anonimizado.pdf",
+        includeMarkerLegend: true,
+      }).includeMarkerLegend,
     ).toBe(true);
   });
 
   it("nunca arrastra metadata del original, sea cual sea el input", () => {
     for (const includeMarkerLegend of [true, false]) {
       expect(
-        buildExportOptions({ filename: "anonimizado.pdf", includeMarkerLegend })
-          .includeOriginalMetadata,
+        buildExportOptions({
+          sourceFormat: "pdf",
+          filename: "anonimizado.pdf",
+          includeMarkerLegend,
+        }).includeOriginalMetadata,
       ).toBe(false);
     }
   });
@@ -97,7 +120,11 @@ describe("normalizeExportFilename", () => {
 
   it("el nombre normalizado es el que viaja en las opciones", () => {
     expect(
-      buildExportOptions({ filename: "  pericia  ", includeMarkerLegend: false }).filename,
+      buildExportOptions({
+        sourceFormat: "pdf",
+        filename: "  pericia  ",
+        includeMarkerLegend: false,
+      }).filename,
     ).toBe("pericia.pdf");
   });
 });

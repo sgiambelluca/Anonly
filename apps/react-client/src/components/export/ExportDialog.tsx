@@ -78,6 +78,7 @@ export interface ExportDialogProps {
 export function ExportDialog({ open, onClose }: ExportDialogProps) {
   const pageCount = useDocumentStore((state) => state.pageCount);
   const documentName = useDocumentStore((state) => state.name);
+  const sourceFormat = useDocumentStore((state) => state.sourceFormat);
   const groupsByType = useEntitiesStore((state) => state.groupsByType);
   const unreadableInkPages = useUnreadableInkStore((state) => state.pages);
   const skippedEntries = useSkippedFormatEntries();
@@ -150,8 +151,11 @@ export function ExportDialog({ open, onClose }: ExportDialogProps) {
   const pendingPages = computePendingPages(unreadableInkPages, groupsByType);
 
   function startExport(): void {
+    // Sin DOCUMENT_PARSED no hay documento que exportar.
+    if (sourceFormat === null) return;
     const accepted = actions.requestExport(
       buildExportOptions({
+        sourceFormat,
         filename,
         includeMarkerLegend,
         coveredPages: buildCoveredPages(pendingPages, uncheckedPendingPages),
