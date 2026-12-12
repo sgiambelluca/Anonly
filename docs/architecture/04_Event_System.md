@@ -194,6 +194,9 @@ Inputs del usuario que mutan el estado de grupos/reglas/pipeline o solicitan tra
 | Grouping Engine | ✓ | ✓ | – | – | – | – | – | – | – |
 | Render Engine | ✓ | ✓ | – | – | – | – | – | – | – |
 | Export Engine | ✓ | ✓ | – | – | – | – | – | – | – |
+| Convert Engine | ✓ | – | – | – | – | – | – | – | – |
+
+Nadie se suscribe al canal `convert` salvo el Orchestrator, que traduce `CONVERSION_PAGE_FINISHED` a `PIPELINE_PROGRESS` (ADR-239 §2); por eso la matriz no tiene columna Convert.
 
 **Invariante**: ningún motor escucha a otro motor excepto Grouping (que escucha `ENTITY_FOUND` + `REGEX_FINISHED`/`NER_FINISHED` de Regex y NER). Render no tiene suscripciones al canal `grouping` desde ADR-044: los cambios de grupos le llegan mediados por el Orchestrator (mismo patrón que la fusión OCR→PDF — PDF Engine no se suscribe a `OCR_PAGE_FINISHED`, ADR-014); `EXPORT_REQUESTED` lo escucha el Orchestrator, no Export (ADR-032 §2). La cancelación y la liberación de recursos llegan a los motores por `AbortSignal` e invocación directa, no por bus (ADR-034 §4). Esta matriz se valida con un test de contrato del bus en el Hito 9 (ver ADR-019).
 

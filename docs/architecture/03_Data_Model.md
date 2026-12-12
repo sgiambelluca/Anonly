@@ -633,7 +633,14 @@ export type WorkerJobType =
   | "ocr-orient" // ADR-164: servicio de orientación serial separado
   | "ner-page"
   | "render-page"
-  | "export-page";
+  | "export-page"
+  // Pool convert (1.2): sus payloads son los inputs de core/Convert_Engine.md §6
+  // (ConvertImageInput y los de Office), que el ConvertWorker valida; no entran
+  // en WorkerJobPayload porque /shared no conoce los tipos del motor.
+  | "convert-image" // ADR-239
+  | "convert-office" // ADR-240
+  | "decrypt-office" // ADR-242
+  | "align-docx"; // ADR-243
 ```
 
 Payloads concretos por job (forma exacta de `shared/src/types.ts`; `05_Worker_Architecture.md` §2.1 los tipa `unknown` a nivel de transporte y cada worker los afina a estos — ADR-019; documentados acá por P-10, ADR-034 §7):
