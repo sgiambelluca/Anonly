@@ -94,6 +94,13 @@ export interface PdfInvalid {
   readonly reason: string;
 }
 
+// ─── Convert (ADR-239 §2) ───
+export interface ConversionPageFinished {
+  readonly documentId: string;
+  readonly pageIndex: number;
+  readonly pageCount: number;
+}
+
 // ─── OCR ───
 export interface OcrStarted {
   readonly documentId: string;
@@ -415,6 +422,7 @@ export type EventPayloadMap = {
   [EngineEvents.DOCUMENT_PARSED]: DocumentParsed;
   [EngineEvents.PDF_PASSWORD_REQUIRED]: PdfPasswordRequired;
   [EngineEvents.PDF_INVALID]: PdfInvalid;
+  [EngineEvents.CONVERSION_PAGE_FINISHED]: ConversionPageFinished; // ADR-239 §2
   [EngineEvents.OCR_STARTED]: OcrStarted;
   [EngineEvents.OCR_PAGE_FINISHED]: OcrPageFinished;
   [EngineEvents.OCR_FINISHED]: OcrFinished;

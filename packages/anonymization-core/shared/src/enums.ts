@@ -13,6 +13,7 @@ export enum EngineId {
   Grouping = "grouping",
   Render = "render",
   Export = "export",
+  Convert = "convert", // ADR-239 §1: todo formato de origen que no es PDF
 }
 
 export enum EventChannel {
@@ -26,6 +27,7 @@ export enum EventChannel {
   Render = "render",
   Export = "export",
   Workers = "workers",
+  Convert = "convert", // ADR-239 §2
 }
 
 export enum EngineEvents {
@@ -43,6 +45,10 @@ export enum EngineEvents {
   DOCUMENT_PARSED = "DOCUMENT_PARSED",
   PDF_PASSWORD_REQUIRED = "PDF_PASSWORD_REQUIRED",
   PDF_INVALID = "PDF_INVALID",
+
+  // Convert (ADR-239 §2): una página convertida; el Orchestrator lo traduce a
+  // PIPELINE_PROGRESS en la etapa Importing.
+  CONVERSION_PAGE_FINISHED = "CONVERSION_PAGE_FINISHED",
 
   // OCR
   OCR_STARTED = "OCR_STARTED",
@@ -191,7 +197,8 @@ export type WorkerJobType =
   | "ocr-orient"
   | "ner-page"
   | "render-page"
-  | "export-page";
+  | "export-page"
+  | "convert-image"; // ADR-239 §1: pool propio de un worker
 
 /**
  * Códigos de error canónicos del Core.
@@ -214,6 +221,10 @@ export enum EngineErrorCode {
   // formato que no se admite. Lo lanza el Orchestrator, con engineId "core";
   // details.reason es un UnsupportedFormatReason.
   FORMAT_UNSUPPORTED = "FORMAT_UNSUPPORTED",
+  // Convert (ADR-239 §6), engineId "convert", retryable false
+  IMAGE_TOO_LARGE = "IMAGE_TOO_LARGE", // details: { reason: "pixels" | "side" | "pages", width?, height?, pageIndex?, pageCount? }
+  IMAGE_DECODE_FAILED = "IMAGE_DECODE_FAILED", // details: { pageIndex }
+  CONVERT_TIMEOUT = "CONVERT_TIMEOUT", // details: { pageIndex }: plazo por página (ADR-239 §6)
   // OCR
   OCR_PAGE_FAILED = "OCR_PAGE_FAILED",
   OCR_TIMEOUT = "OCR_TIMEOUT",

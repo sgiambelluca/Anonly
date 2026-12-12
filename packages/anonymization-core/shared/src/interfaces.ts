@@ -32,6 +32,13 @@ export interface PdfEngineConfig {
   readonly maxPageCount: number;
 }
 
+// ADR-239 §3: tope de una imagen suelta, por imagen o por página de un TIFF,
+// medido en la cabecera antes de decodificar.
+export interface ConvertConfig {
+  readonly maxImagePixels: number; // default IMAGE_MAX_PIXELS
+  readonly maxImageSide: number; // default IMAGE_MAX_SIDE
+}
+
 export interface EngineConfig {
   readonly workerPool: WorkerPoolConfig;
   readonly pdf: PdfEngineConfig;
@@ -42,6 +49,8 @@ export interface EngineConfig {
   readonly export: ExportConfig;
   /** ADR-223 §2: país, formatos y tipos del usuario (Contracts.md §5.2). */
   readonly detection: DetectionConfig;
+  /** ADR-239 §3: el tope de una imagen (Contracts.md §6). */
+  readonly convert: ConvertConfig;
 }
 
 // Overrides parciales de dos niveles (ADR-039): cada sección de EngineConfig
@@ -201,8 +210,16 @@ export interface WorkerLike {
 
 export type WorkerFactory = () => WorkerLike;
 
-// "export" refiere al ExportWorker único (sin pool propio, ADR-036 §1).
-export type WorkerEntryKind = "pdf" | "ocr" | "ocr-orientation" | "ner" | "render" | "export";
+// "export" refiere al ExportWorker único (sin pool propio, ADR-036 §1);
+// "convert", al ConvertWorker único (ADR-239 §1, 05_Worker_Architecture.md §1.1).
+export type WorkerEntryKind =
+  | "pdf"
+  | "ocr"
+  | "ocr-orientation"
+  | "ner"
+  | "render"
+  | "export"
+  | "convert";
 
 export interface CoreRuntimeOptions {
   readonly workers?: Partial<Readonly<Record<WorkerEntryKind, WorkerFactory>>>;

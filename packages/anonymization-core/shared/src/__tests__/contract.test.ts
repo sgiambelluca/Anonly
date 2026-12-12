@@ -37,6 +37,8 @@ import {
   FORMAT_MAX_VARIANTS,
   InvalidInputError,
   isEngineErrorCode,
+  IMAGE_MAX_PIXELS,
+  IMAGE_MAX_SIDE,
   isUserEntityType,
   maskByCharacters,
   WorkerCrashedError,
@@ -161,7 +163,7 @@ function isValidCuit(cuit: string): boolean {
 
 describe("@anonly/shared — Contracts", () => {
   describe("EngineId", () => {
-    it("tiene los 7 engines del TAD", () => {
+    it("tiene los 8 engines del TAD", () => {
       expect(EngineId.Pdf).toBe("pdf");
       expect(EngineId.Ocr).toBe("ocr");
       expect(EngineId.Regex).toBe("regex");
@@ -169,15 +171,16 @@ describe("@anonly/shared — Contracts", () => {
       expect(EngineId.Grouping).toBe("grouping");
       expect(EngineId.Render).toBe("render");
       expect(EngineId.Export).toBe("export");
+      expect(EngineId.Convert).toBe("convert"); // ADR-239 §1
     });
 
-    it("tiene exactamente 7 valores", () => {
-      expect(Object.values(EngineId)).toHaveLength(7);
+    it("tiene exactamente 8 valores", () => {
+      expect(Object.values(EngineId)).toHaveLength(8);
     });
   });
 
   describe("EventChannel", () => {
-    it("tiene los 10 canales definidos", () => {
+    it("tiene los 11 canales definidos", () => {
       expect(EventChannel.Pipeline).toBe("pipeline");
       expect(EventChannel.UI).toBe("ui");
       expect(EventChannel.Pdf).toBe("pdf");
@@ -188,7 +191,8 @@ describe("@anonly/shared — Contracts", () => {
       expect(EventChannel.Render).toBe("render");
       expect(EventChannel.Export).toBe("export");
       expect(EventChannel.Workers).toBe("workers");
-      expect(Object.values(EventChannel)).toHaveLength(10);
+      expect(EventChannel.Convert).toBe("convert"); // ADR-239 §2
+      expect(Object.values(EventChannel)).toHaveLength(11);
     });
   });
 
@@ -264,6 +268,8 @@ describe("@anonly/shared — Contracts", () => {
         "DOCUMENT_PARSED",
         "PDF_PASSWORD_REQUIRED",
         "PDF_INVALID",
+        // Convert (1)
+        "CONVERSION_PAGE_FINISHED", // ADR-239 §2
         // OCR (4)
         "OCR_STARTED",
         "OCR_PAGE_FINISHED",
@@ -333,6 +339,10 @@ describe("@anonly/shared — Contracts", () => {
         "PDF_TIMEOUT",
         // Formato (1)
         "FORMAT_UNSUPPORTED", // ADR-238 §4
+        // Convert (3)
+        "IMAGE_TOO_LARGE", // ADR-239 §6
+        "IMAGE_DECODE_FAILED",
+        "CONVERT_TIMEOUT",
         // OCR (3)
         "OCR_PAGE_FAILED",
         "OCR_TIMEOUT",
@@ -1011,6 +1021,11 @@ describe("@anonly/shared — Contracts", () => {
   describe("Constantes nombradas (ADR-037 §2/§3)", () => {
     it("MAX_RENDER_SCALE es 4 (Contracts.md §6)", () => {
       expect(MAX_RENDER_SCALE).toBe(4);
+    });
+
+    it("IMAGE_MAX_PIXELS e IMAGE_MAX_SIDE son los topes de ADR-239 §3 (Contracts.md §6)", () => {
+      expect(IMAGE_MAX_PIXELS).toBe(50_000_000);
+      expect(IMAGE_MAX_SIDE).toBe(16_384);
     });
 
     it("PREVIEW_CACHE_MAX_BYTES es 200 MB (Contracts.md §6)", () => {
@@ -1968,6 +1983,7 @@ describe("@anonly/shared — Contracts", () => {
             "ner-page": 20000,
             "render-page": 10000,
             "export-page": 30000,
+            "convert-image": 30000,
           },
           maxRetries: {
             "pdf-parse": 1,
@@ -1976,6 +1992,7 @@ describe("@anonly/shared — Contracts", () => {
             "ner-page": 1,
             "render-page": 1,
             "export-page": 1,
+            "convert-image": 0,
           },
           baseRetryDelayMs: 250,
           maxRetryDelayMs: 2000,
@@ -2012,6 +2029,7 @@ describe("@anonly/shared — Contracts", () => {
           defaultJpegQuality: 0.85,
         },
         detection: DEFAULT_DETECTION_CONFIG,
+        convert: { maxImagePixels: IMAGE_MAX_PIXELS, maxImageSide: IMAGE_MAX_SIDE },
       };
       expect(_check).toBeDefined();
     });

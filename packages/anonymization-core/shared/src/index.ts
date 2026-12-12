@@ -9,6 +9,8 @@
 
 // Constantes nombradas (Contracts.md §6)
 export {
+  IMAGE_MAX_PIXELS,
+  IMAGE_MAX_SIDE,
   MAX_RENDER_SCALE,
   PREVIEW_CACHE_MAX_BYTES,
   REPLACEMENT_FONT_HEIGHT_RATIO,
@@ -190,6 +192,7 @@ export type {
   GroupingConfig,
   RenderConfig,
   ExportConfig,
+  ConvertConfig,
   WorkerLike,
   WorkerFactory,
   WorkerEntryKind,
@@ -230,6 +233,7 @@ export type {
   DocumentParsed,
   PdfPasswordRequired,
   PdfInvalid,
+  ConversionPageFinished,
   // OCR
   OcrStarted,
   OcrPageFinished,
