@@ -27,6 +27,9 @@ export {
   DEFAULT_DETECTION_CONFIG,
 } from "./constants.js";
 
+// ADR-238 §6: la tabla de salidas por formato de origen.
+export { exportOutputsFor, defaultExportOutput, exportExtension } from "./source-format.js";
+
 // ADR-219 §1: estrecha un EntityTypeId a un tipo propio.
 export { isUserEntityType } from "./user-entity-type.js";
 
@@ -132,6 +135,10 @@ export type {
   NerKernelProgress,
   ExportOptions,
   ExportMetadata,
+  // Formato de origen y salida (Contracts.md §5.3, ADR-238)
+  SourceFormat,
+  UnsupportedFormatReason,
+  ExportOutput,
   WorkerCapabilities,
   EncodedPageImage,
   // Tipos propios, formatos y catálogos por país (Contracts.md §5.2)
@@ -199,6 +206,7 @@ export {
   EngineNotInitializedError,
   EngineDisposedError,
   InvalidInputError,
+  UnsupportedFormatError,
   WorkerCrashedError,
   CancelledError,
   isEngineErrorCode,

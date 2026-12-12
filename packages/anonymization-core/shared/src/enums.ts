@@ -210,6 +210,10 @@ export enum EngineErrorCode {
   // texto nativo — ese camino va entero por OCR, cuyo ráster ya está rotado.
   PDF_PAGE_ROTATED = "PDF_PAGE_ROTATED",
   PDF_TIMEOUT = "PDF_TIMEOUT",
+  // Formato (ADR-238 §4): el archivo no se reconoce, o se reconoce como un
+  // formato que no se admite. Lo lanza el Orchestrator, con engineId "core";
+  // details.reason es un UnsupportedFormatReason.
+  FORMAT_UNSUPPORTED = "FORMAT_UNSUPPORTED",
   // OCR
   OCR_PAGE_FAILED = "OCR_PAGE_FAILED",
   OCR_TIMEOUT = "OCR_TIMEOUT",

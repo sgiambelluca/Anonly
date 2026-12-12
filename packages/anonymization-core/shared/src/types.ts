@@ -24,6 +24,34 @@ import type {
 // runtime (verbatimModuleSyntax/isolatedModules), sin ciclo de módulos JS real.
 import type { NerWasmPaths } from "./interfaces.js";
 
+// ─── Formato de origen y salida (ADR-238, Contracts.md §5.3) ───
+
+/** ADR-238 §1: el formato del archivo que eligió el usuario, no el del PDF intermedio. */
+export type SourceFormat =
+  | "pdf"
+  | "docx"
+  | "xlsx"
+  | "pptx"
+  | "png"
+  | "jpeg"
+  | "webp"
+  | "gif"
+  | "bmp"
+  | "tiff"
+  | "avif";
+
+/** ADR-238 §4: por qué un archivo no entra. Viaja en `UnsupportedFormatError.details.reason`. */
+export type UnsupportedFormatReason =
+  | "unknown"
+  | "office-legacy"
+  | "office-variant"
+  | "opendocument"
+  | "google-shortcut"
+  | "heic";
+
+/** ADR-238 §5 */
+export type ExportOutput = "pdf-image" | "pdf-text" | "docx";
+
 export interface BoundingBox {
   readonly x: number;
   readonly y: number;
@@ -134,7 +162,7 @@ export interface DocumentMetadata {
   readonly title?: string;
   readonly producer?: string;
   readonly creationTool?: string;
-  readonly pdfVersion: string;
+  readonly pdfVersion?: string; // ADR-238 §3: solo con sourceFormat "pdf"
   readonly encrypted: boolean;
   readonly hasForms: boolean;
 }
@@ -148,6 +176,7 @@ export interface Document {
   readonly pages: ReadonlyArray<Page>;
   readonly metadata: DocumentMetadata;
   readonly sourceKind: DocumentSourceKind;
+  readonly sourceFormat: SourceFormat; // ADR-238 §3: el formato del archivo del usuario
   readonly importedAt: number;
 }
 
@@ -503,6 +532,9 @@ export interface PdfParsePayload {
   readonly documentId: string;
   readonly buffer: ArrayBuffer;
   readonly password?: string;
+  // ADR-238 §3 y 06_Pipeline.md §2: el formato reconocido en la etapa 0; el
+  // entry-point del PdfWorker lo pasa a PdfEngineInput.sourceFormat.
+  readonly sourceFormat: SourceFormat;
   readonly pageRange?: ReadonlyArray<number>;
 }
 
@@ -755,6 +787,10 @@ export interface ExportOptions {
   // dimensiones, sin pedir su render. Fuera de rango → InvalidInputError;
   // duplicados se ignoran; ausente o vacío → export idéntico al previo.
   readonly coveredPages?: ReadonlyArray<number>;
+  // ADR-238 §5: la salida, obligatoria; qué admite cada formato: exportOutputsFor.
+  readonly output: ExportOutput;
+  // ADR-238 §5: variante PDF/A de una salida PDF; true con "docx" es inválido.
+  readonly pdfA: boolean;
 }
 
 export interface ExportMetadata {

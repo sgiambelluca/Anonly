@@ -331,6 +331,8 @@ describe("@anonly/shared — Contracts", () => {
         "PDF_CORRUPTED",
         "PDF_PAGE_ROTATED", // ADR-140
         "PDF_TIMEOUT",
+        // Formato (1)
+        "FORMAT_UNSUPPORTED", // ADR-238 §4
         // OCR (3)
         "OCR_PAGE_FAILED",
         "OCR_TIMEOUT",
@@ -520,6 +522,7 @@ describe("@anonly/shared — Contracts", () => {
           hasForms: false,
         },
         sourceKind: "text",
+        sourceFormat: "pdf",
         importedAt: 0,
       };
       const mutate = (): void => {
@@ -945,6 +948,8 @@ describe("@anonly/shared — Contracts", () => {
           includeOriginalMetadata: false,
           filename: "out.pdf",
           includeMarkerLegend: false,
+          output: "pdf-image",
+          pdfA: false,
         },
       };
       expect(payload.options.includeOriginalMetadata).toBe(false);
@@ -1808,6 +1813,8 @@ describe("@anonly/shared — Contracts", () => {
         includeOriginalMetadata: false,
         filename: "anonimizado.pdf",
         includeMarkerLegend: false,
+        output: "pdf-image",
+        pdfA: false,
       };
       expect(options.includeMarkerLegend).toBe(false);
     });
@@ -1820,6 +1827,8 @@ describe("@anonly/shared — Contracts", () => {
         includeOriginalMetadata: false,
         filename: "anonimizado.pdf",
         includeMarkerLegend: true,
+        output: "pdf-image",
+        pdfA: false,
       };
       expect(options.includeMarkerLegend).toBe(true);
     });
