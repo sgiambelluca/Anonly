@@ -129,6 +129,8 @@ import {
   EngineNotInitializedError,
   EntityType,
   EventChannel,
+  exportExtension,
+  exportOutputsFor,
   InvalidInputError,
   isUserEntityType,
   ReplacementMode,
@@ -696,6 +698,8 @@ export class ExportEngine implements IEngine {
       blobUrl,
       sizeBytes: buffer.byteLength,
       durationMs,
+      output: input.options.output,
+      pdfA: input.options.pdfA,
     });
 
     return { documentId: input.documentId, buffer, sizeBytes: buffer.byteLength, durationMs };
@@ -727,6 +731,7 @@ export class ExportEngine implements IEngine {
         documentId: input.documentId,
       });
     }
+    this.validateOutput(input);
     const { dpi, imageFormat, jpegQuality } = input.options;
     if (!(dpi > 0) || dpi > 600) {
       throw new InvalidInputError(`options.dpi debe estar en (0, 600]. Recibido: ${dpi}.`, {
@@ -768,6 +773,44 @@ export class ExportEngine implements IEngine {
           { documentId: input.documentId, pageIndex },
         );
       }
+    }
+  }
+
+  /**
+   * ADR-238 §5 (Export_Engine.md §9): la salida se valida antes de rasterizar
+   * ninguna página, con InvalidInputError.
+   */
+  private validateOutput(input: ExportEngineInput): void {
+    const { output, pdfA, filename } = input.options;
+    const { documentId } = input;
+    if (!exportOutputsFor(input.document.sourceFormat).includes(output)) {
+      throw new InvalidInputError(
+        `options.output "${String(output)}" no está admitida para el formato de origen ${input.document.sourceFormat}.`,
+        { documentId, output, sourceFormat: input.document.sourceFormat },
+      );
+    }
+    if (pdfA && output === "docx") {
+      throw new InvalidInputError('options.pdfA no puede ser true con options.output "docx".', {
+        documentId,
+        output,
+      });
+    }
+    if (!filename.toLowerCase().endsWith(exportExtension(output))) {
+      throw new InvalidInputError(
+        `options.filename debe terminar en ${exportExtension(output)} para la salida ${output}.`,
+        { documentId, output },
+      );
+    }
+    // Regla de transición de ADR-238 §5 (precisión del 2026-12-12): estas salidas
+    // tienen su ADR pero todavía no su frente (Plan_1.2.md §9: el frente 4 el
+    // Word limpio, el 6 el PDF con texto y PDF/A). Se rechazan antes de cualquier
+    // trabajo y NUNCA caen en pdf-image. Cada rechazo se borra, con su test,
+    // cuando llega su frente.
+    if (output === "pdf-text" || output === "docx" || pdfA) {
+      throw new InvalidInputError(
+        "options.output y options.pdfA: esta salida todavía no está implementada (ADR-238 §5).",
+        { documentId, output, pdfA },
+      );
     }
   }
 
