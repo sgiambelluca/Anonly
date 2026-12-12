@@ -146,6 +146,7 @@ function buildConfig(): EngineContext["config"] {
         "ner-page": 20_000,
         "render-page": 10_000,
         "export-page": 30_000,
+        "convert-image": 30_000,
       },
       maxRetries: {
         "pdf-parse": 0,
@@ -154,6 +155,7 @@ function buildConfig(): EngineContext["config"] {
         "ner-page": 0,
         "render-page": 0,
         "export-page": 0,
+        "convert-image": 0,
       },
       baseRetryDelayMs: 0,
       maxRetryDelayMs: 0,
@@ -174,6 +176,7 @@ function buildConfig(): EngineContext["config"] {
     render: { previewScale: 0.5, fullScale: 2, jpegQuality: 80, cachePages: 16 },
     export: { defaultDpi: 300, defaultImageFormat: "png", defaultJpegQuality: 80 },
     detection: DEFAULT_DETECTION_CONFIG,
+    convert: { maxImagePixels: 50_000_000, maxImageSide: 16_384 },
   };
 }
 

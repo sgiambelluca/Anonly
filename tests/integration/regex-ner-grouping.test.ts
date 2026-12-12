@@ -62,6 +62,7 @@ function createConfig(): EngineConfig {
         "ner-page": 20000,
         "render-page": 10000,
         "export-page": 30000,
+        "convert-image": 30000,
       },
       maxRetries: {
         "pdf-parse": 1,
@@ -70,6 +71,7 @@ function createConfig(): EngineConfig {
         "ner-page": 1,
         "render-page": 1,
         "export-page": 1,
+        "convert-image": 0,
       },
       baseRetryDelayMs: 250,
       maxRetryDelayMs: 2000,
@@ -90,6 +92,7 @@ function createConfig(): EngineConfig {
     render: { previewScale: 1, fullScale: 2.08, jpegQuality: 0.85, cachePages: 16 },
     export: { defaultDpi: 150, defaultImageFormat: "jpeg", defaultJpegQuality: 0.85 },
     detection: DEFAULT_DETECTION_CONFIG,
+    convert: { maxImagePixels: 50_000_000, maxImageSide: 16_384 },
   };
 }
 
