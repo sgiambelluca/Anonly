@@ -515,7 +515,7 @@ ADR-246. Es una variante de las dos salidas PDF, no una salida aparte.
 | `renderLegend failure retries and then fails the export; never a half-assembled PDF` | `edge.test.ts` | edge | caso 25 (ADR-059 §8) |
 | `gender prefixes fall under the Person row without touching buildMarkerLegend` | `unit.test.ts` | unit | caso 22 (ADR-060 §8) |
 | **`export buffer with legend contains no canonicalValue nor originalValue`** | `tests/security/security.test.ts` | security | caso 22 — **el test que no puede faltar**; mismo criterio y dataset que el `no-recuperability` de ADR-009, corrido específicamente sobre el camino con leyenda |
-| **`no page of the export contains text objects`** | `tests/security/` | security | ADR-059 §4 — convierte "el export es 100% imagen" en una aserción de CI en vez de una convención |
+| **`no page of the export contains text objects`** | `tests/security/security.test.ts` | security | ADR-059 §4 — convierte "el export es 100% imagen" en una aserción de CI en vez de una convención |
 | `covered pages are exported fully black with the same size and no page render` | `contract.test.ts` | contract | ADR-190 §5 |
 | `coveredPages with an out-of-range index throws InvalidInputError` | `edge.test.ts` | edge | ADR-190 §5 |
 | `absent coveredPages leaves the export unchanged` | `contract.test.ts` | contract | ADR-190 §5: no-regresión |
