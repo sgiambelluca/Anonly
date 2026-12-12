@@ -2,7 +2,7 @@
 
 Aplicación de escritorio (Electron, ADR-130) de anonimización documental **100% local**. Monorepo pnpm:
 
-- `packages/anonymization-core/`: el Core. Siete motores desacoplados que se comunican solo por eventos, más el façade/Orchestrator en `src/`.
+- `packages/anonymization-core/`: el Core. Ocho motores desacoplados (el octavo, `convert-engine`, desde la 1.2: ADR-239) que se comunican solo por eventos, más el façade/Orchestrator en `src/`.
 - `apps/react-client`: la UI.
 - `apps/desktop-shell`: el contenedor Electron. Tiene el protocolo `app://`, la CSP y el actualizador.
 
