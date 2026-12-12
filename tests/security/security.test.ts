@@ -89,6 +89,7 @@ function buildSensitiveDocument(): Document {
       hasForms: false,
     },
     sourceKind: "text",
+    sourceFormat: "pdf",
     importedAt: Date.now(),
   };
 }
@@ -274,6 +275,8 @@ describe("export-engine — security", () => {
       includeOriginalMetadata: false,
       filename: "anonimizado.pdf",
       includeMarkerLegend: false,
+      output: "pdf-image",
+      pdfA: false,
     };
 
     const input: ExportEngineInput = {
@@ -357,6 +360,8 @@ describe("export-engine — security (leyenda de marcadores, ADR-059)", () => {
       includeOriginalMetadata: false,
       filename: "anonimizado.pdf",
       includeMarkerLegend: true,
+      output: "pdf-image",
+      pdfA: false,
     };
 
     const input: ExportEngineInput = {
