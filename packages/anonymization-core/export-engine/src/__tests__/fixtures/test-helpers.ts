@@ -351,6 +351,7 @@ export function createDocument(overrides?: Partial<Document>): Document {
     pages: [createPage({ index: 0 })],
     metadata: createDocumentMetadata(),
     sourceKind: "text",
+    sourceFormat: "pdf",
     importedAt: Date.now(),
   };
   return { ...base, ...overrides };
@@ -409,6 +410,8 @@ export function createExportOptions(overrides?: Partial<ExportOptions>): ExportO
     includeOriginalMetadata: false,
     filename: "anonimizado.pdf",
     includeMarkerLegend: false,
+    output: "pdf-image",
+    pdfA: false,
     ...overrides,
   };
 }

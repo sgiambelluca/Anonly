@@ -111,7 +111,7 @@ describe("ExportEngine — edge cases", () => {
     await engine.init(ctx);
 
     const maliciousFilename =
-      ") /Type /Catalog /OpenAction << /S /JavaScript /JS (app.alert(1)) >> (";
+      ") /Type /Catalog /OpenAction << /S /JavaScript /JS (app.alert(1)) >> (.pdf";
     const result = await engine.export(
       createExportEngineInput({
         options: createExportOptions({ filename: maliciousFilename }),
@@ -422,5 +422,102 @@ describe("ExportEngine — edge cases", () => {
         ctx,
       ),
     ).rejects.toThrow(InvalidInputError);
+  });
+
+  // ADR-238 §5: la salida se valida antes de rasterizar ninguna página.
+  it("an output the source format does not admit throws InvalidInputError", async () => {
+    await engine.init(ctx);
+    const provider = createMockRenderPageProvider();
+
+    await expect(
+      engine.export(
+        createExportEngineInput({
+          document: createDocument({ sourceFormat: "pdf" }),
+          options: createExportOptions({ output: "docx", filename: "anonimizado.docx" }),
+          renderPageProvider: provider,
+        }),
+        ctx,
+      ),
+    ).rejects.toThrow(InvalidInputError);
+    expect(provider.renderFull).not.toHaveBeenCalled();
+  });
+
+  it("pdfA with a docx output throws InvalidInputError", async () => {
+    await engine.init(ctx);
+    const provider = createMockRenderPageProvider();
+
+    await expect(
+      engine.export(
+        createExportEngineInput({
+          document: createDocument({ sourceFormat: "docx" }),
+          options: createExportOptions({
+            output: "docx",
+            pdfA: true,
+            filename: "anonimizado.docx",
+          }),
+          renderPageProvider: provider,
+        }),
+        ctx,
+      ),
+    ).rejects.toThrow(InvalidInputError);
+    expect(provider.renderFull).not.toHaveBeenCalled();
+  });
+
+  it("a filename without the output extension throws InvalidInputError", async () => {
+    vi.mocked(PDFDocument.create).mockResolvedValue(asPdfDocument(createMockPdfLibDocument()));
+    await engine.init(ctx);
+    const provider = createMockRenderPageProvider();
+
+    await expect(
+      engine.export(
+        createExportEngineInput({
+          options: createExportOptions({ output: "pdf-image", filename: "anonimizado.docx" }),
+          renderPageProvider: provider,
+        }),
+        ctx,
+      ),
+    ).rejects.toThrow(InvalidInputError);
+    expect(provider.renderFull).not.toHaveBeenCalled();
+
+    // La extensión no distingue mayúsculas.
+    const result = await engine.export(
+      createExportEngineInput({
+        options: createExportOptions({ output: "pdf-image", filename: "ANONIMIZADO.PDF" }),
+      }),
+      ctx,
+    );
+    expect(result.buffer.byteLength).toBeGreaterThan(0);
+  });
+
+  // Regla de transición de ADR-238 §5 (precisión del 2026-12-12). Cada caso se
+  // borra cuando su frente implementa la salida: pdf-text y pdfA, el frente 6;
+  // docx, el frente 4.
+  it("an output not implemented yet throws InvalidInputError", async () => {
+    await engine.init(ctx);
+    const cases = [
+      {
+        document: createDocument({ sourceFormat: "pdf" }),
+        options: createExportOptions({ output: "pdf-text" }),
+      },
+      {
+        document: createDocument({ sourceFormat: "docx" }),
+        options: createExportOptions({ output: "docx", filename: "anonimizado.docx" }),
+      },
+      {
+        document: createDocument({ sourceFormat: "pdf" }),
+        options: createExportOptions({ output: "pdf-image", pdfA: true }),
+      },
+    ];
+
+    for (const { document, options } of cases) {
+      const provider = createMockRenderPageProvider();
+      await expect(
+        engine.export(
+          createExportEngineInput({ document, options, renderPageProvider: provider }),
+          ctx,
+        ),
+      ).rejects.toThrow(InvalidInputError);
+      expect(provider.renderFull).not.toHaveBeenCalled();
+    }
   });
 });

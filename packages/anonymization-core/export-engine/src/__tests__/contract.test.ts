@@ -490,4 +490,28 @@ describe("ExportEngine — contract tests", () => {
     expect(provider.renderFull).toHaveBeenCalledWith(1, expect.anything(), expect.anything());
     expect(mockDoc["addPage"]).toHaveBeenCalledTimes(2);
   });
+
+  it("EXPORT_FINISHED carries the output and pdfA of the options", async () => {
+    vi.mocked(PDFDocument.create).mockResolvedValue(asPdfDocument(createMockPdfLibDocument()));
+    await engine.init(ctx);
+    const emitSpy = vi.spyOn(ctx.bus, "emit");
+
+    await engine.export(
+      createExportEngineInput({
+        documentId: "doc-finished-output",
+        options: createExportOptions({ output: "pdf-image", pdfA: false }),
+      }),
+      ctx,
+    );
+
+    expect(emitSpy).toHaveBeenCalledWith(
+      EventChannel.Export,
+      EngineEvents.EXPORT_FINISHED,
+      expect.objectContaining({
+        documentId: "doc-finished-output",
+        output: "pdf-image",
+        pdfA: false,
+      }),
+    );
+  });
 });
