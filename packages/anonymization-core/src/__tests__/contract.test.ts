@@ -221,6 +221,28 @@ describe("Orchestrator — contract tests", () => {
     expect(events[1]).toBe("PIPELINE_STAGE_CHANGED");
   });
 
+  // ADR-238 §2 y §3: lo que recibe el PDF Engine es el formato reconocido.
+  it("PdfEngine receives the recognized sourceFormat", async () => {
+    const bus = createRealBus();
+    const engines = createMockEngines();
+    wireHappyPathSpies(engines, bus);
+    const orchestrator = new PipelineOrchestrator({
+      bus,
+      logger: createMockLogger(),
+      cache: new LruCache(),
+      config: createEngineConfig(),
+      engines,
+    });
+
+    await orchestrator.importDocument(createImportInput({ name: "informe.docx" }));
+
+    expect(engines.pdf.process).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(engines.pdf.process).mock.calls[0]?.[0]).toMatchObject({
+      documentId: "doc-1",
+      sourceFormat: "pdf",
+    });
+  });
+
   it("pipeline reaches Ready on GROUPING_FINISHED", async () => {
     const bus = createRealBus();
     const engines = createMockEngines();
@@ -852,6 +874,8 @@ describe("Orchestrator — contract tests", () => {
       includeOriginalMetadata: false as const,
       includeMarkerLegend: false,
       filename: "out.pdf",
+      output: "pdf-image" as const,
+      pdfA: false,
     };
     bus.emit(EventChannel.UI, EngineEvents.EXPORT_REQUESTED, { documentId: "doc-1", options });
 
@@ -1132,6 +1156,8 @@ describe("Orchestrator — contract tests", () => {
       includeOriginalMetadata: false as const,
       includeMarkerLegend: false,
       filename: "out.pdf",
+      output: "pdf-image" as const,
+      pdfA: false,
     };
     bus.emit(EventChannel.UI, EngineEvents.EXPORT_REQUESTED, { documentId: "doc-1", options });
 
@@ -1199,6 +1225,8 @@ describe("Orchestrator — contract tests", () => {
       includeOriginalMetadata: false as const,
       includeMarkerLegend: true,
       filename: "out.pdf",
+      output: "pdf-image" as const,
+      pdfA: false,
     };
     bus.emit(EventChannel.UI, EngineEvents.EXPORT_REQUESTED, { documentId: "doc-1", options });
 
