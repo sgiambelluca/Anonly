@@ -30,9 +30,11 @@ import type {
   EntityGroup,
   EntityTypeId,
   ExportOptions,
+  ExportOutput,
   Occurrence,
   PreviewInteractionGeometry,
   Rule,
+  SourceFormat,
 } from "./types.js";
 
 // ─── Pipeline ───
@@ -82,6 +84,7 @@ export interface DocumentParsed {
   readonly pageCount: number;
   readonly textlessPages: ReadonlyArray<number>;
   readonly sourceKind: DocumentSourceKind;
+  readonly sourceFormat: SourceFormat; // ADR-238 §3
 }
 export interface PdfPasswordRequired {
   readonly documentId: string;
@@ -283,6 +286,8 @@ export interface ExportFinished {
   readonly blobUrl: string;
   readonly sizeBytes: number;
   readonly durationMs: number;
+  readonly output: ExportOutput; // ADR-238 §5
+  readonly pdfA: boolean; // ADR-238 §5
 }
 export interface ExportFailed {
   readonly documentId: string;
