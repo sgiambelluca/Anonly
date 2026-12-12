@@ -8,7 +8,7 @@
 > planificador; las decisiones del mantenedor van con su fecha, y lo que no
 > tiene fecha es propuesta.
 
-**Estado (2026-12-11):** documentación cerrada, a la espera del PR de docs a
+**Estado (2026-12-12):** documentación cerrada, a la espera del PR de docs a
 develop. Empezó como borrador el 2026-11-23. El mantenedor puso la 1.2 como próxima
 versión (ADR-237) y tomó las decisiones de alcance (§3). Hay un
 relevamiento del código y una investigación de librerías (§4 y §5).
@@ -41,7 +41,9 @@ relevamiento del código y una investigación de librerías (§4 y §5).
   tienen valores provisorios desde el 2026-12-12 (§11 del ADR): cerrar
   siempre el conversor antes de alinear, y 4 millones de caracteres.
 - **La auditoría de los specs** de los ADR-238 a 247 la hizo el revisor el
-  2026-12-11, y sus hallazgos quedaron corregidos en los docs.
+  2026-12-11, y sus hallazgos quedaron corregidos en los docs, salvo uno de
+  organización de los tests de `hidden-layer.test.ts`, que queda para la
+  implementación. La segunda vuelta la aprobó el 2026-12-12.
 - **ADR-244**, el PDF con texto: aceptado por el mantenedor el 2026-12-03,
   después de cuatro rondas de spike (§8.10), y pasado a los contratos y los
   specs el mismo día. Con la opción de ADR-245 apagada, un escaneo que ya
