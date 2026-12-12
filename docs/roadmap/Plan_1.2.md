@@ -61,7 +61,7 @@ relevamiento del código y una investigación de librerías (§4 y §5).
 - **Un solo PR de docs** (mantenedor, 2026-12-03): toda la documentación de
   la 1.2 va en `docs/1.2-formatos`, que lleva adentro a
   `docs/roadmap-formatos-primero`, y entra a develop en un único PR.
-  Después viene un PR por frente de implementación (§9).
+  Después vienen los PR de implementación, que agrupan frentes (§9).
   - Los dos números del techo del Word limpio (ADR-243 §3) entran
     provisorios (ADR-243 §11): su medición de memoria necesita el conversor
     ya integrado, y los confirma o los baja al implementar el Word limpio.
@@ -1318,11 +1318,22 @@ fork (§3), y lo usa ADR-246.
 4. **Word limpio**: lectura del XML, alineación, rearmado y su gate.
 5. **Excel y PowerPoint**: entrada por el conversor y paginado.
 6. **Texto preservado y PDF/A**: en el Export Engine, con la prueba de visibilidad del Render Engine y la relectura del PDF Engine (ADR-244).
-   - El escaneo con capa invisible (ADR-245) va en un PR propio, antes: cambia la importación y la detección (PDF Engine, Regex, NER, Grouping, Orchestrator y la preferencia del cliente), no el export.
+   - El escaneo con capa invisible (ADR-245) va antes, en sus propios commits: cambia la importación y la detección (PDF Engine, Regex, NER, Grouping, Orchestrator y la preferencia del cliente), no el export.
 7. **Interfaz**: la zona de carga, los textos que hoy dicen «PDF», el
    diálogo de exportar con la salida, y el visor con páginas que no son A4.
 8. **Cierre**: E2E por formato, suite pesada y memoria con documentos
    convertidos.
+
+**Cuatro PR, no ocho** (mantenedor, 2026-12-12): para esperar menos veces la
+CI, los frentes se agrupan. Cada PR pasa entero por el revisor, y adentro
+sigue valiendo un commit por módulo (ADR-124).
+
+| PR | Frentes | Por qué juntos |
+|---|---|---|
+| 1 | 1 y 2: contrato e imágenes sueltas | Las imágenes prueban de punta a punta el formato de origen que crea el contrato |
+| 2 | 3, 4 y 5: Word, Word limpio, Excel y PowerPoint | Los tres entran por el mismo conversor de LibreOffice |
+| 3 | 6: ADR-245, PDF con texto y PDF/A | Son las salidas y la importación de escaneos; ADR-245 va primero, en sus propios commits |
+| 4 | 7 y 8: interfaz y cierre | El cierre mide y prueba la app con la interfaz ya hecha |
 
 ## 10. Mapa de ADR, tentativo
 
