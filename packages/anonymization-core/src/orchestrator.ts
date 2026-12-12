@@ -18,7 +18,7 @@
  */
 
 import { decodeConvertOutput } from "@anonly/convert-engine";
-import type { ConvertImageInput, ImageSourceFormat } from "@anonly/convert-engine";
+import type { ConvertImageInput } from "@anonly/convert-engine";
 import { buildPageReplacements } from "@anonly/export-engine";
 import type { ExportEngineInput, RenderPageProvider } from "@anonly/export-engine";
 import type { NerPageInput } from "@anonly/ner-engine";
@@ -245,6 +245,9 @@ const CHECKPOINT_BLOCKED_STAGES: ReadonlySet<PipelineStage> = new Set([
  * `create-core.ts`. Funcionalmente inerte con `size: 1` y un solo documento activo.
  */
 const CONVERT_QUEUE_LIMIT = 8;
+
+/** Los formatos que entran por el Convert Engine: los de su contrato (`ConvertImageInput`). */
+type ImageSourceFormat = ConvertImageInput["sourceFormat"];
 
 const IMAGE_SOURCE_FORMATS: ReadonlySet<SourceFormat> = new Set<SourceFormat>([
   "png",
@@ -531,15 +534,16 @@ export class PipelineOrchestrator implements IPipelineOrchestrator {
   async retryWithPassword(documentId: string, password: string): Promise<void> {
     this.assertNotDisposed();
     const retained = this.retainedInputs.get(documentId);
-    if (retained === undefined || !this.state.has(documentId)) {
+    if (
+      retained === undefined ||
+      !this.state.has(documentId) ||
+      !this.sourceFormatByDocument.has(documentId)
+    ) {
       throw new InvalidInputError(`No hay un import en curso para ${documentId}.`, { documentId });
     }
 
     const controller = this.abortRegistry.get(documentId) ?? this.abortRegistry.create(documentId);
     const ctx = this.ctxFor(controller.signal, documentId);
-    if (!this.sourceFormatByDocument.has(documentId)) {
-      throw new InvalidInputError(`No hay un import en curso para ${documentId}.`, { documentId });
-    }
     const retryInput: ImportDocumentInput = { ...retained, password };
     // ADR-050 §4: reescribe `retainedInputs` con el input que incluye el
     // password — `ensureRenderDocumentLoaded` lee este mismo mapa más
