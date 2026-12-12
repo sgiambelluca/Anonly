@@ -177,6 +177,12 @@ export default defineConfig({
         find: /^@anonly\/render-engine$/,
         replacement: resolve(rootDir, "packages/anonymization-core/render-engine/src/index.ts"),
       },
+      // El Convert Engine (1.2, ADR-239) tiene el mismo subpath "./worker" que
+      // export-engine y render-engine: RegExp anclado, por el mismo motivo.
+      {
+        find: /^@anonly\/convert-engine$/,
+        replacement: resolve(rootDir, "packages/anonymization-core/convert-engine/src/index.ts"),
+      },
     ],
   },
   test: {
@@ -327,6 +333,12 @@ export default defineConfig({
           functions: 80,
         },
         "packages/anonymization-core/export-engine/src/**": {
+          lines: 85,
+          statements: 85,
+          branches: 80,
+          functions: 80,
+        },
+        "packages/anonymization-core/convert-engine/src/**": {
           lines: 85,
           statements: 85,
           branches: 80,
