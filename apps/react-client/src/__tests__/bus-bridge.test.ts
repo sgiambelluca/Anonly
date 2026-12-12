@@ -144,6 +144,7 @@ describe("bus-bridge", () => {
       pageCount: 12,
       textlessPages: [],
       sourceKind: "text",
+      sourceFormat: "pdf",
     });
 
     expect(useDocumentStore.getState()).toMatchObject({
@@ -902,6 +903,8 @@ describe("bus-bridge", () => {
       blobUrl: "blob:export-1",
       sizeBytes: 1024,
       durationMs: 500,
+      output: "pdf-image",
+      pdfA: false,
     });
     expect(usePipelineStore.getState().exportResult).toEqual({
       blobUrl: "blob:export-1",

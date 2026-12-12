@@ -9,7 +9,7 @@
  * implementa (ver docs/roadmap/MVP.md, Hito 10, orden de PRs).
  */
 
-import type { DocumentSourceKind } from "@anonly/anonymization-core";
+import type { DocumentSourceKind, SourceFormat } from "@anonly/anonymization-core";
 import { create } from "zustand";
 
 export interface DocumentSlice {
@@ -17,23 +17,29 @@ export interface DocumentSlice {
   readonly name: string | null;
   readonly pageCount: number;
   readonly sourceKind: DocumentSourceKind | null;
+  // ADR-238 §3: lo trae DOCUMENT_PARSED; null hasta que el documento se parsea.
+  readonly sourceFormat: SourceFormat | null;
   setPage(id: string, name: string, pageCount: number, sourceKind: DocumentSourceKind): void;
   reset(): void;
 }
 
-type DocumentData = Pick<DocumentSlice, "id" | "name" | "pageCount" | "sourceKind">;
+type DocumentData = Pick<
+  DocumentSlice,
+  "id" | "name" | "pageCount" | "sourceKind" | "sourceFormat"
+>;
 
 const initialState: DocumentData = {
   id: null,
   name: null,
   pageCount: 0,
   sourceKind: null,
+  sourceFormat: null,
 };
 
 export const useDocumentStore = create<DocumentSlice>((set) => ({
   ...initialState,
   setPage(id, name, pageCount, sourceKind) {
-    set({ id, name, pageCount, sourceKind });
+    set({ id, name, pageCount, sourceKind, sourceFormat: null });
   },
   reset() {
     set(initialState);

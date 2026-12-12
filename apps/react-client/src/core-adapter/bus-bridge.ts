@@ -281,7 +281,11 @@ export function subscribe(bus: IEventBus, stores: Stores): Unsubscribe {
 
   unsubs.push(
     bus.on(EventChannel.Pdf, EngineEvents.DOCUMENT_PARSED, (payload) => {
-      stores.document.setState({ pageCount: payload.pageCount, sourceKind: payload.sourceKind });
+      stores.document.setState({
+        pageCount: payload.pageCount,
+        sourceKind: payload.sourceKind,
+        sourceFormat: payload.sourceFormat,
+      });
     }),
   );
 
