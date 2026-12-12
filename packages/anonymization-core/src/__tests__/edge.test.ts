@@ -27,8 +27,20 @@ import { LruCache } from "../cache.js";
 import { createCore, validateFormatsFile } from "../index.js";
 import { selectLineWords } from "../line-words.js";
 import { PipelineOrchestrator } from "../orchestrator.js";
+import { detectSourceFormat } from "../source-format.js";
 import { WorkerPool } from "../worker-pool.js";
 
+import {
+  bmpBytes,
+  buildOle,
+  buildZip,
+  bytesOf,
+  contentTypesXml,
+  DOCX_MAIN_TYPE,
+  GOOGLE_SHORTCUT_JSON,
+  officeZip,
+  PNG_BYTES,
+} from "./fixtures/source-format-fixtures.js";
 import {
   createDeferred,
   createDocument,
@@ -352,6 +364,175 @@ describe("Orchestrator — edge cases", () => {
     ).resolves.toBeUndefined();
   });
 
+  // ─── Caso 4bis: formato no admitido (ADR-238 §4) ───
+
+  it("an unsupported format emits PIPELINE_FAILED with FORMAT_UNSUPPORTED and frees resources", async () => {
+    const { bus, engines, orchestrator } = makeOrchestrator();
+    const order: string[] = [];
+    bus.on(EventChannel.Pipeline, EngineEvents.DOCUMENT_IMPORTED, () => order.push("imported"));
+    bus.on(EventChannel.Pipeline, EngineEvents.PIPELINE_STAGE_CHANGED, (p) => order.push(p.stage));
+    const failedSpy = vi.fn();
+    bus.on(EventChannel.Pipeline, EngineEvents.PIPELINE_FAILED, failedSpy);
+
+    await orchestrator.importDocument(
+      createImportInput({ buffer: bytesOf("Hola, esto no es un PDF") }),
+    );
+
+    expect(orchestrator.getState("doc-1").stage).toBe(PipelineStage.Failed);
+    expect(order).toEqual(["imported", PipelineStage.Importing]);
+    expect(engines.pdf.process).not.toHaveBeenCalled();
+    expect(failedSpy).toHaveBeenCalledTimes(1);
+    const failed = failedSpy.mock.calls[0]?.[0] as { error: unknown };
+    // Se reconoce por code, nunca por la clase (ADR-049).
+    expect(failed.error).toMatchObject({
+      code: EngineErrorCode.FORMAT_UNSUPPORTED,
+      engineId: "core",
+      retryable: false,
+      details: { reason: "unknown" },
+    });
+
+    // Recursos liberados: se puede importar un documento distinto de inmediato.
+    await expect(
+      orchestrator.importDocument(createImportInput({ documentId: "doc-2" })),
+    ).resolves.toBeUndefined();
+    expect(engines.pdf.process).toHaveBeenCalledTimes(1);
+  });
+
+  it("each unsupported reason reaches PIPELINE_FAILED", async () => {
+    const cases: ReadonlyArray<readonly [string, ArrayBuffer]> = [
+      ["office-legacy", buildOle(["WordDocument"])],
+      ["office-variant", await officeZip("application/vnd.ms-word.document.macroEnabled.main+xml")],
+      [
+        "opendocument",
+        await buildZip([{ name: "mimetype", data: "application/vnd.oasis.opendocument.text" }]),
+      ],
+      ["google-shortcut", bytesOf(GOOGLE_SHORTCUT_JSON)],
+      ["heic", bytesOf([0, 0, 0, 24], "ftyp", "heic", [0, 0, 0, 0], "mif1", "heic")],
+    ];
+    for (const [reason, buffer] of cases) {
+      const { bus, engines, orchestrator } = makeOrchestrator();
+      const failedSpy = vi.fn();
+      bus.on(EventChannel.Pipeline, EngineEvents.PIPELINE_FAILED, failedSpy);
+
+      await orchestrator.importDocument(createImportInput({ buffer }));
+
+      expect(engines.pdf.process).not.toHaveBeenCalled();
+      expect(failedSpy.mock.calls[0]?.[0]).toMatchObject({
+        error: { code: "FORMAT_UNSUPPORTED", details: { reason } },
+      });
+    }
+  });
+
+  it("the format is recognized by content, not by name", async () => {
+    // Un PDF llamado .docx sigue el camino del PDF.
+    const pdfCase = makeOrchestrator();
+    await pdfCase.orchestrator.importDocument(createImportInput({ name: "informe.docx" }));
+    expect(pdfCase.engines.pdf.process).toHaveBeenCalledTimes(1);
+    expect(pdfCase.orchestrator.getState("doc-1").stage).not.toBe(PipelineStage.Failed);
+
+    // Bytes de PNG llamados .pdf no llegan al PDF Engine.
+    const pngCase = makeOrchestrator();
+    await pngCase.orchestrator.importDocument(
+      createImportInput({ name: "informe.pdf", buffer: PNG_BYTES }),
+    );
+    expect(pngCase.engines.pdf.process).not.toHaveBeenCalled();
+    expect(pngCase.orchestrator.getState("doc-1").stage).toBe(PipelineStage.Failed);
+  });
+
+  // Regla de transición de ADR-238 §6: se borra cuando el último formato tiene su camino.
+  it("an admitted format without its entry path is rejected as unknown", async () => {
+    const cases: ReadonlyArray<ArrayBuffer> = [
+      PNG_BYTES,
+      await officeZip(DOCX_MAIN_TYPE),
+      buildOle(["EncryptionInfo", "EncryptedPackage"]),
+    ];
+    for (const buffer of cases) {
+      const { bus, engines, orchestrator } = makeOrchestrator();
+      const failedSpy = vi.fn();
+      bus.on(EventChannel.Pipeline, EngineEvents.PIPELINE_FAILED, failedSpy);
+
+      await orchestrator.importDocument(createImportInput({ buffer }));
+
+      expect(engines.pdf.process).not.toHaveBeenCalled();
+      expect(failedSpy.mock.calls[0]?.[0]).toMatchObject({
+        error: { code: "FORMAT_UNSUPPORTED", details: { reason: "unknown" } },
+      });
+    }
+  });
+
+  // ─── ADR-238 §2: casos límite del reconocimiento ───
+
+  it("a truncated, ZIP64 or oversized zip is unknown", async () => {
+    const unknown = { kind: "unsupported", reason: "unknown" };
+    const contentTypes = contentTypesXml(DOCX_MAIN_TYPE);
+    const entries = [{ name: "[Content_Types].xml", data: contentTypes }];
+
+    // Sin registro final.
+    expect(await detectSourceFormat(await buildZip(entries, { truncated: true }))).toEqual(unknown);
+    // Con el desplazamiento del directorio saturado (ZIP64).
+    expect(await detectSourceFormat(await buildZip(entries, { zip64: true }))).toEqual(unknown);
+    // [Content_Types].xml de más de 1 MiB descomprimido, declarado en el directorio.
+    const padding = " ".repeat(1024 * 1024 + 1);
+    expect(
+      await detectSourceFormat(
+        await buildZip([
+          { name: "[Content_Types].xml", data: contentTypes + padding, deflate: true },
+        ]),
+      ),
+    ).toEqual(unknown);
+    // Lo mismo si el directorio miente sobre el tamaño: lo frena el tope del flujo.
+    expect(
+      await detectSourceFormat(
+        await buildZip([
+          {
+            name: "[Content_Types].xml",
+            data: contentTypes + padding,
+            deflate: true,
+            declaredUncompressedSize: 100,
+          },
+        ]),
+      ),
+    ).toEqual(unknown);
+    // Un ZIP cualquiera, sin [Content_Types].xml ni mimetype.
+    expect(await detectSourceFormat(await buildZip([{ name: "a.txt", data: "hola" }]))).toEqual(
+      unknown,
+    );
+  });
+
+  it("a BM header with an invalid DIB size is unknown", async () => {
+    expect(await detectSourceFormat(bmpBytes(41))).toEqual({
+      kind: "unsupported",
+      reason: "unknown",
+    });
+  });
+
+  it("an OLE container over 4096 directory entries is unknown", async () => {
+    expect(await detectSourceFormat(buildOle(["WordDocument"], 4100))).toEqual({
+      kind: "unsupported",
+      reason: "unknown",
+    });
+    // En el límite exacto todavía se lee.
+    expect(await detectSourceFormat(buildOle(["WordDocument"], 4000))).toEqual({
+      kind: "unsupported",
+      reason: "office-legacy",
+    });
+  });
+
+  it("random bytes are unknown", async () => {
+    const unknown = { kind: "unsupported", reason: "unknown" };
+    expect(await detectSourceFormat(new ArrayBuffer(0))).toEqual(unknown);
+    expect(await detectSourceFormat(bytesOf("texto plano cualquiera"))).toEqual(unknown);
+    expect(await detectSourceFormat(new Uint8Array([9, 8, 7, 6, 5, 4, 3, 2, 1]).buffer)).toEqual(
+      unknown,
+    );
+    // Un JSON sin doc_id, o con doc_id que no es texto.
+    expect(await detectSourceFormat(bytesOf('{"url":"https://example.invalid/x"}'))).toEqual(
+      unknown,
+    );
+    expect(await detectSourceFormat(bytesOf('{"doc_id":7}'))).toEqual(unknown);
+    expect(await detectSourceFormat(bytesOf('["doc_id"]'))).toEqual(unknown);
+  });
+
   // ─── ADR-055 §3/§10: lo que resuelve el PdfPool se decodifica, no se castea ───
   //
   // Estos dos tests son el punto entero de D3.2. El pool ignora `run()` y
@@ -609,6 +790,8 @@ describe("Orchestrator — edge cases", () => {
         blobUrl: `blob:export-${callCount}`,
         sizeBytes: 1,
         durationMs: 1,
+        output: "pdf-image",
+        pdfA: false,
       });
       return {
         documentId: input.documentId,
@@ -625,6 +808,8 @@ describe("Orchestrator — edge cases", () => {
       includeOriginalMetadata: false as const,
       includeMarkerLegend: false,
       filename: "out.pdf",
+      output: "pdf-image" as const,
+      pdfA: false,
     };
     bus.emit(EventChannel.UI, EngineEvents.EXPORT_REQUESTED, { documentId: "doc-1", options });
     bus.emit(EventChannel.UI, EngineEvents.EXPORT_REQUESTED, { documentId: "doc-1", options });
@@ -666,6 +851,8 @@ describe("Orchestrator — edge cases", () => {
       includeOriginalMetadata: false as const,
       includeMarkerLegend: false,
       filename: "out.pdf",
+      output: "pdf-image" as const,
+      pdfA: false,
     };
     bus.emit(EventChannel.UI, EngineEvents.EXPORT_REQUESTED, { documentId: "doc-1", options });
     await vi.waitFor(() => expect(engines.render.loadDocument).toHaveBeenCalled());
@@ -714,6 +901,8 @@ describe("Orchestrator — edge cases", () => {
       includeOriginalMetadata: false as const,
       includeMarkerLegend: false,
       filename: "out.pdf",
+      output: "pdf-image" as const,
+      pdfA: false,
     };
     bus.emit(EventChannel.UI, EngineEvents.EXPORT_REQUESTED, { documentId: "doc-1", options });
     await vi.waitFor(() => expect(engines.export.export).toHaveBeenCalled());
@@ -757,6 +946,8 @@ describe("Orchestrator — edge cases", () => {
       includeOriginalMetadata: false as const,
       includeMarkerLegend: false,
       filename: "out.pdf",
+      output: "pdf-image" as const,
+      pdfA: false,
     };
     bus.emit(EventChannel.UI, EngineEvents.EXPORT_REQUESTED, { documentId: "doc-1", options });
 
@@ -826,6 +1017,8 @@ describe("Orchestrator — edge cases", () => {
       includeOriginalMetadata: false as const,
       includeMarkerLegend: false,
       filename: "out.pdf",
+      output: "pdf-image" as const,
+      pdfA: false,
     };
     bus.emit(EventChannel.UI, EngineEvents.EXPORT_REQUESTED, { documentId: "doc-1", options });
     await new Promise((resolve) => setTimeout(resolve, 0));
@@ -903,6 +1096,8 @@ describe("Orchestrator — edge cases", () => {
       includeOriginalMetadata: false as const,
       includeMarkerLegend: false,
       filename: "out.pdf",
+      output: "pdf-image" as const,
+      pdfA: false,
     };
     bus.emit(EventChannel.UI, EngineEvents.EXPORT_REQUESTED, { documentId: "doc-1", options });
 
@@ -1037,6 +1232,8 @@ describe("Orchestrator — edge cases", () => {
       includeOriginalMetadata: false as const,
       includeMarkerLegend: false,
       filename: "out.pdf",
+      output: "pdf-image" as const,
+      pdfA: false,
     };
     bus.emit(EventChannel.UI, EngineEvents.EXPORT_REQUESTED, { documentId: "doc-1", options });
     await vi.waitFor(() =>
@@ -1053,6 +1250,8 @@ describe("Orchestrator — edge cases", () => {
       blobUrl: "blob:late-export",
       sizeBytes: 1,
       durationMs: 1,
+      output: "pdf-image",
+      pdfA: false,
     });
 
     expect(revokeSpy).toHaveBeenCalledWith("blob:late-export");
@@ -1413,6 +1612,8 @@ describe("Orchestrator — edge cases", () => {
         includeOriginalMetadata: false as const,
         includeMarkerLegend: false,
         filename: "out.pdf",
+        output: "pdf-image" as const,
+        pdfA: false,
       };
       bus.emit(EventChannel.UI, EngineEvents.EXPORT_REQUESTED, { documentId: "doc-1", options });
       await vi.waitFor(() => expect(orchestrator.getState("doc-1").stage).toBe(PipelineStage.Done));
@@ -1437,6 +1638,8 @@ describe("Orchestrator — edge cases", () => {
         includeOriginalMetadata: false as const,
         includeMarkerLegend: false,
         filename: "out.pdf",
+        output: "pdf-image" as const,
+        pdfA: false,
       };
       bus.emit(EventChannel.UI, EngineEvents.EXPORT_REQUESTED, { documentId: "doc-1", options });
       await vi.waitFor(() =>
@@ -1910,6 +2113,8 @@ describe("Orchestrator — edge cases", () => {
       includeOriginalMetadata: false as const,
       includeMarkerLegend: false,
       filename: "out.pdf",
+      output: "pdf-image" as const,
+      pdfA: false,
     };
     bus.emit(EventChannel.UI, EngineEvents.EXPORT_REQUESTED, { documentId: "doc-1", options });
     await vi.waitFor(() =>
@@ -2027,6 +2232,7 @@ describe("Orchestrator — edge cases", () => {
         pageCount: 1,
         textlessPages: [],
         sourceKind: "text",
+        sourceFormat: "pdf" as const,
       });
       bus.emit(EventChannel.Pdf, EngineEvents.PDF_PASSWORD_REQUIRED, { documentId: "doc-x" });
       bus.emit(EventChannel.Pdf, EngineEvents.PDF_INVALID, { documentId: "doc-x", reason: "x" });

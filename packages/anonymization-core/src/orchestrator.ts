@@ -37,6 +37,7 @@ import {
   isUserEntityType,
   MAX_EDIT_CHECKPOINTS,
   PipelineStage,
+  UnsupportedFormatError,
   type CancelRequested,
   type CoreRuntimeOptions,
   type Document,
@@ -76,6 +77,7 @@ import {
   type RegexFinished,
   type RenderFailed as RenderFailedPayload,
   type Replacement,
+  type SourceFormat,
   type TextMatch,
   type Unsubscribe,
   type UserEntityTypeDefinition,
@@ -98,6 +100,7 @@ import type { PrefixDeletableCache } from "./cache.js";
 import { OrchestratorDisposedError } from "./errors.js";
 import { selectLineWords } from "./line-words.js";
 import { PipelineStateStore } from "./pipeline-state.js";
+import { detectSourceFormat } from "./source-format.js";
 import type {
   AnonymizationCoreEngines,
   ImportDocumentInput,
@@ -267,6 +270,9 @@ export class PipelineOrchestrator implements IPipelineOrchestrator {
 
   private readonly documents = new Map<string, Document>();
   private readonly retainedInputs = new Map<string, ImportDocumentInput>();
+  // ADR-238 §2: el formato reconocido por el contenido en la etapa Importing.
+  // Viaja a PdfEngineInput.sourceFormat; retryWithPassword lo reutiliza.
+  private readonly sourceFormatByDocument = new Map<string, SourceFormat>();
   // ADR-065 §8: las regiones de OCR (páginas CON texto nativo, una imagen sin
   // explicar) no viven en el modelo de datos — a diferencia de textlessPages,
   // que se recomputa en cualquier momento desde page.requiresOCR — así que se
@@ -396,9 +402,41 @@ export class PipelineOrchestrator implements IPipelineOrchestrator {
       sizeBytes: input.buffer.byteLength,
     });
     this.setStage(documentId, PipelineStage.Importing);
+
+    // ADR-238 §2: el formato se reconoce por el contenido, después de
+    // DOCUMENT_IMPORTED y antes de Extracting. Un archivo que no entra termina
+    // igual que PDF_INVALID (caso 4bis): PIPELINE_FAILED inmediato, sin despachar
+    // nada al pool pdf.
+    const recognized = await this.recognizeSourceFormat(input.buffer);
+    if (ctx.abortSignal.aborted || !this.state.has(documentId)) return;
+    if (recognized instanceof UnsupportedFormatError) {
+      this.failPipeline(documentId, recognized);
+      return;
+    }
+    this.sourceFormatByDocument.set(documentId, recognized);
+
     this.setStage(documentId, PipelineStage.Extracting);
 
     await this.runPipelineFrom(documentId, input, ctx);
+  }
+
+  /**
+   * ADR-238 §2 y §6. Devuelve el formato que entra o el error que lo rechaza.
+   *
+   * Regla de transición (ADR-238 §6, `Orchestrator.md` §13 caso 4bis): mientras
+   * un formato admitido no tenga su camino de entrada (frentes 2 a 5 de
+   * `Plan_1.2.md` §9), se rechaza con `reason: "unknown"`, y lo mismo vale para
+   * un Office cifrado. Solo `pdf` entra hoy. Los `reason` específicos de lo que
+   * no se admite no cambian. Es un estado de la branch de trabajo: cada rama se
+   * borra, con su test, cuando llega su frente.
+   */
+  private async recognizeSourceFormat(
+    buffer: ArrayBuffer,
+  ): Promise<SourceFormat | UnsupportedFormatError> {
+    const detection = await detectSourceFormat(buffer);
+    if (detection.kind === "unsupported") return new UnsupportedFormatError(detection.reason);
+    if (detection.kind === "supported" && detection.format === "pdf") return "pdf";
+    return new UnsupportedFormatError("unknown");
   }
 
   async retryWithPassword(documentId: string, password: string): Promise<void> {
@@ -410,6 +448,9 @@ export class PipelineOrchestrator implements IPipelineOrchestrator {
 
     const controller = this.abortRegistry.get(documentId) ?? this.abortRegistry.create(documentId);
     const ctx = this.ctxFor(controller.signal, documentId);
+    if (!this.sourceFormatByDocument.has(documentId)) {
+      throw new InvalidInputError(`No hay un import en curso para ${documentId}.`, { documentId });
+    }
     const retryInput: ImportDocumentInput = { ...retained, password };
     // ADR-050 §4: reescribe `retainedInputs` con el input que incluye el
     // password — `ensureRenderDocumentLoaded` lee este mismo mapa más
@@ -1061,6 +1102,7 @@ export class PipelineOrchestrator implements IPipelineOrchestrator {
     this.renderLoadedDocuments.delete(documentId);
     this.documents.delete(documentId);
     this.retainedInputs.delete(documentId);
+    this.sourceFormatByDocument.delete(documentId);
     // ADR-065 §8: las regiones retenidas se descartan junto al resto del
     // estado por documento — no viven en el modelo de datos, así que no hay
     // otra copia de la que recuperarlas.
@@ -1113,6 +1155,7 @@ export class PipelineOrchestrator implements IPipelineOrchestrator {
     this.state.clear();
     this.documents.clear();
     this.retainedInputs.clear();
+    this.sourceFormatByDocument.clear();
     this.ocrRegionsByDocument.clear();
     this.renderLoadedDocuments.clear();
     this.exportQueues.clear();
@@ -1157,6 +1200,12 @@ export class PipelineOrchestrator implements IPipelineOrchestrator {
     ctx: EngineContext,
   ): Promise<void> {
     let pdfOutput: PdfEngineOutput;
+    const sourceFormat = this.sourceFormatByDocument.get(documentId);
+    if (sourceFormat === undefined) {
+      throw new InvalidInputError(`No hay un formato reconocido para ${documentId}.`, {
+        documentId,
+      });
+    }
     try {
       // v1.2.1 (bug #6, Orchestrator.md nota de cabecera / §12 / caso 23): el
       // motor puede dejar detached el buffer que recibe (pdfjs-dist lo
@@ -1171,6 +1220,7 @@ export class PipelineOrchestrator implements IPipelineOrchestrator {
         documentId,
         buffer: input.buffer.slice(0),
         ...(input.password !== undefined ? { password: input.password } : {}),
+        sourceFormat,
       };
 
       // Frontera de transporte (ADR-042): WorkerOutbound.COMPLETED.result es

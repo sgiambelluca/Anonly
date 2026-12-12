@@ -168,6 +168,7 @@ export function createDocument(overrides?: Partial<Document>): Document {
     pages: [createPage({ index: 0 })],
     metadata: createDocumentMetadata(),
     sourceKind: "text",
+    sourceFormat: "pdf",
     importedAt: Date.now(),
   };
   return { ...base, ...overrides };
@@ -192,7 +193,7 @@ export function createImportInput(overrides?: Partial<ImportDocumentInput>): Imp
   return {
     documentId: "doc-1",
     name: "test.pdf",
-    buffer: new Uint8Array([1, 2, 3, 4]).buffer,
+    buffer: new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x2d, 1, 2, 3, 4]).buffer, // "%PDF-" + cuerpo: el reconocimiento de formato (ADR-238 §2) lo da como pdf
     ...overrides,
   };
 }
@@ -411,6 +412,8 @@ export function wireHappyPathSpies(
       blobUrl: "blob:mock-export",
       sizeBytes: 10,
       durationMs: 1,
+      output: "pdf-image",
+      pdfA: false,
     });
     return Promise.resolve({
       documentId: input.documentId,

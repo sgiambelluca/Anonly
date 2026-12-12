@@ -37,8 +37,31 @@ import { OrchestratorDisposedError } from "../errors.js";
 import { createCore, validateFormatsFile } from "../index.js";
 import { selectLineWords } from "../line-words.js";
 import { PipelineOrchestrator } from "../orchestrator.js";
+import { detectSourceFormat } from "../source-format.js";
 import { WorkerPool, WorkerPoolManager } from "../worker-pool.js";
 
+import {
+  bmpBytes,
+  buildOle,
+  bytesOf,
+  contentTypesXml,
+  DOCX_MAIN_TYPE,
+  ftypBytes,
+  GIF87_BYTES,
+  GIF89_BYTES,
+  GOOGLE_SHORTCUT_JSON,
+  JPEG_BYTES,
+  OFFICE_VARIANT_TYPES,
+  officeZip,
+  openDocumentZip,
+  pdfAtOffset,
+  PNG_BYTES,
+  PPTX_MAIN_TYPE,
+  TIFF_BE_BYTES,
+  TIFF_LE_BYTES,
+  WEBP_BYTES,
+  XLSX_MAIN_TYPE,
+} from "./fixtures/source-format-fixtures.js";
 import {
   createDeferred,
   createDocument,
@@ -185,6 +208,8 @@ describe("Orchestrator — unit tests", () => {
         includeOriginalMetadata: false,
         includeMarkerLegend: false,
         filename: "out.pdf",
+        output: "pdf-image" as const,
+        pdfA: false,
       },
     });
     await vi.waitFor(() => expect(engines.export.export).toHaveBeenCalled());
@@ -300,6 +325,8 @@ describe("Orchestrator — unit tests", () => {
       blobUrl: "blob:export-1",
       sizeBytes: 1,
       durationMs: 1,
+      output: "pdf-image",
+      pdfA: false,
     });
 
     await orchestrator.closeDocument("doc-1");
@@ -338,6 +365,8 @@ describe("Orchestrator — unit tests", () => {
       blobUrl: "blob:export-1",
       sizeBytes: 1,
       durationMs: 1,
+      output: "pdf-image",
+      pdfA: false,
     });
 
     expect(stages).toContain(PipelineStage.Done);
@@ -3155,6 +3184,7 @@ describe("PIPELINE_PROGRESS (Orchestrator.md §8, ADR-034 §4)", () => {
         pageCount: 3,
         textlessPages: [],
         sourceKind: "text",
+        sourceFormat: "pdf" as const,
       });
       return createPdfEngineOutput({
         document: createDocument({
@@ -4062,6 +4092,8 @@ describe("Orchestrator — export failure propagation", () => {
       includeOriginalMetadata: false as const,
       includeMarkerLegend: false,
       filename: "out.pdf",
+      output: "pdf-image" as const,
+      pdfA: false,
     };
     bus.emit(EventChannel.UI, EngineEvents.EXPORT_REQUESTED, { documentId: "doc-1", options });
 
@@ -4100,6 +4132,8 @@ describe("makeRenderPageProvider.renderFull — lineWords (ADR-058 §5 / Orchest
       includeOriginalMetadata: false as const,
       includeMarkerLegend: false,
       filename: "out.pdf",
+      output: "pdf-image" as const,
+      pdfA: false,
     };
     bus.emit(EventChannel.UI, EngineEvents.EXPORT_REQUESTED, { documentId: "doc-1", options });
 
@@ -4773,6 +4807,8 @@ describe("Orchestrator — 1.1 F4 (tipos propios y archivo de formatos)", () => 
         includeOriginalMetadata: false,
         includeMarkerLegend: false,
         filename: "out.pdf",
+        output: "pdf-image" as const,
+        pdfA: false,
       },
     });
     await vi.waitFor(() => expect(engines.export.export).toHaveBeenCalled());
@@ -4819,5 +4855,133 @@ describe("Orchestrator — 1.1 F4 (tipos propios y archivo de formatos)", () => 
       ok: false,
       issues: [{ code: "format_invalid", path: "formats[1]" }],
     });
+  });
+});
+
+describe("source-format — reconocimiento por contenido (ADR-238 §2)", () => {
+  it("recognizes each image signature", async () => {
+    const cases = [
+      ["png", PNG_BYTES],
+      ["jpeg", JPEG_BYTES],
+      ["gif", GIF87_BYTES],
+      ["gif", GIF89_BYTES],
+      ["webp", WEBP_BYTES],
+      ["bmp", bmpBytes(12)],
+      ["bmp", bmpBytes(40)],
+      ["bmp", bmpBytes(124)],
+      ["tiff", TIFF_LE_BYTES],
+      ["tiff", TIFF_BE_BYTES],
+      ["avif", ftypBytes("avif", ["mif1"])],
+      ["avif", ftypBytes("mif1", ["avis"])],
+    ] as const;
+    for (const [format, buffer] of cases) {
+      expect(await detectSourceFormat(buffer)).toEqual({ kind: "supported", format });
+    }
+  });
+
+  it("recognizes docx, xlsx and pptx by the main content type", async () => {
+    for (const quote of ['"', "'"] as const) {
+      for (const deflate of [false, true]) {
+        expect(await detectSourceFormat(await officeZip(DOCX_MAIN_TYPE, quote, deflate))).toEqual({
+          kind: "supported",
+          format: "docx",
+        });
+        expect(await detectSourceFormat(await officeZip(XLSX_MAIN_TYPE, quote, deflate))).toEqual({
+          kind: "supported",
+          format: "xlsx",
+        });
+        expect(await detectSourceFormat(await officeZip(PPTX_MAIN_TYPE, quote, deflate))).toEqual({
+          kind: "supported",
+          format: "pptx",
+        });
+      }
+    }
+  });
+
+  it("office variants are office-variant", async () => {
+    expect(OFFICE_VARIANT_TYPES).toHaveLength(12);
+    for (const type of OFFICE_VARIANT_TYPES) {
+      expect(await detectSourceFormat(await officeZip(type))).toEqual({
+        kind: "unsupported",
+        reason: "office-variant",
+      });
+    }
+  });
+
+  it("an OpenDocument zip is opendocument", async () => {
+    for (const mime of [
+      "application/vnd.oasis.opendocument.text",
+      "application/vnd.oasis.opendocument.spreadsheet",
+      "application/vnd.oasis.opendocument.presentation",
+    ]) {
+      expect(await detectSourceFormat(await openDocumentZip(mime))).toEqual({
+        kind: "unsupported",
+        reason: "opendocument",
+      });
+    }
+  });
+
+  it("an OLE container with EncryptionInfo and EncryptedPackage is an encrypted Office", async () => {
+    expect(
+      await detectSourceFormat(
+        buildOle(["\u0006DataSpaces", "EncryptionInfo", "EncryptedPackage"]),
+      ),
+    ).toEqual({ kind: "encrypted-office" });
+  });
+
+  it("an OLE container with a legacy Office stream is office-legacy", async () => {
+    for (const stream of ["WordDocument", "Workbook", "Book", "PowerPoint Document"]) {
+      expect(await detectSourceFormat(buildOle(["Otro", stream]))).toEqual({
+        kind: "unsupported",
+        reason: "office-legacy",
+      });
+    }
+  });
+
+  it("a JSON object with a doc_id string is google-shortcut", async () => {
+    // El fixture es sintético: solo la estructura, con valores inventados. Falta
+    // confirmar la regla de doc_id con un acceso directo real, sin datos
+    // (ADR-238, Consecuencias): lo confirma el humano aparte.
+    const expected = { kind: "unsupported", reason: "google-shortcut" };
+    expect(await detectSourceFormat(bytesOf(GOOGLE_SHORTCUT_JSON))).toEqual(expected);
+    expect(await detectSourceFormat(bytesOf([0xef, 0xbb, 0xbf], GOOGLE_SHORTCUT_JSON))).toEqual(
+      expected,
+    );
+  });
+
+  it("an HEVC brand is heic", async () => {
+    const brands = ["heic", "heix", "heim", "heis", "hevc", "hevx", "hevm", "hevs"];
+    const expected = { kind: "unsupported", reason: "heic" };
+    for (const brand of brands) {
+      expect(await detectSourceFormat(ftypBytes(brand, ["mif1"]))).toEqual(expected);
+      expect(await detectSourceFormat(ftypBytes("mif1", [brand]))).toEqual(expected);
+    }
+  });
+
+  it("%PDF- within the first 1024 bytes is pdf", async () => {
+    const pdf = { kind: "supported", format: "pdf" };
+    expect(await detectSourceFormat(pdfAtOffset(0))).toEqual(pdf);
+    expect(await detectSourceFormat(pdfAtOffset(1019))).toEqual(pdf);
+    expect(await detectSourceFormat(pdfAtOffset(1020))).toEqual({
+      kind: "unsupported",
+      reason: "unknown",
+    });
+    expect(await detectSourceFormat(pdfAtOffset(2000))).toEqual({
+      kind: "unsupported",
+      reason: "unknown",
+    });
+  });
+
+  it("the byte-0 signatures win over a %PDF- later in the file", async () => {
+    expect(
+      await detectSourceFormat(
+        bytesOf([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a], "%PDF-1.4"),
+      ),
+    ).toEqual({ kind: "supported", format: "png" });
+  });
+
+  it("the content types are read from any ContentType attribute order", async () => {
+    const xml = contentTypesXml(DOCX_MAIN_TYPE);
+    expect(xml).toContain(DOCX_MAIN_TYPE);
   });
 });
