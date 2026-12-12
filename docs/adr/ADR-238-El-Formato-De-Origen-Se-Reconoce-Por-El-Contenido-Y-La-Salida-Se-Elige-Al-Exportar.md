@@ -248,6 +248,8 @@ export interface ExportFinished {
   Hasta que cada uno exista, el Export Engine rechaza esa opción con
   `InvalidInputError`: `pdf-text`, `docx` y `pdfA: true`. Ningún build
   publicado pasa por ese estado, porque la 1.2 sale junta (§6).
+  **Precisión del 2026-12-12**: «exista» quiere decir implementada en su
+  frente de `Plan_1.2.md` §9, no solo su ADR (`core/Export_Engine.md` §9).
 - **`filename` sigue siendo el nombre completo.** La UI lo arma con el campo
   del nombre y el desplegable de la extensión, como decidió el mantenedor
   (`Plan_1.2.md` §3). El diseño del diálogo va aparte.

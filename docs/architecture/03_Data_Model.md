@@ -956,7 +956,7 @@ Sin `author`, `subject`, `keywords` ni XMP del original (`08_Security_Model.md` 
 - `output: "docx"` con `document.docxUnavailable` presente (ADR-243 §7);
 - un `filename` que no termina en `exportExtension(output)`, sin importar mayúsculas.
 
-`filename` sigue siendo el nombre completo; la UI lo arma con el nombre y la extensión elegida. Qué significa cada salida lo fija su ADR: `pdf-image` es el export de ADR-009, sin cambios; `pdf-text` es el de ADR-244; `docx` es el Word limpio de ADR-243; y `pdfA: true` es la variante PDF/A de ADR-246. La regla de transición de ADR-238 §6 ya no rechaza ninguna salida.
+`filename` sigue siendo el nombre completo; la UI lo arma con el nombre y la extensión elegida. Qué significa cada salida lo fija su ADR: `pdf-image` es el export de ADR-009, sin cambios; `pdf-text` es el de ADR-244; `docx` es el Word limpio de ADR-243; y `pdfA: true` es la variante PDF/A de ADR-246. Hasta que su frente de `Plan_1.2.md` §9 las implementa, el Export Engine rechaza `pdf-text`, `docx` y `pdfA: true` con `InvalidInputError` (regla de transición de ADR-238 §5, `core/Export_Engine.md` §9). Es un estado de la branch de trabajo.
 
 ---
 
