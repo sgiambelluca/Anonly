@@ -294,4 +294,21 @@ describe("PdfEngine — contract tests", () => {
     expect(onSpy).not.toHaveBeenCalled();
     expect(onceSpy).not.toHaveBeenCalled();
   });
+
+  it("copies input.sourceFormat to the document (ADR-238)", async () => {
+    await engine.init(ctx);
+    const busEmitSpy = vi.spyOn(ctx.bus, "emit");
+    for (const sourceFormat of ["pdf", "docx", "png"] as const) {
+      vi.mocked(getDocument).mockReturnValue(mockGetDocumentResult(createMockPdfDocument(1)));
+      const docId = `doc-format-${sourceFormat}`;
+      const output = await engine.process({ ...createValidInput(docId), sourceFormat }, ctx);
+
+      expect(output.document.sourceFormat).toBe(sourceFormat);
+      expect(busEmitSpy).toHaveBeenCalledWith(
+        EventChannel.Pdf,
+        EngineEvents.DOCUMENT_PARSED,
+        expect.objectContaining({ documentId: docId, sourceFormat }),
+      );
+    }
+  });
 });

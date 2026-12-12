@@ -99,7 +99,11 @@ describe("PdfWorker entry-point (ADR-036 §3, ADR-041 §4)", () => {
   it("RUN(pdf-parse) responde COMPLETED y reenvía PAGE_PARSED/DOCUMENT_PARSED como EVENT", async () => {
     vi.mocked(getDocument).mockReturnValue(mockGetDocumentResult(createMockPdfDocument(2)));
 
-    const payload: PdfParsePayload = { documentId: "doc-worker", buffer: validPdfBuffer() };
+    const payload: PdfParsePayload = {
+      documentId: "doc-worker",
+      buffer: validPdfBuffer(),
+      sourceFormat: "pdf",
+    };
     fakeSelf.emitMessage({
       type: "RUN",
       jobId: "job-1",
@@ -142,7 +146,11 @@ describe("PdfWorker entry-point (ADR-036 §3, ADR-041 §4)", () => {
   });
 
   it("RUN(pdf-parse) con buffer vacío responde FAILED con el EngineError real (PDF_INVALID)", async () => {
-    const payload: PdfParsePayload = { documentId: "doc-empty", buffer: new ArrayBuffer(0) };
+    const payload: PdfParsePayload = {
+      documentId: "doc-empty",
+      buffer: new ArrayBuffer(0),
+      sourceFormat: "pdf",
+    };
     fakeSelf.emitMessage({
       type: "RUN",
       jobId: "job-empty",
@@ -181,7 +189,11 @@ describe("PdfWorker entry-point (ADR-036 §3, ADR-041 §4)", () => {
   it("CANCEL antes de que arranque el proceso aborta el job -> responde CANCELLED", async () => {
     vi.mocked(getDocument).mockReturnValue(mockGetDocumentResult(createMockPdfDocument(1)));
 
-    const payload: PdfParsePayload = { documentId: "doc-cancel", buffer: validPdfBuffer() };
+    const payload: PdfParsePayload = {
+      documentId: "doc-cancel",
+      buffer: validPdfBuffer(),
+      sourceFormat: "pdf",
+    };
     // Mismo tick: RUN registra el AbortController síncronamente (antes del
     // primer await de handleRun); CANCEL lo aborta antes de que
     // engine.process() llegue a chequear la señal.
@@ -213,7 +225,11 @@ describe("PdfWorker entry-point (ADR-036 §3, ADR-041 §4)", () => {
     await Promise.resolve();
     await Promise.resolve();
 
-    const payload: PdfParsePayload = { documentId: "doc-after-dispose", buffer: validPdfBuffer() };
+    const payload: PdfParsePayload = {
+      documentId: "doc-after-dispose",
+      buffer: validPdfBuffer(),
+      sourceFormat: "pdf",
+    };
     fakeSelf.emitMessage({
       type: "RUN",
       jobId: "job-after-dispose",
@@ -280,7 +296,11 @@ describe("PdfWorker entry-point (ADR-036 §3, ADR-041 §4)", () => {
     // La config nueva (maxPageCount: 1) se usa en el próximo RUN: un
     // documento de 2 páginas ahora excede el límite -> PDF_INVALID.
     vi.mocked(getDocument).mockReturnValue(mockGetDocumentResult(createMockPdfDocument(2)));
-    const payload: PdfParsePayload = { documentId: "doc-init", buffer: validPdfBuffer() };
+    const payload: PdfParsePayload = {
+      documentId: "doc-init",
+      buffer: validPdfBuffer(),
+      sourceFormat: "pdf",
+    };
     fakeSelf.emitMessage({
       type: "RUN",
       jobId: "job-init",
@@ -321,6 +341,7 @@ describe("PdfWorker entry-point (ADR-036 §3, ADR-041 §4)", () => {
         pageCount: 1,
         textlessPages: [],
         sourceKind: "text",
+        sourceFormat: "pdf",
       });
 
       const events = fakeSelf.postMessage.mock.calls

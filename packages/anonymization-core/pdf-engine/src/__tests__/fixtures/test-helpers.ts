@@ -85,9 +85,9 @@ export function createValidInput(documentId: string, password?: string): PdfEngi
   combined.set(body, pdfHeader.length);
 
   if (password !== undefined) {
-    return { documentId, buffer: combined.buffer, password };
+    return { documentId, buffer: combined.buffer, password, sourceFormat: "pdf" };
   }
-  return { documentId, buffer: combined.buffer };
+  return { documentId, buffer: combined.buffer, sourceFormat: "pdf" };
 }
 
 export type MockTextItem = {
