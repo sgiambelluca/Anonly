@@ -26,6 +26,19 @@ import { EntityType } from "./enums.js";
 import type { DetectionConfig } from "./types.js";
 
 /**
+ * Tope de una imagen suelta, en píxeles, por imagen o por página de un TIFF
+ * (ADR-239 §3, decisión del mantenedor del 2026-11-23). Se mide en la
+ * cabecera, antes de decodificar.
+ */
+export const IMAGE_MAX_PIXELS = 50_000_000;
+
+/**
+ * Tope del lado más largo de una imagen suelta (ADR-239 §3): el límite de los
+ * canvas de Chromium; pasarlo da una página en blanco sin error.
+ */
+export const IMAGE_MAX_SIDE = 16_384;
+
+/**
  * Rango válido de `RenderRequested.scale` / `RenderPageInput.scale`:
  * `0 < scale <= MAX_RENDER_SCALE` (ADR-037 §2). Margen sobre el zoom máximo
  * de UI (3x) y protección de límites de canvas/memoria (A4 a 4x ≈ 32 MB RGBA).
