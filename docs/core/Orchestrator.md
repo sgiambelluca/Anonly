@@ -196,6 +196,7 @@ export interface IAnonymizationCore {
     readonly grouping: GroupingEngine;
     readonly render: RenderEngine;
     readonly export: ExportEngine;
+    readonly convert: ConvertEngine; // ADR-239 §2: el octavo motor
   };
   readonly orchestrator: IPipelineOrchestrator;
   dispose(): Promise<void>;
@@ -520,7 +521,7 @@ la nueva clave. Fakes remotos resuelven el sobre real, no ejecutan run().
 | `closeDocument leaves no password behind` | `unit.test.ts` | unit | ADR-050 §2 (`08_Security_Model.md` §6.2) |
 | `PDF_INVALID emits PIPELINE_FAILED and frees resources` | `edge.test.ts` | edge | caso 4. Desde ADR-238 el fixture empieza con `%PDF-` y está roto: con bytes que no son PDF el caso pasa a ser el 4bis |
 | `an unsupported format emits PIPELINE_FAILED with FORMAT_UNSUPPORTED and frees resources` | `edge.test.ts` | edge | caso 4bis (ADR-238 §4): después de `DOCUMENT_IMPORTED`, sin despachar al pool `pdf`; el error se reconoce por `code` y lleva `details.reason` |
-| `the format is recognized by content, not by name` | `edge.test.ts` | edge | §2 (ADR-238 §2): un PDF llamado `.docx` sigue el camino del PDF; bytes de PNG llamados `.pdf` no llegan al PDF Engine |
+| `the format is recognized by content, not by name` | `edge.test.ts` | edge | §2 (ADR-238 §2): un PDF llamado `.docx` sigue el camino del PDF; bytes de PNG llamados `.pdf` pasan por el Convert Engine, y el PDF Engine recibe el PDF intermedio, no el PNG (ADR-239) |
 | `PdfEngine receives the recognized sourceFormat` | `contract.test.ts` | contract | §2 (ADR-238 §3): `PdfEngineInput.sourceFormat` es el reconocido |
 | `an admitted format without its entry path is rejected as unknown` | `edge.test.ts` | edge | caso 4bis, regla de transición de ADR-238 §6; se borra cuando el último formato tiene su camino |
 | `an image is converted before PdfEngine and the intermediate PDF is retained` | `contract.test.ts` | contract | caso 4ter (ADR-239 §2): el PDF Engine recibe el PDF del Convert Engine con el `sourceFormat` de la imagen; el buffer retenido es ese PDF |
@@ -548,7 +549,7 @@ la nueva clave. Fakes remotos resuelven el sobre real, no ejecutan run().
 | `an OpenDocument zip is opendocument` | `unit.test.ts` | unit | ADR-238 §2.1: primera entrada `mimetype` sin comprimir |
 | `an OLE container with EncryptionInfo and EncryptedPackage is an encrypted Office` | `unit.test.ts` | unit | ADR-238 §2.2 |
 | `an OLE container with a legacy Office stream is office-legacy` | `unit.test.ts` | unit | ADR-238 §2.2: `WordDocument`, `Workbook`, `Book` y `PowerPoint Document`, cada uno |
-| `a JSON object with a doc_id string is google-shortcut` | `unit.test.ts` | unit | ADR-238 §2, con y sin BOM. El fixture sale de un acceso directo real (ADR-238, Consecuencias) |
+| `a JSON object with a doc_id string is google-shortcut` | `unit.test.ts` | unit | ADR-238 §2, con y sin BOM. El fixture es sintético: solo la estructura, con un `doc_id` inventado. Falta confirmar la regla con un acceso directo real, que el mantenedor revisa aparte y que no entra al repo (ADR-238, Consecuencias) |
 | `an HEVC brand is heic` | `unit.test.ts` | unit | ADR-238 §2: cada marca de la lista, como principal y como compatible |
 | `%PDF- within the first 1024 bytes is pdf` | `unit.test.ts` | unit | ADR-238 §2: en el byte 0 y en el 1019 es `pdf`; en el 1020 en adelante ya no |
 | `a truncated, ZIP64 or oversized zip is unknown` | `edge.test.ts` | edge | ADR-238 §2.1: sin registro final, con valores ZIP64 y con `[Content_Types].xml` de más de 1 MiB descomprimido |
