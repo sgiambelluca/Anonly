@@ -114,6 +114,10 @@
   librería es lo mismo que con los modelos de Tesseract: assets first-party,
   sin datos del usuario (P-7). Su MPL 2.0 y las licencias que trae adentro
   entran al aviso de licencias (ADR-196).
+- **`zetajs` 1.2.0**, versión exacta, el puente UNO (ADR-248). El motor no
+  la importa: es dependencia de `apps/react-client`, que copia `zeta.js` y
+  `zetaHelper.js` a `officeAssetsBase`, y corre solo adentro del host y del
+  hilo de LibreOffice (§6.4).
 - Tipos de `core/Contracts.md`: `IEngine`, `EngineContext`, `SourceFormat`,
   `ConvertConfig`, `ConversionPageFinished`, `OfficePasswordRequired`,
   `UnsupportedFormatError`, `Word`, `DrawnImage` y los códigos de §11.
@@ -265,6 +269,10 @@ dentro del Worker del pool `convert`:
   `Module.mainScriptUrlOrBlob` para los hilos de LibreOffice, que son workers
   `blob:` con `SharedArrayBuffer`, como en el spike (`Spike_LOWA` §2). La CSP
   no cambia (ADR-240 §2).
+- **El host le habla a LibreOffice con `zetajs`** (ADR-248): `zeta.js` entra
+  por `Module.uno_scripts`, y el hilo se envuelve con un script propio del
+  mismo origen, no con la URL `data:` de `zetaHelper.js`. Toda URL que recibe
+  zetajs es de `officeAssetsBase`; el CDN que trae por defecto nunca se usa.
 - **El motor le habla por mensajes**: le pasa los bytes al sistema de
   archivos en memoria de Emscripten y recibe el PDF. Todo lo que toca la API
   de LibreOffice (abrir, preprocesar, exportar) corre adentro del host.
@@ -611,6 +619,7 @@ datos inventados; los Word cifrados son los cuatro del árbol de LibreOffice.
 | `an unsupported encryption throws office-encryption before asking for a password` | `edge.test.ts` | edge | caso 22 |
 | `a tampered Agile HMAC throws OFFICE_CONVERT_FAILED in phase decrypt` | `edge.test.ts` | edge | caso 23 |
 | `the password never reaches the office host, a log or an error` | `edge.test.ts` | edge | §5, §6.5: spy sobre el puerto del host, el logger y `details` |
+| `every zetajs URL comes from officeAssetsBase and never from a CDN` | `unit.test.ts` | unit | §6.4, ADR-248 §2: el `Module` que arma el host |
 | `decryptOffice does not load the converter` | `unit.test.ts` | unit | §6.4: el mock del host no se crea |
 | `convertOffice converts the clean package, not the original` | `contract.test.ts` | contract | §6.6, paso 1, caso 15: lo que recibe el host es la salida de `cleanDocx` |
 | `convertOffice returns cleanPackage and docxTextLength only for a Word` | `contract.test.ts` | contract | §6, caso 18 |
@@ -672,6 +681,7 @@ Cobertura ≥ 85 % de líneas del paquete (R-13), con su glob en
 - ADR-163: la condición de una página que es un único ráster.
 - ADR-055: el decoder del resultado del worker.
 - ADR-240: el conversor de Office. ADR-242: el Office con contraseña.
+  ADR-248: zetajs, el puente con LibreOffice.
   ADR-243: el Word limpio, con sus precisiones de §9.
 - `core/OOXML.md`: el paquete puro que limpia, lee y alinea el Word.
 - `roadmap/formatos/Spike_Imagenes_2026-11-23.md`,
