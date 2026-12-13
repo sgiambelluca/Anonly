@@ -18,11 +18,13 @@
  */
 
 import {
+  decodeAlignDocxOutput,
   decodeConvertOfficeOutput,
   decodeConvertOutput,
   decodeDecryptOfficeOutput,
 } from "@anonly/convert-engine";
 import type {
+  AlignDocxInput,
   ConvertImageInput,
   ConvertOfficeInput,
   DecryptOfficeInput,
@@ -321,6 +323,20 @@ export class PipelineOrchestrator implements IPipelineOrchestrator {
   // ADR-238 §2: el formato reconocido por el contenido en la etapa Importing.
   // Viaja a PdfEngineInput.sourceFormat; retryWithPassword lo reutiliza.
   private readonly sourceFormatByDocument = new Map<string, SourceFormat>();
+  // ADR-243 §9, punto 1: lo que el Orchestrator retiene de un Word, además del
+  // PDF: el paquete limpio y la alineación (dos `ArrayBuffer`). El `.docx`
+  // original no se retiene. `textLength` y `figureText` salen de `convert-office`
+  // y solo se usan hasta `align-docx`.
+  private readonly stageBeforeExport = new Map<string, PipelineStage>();
+  private readonly wordByDocument = new Map<
+    string,
+    {
+      cleanPackage?: ArrayBuffer;
+      alignment?: ArrayBuffer;
+      readonly textLength: number;
+      readonly figureText: boolean;
+    }
+  >();
   // ADR-242 §3: los Office cifrados que esperan `retryWithPassword`, todavía en
   // `Importing`. Lo retenido de ellos son los bytes cifrados y nunca la contraseña.
   private readonly awaitingOfficePassword = new Set<string>();
@@ -521,6 +537,7 @@ export class PipelineOrchestrator implements IPipelineOrchestrator {
   ): Promise<ImportDocumentInput | undefined> {
     const payload: ConvertOfficeInput = { documentId, buffer: input.buffer.slice(0), sourceFormat };
     this.emitProgress(documentId, 0, 1);
+    let keepPool = false;
     try {
       const raw = await this.pools.getPool("convert").dispatch<unknown>({
         run: () => this.engines.convert.convertOffice(payload, ctx),
@@ -530,15 +547,125 @@ export class PipelineOrchestrator implements IPipelineOrchestrator {
         jobType: "convert-office",
         transferList: [payload.buffer],
       });
-      const { pdf } = decodeConvertOfficeOutput(raw);
+      const converted = decodeConvertOfficeOutput(raw);
       this.emitProgress(documentId, 1, 1);
-      const intermediate: ImportDocumentInput = { documentId, name: input.name, buffer: pdf };
+      const intermediate: ImportDocumentInput = {
+        documentId,
+        name: input.name,
+        buffer: converted.pdf,
+      };
       this.retainedInputs.set(documentId, intermediate);
+      if (converted.cleanPackage !== undefined) {
+        // ADR-243 §7: un Word deja vivo el pool `convert` hasta `align-docx`.
+        this.wordByDocument.set(documentId, {
+          cleanPackage: converted.cleanPackage,
+          textLength: converted.docxTextLength ?? 0,
+          figureText: converted.docxFigureText === true,
+        });
+        keepPool = true;
+      }
       return intermediate;
     } catch (err: unknown) {
       if (this.handleCancellationIfAny(documentId, err)) return undefined;
       this.failPipeline(documentId, err);
       return undefined;
+    } finally {
+      if (!keepPool) this.pools.disposePool("convert");
+    }
+  }
+
+  /**
+   * ADR-243 §7 y §9 (`Orchestrator.md` §2, caso 4sexies): con un Word, después de
+   * que el PDF Engine leyó las páginas, despacha `align-docx` en el mismo
+   * Worker, suma las páginas del texto que no se ve al final con
+   * `origin: "unseen-text"` y retiene la alineación. Por encima de
+   * `docxMaxChars`, o si `align-docx` falla, el documento entra sin el Word
+   * limpio (`docxUnavailable`), sin `PIPELINE_FAILED`. Siempre termina el pool.
+   * Devuelve `undefined` si el documento se canceló.
+   */
+  private async alignWord(
+    documentId: string,
+    output: PdfEngineOutput,
+    ctx: EngineContext,
+  ): Promise<PdfEngineOutput | undefined> {
+    const word = this.wordByDocument.get(documentId);
+    if (word === undefined || word.cleanPackage === undefined) return output;
+    const base: Document = {
+      ...output.document,
+      ...(word.figureText ? { figureText: true as const } : {}),
+    };
+    const unavailable = (reason: "too-large" | "align-failed"): PdfEngineOutput => {
+      this.wordByDocument.delete(documentId);
+      return { ...output, document: { ...base, docxUnavailable: reason } };
+    };
+    if (word.textLength > ctx.config.convert.docxMaxChars) {
+      this.pools.disposePool("convert");
+      return unavailable("too-large");
+    }
+    const retained = this.retainedInputs.get(documentId);
+    if (retained === undefined) {
+      this.pools.disposePool("convert");
+      return unavailable("align-failed");
+    }
+    try {
+      const payload: AlignDocxInput = {
+        documentId,
+        cleanPackage: word.cleanPackage.slice(0),
+        intermediatePdf: retained.buffer.slice(0),
+        pages: base.pages.map((page) => page.words),
+        drawnImages: output.drawnImages ?? [],
+      };
+      const raw = await this.pools.getPool("convert").dispatch<unknown>({
+        run: () => this.engines.convert.alignDocx(payload, ctx),
+        signal: ctx.abortSignal,
+        priority: 100,
+        payload,
+        jobType: "align-docx",
+        transferList: [payload.cleanPackage, payload.intermediatePdf],
+      });
+      const aligned = decodeAlignDocxOutput(raw);
+      let document = base;
+      if (
+        aligned.extraPageCount > 0 &&
+        aligned.extraPdf !== undefined &&
+        aligned.mergedPdf !== undefined
+      ) {
+        const extraPayload: PdfParsePayload = {
+          documentId,
+          buffer: aligned.extraPdf,
+          sourceFormat: "docx",
+          pageIndexOffset: base.pageCount,
+          pageOrigin: "unseen-text",
+        };
+        const extra = decodePdfEngineOutput(
+          await this.pools.getPool("pdf").dispatch<unknown>({
+            run: () => this.engines.pdf.process(extraPayload, ctx),
+            signal: ctx.abortSignal,
+            priority: 100,
+            payload: extraPayload,
+            transferList: [extraPayload.buffer],
+          }),
+        );
+        const pages = [...base.pages, ...extra.document.pages];
+        document = { ...base, pages, pageCount: pages.length };
+        this.retainedInputs.set(documentId, {
+          documentId,
+          name: retained.name,
+          buffer: aligned.mergedPdf,
+        });
+      }
+      word.alignment = aligned.alignment;
+      return { ...output, document };
+    } catch (err: unknown) {
+      if (this.handleCancellationIfAny(documentId, err)) return undefined;
+      // ADR-243 §9, punto 5: no se propaga. El documento sigue sin páginas extra.
+      this.logger.warn("align-docx falló: el documento entra sin el Word limpio.", {
+        documentId,
+        code: isEngineErrorCode(err, EngineErrorCode.CONVERT_TIMEOUT)
+          ? "CONVERT_TIMEOUT"
+          : "OFFICE_CONVERT_FAILED",
+      });
+      return unavailable("align-failed");
     } finally {
       this.pools.disposePool("convert");
     }
@@ -1358,6 +1485,7 @@ export class PipelineOrchestrator implements IPipelineOrchestrator {
     this.documents.delete(documentId);
     this.retainedInputs.delete(documentId);
     this.sourceFormatByDocument.delete(documentId);
+    this.wordByDocument.delete(documentId);
     this.awaitingOfficePassword.delete(documentId);
     // ADR-065 §8: las regiones retenidas se descartan junto al resto del
     // estado por documento — no viven en el modelo de datos, así que no hay
@@ -1412,6 +1540,7 @@ export class PipelineOrchestrator implements IPipelineOrchestrator {
     this.documents.clear();
     this.retainedInputs.clear();
     this.sourceFormatByDocument.clear();
+    this.wordByDocument.clear();
     this.awaitingOfficePassword.clear();
     this.ocrRegionsByDocument.clear();
     this.renderLoadedDocuments.clear();
@@ -1518,9 +1647,17 @@ export class PipelineOrchestrator implements IPipelineOrchestrator {
         }),
       );
     } catch (err: unknown) {
+      // El Word que falla acá ya no llega a `align-docx`: el pool `convert` se termina.
+      this.pools.disposePool("convert");
+      this.wordByDocument.delete(documentId);
       this.handleExtractionFailure(documentId, err);
       return;
     }
+
+    // ADR-243: un Word se alinea acá, todavía en `Extracting` y antes de cargar Render.
+    const withExtras = await this.alignWord(documentId, pdfOutput, ctx);
+    if (withExtras === undefined) return;
+    pdfOutput = withExtras;
 
     this.documents.set(documentId, pdfOutput.document);
     this.interactionRevisionsByDocument.set(
@@ -1892,9 +2029,18 @@ export class PipelineOrchestrator implements IPipelineOrchestrator {
 
       const provider = this.makeRenderPageProvider(documentId, options, ctx);
 
+      // ADR-243 §5 y §9: con `output: "docx"`, copias del paquete limpio y de la alineación.
+      const word = this.wordByDocument.get(documentId);
+      const docx =
+        options.output === "docx" &&
+        word?.cleanPackage !== undefined &&
+        word.alignment !== undefined
+          ? { cleanPackage: word.cleanPackage.slice(0), alignment: word.alignment.slice(0) }
+          : undefined;
       const exportInput: ExportEngineInput = {
         documentId,
         document,
+        ...(docx !== undefined ? { docx } : {}),
         groups: snapshot.groups,
         rules: snapshot.rules,
         options,
@@ -1907,11 +2053,20 @@ export class PipelineOrchestrator implements IPipelineOrchestrator {
         ],
       };
 
+      this.stageBeforeExport.set(
+        documentId,
+        this.state.get(documentId)?.stage ?? PipelineStage.Ready,
+      );
       this.setStage(documentId, PipelineStage.Exporting);
 
       await this.engines.export.export(exportInput, ctx);
     } catch (err: unknown) {
       if (err instanceof CancelledError) return; // caso 9: se descarta, sin más acción.
+      // ADR-243 §9, punto 8: un Word limpio que no sale no traba el documento.
+      if (this.isReturnableExportError(err)) {
+        this.returnFromExport(documentId);
+        return;
+      }
       // Cubre tanto el caso "EXPORT_FAILED ya emitido" (handleExportFailed ya
       // falló el pipeline; failPipeline es idempotente) como errores previos a
       // cualquier emisión (p. ej. loadDocument, buffer retenido ausente,
@@ -1968,6 +2123,9 @@ export class PipelineOrchestrator implements IPipelineOrchestrator {
       // document.pages[0], el mismo criterio que export.engine.ts usa del otro
       // lado del puerto para armar legendPageWidthPt/legendPageHeightPt de
       // ExportSavePayload.
+      // ADR-243 §9, punto 4: tapar una parte de imagen del Word con el Render Engine.
+      coverImagePart: (input, abortSignal) =>
+        this.engines.render.coverImagePart(input, { ...ctx, abortSignal }),
       renderLegend: async (rows, abortSignal) => {
         const legendCtx: EngineContext = { ...ctx, abortSignal };
         const firstPage = this.documents.get(documentId)?.pages[0];
@@ -2591,8 +2749,31 @@ export class PipelineOrchestrator implements IPipelineOrchestrator {
     this.setStage(payload.documentId, PipelineStage.Done);
   }
 
+  /** Los errores de export que devuelven el documento a su etapa en lugar de fallar el pipeline (ADR-243 §5). */
+  private isReturnableExportError(err: unknown): boolean {
+    // Por `code`, no por `instanceof`: el error del payload de EXPORT_FAILED llega serializado (ADR-049).
+    const code = typeof err === "object" && err !== null && "code" in err ? err.code : undefined;
+    return (
+      code === EngineErrorCode.EXPORT_DOCX_UNLOCATED ||
+      code === EngineErrorCode.EXPORT_DOCX_VERIFY_FAILED
+    );
+  }
+
+  private returnFromExport(documentId: string): void {
+    if (!this.state.has(documentId)) return;
+    const previous = this.stageBeforeExport.get(documentId) ?? PipelineStage.Ready;
+    this.stageBeforeExport.delete(documentId);
+    if (this.state.get(documentId)?.stage === PipelineStage.Exporting)
+      this.setStage(documentId, previous);
+  }
+
   private handleExportFailed(payload: ExportFailed): void {
     if (!this.state.has(payload.documentId)) return;
+    // ADR-243 §9, punto 8: el documento vuelve a su etapa; la UI lee el error del payload.
+    if (this.isReturnableExportError(payload.error)) {
+      this.returnFromExport(payload.documentId);
+      return;
+    }
     this.state.addError(payload.documentId, {
       stage: PipelineStage.Exporting,
       code: payload.error.code,
