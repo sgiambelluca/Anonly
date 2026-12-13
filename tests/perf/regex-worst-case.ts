@@ -147,6 +147,8 @@ function buildConfig(): EngineContext["config"] {
         "render-page": 10_000,
         "export-page": 30_000,
         "convert-image": 30_000,
+        "convert-office": 120_000,
+        "decrypt-office": 60_000,
       },
       maxRetries: {
         "pdf-parse": 0,
@@ -156,6 +158,8 @@ function buildConfig(): EngineContext["config"] {
         "render-page": 0,
         "export-page": 0,
         "convert-image": 0,
+        "convert-office": 0,
+        "decrypt-office": 0,
       },
       baseRetryDelayMs: 0,
       maxRetryDelayMs: 0,
