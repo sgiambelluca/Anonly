@@ -288,7 +288,11 @@ ADR-243 §3 y §4.
      que aparece en muchas páginas, como un encabezado, apunta siempre al
      mismo lugar del XML.
 - **Lo que no se puede decidir no se elige**: queda ambiguo, con todos sus
-  candidatos (§6.6).
+  candidatos (§6.6). Precisión del 2026-12-13: la alineación guarda los
+  candidatos de las palabras de 5 caracteres o más repetidas hasta 16 veces;
+  para las más cortas o más repetidas, la red es el reemplazo por valor de
+  §6.7, que alcanza a toda copia idéntica, y `verifyCleanDocx`, que falla
+  cerrado si queda alguna.
 - **El documento completo de una vez**, sin tramos de páginas (ADR-243 §3).
 - **Los pedazos**: tramos consecutivos del texto del paquete sin par en las
   páginas, sin contar los que no tienen letras ni dígitos, ni los resultados
