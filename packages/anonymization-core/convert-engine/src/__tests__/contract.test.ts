@@ -6,12 +6,19 @@
  * `decode-native.ts` está mockeado (§14); `@cantoo/pdf-lib` y `utif2` corren de verdad.
  */
 
-import { EngineEvents, EventChannel, type EngineContext } from "@anonly/shared";
+import {
+  EngineErrorCode,
+  EngineEvents,
+  EventChannel,
+  type EngineContext,
+  type EngineError,
+} from "@anonly/shared";
 import { PDFDocument } from "@cantoo/pdf-lib";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ConvertEngine } from "../convert.engine.js";
 import { decodeConvertOutput } from "../decode-output.js";
+import type { OfficeHostConversion } from "../office-host-port.js";
 
 import {
   buildAvif,
@@ -23,9 +30,18 @@ import {
   buildWebp,
   solidPixels,
 } from "./fixtures/image-fixtures.js";
+import {
+  ENCRYPTED_FIXTURES,
+  OFFICE_PASSWORD,
+  encryptedFixture,
+  pdfWithExtras,
+  zipEntryNames,
+} from "./fixtures/office-fixtures.js";
+import { hostMock, installFakeHost } from "./fixtures/office-test-helpers.js";
 import { createConvertContext, decoded, inspectPdf, nativeMock } from "./fixtures/test-helpers.js";
 
 vi.mock("../decode-native.js", () => ({ decodeNative: vi.fn(), probeNative: vi.fn() }));
+vi.mock("../office-host-port.js", () => ({ createOfficeHost: vi.fn() }));
 
 async function createEngine(ctx: EngineContext): Promise<ConvertEngine> {
   const engine = new ConvertEngine();
@@ -156,5 +172,87 @@ describe("ConvertEngine — contrato (ADR-239)", () => {
     const output = decodeConvertOutput({ pdf, pageCount: 2 });
     expect(output.pdf).toBe(pdf);
     expect(output.pageCount).toBe(2);
+  });
+});
+
+/** La derivación de la clave son 50.000 a 100.000 vueltas de `crypto.subtle.digest`: en Node tarda ~2 s por archivo. */
+const KDF_TIMEOUT_MS = 60_000;
+
+describe("ConvertEngine — Office (ADR-240 y ADR-242)", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it(
+    "decryptOffice opens Agile and Standard with the right password",
+    async () => {
+      const ctx = createConvertContext();
+      const engine = await createEngine(ctx);
+
+      for (const fixture of ENCRYPTED_FIXTURES) {
+        const output = await engine.decryptOffice(
+          {
+            documentId: "doc-1",
+            buffer: encryptedFixture(fixture.name),
+            password: OFFICE_PASSWORD,
+          },
+          ctx,
+        );
+
+        // Un paquete OOXML en claro: un ZIP con su `[Content_Types].xml` y el cuerpo del Word.
+        const bytes = new Uint8Array(output.package);
+        expect(Array.from(bytes.subarray(0, 4))).toEqual([0x50, 0x4b, 0x03, 0x04]);
+        const names = zipEntryNames(bytes);
+        expect(names).toContain("[Content_Types].xml");
+        expect(names).toContain("word/document.xml");
+      }
+      // El descifrado no carga el conversor.
+      expect(hostMock.create).not.toHaveBeenCalled();
+    },
+    KDF_TIMEOUT_MS,
+  );
+
+  it("decryptOffice without a password emits OFFICE_PASSWORD_REQUIRED with incorrect false", async () => {
+    const ctx = createConvertContext();
+    const engine = await createEngine(ctx);
+
+    const failure = await engine
+      .decryptOffice({ documentId: "doc-1", buffer: encryptedFixture("MSO2013") }, ctx)
+      .then(
+        () => undefined,
+        (err: unknown) => err as EngineError,
+      );
+
+    expect(failure?.code).toBe(EngineErrorCode.OFFICE_PASSWORD_REQUIRED);
+    expect(failure?.engineId).toBe("convert");
+    expect(failure?.retryable).toBe(false);
+    expect(failure?.details).toEqual({ incorrect: false });
+    expect(ctx.bus.emit).toHaveBeenCalledWith(
+      EventChannel.Convert,
+      EngineEvents.OFFICE_PASSWORD_REQUIRED,
+      { documentId: "doc-1", incorrect: false },
+    );
+  });
+
+  it("convertOffice returns the cleaned intermediate PDF and its page count", async () => {
+    const ctx = createConvertContext();
+    const engine = await createEngine(ctx);
+    const rendered = await pdfWithExtras();
+    const host = installFakeHost((conversion: OfficeHostConversion) => {
+      expect(conversion.kind).toBe("calc");
+      expect(conversion.extension).toBe("xlsx");
+      return Promise.resolve(rendered.slice().buffer);
+    });
+
+    const output = await engine.convertOffice(
+      { documentId: "doc-1", buffer: new Uint8Array([1, 2, 3]).buffer, sourceFormat: "xlsx" },
+      ctx,
+    );
+
+    expect(output.pageCount).toBe(2);
+    const reread = await PDFDocument.load(output.pdf);
+    expect(reread.getPageCount()).toBe(2);
+    // El conversor se cierra al terminar (§6.4).
+    expect(host.terminate).toHaveBeenCalledTimes(1);
   });
 });

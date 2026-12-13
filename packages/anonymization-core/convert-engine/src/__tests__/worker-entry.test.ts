@@ -20,14 +20,25 @@ import {
 } from "@anonly/shared";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { ConvertImageInput } from "../convert.types.js";
-import { decodeConvertOutput } from "../decode-output.js";
+import type {
+  ConvertImageInput,
+  ConvertOfficeInput,
+  DecryptOfficeInput,
+} from "../convert.types.js";
+import {
+  decodeConvertOfficeOutput,
+  decodeConvertOutput,
+  decodeDecryptOfficeOutput,
+} from "../decode-output.js";
 import type * as ConvertWorkerEntryModule from "../worker/entry.js";
 
 import { buildGif, buildPng, buildTiff, solidPixels } from "./fixtures/image-fixtures.js";
+import { OFFICE_PASSWORD, encryptedFixture, pdfWithExtras } from "./fixtures/office-fixtures.js";
+import { installFakeHost } from "./fixtures/office-test-helpers.js";
 import { decoded, nativeMock } from "./fixtures/test-helpers.js";
 
 vi.mock("../decode-native.js", () => ({ decodeNative: vi.fn(), probeNative: vi.fn() }));
+vi.mock("../office-host-port.js", () => ({ createOfficeHost: vi.fn() }));
 
 interface FakeWorkerSelf {
   readonly postMessage: ReturnType<typeof vi.fn>;
@@ -64,8 +75,13 @@ function outboundOfType<T extends WorkerOutbound["type"]>(
     | undefined;
 }
 
-function run(fakeSelf: FakeWorkerSelf, jobId: string, payload: unknown): void {
-  fakeSelf.emitMessage({ type: "RUN", jobId, signalId: jobId, jobType: "convert-image", payload });
+function run(
+  fakeSelf: FakeWorkerSelf,
+  jobId: string,
+  payload: unknown,
+  jobType: "convert-image" | "convert-office" | "decrypt-office" = "convert-image",
+): void {
+  fakeSelf.emitMessage({ type: "RUN", jobId, signalId: jobId, jobType, payload });
 }
 
 describe("ConvertWorker entry-point (ADR-239 §1, ADR-036 §3)", () => {
@@ -147,6 +163,66 @@ describe("ConvertWorker entry-point (ADR-239 §1, ADR-036 §3)", () => {
     const options = call?.[1] as { readonly transfer?: ReadonlyArray<unknown> } | undefined;
     expect(options?.transfer).toHaveLength(1);
     expect(options?.transfer?.[0]).toBeInstanceOf(ArrayBuffer);
+  });
+
+  it("RUN(decrypt-office) without a password answers FAILED with OFFICE_PASSWORD_REQUIRED and forwards the event", async () => {
+    const payload: DecryptOfficeInput = {
+      documentId: "doc-p",
+      buffer: encryptedFixture("MSO2013"),
+    };
+
+    run(fakeSelf, "job-p", payload, "decrypt-office");
+
+    await vi.waitFor(() => expect(outboundOfType(fakeSelf, "FAILED")).toBeDefined());
+    expect(outboundOfType(fakeSelf, "FAILED")?.error).toMatchObject({
+      code: EngineErrorCode.OFFICE_PASSWORD_REQUIRED,
+      engineId: "convert",
+      retryable: false,
+      details: { incorrect: false },
+    });
+    const event = outbound(fakeSelf).find((message) => message.type === "EVENT");
+    expect(event).toMatchObject({
+      channel: EventChannel.Convert,
+      event: EngineEvents.OFFICE_PASSWORD_REQUIRED,
+      payload: { documentId: "doc-p", incorrect: false },
+    });
+  });
+
+  it("RUN(decrypt-office) with the password completes with the package, which it transfers", async () => {
+    const payload: DecryptOfficeInput = {
+      documentId: "doc-d",
+      buffer: encryptedFixture("LO_Standard"),
+      password: OFFICE_PASSWORD,
+    };
+
+    run(fakeSelf, "job-d", payload, "decrypt-office");
+
+    await vi.waitFor(() => expect(outboundOfType(fakeSelf, "COMPLETED")).toBeDefined(), {
+      timeout: 30_000,
+    });
+    const completed = outboundOfType(fakeSelf, "COMPLETED");
+    expect(decodeDecryptOfficeOutput(completed?.result).package.byteLength).toBeGreaterThan(0);
+    const call = fakeSelf.postMessage.mock.calls.find(
+      (c) => (c[0] as WorkerOutbound).type === "COMPLETED",
+    );
+    expect((call?.[1] as { readonly transfer?: ReadonlyArray<unknown> }).transfer).toHaveLength(1);
+  }, 60_000);
+
+  it("RUN(convert-office) completes with a PDF that decodeConvertOfficeOutput accepts", async () => {
+    const rendered = await pdfWithExtras();
+    installFakeHost(() => Promise.resolve(rendered.slice().buffer));
+    const payload: ConvertOfficeInput = {
+      documentId: "doc-o",
+      buffer: new Uint8Array([1, 2, 3]).buffer,
+      sourceFormat: "docx",
+    };
+
+    run(fakeSelf, "job-o", payload, "convert-office");
+
+    await vi.waitFor(() => expect(outboundOfType(fakeSelf, "COMPLETED")).toBeDefined());
+    expect(decodeConvertOfficeOutput(outboundOfType(fakeSelf, "COMPLETED")?.result).pageCount).toBe(
+      2,
+    );
   });
 
   it("RUN with an unsupported jobType answers FAILED without touching the engine", async () => {

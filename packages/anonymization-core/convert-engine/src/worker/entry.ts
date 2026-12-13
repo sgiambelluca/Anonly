@@ -1,6 +1,9 @@
 /**
- * ConvertWorker — entry-point que corre `ConvertEngine.convertImage()` dentro
- * de un Web Worker de SO real (ADR-239 §1, `05_Worker_Architecture.md` §1.1).
+ * ConvertWorker — entry-point que corre `ConvertEngine` (`convertImage`,
+ * `decryptOffice` y `convertOffice`) dentro de un Web Worker de SO real
+ * (ADR-239 §1, ADR-240 §2, ADR-242 §1, `05_Worker_Architecture.md` §1.1). Un
+ * solo worker acepta los tres trabajos `convert-image`, `decrypt-office` y
+ * `convert-office` (`extraJobTypes`); `ctx.jobType` dice cuál llegó.
  * Es pura mensajería: envuelve el motor real sin tocar su lógica (patrón de
  * ADR-036 §3 y de `pdf-engine`).
  *
@@ -13,7 +16,7 @@
  *   conocido de ADR-036 §2, el mismo de `pdf-engine`): el worker arranca con
  *   los defaults de `Contracts.md` §6, y si el host llega a mandar `INIT`, se
  *   re-inicializa con la config real. Hasta entonces los overrides de
- *   `convert.*`, `pdf.maxPageCount` y `timeouts["convert-image"]` valen solo
+ *   `convert.*`, `pdf.maxPageCount` y los `timeouts` de los tres trabajos valen solo
  *   en el camino in-process.
  *
  * Con `ConvertEngine` corriendo el motor completo, el resultado es un
@@ -37,7 +40,11 @@ import {
 } from "@anonly/shared";
 
 import { ConvertEngine } from "../convert.engine.js";
-import type { ConvertImageInput } from "../convert.types.js";
+import type {
+  ConvertImageInput,
+  ConvertOfficeInput,
+  DecryptOfficeInput,
+} from "../convert.types.js";
 
 const WORKER_CAPABILITIES: WorkerCapabilities = { maxPageBatchSize: 1 };
 
@@ -62,6 +69,8 @@ function buildLocalDefaultConfig(): EngineConfig {
         "render-page": 10_000,
         "export-page": 30_000,
         "convert-image": 30_000,
+        "convert-office": 120_000,
+        "decrypt-office": 60_000,
       },
       maxRetries: {
         "pdf-parse": 1,
@@ -71,6 +80,8 @@ function buildLocalDefaultConfig(): EngineConfig {
         "render-page": 1,
         "export-page": 1,
         "convert-image": 0,
+        "convert-office": 0,
+        "decrypt-office": 0,
       },
       baseRetryDelayMs: 250,
       maxRetryDelayMs: 2000,
@@ -184,6 +195,7 @@ let engineInitialized: Promise<void> = engine.init(buildInitContext(new AbortCon
 startWorkerEntry({
   workerId: "convert",
   jobType: "convert-image",
+  extraJobTypes: ["decrypt-office", "convert-office"],
   capabilities: WORKER_CAPABILITIES,
   ready: engineInitialized,
 
@@ -198,15 +210,24 @@ startWorkerEntry({
   async run(payload, ctx) {
     await engineInitialized;
     // Cast de frontera de transporte (ADR-019): `RUN.payload` es `unknown`; el
-    // host manda un `ConvertImageInput` (el spec del motor, §6).
-    const input = payload as ConvertImageInput;
-    return engine.convertImage(input, buildInitContext(ctx.abortSignal));
+    // host manda el input del trabajo que corresponde (el spec del motor, §6).
+    const engineCtx = buildInitContext(ctx.abortSignal);
+    switch (ctx.jobType) {
+      case "decrypt-office":
+        return engine.decryptOffice(payload as DecryptOfficeInput, engineCtx);
+      case "convert-office":
+        return engine.convertOffice(payload as ConvertOfficeInput, engineCtx);
+      default:
+        return engine.convertImage(payload as ConvertImageInput, engineCtx);
+    }
   },
 
-  // El PDF se transfiere al host: ya no lo mira nadie más acá.
+  // El PDF (o el paquete en claro) se transfiere al host: ya no lo mira nadie más acá.
   transferablesOf(result) {
-    const candidate = result as { readonly pdf?: unknown } | null;
-    return candidate?.pdf instanceof ArrayBuffer ? [candidate.pdf] : [];
+    const candidate = result as { readonly pdf?: unknown; readonly package?: unknown } | null;
+    if (candidate?.pdf instanceof ArrayBuffer) return [candidate.pdf];
+    if (candidate?.package instanceof ArrayBuffer) return [candidate.package];
+    return [];
   },
 
   dispose() {
