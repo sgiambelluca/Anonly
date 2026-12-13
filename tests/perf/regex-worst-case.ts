@@ -149,6 +149,7 @@ function buildConfig(): EngineContext["config"] {
         "convert-image": 30_000,
         "convert-office": 120_000,
         "decrypt-office": 60_000,
+        "align-docx": 60_000,
       },
       maxRetries: {
         "pdf-parse": 0,
@@ -160,6 +161,7 @@ function buildConfig(): EngineContext["config"] {
         "convert-image": 0,
         "convert-office": 0,
         "decrypt-office": 0,
+        "align-docx": 0,
       },
       baseRetryDelayMs: 0,
       maxRetryDelayMs: 0,
@@ -180,7 +182,12 @@ function buildConfig(): EngineContext["config"] {
     render: { previewScale: 0.5, fullScale: 2, jpegQuality: 80, cachePages: 16 },
     export: { defaultDpi: 300, defaultImageFormat: "png", defaultJpegQuality: 80 },
     detection: DEFAULT_DETECTION_CONFIG,
-    convert: { maxImagePixels: 50_000_000, maxImageSide: 16_384 },
+    convert: {
+      maxImagePixels: 50_000_000,
+      maxImageSide: 16_384,
+      docxCloseWorkerChars: 0,
+      docxMaxChars: 4_000_000,
+    },
   };
 }
 

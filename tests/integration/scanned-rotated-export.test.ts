@@ -252,6 +252,7 @@ describe("integración B-5 (ADR-140 §2) — hoja escaneada con /Rotate 90, de l
               "convert-image": 30000,
               "convert-office": 120000,
               "decrypt-office": 60000,
+              "align-docx": 60000,
             },
             maxRetries: {
               "pdf-parse": 1,
@@ -263,6 +264,7 @@ describe("integración B-5 (ADR-140 §2) — hoja escaneada con /Rotate 90, de l
               "convert-image": 0,
               "convert-office": 0,
               "decrypt-office": 0,
+              "align-docx": 0,
             },
             baseRetryDelayMs: 250,
             maxRetryDelayMs: 2000,
@@ -283,7 +285,12 @@ describe("integración B-5 (ADR-140 §2) — hoja escaneada con /Rotate 90, de l
           render: { previewScale: 1, fullScale, jpegQuality: 0.85, cachePages: 16 },
           export: { defaultDpi: 150, defaultImageFormat: "jpeg", defaultJpegQuality: 0.85 },
           detection: DEFAULT_DETECTION_CONFIG,
-          convert: { maxImagePixels: 50_000_000, maxImageSide: 16_384 },
+          convert: {
+            maxImagePixels: 50_000_000,
+            maxImageSide: 16_384,
+            docxCloseWorkerChars: 0,
+            docxMaxChars: 4_000_000,
+          },
         },
       };
 
