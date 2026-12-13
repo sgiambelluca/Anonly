@@ -263,6 +263,7 @@ describe("PdfWorker entry-point (ADR-036 §3, ADR-041 §4)", () => {
           "convert-image": 30_000,
           "convert-office": 120_000,
           "decrypt-office": 60_000,
+          "align-docx": 60_000,
         },
         maxRetries: {
           "pdf-parse": 1,
@@ -273,6 +274,7 @@ describe("PdfWorker entry-point (ADR-036 §3, ADR-041 §4)", () => {
           "convert-image": 0,
           "convert-office": 0,
           "decrypt-office": 0,
+          "align-docx": 0,
         },
         baseRetryDelayMs: 250,
         maxRetryDelayMs: 2000,
@@ -293,7 +295,12 @@ describe("PdfWorker entry-point (ADR-036 §3, ADR-041 §4)", () => {
       render: { previewScale: 1, fullScale: 2, jpegQuality: 0.85, cachePages: 16 },
       export: { defaultDpi: 150, defaultImageFormat: "jpeg" as const, defaultJpegQuality: 0.85 },
       detection: DEFAULT_DETECTION_CONFIG,
-      convert: { maxImagePixels: 50_000_000, maxImageSide: 16_384 },
+      convert: {
+        maxImagePixels: 50_000_000,
+        maxImageSide: 16_384,
+        docxCloseWorkerChars: 0,
+        docxMaxChars: 4_000_000,
+      },
     };
 
     fakeSelf.emitMessage({ type: "INIT", config: customConfig });

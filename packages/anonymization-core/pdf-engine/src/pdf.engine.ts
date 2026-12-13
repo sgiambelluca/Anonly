@@ -1,4 +1,5 @@
 import {
+  type DrawnImage,
   CancelledError,
   EngineDisposedError,
   EngineEvents,
@@ -1798,6 +1799,8 @@ interface AnnotationsAndImages {
     readonly ctm: Matrix2D;
   }>;
   readonly hasAdditionalPainting: boolean;
+  /** ADR-243 §9: cada pintado de imagen (no máscara), con su índice de operador y su CTM. */
+  readonly imagePaints: ReadonlyArray<{ readonly opIndex: number; readonly ctm: Matrix2D }>;
   readonly annotationWords: ReadonlyArray<Word>;
   // ADR-068: origen real de los runs de PÁGINA cuyo `transform` de
   // `getTextContent` viene desplazado por el word spacing.
@@ -1830,6 +1833,7 @@ function walkOperatorListForAnnotationsAndImages(
     readonly ctm: Matrix2D;
   }> = [];
   let hasAdditionalPainting = false;
+  const imagePaints: { opIndex: number; ctm: Matrix2D }[] = [];
   const annotationWords: Word[] = [];
   const originCorrections: TextOriginCorrection[] = [];
   const pageGlyphs: PageGlyph[] = [];
@@ -1963,6 +1967,7 @@ function walkOperatorListForAnnotationsAndImages(
         hasAdditionalPainting = true;
         continue;
       }
+      imagePaints.push({ opIndex: i, ctm: ctm.current });
       const imageArgs = Array.isArray(args) ? (args as ReadonlyArray<unknown>) : [];
       const inlineDimensions =
         fn === OPS.paintInlineImageXObject && isRecord(imageArgs[0]) ? imageArgs[0] : undefined;
@@ -1990,10 +1995,87 @@ function walkOperatorListForAnnotationsAndImages(
     imageRects,
     rasterCandidates,
     hasAdditionalPainting,
+    imagePaints,
     annotationWords,
     originCorrections,
     pageGlyphs,
   };
+}
+
+const THUMB_SIDE = 16;
+
+/** Una miniatura de 16 × 16 RGBA, promediando los píxeles de la imagen decodificada por pdfjs. */
+function thumbnailOf(image: unknown): Uint8Array | undefined {
+  if (!isRecord(image)) return undefined;
+  const { width, height } = image;
+  if (typeof width !== "number" || typeof height !== "number" || width < 1 || height < 1)
+    return undefined;
+  let rgba: ArrayLike<number> | undefined;
+  let channels = 4;
+  if (image.data instanceof Uint8Array || image.data instanceof Uint8ClampedArray) {
+    const kind = image.kind;
+    if (kind === 3) channels = 4;
+    else if (kind === 2) channels = 3;
+    else return undefined;
+    rgba = image.data;
+  } else if (typeof OffscreenCanvas !== "undefined" && image.bitmap !== undefined) {
+    const canvas = new OffscreenCanvas(width, height);
+    const context = canvas.getContext("2d");
+    if (context === null) return undefined;
+    context.drawImage(image.bitmap as ImageBitmap, 0, 0);
+    rgba = context.getImageData(0, 0, width, height).data;
+  }
+  if (rgba === undefined || rgba.length < width * height * channels) return undefined;
+  const out = new Uint8Array(THUMB_SIDE * THUMB_SIDE * 4);
+  for (let ty = 0; ty < THUMB_SIDE; ty += 1) {
+    const y0 = Math.floor((ty * height) / THUMB_SIDE);
+    const y1 = Math.max(y0 + 1, Math.floor(((ty + 1) * height) / THUMB_SIDE));
+    for (let tx = 0; tx < THUMB_SIDE; tx += 1) {
+      const x0 = Math.floor((tx * width) / THUMB_SIDE);
+      const x1 = Math.max(x0 + 1, Math.floor(((tx + 1) * width) / THUMB_SIDE));
+      const sum = [0, 0, 0, 0];
+      let count = 0;
+      for (let y = y0; y < y1; y += 1) {
+        for (let x = x0; x < x1; x += 1) {
+          const at = (y * width + x) * channels;
+          sum[0] = (sum[0] ?? 0) + (rgba[at] ?? 0);
+          sum[1] = (sum[1] ?? 0) + (rgba[at + 1] ?? 0);
+          sum[2] = (sum[2] ?? 0) + (rgba[at + 2] ?? 0);
+          sum[3] = (sum[3] ?? 0) + (channels === 4 ? (rgba[at + 3] ?? 255) : 255);
+          count += 1;
+        }
+      }
+      const to = (ty * THUMB_SIDE + tx) * 4;
+      for (let c = 0; c < 4; c += 1) out[to + c] = Math.round((sum[c] ?? 0) / count);
+    }
+  }
+  return out;
+}
+
+/** Las miniaturas de las imágenes que pinta la página, por índice de operador; se leen antes del `cleanup()`. */
+function collectThumbnails(
+  pageProxy: PDFPageProxy,
+  operatorList: OperatorListLike,
+): Map<number, Uint8Array> {
+  const out = new Map<number, Uint8Array>();
+  for (let i = 0; i < operatorList.fnArray.length; i += 1) {
+    const fn = operatorList.fnArray[i];
+    const args = operatorList.argsArray[i];
+    let image: unknown;
+    try {
+      if (fn === OPS.paintImageXObject && Array.isArray(args) && typeof args[0] === "string") {
+        const id = args[0];
+        image = pageProxy.objs.has(id) ? pageProxy.objs.get(id) : pageProxy.commonObjs.get(id);
+      } else if (fn === OPS.paintInlineImageXObject && Array.isArray(args)) {
+        image = args[0];
+      } else continue;
+    } catch {
+      continue;
+    }
+    const thumbnail = thumbnailOf(image);
+    if (thumbnail !== undefined) out.set(i, thumbnail);
+  }
+  return out;
 }
 
 function deriveOcrDpiCap(
@@ -2283,6 +2365,14 @@ function detectOcrRegionFromImageRects(
 interface ParsePageResult {
   readonly page: Page;
   readonly ocrRegionBbox?: BoundingBox;
+  readonly drawnImages?: ReadonlyArray<DrawnImage>;
+}
+
+/** ADR-243 §9: el índice final de la página, su origen y si se leen las imágenes que dibuja. */
+interface ParsePageOptions {
+  readonly finalIndex: number;
+  readonly origin?: "unseen-text";
+  readonly collectImages: boolean;
 }
 
 /*
@@ -2301,6 +2391,7 @@ async function parsePage(
   pageIndex: number,
   timeoutMs: number,
   logger: ILogger,
+  options: ParsePageOptions,
 ): Promise<ParsePageResult> {
   const pageNum = pageIndex + 1;
 
@@ -2326,12 +2417,15 @@ async function parsePage(
 
   let textContent: TextContentLike;
   let operatorList: OperatorListLike;
+  let thumbnails = new Map<number, Uint8Array>();
   try {
     textContent = await parsePageTextWithTimeout(pageProxy, documentId, pageIndex, timeoutMs);
     // Cast de frontera contra pdfjs-dist (Code_Standards.md §2/§10, mismo
     // criterio que `TextContentLike` arriba): `PDFOperatorList.argsArray`
     // tipa `Array<any>`; narrowing a la forma local evita propagar `any`.
     operatorList = (await pageProxy.getOperatorList()) as OperatorListLike;
+    // ADR-243 §9, punto 3: las miniaturas se leen de `pageProxy.objs` ANTES del cleanup.
+    if (options.collectImages) thumbnails = collectThumbnails(pageProxy, operatorList);
     // ADR-230: pdf.js decodifica las imágenes de la página para armar el
     // operator list y las deja en `pageProxy.objs`; `PDFDocumentProxy` retiene
     // cada página hasta `destroy()`. El recorrido de abajo solo lee operadores
@@ -2353,12 +2447,13 @@ async function parsePage(
     imageRects,
     rasterCandidates,
     hasAdditionalPainting,
+    imagePaints,
     annotationWords,
     originCorrections,
     pageGlyphs,
   } = walkOperatorListForAnnotationsAndImages(
     operatorList,
-    pageIndex,
+    options.finalIndex,
     viewportMatrix,
     documentId,
     logger,
@@ -2366,7 +2461,7 @@ async function parsePage(
 
   const { words: contentWords, joinStats } = convertTextItemsToWords(
     textContent,
-    pageIndex,
+    options.finalIndex,
     viewportMatrix,
     originCorrections,
     pageGlyphs,
@@ -2421,7 +2516,7 @@ async function parsePage(
   const ocrDpiCap = deriveOcrDpiCap(requiresOCR, rasterCandidates, hasAdditionalPainting);
 
   const page: Page = {
-    index: pageIndex,
+    index: options.finalIndex,
     width: pageWidth,
     height: pageHeight,
     words: sortedWords,
@@ -2429,7 +2524,23 @@ async function parsePage(
     requiresOCR,
     ocrCompleted: false,
     ...(ocrDpiCap !== undefined ? { ocrDpiCap } : {}),
+    ...(options.origin !== undefined ? { origin: options.origin } : {}),
   };
+  const drawnImages: DrawnImage[] = options.collectImages
+    ? imagePaints.flatMap((paint) => {
+        const thumbnail = thumbnails.get(paint.opIndex);
+        return thumbnail === undefined
+          ? []
+          : [
+              {
+                pageIndex: options.finalIndex,
+                bbox: imageRectFromCTM(paint.ctm),
+                transform: paint.ctm,
+                thumbnail,
+              },
+            ];
+      })
+    : [];
 
   // ADR-065 §1/§4: las compuertas de OCR por región solo corren para páginas
   // que SÍ tienen texto nativo (ahora incluyendo el de anotaciones). Una
@@ -2438,7 +2549,7 @@ async function parsePage(
   // (grilla de palabras vacía = "toda la imagen es hueco", falso positivo
   // garantizado).
   if (requiresOCR) {
-    return { page };
+    return options.collectImages ? { page, drawnImages } : { page };
   }
 
   const ocrRegionBbox = detectOcrRegionFromImageRects(
@@ -2448,7 +2559,11 @@ async function parsePage(
     sortedWords,
   );
 
-  return ocrRegionBbox !== undefined ? { page, ocrRegionBbox } : { page };
+  return {
+    page,
+    ...(ocrRegionBbox !== undefined ? { ocrRegionBbox } : {}),
+    ...(options.collectImages ? { drawnImages } : {}),
+  };
 }
 
 // EngineError.details es Readonly<Record<string, unknown>>; `reason` es un
@@ -2735,7 +2850,21 @@ export class PdfEngine implements IEngine {
       throw new InvalidInputError("Input es null o undefined.", { engineId: EngineId.Pdf });
     }
 
-    const { documentId, buffer, password, sourceFormat } = input;
+    const { documentId, buffer, password, sourceFormat, pageIndexOffset, pageOrigin } = input;
+    if ((pageIndexOffset === undefined) !== (pageOrigin === undefined)) {
+      throw new InvalidInputError("pageIndexOffset y pageOrigin van juntos o ninguno.", {
+        documentId,
+      });
+    }
+    if (
+      pageIndexOffset !== undefined &&
+      (!Number.isInteger(pageIndexOffset) || pageIndexOffset < 0)
+    ) {
+      throw new InvalidInputError("pageIndexOffset no es un entero no negativo.", { documentId });
+    }
+    const offset = pageIndexOffset ?? 0;
+    const collectImages = sourceFormat === "docx" && pageOrigin === undefined;
+    const drawnImages: DrawnImage[] = [];
 
     if (buffer.byteLength === 0) {
       operationCtx.bus.emit(EventChannel.Pdf, EngineEvents.PDF_INVALID, {
@@ -2852,6 +2981,11 @@ export class PdfEngine implements IEngine {
           pageIndex,
           timeoutMs,
           operationCtx.logger,
+          {
+            finalIndex: offset + pageIndex,
+            ...(pageOrigin !== undefined ? { origin: pageOrigin } : {}),
+            collectImages,
+          },
         );
       } catch (err: unknown) {
         void pdfDocument.destroy();
@@ -2868,6 +3002,7 @@ export class PdfEngine implements IEngine {
       }
 
       const { page, ocrRegionBbox } = parsed;
+      if (parsed.drawnImages !== undefined) drawnImages.push(...parsed.drawnImages);
 
       if (page.requiresOCR) {
         textlessPages.push(page.index);
@@ -2904,13 +3039,16 @@ export class PdfEngine implements IEngine {
       importedAt: Date.now(),
     };
 
-    operationCtx.bus.emit(EventChannel.Pdf, EngineEvents.DOCUMENT_PARSED, {
-      documentId,
-      pageCount,
-      textlessPages,
-      sourceKind,
-      sourceFormat,
-    });
+    // ADR-243 §9: las páginas extra de un Word no emiten un segundo DOCUMENT_PARSED.
+    if (pageOrigin === undefined) {
+      operationCtx.bus.emit(EventChannel.Pdf, EngineEvents.DOCUMENT_PARSED, {
+        documentId,
+        pageCount,
+        textlessPages,
+        sourceKind,
+        sourceFormat,
+      });
+    }
 
     operationCtx.logger.info(`Documento parseado: ${documentId}`, {
       pageCount,
@@ -2924,6 +3062,7 @@ export class PdfEngine implements IEngine {
       textlessPages,
       sourceKind,
       ocrRegions,
+      ...(collectImages ? { drawnImages } : {}),
     };
 
     return output;
