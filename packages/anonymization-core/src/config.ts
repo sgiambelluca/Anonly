@@ -30,6 +30,7 @@ const DEFAULT_TIMEOUTS: Readonly<Record<WorkerJobType, number>> = {
   "convert-image": 30_000,
   "convert-office": 120_000,
   "decrypt-office": 60_000,
+  "align-docx": 60_000,
 };
 
 const DEFAULT_MAX_RETRIES: Readonly<Record<WorkerJobType, number>> = {
@@ -42,6 +43,7 @@ const DEFAULT_MAX_RETRIES: Readonly<Record<WorkerJobType, number>> = {
   "convert-image": 0,
   "convert-office": 0,
   "decrypt-office": 0,
+  "align-docx": 0,
 };
 
 // ADR-034 §7: default 32 para PDF/Render, 8 para OCR/NER.
@@ -127,7 +129,12 @@ export function buildDefaultEngineConfig(hints?: DeviceHints): EngineConfig {
     export: { defaultDpi: 150, defaultImageFormat: "jpeg", defaultJpegQuality: 0.85 },
     detection: DEFAULT_DETECTION_CONFIG,
     // ADR-239 §3: el tope de una imagen suelta.
-    convert: { maxImagePixels: IMAGE_MAX_PIXELS, maxImageSide: IMAGE_MAX_SIDE },
+    convert: {
+      maxImagePixels: IMAGE_MAX_PIXELS,
+      maxImageSide: IMAGE_MAX_SIDE,
+      docxCloseWorkerChars: 0,
+      docxMaxChars: 4_000_000,
+    },
   };
 }
 
