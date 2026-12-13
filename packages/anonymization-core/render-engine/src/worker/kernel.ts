@@ -50,6 +50,8 @@ import {
   type PreviewWordPosition,
   type RasterizePagePayload,
   type RenderLegendPageResult,
+  type CoverImagePartPayload,
+  type CoveredImagePart,
   type RenderLegendPayload,
   type RenderPagePayload,
   type Replacement,
@@ -2024,6 +2026,79 @@ export async function kernelRenderLegendPage(
     opts.onWarn,
   );
   return { image, rowsDrawn };
+}
+
+const COVER_DOCUMENT_LABEL = "image-part";
+const COVER_JPEG_QUALITY = 0.92;
+
+/**
+ * `coverImagePart` (ADR-243 §9, punto 4): tapa una parte de imagen de un Word
+ * con el mismo kernel que pinta los reemplazos de una página. Sin documento,
+ * sin pdfjs, sin cache y sin eventos (mismo perfil que `kernelRenderLegendPage`).
+ * Un JPEG sigue JPEG; lo demás sale PNG.
+ */
+export async function kernelCoverImagePart(
+  payload: CoverImagePartPayload,
+  opts: { readonly abortSignal: AbortSignal; readonly onWarn?: KernelWarnLogger },
+): Promise<CoveredImagePart> {
+  let bitmap: ImageBitmap;
+  try {
+    bitmap = await createImageBitmap(new Blob([payload.bytes], { type: payload.mime }));
+  } catch (err: unknown) {
+    throw toPageFailure(COVER_DOCUMENT_LABEL, 0, err);
+  }
+  try {
+    const { width, height } = bitmap;
+    for (const cover of payload.covers) {
+      const { bbox } = cover;
+      if (
+        bbox.x < 0 ||
+        bbox.y < 0 ||
+        bbox.x + bbox.width > width + 0.5 ||
+        bbox.y + bbox.height > height + 0.5
+      ) {
+        throw new RenderPageFailedError(
+          COVER_DOCUMENT_LABEL,
+          0,
+          "Una tapa queda fuera de la imagen.",
+        );
+      }
+    }
+    const canvas = createCanvas(COVER_DOCUMENT_LABEL, 0, width, height, opts.onWarn);
+    const context = get2dContext(canvas, COVER_DOCUMENT_LABEL, 0);
+    context.drawImage(bitmap, 0, 0);
+    const replacements: Replacement[] = payload.covers.map((cover, i) => ({
+      groupId: "cover",
+      occurrenceId: `cover-${i}`,
+      pageIndex: 0,
+      bbox: cover.bbox,
+      originalValue: "",
+      replacementValue: cover.replacementValue,
+      mode: cover.mode,
+    }));
+    paintReplacements(
+      context,
+      replacements,
+      [],
+      1,
+      width,
+      height,
+      opts.abortSignal,
+      COVER_DOCUMENT_LABEL,
+    );
+    const jpeg = payload.mime === "image/jpeg";
+    let blob: Blob;
+    try {
+      blob = await canvas.convertToBlob(
+        jpeg ? { type: "image/jpeg", quality: COVER_JPEG_QUALITY } : { type: "image/png" },
+      );
+    } catch (err: unknown) {
+      throw toPageFailure(COVER_DOCUMENT_LABEL, 0, err);
+    }
+    return { bytes: await blob.arrayBuffer(), mime: jpeg ? "image/jpeg" : "image/png" };
+  } finally {
+    bitmap.close();
+  }
 }
 
 /**

@@ -309,6 +309,9 @@ import {
   type PreviewInteractionGeometry,
   type RasterizePagePayload,
   type RenderLegendPageResult,
+  type CoverImagePartInput,
+  type CoverImagePartPayload,
+  type CoveredImagePart,
   type RenderLegendPayload,
   type RenderPagePayload as RenderPagePayloadWire,
   type RenderRequested,
@@ -325,6 +328,7 @@ import {
   kernelDisposeAll,
   kernelLoadDocument,
   kernelRasterizePage,
+  kernelCoverImagePart,
   kernelRenderLegendPage,
   kernelRenderPage,
   kernelUnloadDocument,
@@ -649,6 +653,23 @@ function decodeRenderLegendResult(dispatchResult: unknown): RenderLegendPageResu
       "se esperaba RenderLegendPageResult (worker/kernel.ts#kernelRenderLegendPage) — " +
       "misma forma en el camino remoto y en el in-process (ADR-055 §2). Devolver un " +
       `default en silencio está prohibido (ADR-055 §3). Forma recibida: ${describeDispatchResultShape(dispatchResult)}.`,
+  );
+}
+
+function decodeCoveredImagePart(value: unknown): CoveredImagePart {
+  const candidate = value as { readonly bytes?: unknown; readonly mime?: unknown } | null;
+  if (
+    typeof candidate === "object" &&
+    candidate !== null &&
+    candidate.bytes instanceof ArrayBuffer &&
+    (candidate.mime === "image/png" || candidate.mime === "image/jpeg")
+  ) {
+    return { bytes: candidate.bytes, mime: candidate.mime };
+  }
+  throw new RenderPageFailedError(
+    "image-part",
+    0,
+    "RenderJobPool.dispatch() resolvió coverImagePart con una forma no reconocida: se esperaba CoveredImagePart.",
   );
 }
 
@@ -1657,6 +1678,39 @@ export class RenderEngine implements IEngine {
       startRow += pageResult.rowsDrawn;
     }
     return pages;
+  }
+
+  /**
+   * ADR-243 §9, punto 4: tapa una parte de imagen de un Word. Mismo perfil que
+   * `renderLegendPages`: sin `loadDocument`, sin eventos, sin cache y sin
+   * supersede. Lo invoca el Orchestrator para `RenderPageProvider.coverImagePart`.
+   */
+  async coverImagePart(input: CoverImagePartInput, ctx: EngineContext): Promise<CoveredImagePart> {
+    this.assertNotDisposed();
+    this.assertInitialized();
+    if (input == null || !(input.bytes instanceof ArrayBuffer) || input.bytes.byteLength === 0) {
+      throw new InvalidInputError("coverImagePart recibe una imagen vacía.", {
+        engineId: EngineId.Render,
+      });
+    }
+    if (ctx.abortSignal.aborted) throw new CancelledError();
+    const payload: CoverImagePartPayload = {
+      bytes: input.bytes.slice(0),
+      mime: input.mime,
+      covers: input.covers,
+    };
+    const dispatchResult = await this.pool.dispatch({
+      run: () =>
+        kernelCoverImagePart(payload, {
+          abortSignal: ctx.abortSignal,
+          onWarn: (message, meta) => ctx.logger.warn(message, meta),
+        }),
+      signal: ctx.abortSignal,
+      priority: 1000,
+      payload,
+      maxRetriesOverride: 0,
+    });
+    return decodeCoveredImagePart(dispatchResult);
   }
 
   /**
