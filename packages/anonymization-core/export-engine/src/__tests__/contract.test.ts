@@ -12,15 +12,19 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 vi.mock("pdf-lib", () => ({ PDFDocument: { create: vi.fn() } }));
 
 import { ExportEngine } from "../export.engine.js";
+import { ExportDocxUnlocatedError } from "../export.errors.js";
 
+import { buildCleanWord, documentText, WORD_TEXT } from "./fixtures/docx-export.js";
 import {
   asPdfDocument,
   createDocumentWithPageCount,
   createEngineContext,
   createEntityGroup,
   createExportEngineInput,
+  createDocument,
   createExportOptions,
   createMockPdfLibDocument,
+  createPage,
   createMockRenderPageProvider,
   createTrackingExportPool,
   decodePng,
@@ -513,5 +517,141 @@ describe("ExportEngine — contract tests", () => {
         pdfA: false,
       }),
     );
+  });
+});
+
+describe("ExportEngine — el Word limpio (ADR-243)", () => {
+  const docxOptions = (extra: Partial<Parameters<typeof createExportOptions>[0]> = {}) =>
+    createExportOptions({ output: "docx", filename: "anonimizado.docx", ...extra });
+
+  async function setup(replacementWords = 2) {
+    const word = await buildCleanWord();
+    const page = createPage({ index: 0, words: word.words });
+    const first = word.words[1];
+    const group = createEntityGroup({
+      canonicalValue: "Juan Pérez",
+      replacementValue: "[PERSONA-01]",
+      members: [
+        {
+          occurrenceId: "o1",
+          value: "Juan Pérez",
+          pageIndex: 0,
+          bbox: { x: 50, y: 10, width: 75, height: 10 },
+          source: "regex" as never,
+        },
+      ],
+    });
+    void first;
+    void replacementWords;
+    return { word, page, group };
+  }
+
+  it("unseen-text pages are left out of every PDF output", async () => {
+    const engine = new ExportEngine();
+    const ctx = createEngineContext();
+    await engine.init(ctx);
+    vi.mocked(PDFDocument.create).mockResolvedValue(asPdfDocument(createMockPdfLibDocument()));
+    const provider = createMockRenderPageProvider();
+    const document = createDocument({
+      pageCount: 2,
+      pages: [createPage({ index: 0 }), createPage({ index: 1, origin: "unseen-text" })],
+    });
+    await engine.export(
+      createExportEngineInput({ document, renderPageProvider: provider, groups: [] }),
+      ctx,
+    );
+    expect(provider.renderFull).toHaveBeenCalledTimes(1);
+  });
+
+  it("a docx export writes and verifies the clean Word", async () => {
+    const { word, page, group } = await setup();
+    const engine = new ExportEngine();
+    const ctx = createEngineContext();
+    await engine.init(ctx);
+    const provider = createMockRenderPageProvider();
+    const out = await engine.export(
+      createExportEngineInput({
+        document: createDocument({ sourceFormat: "docx", pageCount: 1, pages: [page] }),
+        groups: [group],
+        options: docxOptions(),
+        renderPageProvider: provider,
+        docx: { cleanPackage: word.cleanPackage, alignment: word.alignment },
+      }),
+      ctx,
+    );
+    const text = await documentText(out.buffer);
+    expect(text).toContain("[PERSONA-01]");
+    expect(text).not.toContain("Pérez");
+    expect(provider.renderFull).not.toHaveBeenCalled();
+    expect(provider.renderLegend).not.toHaveBeenCalled();
+  });
+
+  it("a docx export with an unlocated replacement fails with its page and box", async () => {
+    const { word, page } = await setup();
+    const engine = new ExportEngine();
+    const ctx = createEngineContext();
+    await engine.init(ctx);
+    const provider = createMockRenderPageProvider();
+    const stray = createEntityGroup({
+      canonicalValue: "Inventado",
+      members: [
+        {
+          occurrenceId: "o9",
+          value: "Inventado",
+          pageIndex: 0,
+          bbox: { x: 500, y: 700, width: 40, height: 10 },
+          source: "regex" as never,
+        },
+      ],
+    });
+    const failure = await engine
+      .export(
+        createExportEngineInput({
+          document: createDocument({ sourceFormat: "docx", pageCount: 1, pages: [page] }),
+          groups: [stray],
+          options: docxOptions(),
+          renderPageProvider: provider,
+          docx: { cleanPackage: word.cleanPackage, alignment: word.alignment },
+        }),
+        ctx,
+      )
+      .then(
+        () => undefined,
+        (err: unknown) => err,
+      );
+    expect(failure).toBeInstanceOf(ExportDocxUnlocatedError);
+    expect((failure as ExportDocxUnlocatedError).details).toMatchObject({
+      replacements: [{ pageIndex: 0, bbox: { x: 500, y: 700, width: 40, height: 10 } }],
+    });
+    expect(JSON.stringify((failure as ExportDocxUnlocatedError).details)).not.toContain(
+      "Inventado",
+    );
+    expect(provider.coverImagePart).not.toHaveBeenCalled();
+    expect(WORD_TEXT.length).toBeGreaterThan(0);
+  });
+
+  it("a docx export with includeMarkerLegend passes the legend rows to writeCleanDocx", async () => {
+    const { word, page, group } = await setup();
+    const engine = new ExportEngine();
+    const ctx = createEngineContext();
+    await engine.init(ctx);
+    const provider = createMockRenderPageProvider();
+    const run = (includeMarkerLegend: boolean) =>
+      engine.export(
+        createExportEngineInput({
+          document: createDocument({ sourceFormat: "docx", pageCount: 1, pages: [page] }),
+          groups: [group],
+          options: docxOptions({ includeMarkerLegend }),
+          renderPageProvider: provider,
+          docx: { cleanPackage: word.cleanPackage.slice(0), alignment: word.alignment.slice(0) },
+        }),
+        ctx,
+      );
+    const withLegend = await documentText((await run(true)).buffer);
+    expect(withLegend).toContain("Referencia de marcadores");
+    expect(withLegend).toContain("<w:tbl>");
+    const without = await documentText((await run(false)).buffer);
+    expect(without).not.toContain("Referencia de marcadores");
+    expect(provider.renderLegend).not.toHaveBeenCalled();
   });
 });

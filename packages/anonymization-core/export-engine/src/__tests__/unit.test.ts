@@ -26,8 +26,11 @@ import {
 } from "../export.errors.js";
 import type { ExportEngineInput } from "../export.types.js";
 
+import { buildCleanWord, documentText } from "./fixtures/docx-export.js";
 import {
   asPdfDocument,
+  createDocument,
+  createPage,
   createDocumentWithPageCount,
   createEngineContext,
   createEntityGroup,
@@ -980,5 +983,69 @@ describe("ExportNoEnabledGroupsError", () => {
         details: expect.objectContaining({ documentId: "doc-1" }),
       }),
     );
+  });
+});
+
+describe("ExportEngine — el Word limpio, unit (ADR-243)", () => {
+  const docxOptions = (extra: Partial<Parameters<typeof createExportOptions>[0]> = {}) =>
+    createExportOptions({ output: "docx", filename: "anonimizado.docx", ...extra });
+
+  it("covered pages in a docx export redact every word and image of the page", async () => {
+    const word = await buildCleanWord();
+    const engine = new ExportEngine();
+    const ctx = createEngineContext();
+    await engine.init(ctx);
+    const out = await engine.export(
+      createExportEngineInput({
+        document: createDocument({
+          sourceFormat: "docx",
+          pageCount: 1,
+          pages: [createPage({ index: 0, words: word.words })],
+        }),
+        groups: [],
+        options: docxOptions({ coveredPages: [0] }),
+        docx: { cleanPackage: word.cleanPackage, alignment: word.alignment },
+      }),
+      ctx,
+    );
+    const text = await documentText(out.buffer);
+    expect(text).not.toContain("Pérez");
+    expect(text).not.toContain("12345678");
+    expect(text).toContain("█████");
+  });
+
+  it("the docx path does not retry and reports progress per step", async () => {
+    const word = await buildCleanWord();
+    const page = createPage({ index: 0, words: word.words });
+    const input = (): ReturnType<typeof createExportEngineInput> =>
+      createExportEngineInput({
+        document: createDocument({ sourceFormat: "docx", pageCount: 1, pages: [page] }),
+        groups: [],
+        options: docxOptions(),
+        docx: { cleanPackage: word.cleanPackage.slice(0), alignment: word.alignment.slice(0) },
+      });
+    const ctx = createEngineContext();
+    const engine = new ExportEngine();
+    await engine.init(ctx);
+    await engine.export(input(), ctx);
+    const progress = vi
+      .mocked(ctx.bus.emit)
+      .mock.calls.filter((call) => call[1] === EngineEvents.EXPORT_PROGRESS)
+      .map((call) => call[2] as { current: number; total: number });
+    // Sin imágenes tapadas, total = 2: una después del plan y una al escribir.
+    expect(progress).toEqual([
+      expect.objectContaining({ current: 1, total: 2 }),
+      expect.objectContaining({ current: 2, total: 2 }),
+    ]);
+
+    // Un fallo del ExportWorker no se reintenta: una sola operación despachada.
+    const dispatch = vi.fn(() => Promise.reject(new Error("falló el worker")));
+    const failing = new ExportEngine({ dispatch });
+    const failCtx = createEngineContext();
+    await failing.init(failCtx);
+    await expect(failing.export(input(), failCtx)).rejects.toMatchObject({
+      code: EngineErrorCode.EXPORT_FAILED,
+    });
+    expect(dispatch).toHaveBeenCalledTimes(1);
   });
 });

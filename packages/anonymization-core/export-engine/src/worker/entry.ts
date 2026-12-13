@@ -46,6 +46,7 @@ import {
   type AssemblerState,
   EMPTY_ASSEMBLER_STATE,
 } from "./assembler.js";
+import { discardDocxState, isDocxPayload, planDocx, writeDocx } from "./docx-path.js";
 
 /** El `PDFDocument` en construcción de este worker (ADR-047 §4). Un documento a la vez. */
 let state: AssemblerState = EMPTY_ASSEMBLER_STATE;
@@ -62,6 +63,10 @@ startWorkerEntry({
   capabilities: { maxPageBatchSize: 8 },
 
   async run(payload, ctx) {
+    // ADR-243 §5: el Word limpio, en este mismo worker (`plan-docx` y `write-docx`).
+    if (isDocxPayload(payload)) {
+      return payload.op === "plan-docx" ? planDocx(payload) : writeDocx(payload);
+    }
     if (isExportPagePayload(payload)) {
       state = await appendPage(state, payload, { abortSignal: ctx.abortSignal });
       // Sin datos que devolver: el host solo necesita la confirmación de
@@ -86,15 +91,21 @@ startWorkerEntry({
    * la condición exacta que hace segura la transferencia. El `append` devuelve
    * `null` y no transfiere nada.
    */
-  transferablesOf: (result) => (result instanceof ArrayBuffer ? [result] : []),
+  transferablesOf: (result) => {
+    if (result instanceof ArrayBuffer) return [result];
+    const buffer = (result as { readonly buffer?: unknown } | null)?.buffer;
+    return buffer instanceof ArrayBuffer ? [buffer] : [];
+  },
 
   onCancel() {
     // ADR-047 §4: CANCEL descarta el PDFDocument parcial incondicionalmente
     // (ver comentario de `discardState` en assembler.ts).
     state = discardState();
+    discardDocxState();
   },
 
   dispose() {
     state = discardState();
+    discardDocxState();
   },
 });

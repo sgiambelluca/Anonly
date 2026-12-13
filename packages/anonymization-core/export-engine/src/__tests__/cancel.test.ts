@@ -61,6 +61,7 @@ describe("ExportEngine — cancellation", () => {
       renderLegend: vi.fn(() =>
         Promise.reject(new Error("renderLegend no debería invocarse en este test")),
       ),
+      coverImagePart: vi.fn(() => Promise.reject(new Error("sin imágenes en este test"))),
     };
 
     const abortController = new AbortController();
@@ -132,6 +133,7 @@ describe("ExportEngine — cancellation", () => {
             renderLegend: vi.fn(() =>
               Promise.reject(new Error("renderLegend no debería invocarse en este test")),
             ),
+            coverImagePart: vi.fn(() => Promise.reject(new Error("sin imágenes en este test"))),
           },
         }),
         cancelCtx,

@@ -16,7 +16,7 @@
  * la exige y el error code ya está publicado en Contracts.md §11.
  */
 
-import { EngineError, EngineErrorCode, EngineId } from "@anonly/shared";
+import { EngineError, EngineErrorCode, EngineId, type BoundingBox } from "@anonly/shared";
 
 /**
  * Error fatal durante el ensamblado (embedJpg/embedPng/addPage/drawImage) o
@@ -64,5 +64,35 @@ export class ExportTimeoutError extends EngineError {
       pageIndex,
       timeoutMs,
     });
+  }
+}
+
+/**
+ * Hay reemplazos que no se ubican en el XML del Word (ADR-243 §5, paso 2). La
+ * lista lleva su página y su caja, nunca un valor. No recuperable: la interfaz
+ * los muestra y ofrece el PDF.
+ */
+export class ExportDocxUnlocatedError extends EngineError {
+  readonly code = EngineErrorCode.EXPORT_DOCX_UNLOCATED;
+  readonly engineId = EngineId.Export;
+
+  constructor(
+    documentId: string,
+    replacements: ReadonlyArray<{ readonly pageIndex: number; readonly bbox: BoundingBox }>,
+  ) {
+    super("Hay reemplazos que no se pueden ubicar en el Word.", false, {
+      documentId,
+      replacements,
+    });
+  }
+}
+
+/** La verificación del Word limpio encontró algo (ADR-243 §6). `details` no lleva el valor. */
+export class ExportDocxVerifyFailedError extends EngineError {
+  readonly code = EngineErrorCode.EXPORT_DOCX_VERIFY_FAILED;
+  readonly engineId = EngineId.Export;
+
+  constructor(documentId: string, check: "value" | "part" | "structure") {
+    super("El Word limpio no pasó la verificación.", false, { documentId, check });
   }
 }

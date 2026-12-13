@@ -41,6 +41,7 @@
     "test": "vitest run --dir src/__tests__"
   },
   "dependencies": {
+    "@anonly/ooxml": "workspace:*",
     "@anonly/shared": "workspace:*",
     "pdf-lib": "^1.17.1"
   },

@@ -138,6 +138,7 @@ import {
   type EntityGroup,
   type EntityTypeId,
   type ExportMetadata,
+  type CoverImagePartInput,
   type ExportPagePayload,
   type ExportSavePayload,
   type IEngine,
@@ -147,7 +148,12 @@ import {
   type UserEntityTypeDefinition,
 } from "@anonly/shared";
 
-import { ExportFailedError, ExportTimeoutError } from "./export.errors.js";
+import {
+  ExportDocxUnlocatedError,
+  ExportDocxVerifyFailedError,
+  ExportFailedError,
+  ExportTimeoutError,
+} from "./export.errors.js";
 import type {
   EncodedPageImage,
   ExportEngineInput,
@@ -182,6 +188,17 @@ let assemblerModule: ReturnType<typeof importAssembler> | undefined;
 function loadAssembler(): ReturnType<typeof importAssembler> {
   assemblerModule ??= importAssembler();
   return assemblerModule;
+}
+
+function importDocxPath() {
+  return import("./worker/docx-path.js");
+}
+
+let docxModule: ReturnType<typeof importDocxPath> | undefined;
+
+function loadDocxPath(): ReturnType<typeof importDocxPath> {
+  docxModule ??= importDocxPath();
+  return docxModule;
 }
 
 const DEFAULT_TIMEOUT_MS = 30_000; // spec §11/§12: "default 30 s por página".
@@ -655,8 +672,12 @@ export class ExportEngine implements IEngine {
       );
     }
 
-    const totalPages = input.document.pageCount;
     const timeoutMs = ctx.config.workerPool.timeouts["export-page"] ?? DEFAULT_TIMEOUT_MS;
+    if (input.options.output === "docx") {
+      return this.exportDocx(input, ctx, timeoutMs, startedAt);
+    }
+    // ADR-243 §4: las páginas del texto que no se ve no salen en ningún PDF; van siempre al final.
+    const totalPages = input.document.pages.filter((page) => page.origin !== "unseen-text").length;
 
     for (let pageIndex = 0; pageIndex < totalPages; pageIndex++) {
       if (ctx.abortSignal.aborted) {
@@ -703,6 +724,146 @@ export class ExportEngine implements IEngine {
     });
 
     return { documentId: input.documentId, buffer, sizeBytes: buffer.byteLength, durationMs };
+  }
+
+  /**
+   * El Word limpio (ADR-243 §5 y §6, `Export_Engine.md` §10.1): plan, tapas de
+   * imagen, escritura y verificación. Sin reintentos: es determinista.
+   */
+  private async exportDocx(
+    input: ExportEngineInput,
+    ctx: EngineContext,
+    timeoutMs: number,
+    startedAt: number,
+  ): Promise<ExportEngineOutput> {
+    const { documentId } = input;
+    const docx = input.docx;
+    if (docx === undefined)
+      throw new InvalidInputError('options.output "docx" necesita input.docx.', { documentId });
+    const covered = [...new Set(input.options.coveredPages ?? [])];
+    const replacements: Replacement[] = [];
+    for (let pageIndex = 0; pageIndex < input.document.pageCount; pageIndex += 1) {
+      replacements.push(...buildPageReplacements(pageIndex, input.groups));
+    }
+    // ADR-243 §9, punto 7: cada palabra de una página tapada es un reemplazo en modo redact.
+    for (const pageIndex of covered) {
+      const page = input.document.pages[pageIndex];
+      (page?.words ?? []).forEach((word, i) => {
+        replacements.push({
+          groupId: "covered-page",
+          occurrenceId: `covered-${pageIndex}-${i}`,
+          pageIndex,
+          bbox: word.bbox,
+          originalValue: word.text,
+          replacementValue: "",
+          mode: ReplacementMode.Redact,
+        });
+      });
+    }
+    // La hoja de referencia: las mismas filas que irían a `renderLegend` (ADR-243 §10.1).
+    let legendRows: ReadonlyArray<MarkerLegendRow> = [];
+    if (input.options.includeMarkerLegend) {
+      const entries = buildMarkerLegendEntries(input.groups, input.userTypes);
+      if (entries.length === 0) {
+        ctx.logger.warn(
+          "includeMarkerLegend activo pero ningún grupo placeholder habilitado; no se agrega la hoja de referencia.",
+          { documentId },
+        );
+      } else legendRows = buildMarkerLegend(entries, input.userTypes);
+    }
+    const { DocxPath } = await this.docxOps();
+    const guard = <T>(run: () => Promise<T>): Promise<T> =>
+      withDispatchTimeout(run, timeoutMs, () => new ExportTimeoutError(documentId, -1, timeoutMs));
+    const dispatch = (payload: unknown, run: () => Promise<unknown>): Promise<unknown> =>
+      guard(() =>
+        this.pool.dispatch({ run, signal: ctx.abortSignal, payload, maxRetriesOverride: 0 }),
+      );
+    try {
+      const planPayload = {
+        op: "plan-docx" as const,
+        documentId,
+        cleanPackage: docx.cleanPackage,
+        alignment: docx.alignment,
+        pages: input.document.pages,
+        replacements,
+        coveredPages: covered,
+      };
+      const plan = (await dispatch(planPayload, () => DocxPath.planDocx(planPayload))) as Awaited<
+        ReturnType<typeof DocxPath.planDocx>
+      >;
+      if (plan.unlocated.length > 0) throw new ExportDocxUnlocatedError(documentId, plan.unlocated);
+      const total = plan.imageCovers.length + 2;
+      ctx.bus.emit(EventChannel.Export, EngineEvents.EXPORT_PROGRESS, {
+        documentId,
+        current: 1,
+        total,
+      });
+      const coveredImages: {
+        partName: string;
+        bytes: ArrayBuffer;
+        mime: "image/png" | "image/jpeg";
+      }[] = [];
+      for (const [i, cover] of plan.imageCovers.entries()) {
+        if (ctx.abortSignal.aborted) throw new CancelledError(documentId);
+        const request: CoverImagePartInput = {
+          bytes: cover.bytes,
+          mime: cover.mime,
+          covers: cover.covers,
+        };
+        const result = await guard(() =>
+          input.renderPageProvider.coverImagePart(request, ctx.abortSignal),
+        );
+        coveredImages.push({ partName: cover.partName, bytes: result.bytes, mime: result.mime });
+        ctx.bus.emit(EventChannel.Export, EngineEvents.EXPORT_PROGRESS, {
+          documentId,
+          current: i + 2,
+          total,
+        });
+      }
+      const writePayload = { op: "write-docx" as const, documentId, coveredImages, legendRows };
+      const written = (await dispatch(writePayload, () =>
+        DocxPath.writeDocx(writePayload),
+      )) as Awaited<ReturnType<typeof DocxPath.writeDocx>>;
+      if (!written.ok) throw new ExportDocxVerifyFailedError(documentId, written.check);
+      ctx.bus.emit(EventChannel.Export, EngineEvents.EXPORT_PROGRESS, {
+        documentId,
+        current: total,
+        total,
+      });
+      const durationMs = Date.now() - startedAt;
+      const buffer = written.buffer;
+      const blobUrl = URL.createObjectURL(
+        new Blob([buffer], {
+          type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        }),
+      );
+      ctx.bus.emit(EventChannel.Export, EngineEvents.EXPORT_FINISHED, {
+        documentId,
+        blobUrl,
+        sizeBytes: buffer.byteLength,
+        durationMs,
+        output: input.options.output,
+        pdfA: input.options.pdfA,
+      });
+      return { documentId, buffer, sizeBytes: buffer.byteLength, durationMs };
+    } catch (err: unknown) {
+      if (err instanceof CancelledError) throw err;
+      const failure =
+        err instanceof ExportDocxUnlocatedError ||
+        err instanceof ExportDocxVerifyFailedError ||
+        err instanceof ExportTimeoutError
+          ? err
+          : this.toExportFailure(documentId, undefined, err);
+      ctx.bus.emit(EventChannel.Export, EngineEvents.EXPORT_FAILED, {
+        documentId,
+        error: failure.serialize(),
+      });
+      throw failure;
+    }
+  }
+
+  private async docxOps(): Promise<{ DocxPath: Awaited<ReturnType<typeof importDocxPath>> }> {
+    return { DocxPath: await loadDocxPath() };
   }
 
   dispose(): Promise<void> {
@@ -795,6 +956,18 @@ export class ExportEngine implements IEngine {
         output,
       });
     }
+    if (output === "docx") {
+      // ADR-243 §7: sin Word limpio ofrecido, o sin lo que retiene el Orchestrator, no hay salida.
+      if (input.document.docxUnavailable !== undefined) {
+        throw new InvalidInputError('options.output "docx" no se ofrece para este documento.', {
+          documentId,
+          reason: input.document.docxUnavailable,
+        });
+      }
+      if (input.docx === undefined) {
+        throw new InvalidInputError('options.output "docx" necesita input.docx.', { documentId });
+      }
+    }
     if (!filename.toLowerCase().endsWith(exportExtension(output))) {
       throw new InvalidInputError(
         `options.filename debe terminar en ${exportExtension(output)} para la salida ${output}.`,
@@ -802,11 +975,11 @@ export class ExportEngine implements IEngine {
       );
     }
     // Regla de transición de ADR-238 §5 (precisión del 2026-12-12): estas salidas
-    // tienen su ADR pero todavía no su frente (Plan_1.2.md §9: el frente 4 el
-    // Word limpio, el 6 el PDF con texto y PDF/A). Se rechazan antes de cualquier
-    // trabajo y NUNCA caen en pdf-image. Cada rechazo se borra, con su test,
-    // cuando llega su frente.
-    if (output === "pdf-text" || output === "docx" || pdfA) {
+    // tienen su ADR pero todavía no su frente (Plan_1.2.md §9: el 6, el PDF con
+    // texto y PDF/A). Se rechazan antes de cualquier trabajo y NUNCA caen en
+    // pdf-image. Cada rechazo se borra, con su test, cuando llega su frente. El
+    // Word limpio (frente 4) ya no se rechaza.
+    if (output === "pdf-text" || pdfA) {
       throw new InvalidInputError(
         "options.output y options.pdfA: esta salida todavía no está implementada (ADR-238 §5).",
         { documentId, output, pdfA },

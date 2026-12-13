@@ -14,6 +14,7 @@
 import { inflateSync } from "node:zlib";
 
 import { DetectionSource, EntityType, ReplacementMode, type Document, type DocumentMetadata, type EntityGroup, type ExportOptions, type MarkerLegendRow, type Page, type Replacement } from "@anonly/shared";
+import type { CoverImagePartInput, CoveredImagePart } from "@anonly/shared";
 import type { EngineConfig, EngineContext } from "@anonly/shared";
 import { createEngineContext as sharedCreateEngineContext, createMockConfig as sharedCreateMockConfig } from "@anonly/test-utils";
 import type { PDFDocument } from "pdf-lib";
@@ -273,6 +274,7 @@ export interface MockRenderPageProviderOptions {
 export type MockRenderPageProvider = RenderPageProvider & {
   readonly renderFull: Mock<RenderPageProvider["renderFull"]>;
   readonly renderLegend: Mock<RenderPageProvider["renderLegend"]>;
+  readonly coverImagePart: Mock<RenderPageProvider["coverImagePart"]>;
 };
 
 export function createMockRenderPageProvider(
@@ -314,7 +316,13 @@ export function createMockRenderPageProvider(
       );
     },
   );
-  return { renderFull, renderLegend };
+  const coverImagePart = vi.fn((input: CoverImagePartInput, _abortSignal: AbortSignal) =>
+    Promise.resolve<CoveredImagePart>({
+      bytes: input.bytes,
+      mime: input.mime === "image/jpeg" ? "image/jpeg" : "image/png",
+    }),
+  );
+  return { renderFull, renderLegend, coverImagePart };
 }
 
 // ─── EngineContext / config mocks (mismo patrón que render-engine) ───
