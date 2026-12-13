@@ -61,7 +61,6 @@ export interface HostConversion {
   readonly extension: string;
   /** El paquete en claro. */
   readonly bytes: Uint8Array;
-  readonly redlineWaitMs: number;
   readonly onPhase: (phase: OfficeHostPhase) => void;
 }
 
@@ -195,7 +194,6 @@ export async function startLibreOffice(
           kind: conversion.kind,
           inputPath,
           outputPath: OUTPUT_PATH,
-          redlineWaitMs: conversion.redlineWaitMs,
         };
         port.postMessage(request);
       });

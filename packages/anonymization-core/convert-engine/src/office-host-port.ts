@@ -21,7 +21,6 @@ export interface OfficeHostConversion {
   readonly extension: OfficeSourceFormat;
   /** El paquete en claro; se transfiere al host. */
   readonly bytes: ArrayBuffer;
-  readonly redlineWaitMs: number;
 }
 
 export interface OfficeHost {

@@ -44,6 +44,7 @@ import { A4_LONG_SIDE_PT, computePageSize, orientedDpi, pageSizeFromHeader } fro
 import { cleanIntermediatePdf } from "../pdf-clean.js";
 import { applyOrientation, rgbaToRaster, type Raster } from "../pixels.js";
 
+import { blankPdf, buildWord, installRecoder, tinyPng, wordsFor } from "./fixtures/docx-fixture.js";
 import {
   buildAvif,
   buildBmp,
@@ -78,6 +79,7 @@ import {
 } from "./fixtures/office-test-helpers.js";
 import {
   containsBytes,
+  createConvertConfig,
   createConvertContext,
   decoded,
   inspectPdf,
@@ -85,7 +87,12 @@ import {
 } from "./fixtures/test-helpers.js";
 import { resetUtifLog, utifLog } from "./fixtures/utif-spy.js";
 
-vi.mock("../decode-native.js", () => ({ decodeNative: vi.fn(), probeNative: vi.fn() }));
+vi.mock("../decode-native.js", () => ({
+  decodeNative: vi.fn(),
+  probeNative: vi.fn(),
+  thumbnailNative: vi.fn(),
+}));
+vi.mock("../recode-native.js", () => ({ createNativeRecoder: vi.fn() }));
 vi.mock("../office-host-port.js", () => ({ createOfficeHost: vi.fn() }));
 vi.mock("utif2", async (importOriginal) => {
   const { wrapUtif } = await import("./fixtures/utif-spy.js");
@@ -575,7 +582,6 @@ describe("Convert Engine — píxeles", () => {
 // ─── Office (ADR-240, ADR-242) ───
 
 const KDF_TIMEOUT_MS = 60_000;
-const NO_WAIT = { redlineWaitMs: 5, delay: () => Promise.resolve() };
 
 describe("ConvertEngine — descifrado de un Office (ADR-242)", () => {
   beforeEach(() => {
@@ -749,7 +755,7 @@ describe("ConvertEngine — conversión de un Office (ADR-240)", () => {
     for (const [kind, _extension, filterName] of expected) {
       const document = createFakeDocument();
       const libreOffice = createFakeLibreOffice(document);
-      await convertWithLibreOffice(libreOffice, FAKE_PATHS, { kind, ...NO_WAIT });
+      await convertWithLibreOffice(libreOffice, FAKE_PATHS, { kind });
 
       expect(libreOffice.loaded).toEqual([FAKE_PATHS.input]);
       expect(PDF_EXPORT_FILTER[kind]).toBe(filterName);
@@ -771,7 +777,7 @@ describe("ConvertEngine — conversión de un Office (ADR-240)", () => {
         createFakeDocument({ sheets: [protectedSheet, stuckSheet, plainSheet, quietSheet] }),
       ),
       FAKE_PATHS,
-      { kind: "calc", ...NO_WAIT },
+      { kind: "calc" },
     );
 
     // Protegida: no se intenta borrar; se vacía, se oculta y se saca de la impresión.
@@ -788,49 +794,55 @@ describe("ConvertEngine — conversión de un Office (ADR-240)", () => {
     expect(quietSheet.log).toEqual([]);
   });
 
-  it("accepts a Word's tracked changes, drops its comments and clears the PowerPoint ones", async () => {
-    const word = createFakeDocument({
-      trackedChanges: true,
-      acceptAfterPolls: 2,
-      writerComments: 2,
-    });
+  it("the Word preprocess is only a control and the PowerPoint comments are cleared", async () => {
+    const word = createFakeDocument({});
     await convertWithLibreOffice(createFakeLibreOffice(word), FAKE_PATHS, {
       kind: "writer",
-      ...NO_WAIT,
-      redlineWaitMs: 1000,
     });
-    // RecordChanges y la clave de protección van antes que cualquier otra cosa (ADR-240 §5, paso 1).
-    expect(word.log.slice(0, 2)).toEqual(["disableChangeTracking", "accept"]);
-    expect(word.log.filter((entry) => entry.startsWith("dispose:"))).toHaveLength(2);
+    // ADR-243 §1: RecordChanges y la clave de protección en su lugar, y nada más: el Word llega limpio.
+    expect(word.log).toEqual(["disableChangeTracking", "export", "close"]);
 
     const slides = createFakeDocument({ slideComments: [2, 0, 1] });
     await convertWithLibreOffice(createFakeLibreOffice(slides), FAKE_PATHS, {
       kind: "impress",
-      ...NO_WAIT,
     });
     expect(slides.log.filter((entry) => entry.includes(":remove:"))).toHaveLength(3);
   });
 
   it("the converter closes after a large Word, an Excel and a PowerPoint", async () => {
+    installRecoder();
     const ctx = createConvertContext();
     const engine = new ConvertEngine();
     await engine.init(ctx);
     const rendered = await pdfWithExtras();
+    const docx = await buildWord();
 
-    // Con `docxCloseWorkerChars` en 0 todo Word cierra el conversor: el criterio
-    // de tamaño llega con ADR-243. Acá, cada formato lo cierra al terminar.
+    // Con `docxCloseWorkerChars` en 0 (ADR-243 §11) todo Word cierra el conversor, como un Excel y un PowerPoint.
     for (const sourceFormat of ["docx", "xlsx", "pptx"] satisfies OfficeSourceFormat[]) {
       const host = installFakeHost(() => Promise.resolve(rendered.slice().buffer));
 
-      await engine.convertOffice(
-        { documentId: "doc-1", buffer: new Uint8Array([1]).buffer, sourceFormat },
-        ctx,
-      );
+      await engine.convertOffice({ documentId: "doc-1", buffer: docx.slice(0), sourceFormat }, ctx);
 
       expect(hostMock.create).toHaveBeenLastCalledWith("/lowa/");
       expect(host.terminate).toHaveBeenCalledTimes(1);
     }
     expect(hostMock.create).toHaveBeenCalledTimes(3);
+
+    // Un Word por debajo de `docxCloseWorkerChars` lo deja vivo para `align-docx`.
+    const small = createConvertContext(
+      undefined,
+      createConvertConfig({ convert: { docxCloseWorkerChars: 1_000_000 } }),
+    );
+    const smallEngine = new ConvertEngine();
+    await smallEngine.init(small);
+    const kept = installFakeHost(() => Promise.resolve(rendered.slice().buffer));
+    await smallEngine.convertOffice(
+      { documentId: "doc-2", buffer: docx.slice(0), sourceFormat: "docx" },
+      small,
+    );
+    expect(kept.terminate).not.toHaveBeenCalled();
+    await smallEngine.dispose();
+    expect(kept.terminate).toHaveBeenCalledTimes(1);
   });
 
   it("uses officeAssetsBase from the config and terminates the host on dispose", async () => {
@@ -842,7 +854,7 @@ describe("ConvertEngine — conversión de un Office (ADR-240)", () => {
     await engine.init(ctx);
     const host = installFakeHost(() => new Promise<ArrayBuffer>(() => undefined));
     const pending = engine.convertOffice(
-      { documentId: "doc-1", buffer: new Uint8Array([1]).buffer, sourceFormat: "docx" },
+      { documentId: "doc-1", buffer: new Uint8Array([1]).buffer, sourceFormat: "xlsx" },
       ctx,
     );
     pending.catch(() => undefined);
@@ -896,5 +908,135 @@ describe("el puente UNO de office-host", () => {
     }
     // Y los archivos son los que el build copia a esa carpeta (ADR-248 §2).
     expect(module.uno_scripts).toEqual([`${base}zeta.js`, `${base}office-thread-wrap.js`]);
+  });
+});
+
+describe("ConvertEngine — alignDocx (ADR-243 §6.7)", () => {
+  const thumb = new Uint8Array(1024).map((_, i) => (i * 7) % 251);
+
+  async function wordAligned(text: string, spec: Parameters<typeof buildWord>[0]) {
+    installRecoder();
+    const ctx = createConvertContext();
+    const engine = new ConvertEngine();
+    await engine.init(ctx);
+    const docx = await buildWord(spec);
+    return { ctx, engine, docx };
+  }
+
+  it("alignDocx reopens a closed converter only for extra pages", async () => {
+    const { ctx, engine, docx } = await wordAligned("", {
+      body: "<w:p><w:r><w:t>Cuerpo visible del documento</w:t></w:r></w:p><w:p><w:r><w:pict><v:shape><v:textbox><w:txbxContent><w:p><w:r><w:t>Cuadro invisible</w:t></w:r></w:p></w:txbxContent></v:textbox></v:shape></w:pict></w:r></w:p>",
+    });
+    const intermediate = await blankPdf(1);
+    const host = installFakeHost(() => blankPdf(1));
+    const converted = await engine.convertOffice(
+      { documentId: "d", buffer: docx, sourceFormat: "docx" },
+      ctx,
+    );
+    expect(host.terminate).toHaveBeenCalledTimes(1);
+    expect(hostMock.create).toHaveBeenCalledTimes(1);
+
+    // Con texto que no se dibuja, vuelve a abrir el conversor.
+    const out = await engine.alignDocx(
+      {
+        documentId: "d",
+        cleanPackage: (converted.cleanPackage as ArrayBuffer).slice(0),
+        intermediatePdf: intermediate.slice(0),
+        pages: [wordsFor("Cuerpo visible del documento")],
+        drawnImages: [],
+      },
+      ctx,
+    );
+    expect(out.extraPageCount).toBe(1);
+    expect(hostMock.create).toHaveBeenCalledTimes(2);
+  });
+
+  it("drawn images are matched to word/media parts by thumbnail", async () => {
+    const { ctx, engine, docx } = await wordAligned("", { image: true });
+    const nativeThumb = await import("../decode-native.js");
+    vi.mocked(nativeThumb.thumbnailNative).mockResolvedValue(thumb);
+    installFakeHost(() => blankPdf(1));
+    const converted = await engine.convertOffice(
+      { documentId: "d", buffer: docx, sourceFormat: "docx" },
+      ctx,
+    );
+    const out = await engine.alignDocx(
+      {
+        documentId: "d",
+        cleanPackage: (converted.cleanPackage as ArrayBuffer).slice(0),
+        intermediatePdf: await blankPdf(1),
+        pages: [wordsFor("Hola mundo desde el documento de prueba")],
+        drawnImages: [
+          {
+            pageIndex: 0,
+            bbox: { x: 100, y: 100, width: 100, height: 100 },
+            transform: [100, 0, 0, -100, 100, 200],
+            thumbnail: thumb,
+          },
+        ],
+      },
+      ctx,
+    );
+    expect(vi.mocked(nativeThumb.thumbnailNative)).toHaveBeenCalledTimes(1);
+    const { planDocxReplacements, decodeAlignment } = await import("@anonly/ooxml");
+    const ocr = {
+      text: "DNI",
+      bbox: { x: 120, y: 120, width: 40, height: 20 },
+      pageIndex: 0,
+      confidence: 0.9,
+      source: "ocr" as const,
+    };
+    const plan = await planDocxReplacements({
+      cleanPackage: converted.cleanPackage as ArrayBuffer,
+      alignment: decodeAlignment(out.alignment),
+      pages: [
+        {
+          index: 0,
+          width: 200,
+          height: 200,
+          words: [...wordsFor("Hola mundo desde el documento de prueba"), ocr],
+          text: "",
+          requiresOCR: false,
+          ocrCompleted: true,
+        },
+      ],
+      replacements: [
+        {
+          groupId: "g",
+          occurrenceId: "o",
+          pageIndex: 0,
+          bbox: ocr.bbox,
+          originalValue: "DNI",
+          replacementValue: "[X]",
+          mode: "placeholder" as never,
+        },
+      ],
+    });
+    expect(plan.unlocated).toEqual([]);
+    expect(plan.imageCovers.map((c) => c.partName)).toEqual(["word/media/image1.png"]);
+    void tinyPng;
+  });
+
+  it("a word/media image that no page draws is left unlocated without error", async () => {
+    const { ctx, engine, docx } = await wordAligned("", { image: true });
+    const nativeThumb = await import("../decode-native.js");
+    vi.mocked(nativeThumb.thumbnailNative).mockResolvedValue(thumb);
+    installFakeHost(() => blankPdf(1));
+    const converted = await engine.convertOffice(
+      { documentId: "d", buffer: docx, sourceFormat: "docx" },
+      ctx,
+    );
+    const out = await engine.alignDocx(
+      {
+        documentId: "d",
+        cleanPackage: (converted.cleanPackage as ArrayBuffer).slice(0),
+        intermediatePdf: await blankPdf(1),
+        pages: [wordsFor("Hola mundo desde el documento de prueba")],
+        drawnImages: [],
+      },
+      ctx,
+    );
+    expect(out.extraPageCount).toBe(0);
+    expect(out.alignment.byteLength).toBeGreaterThan(0);
   });
 });

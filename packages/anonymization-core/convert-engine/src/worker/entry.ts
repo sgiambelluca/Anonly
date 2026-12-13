@@ -3,7 +3,7 @@
  * `decryptOffice` y `convertOffice`) dentro de un Web Worker de SO real
  * (ADR-239 §1, ADR-240 §2, ADR-242 §1, `05_Worker_Architecture.md` §1.1). Un
  * solo worker acepta los tres trabajos `convert-image`, `decrypt-office` y
- * `convert-office` (`extraJobTypes`); `ctx.jobType` dice cuál llegó.
+ * `convert-office` y `align-docx` (`extraJobTypes`); `ctx.jobType` dice cuál llegó.
  * Es pura mensajería: envuelve el motor real sin tocar su lógica (patrón de
  * ADR-036 §3 y de `pdf-engine`).
  *
@@ -41,6 +41,7 @@ import {
 
 import { ConvertEngine } from "../convert.engine.js";
 import type {
+  AlignDocxInput,
   ConvertImageInput,
   ConvertOfficeInput,
   DecryptOfficeInput,
@@ -71,6 +72,7 @@ function buildLocalDefaultConfig(): EngineConfig {
         "convert-image": 30_000,
         "convert-office": 120_000,
         "decrypt-office": 60_000,
+        "align-docx": 60_000,
       },
       maxRetries: {
         "pdf-parse": 1,
@@ -82,6 +84,7 @@ function buildLocalDefaultConfig(): EngineConfig {
         "convert-image": 0,
         "convert-office": 0,
         "decrypt-office": 0,
+        "align-docx": 0,
       },
       baseRetryDelayMs: 250,
       maxRetryDelayMs: 2000,
@@ -102,7 +105,12 @@ function buildLocalDefaultConfig(): EngineConfig {
     render: { previewScale: 1, fullScale: 2.08, jpegQuality: 0.85, cachePages: 16 },
     export: { defaultDpi: 150, defaultImageFormat: "jpeg", defaultJpegQuality: 0.85 },
     detection: DEFAULT_DETECTION_CONFIG,
-    convert: { maxImagePixels: IMAGE_MAX_PIXELS, maxImageSide: IMAGE_MAX_SIDE },
+    convert: {
+      maxImagePixels: IMAGE_MAX_PIXELS,
+      maxImageSide: IMAGE_MAX_SIDE,
+      docxCloseWorkerChars: 0,
+      docxMaxChars: 4_000_000,
+    },
   };
 }
 
@@ -195,7 +203,7 @@ let engineInitialized: Promise<void> = engine.init(buildInitContext(new AbortCon
 startWorkerEntry({
   workerId: "convert",
   jobType: "convert-image",
-  extraJobTypes: ["decrypt-office", "convert-office"],
+  extraJobTypes: ["decrypt-office", "convert-office", "align-docx"],
   capabilities: WORKER_CAPABILITIES,
   ready: engineInitialized,
 
@@ -217,6 +225,8 @@ startWorkerEntry({
         return engine.decryptOffice(payload as DecryptOfficeInput, engineCtx);
       case "convert-office":
         return engine.convertOffice(payload as ConvertOfficeInput, engineCtx);
+      case "align-docx":
+        return engine.alignDocx(payload as AlignDocxInput, engineCtx);
       default:
         return engine.convertImage(payload as ConvertImageInput, engineCtx);
     }
@@ -224,10 +234,13 @@ startWorkerEntry({
 
   // El PDF (o el paquete en claro) se transfiere al host: ya no lo mira nadie más acá.
   transferablesOf(result) {
-    const candidate = result as { readonly pdf?: unknown; readonly package?: unknown } | null;
-    if (candidate?.pdf instanceof ArrayBuffer) return [candidate.pdf];
-    if (candidate?.package instanceof ArrayBuffer) return [candidate.package];
-    return [];
+    const candidate = result as Readonly<Record<string, unknown>> | null;
+    const out: ArrayBuffer[] = [];
+    for (const key of ["pdf", "package", "cleanPackage", "alignment", "extraPdf", "mergedPdf"]) {
+      const value = candidate?.[key];
+      if (value instanceof ArrayBuffer) out.push(value);
+    }
+    return out;
   },
 
   dispose() {

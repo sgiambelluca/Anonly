@@ -57,7 +57,6 @@ self.addEventListener("message", (event) => {
         kind: request.kind,
         extension: request.extension,
         bytes: new Uint8Array(request.bytes),
-        redlineWaitMs: request.redlineWaitMs,
         onPhase: (phase) => post({ cmd: "phase", id: request.id, phase }),
       });
       const out = pdf.buffer.slice(pdf.byteOffset, pdf.byteOffset + pdf.byteLength) as ArrayBuffer;

@@ -1,3 +1,5 @@
+import type { DrawnImage, Word } from "@anonly/shared";
+
 /**
  * Tipos públicos del Convert Engine (`core/Convert_Engine.md` §6).
  */
@@ -44,8 +46,37 @@ export interface ConvertOfficeInput {
   readonly sourceFormat: OfficeSourceFormat;
 }
 
-/**
- * Hoy es el mismo `ConvertOutput` de ADR-239. ADR-243 le suma, solo con un
- * Word, `cleanPackage`, `docxTextLength` y `docxFigureText`.
- */
-export type ConvertOfficeOutput = ConvertOutput;
+export interface ConvertOfficeOutput extends ConvertOutput {
+  /**
+   * Solo con `sourceFormat: "docx"` (ADR-243 §1): el paquete limpio, que es lo
+   * que convirtió LibreOffice, y el largo de su texto en caracteres, que el
+   * Orchestrator compara con `docxMaxChars`.
+   */
+  readonly cleanPackage?: ArrayBuffer;
+  readonly docxTextLength?: number;
+  /** ADR-243 §10.2: `CleanDocxResult.figureText`. Solo con `sourceFormat: "docx"`. */
+  readonly docxFigureText?: boolean;
+}
+
+/** ADR-243 §7 y §9. */
+export interface AlignDocxInput {
+  readonly documentId: string;
+  /** Una copia del paquete limpio retenido; se transfiere. */
+  readonly cleanPackage: ArrayBuffer;
+  /** Una copia del PDF intermedio retenido; se transfiere. */
+  readonly intermediatePdf: ArrayBuffer;
+  /** Las palabras de cada página del documento, en orden. */
+  readonly pages: ReadonlyArray<ReadonlyArray<Word>>;
+  readonly drawnImages: ReadonlyArray<DrawnImage>;
+}
+
+export interface AlignDocxOutput {
+  /** El formato de `core/OOXML.md` §6.5. */
+  readonly alignment: ArrayBuffer;
+  /** 0 si no hay texto que LibreOffice no dibuja. */
+  readonly extraPageCount: number;
+  /** Solo las páginas extra; presente si `extraPageCount > 0`. */
+  readonly extraPdf?: ArrayBuffer;
+  /** El intermedio con las extra al final; presente si `extraPageCount > 0`. */
+  readonly mergedPdf?: ArrayBuffer;
+}

@@ -61,9 +61,9 @@ export class ConvertTimeoutError extends EngineError {
 
 /**
  * Las fases de `OFFICE_CONVERT_FAILED.details.phase` que esta implementación
- * produce (ADR-240 §8 y ADR-242 §4). ADR-243 le suma `"clean"` y `"align"`.
+ * produce (ADR-240 §8, ADR-242 §4 y ADR-243 §7).
  */
-export type OfficeConvertPhase = "decrypt" | "load" | "preprocess" | "export";
+export type OfficeConvertPhase = "decrypt" | "clean" | "load" | "preprocess" | "export" | "align";
 
 /**
  * Un Office no se pudo abrir o convertir (ADR-240 §8, ADR-242 §4). `details` es

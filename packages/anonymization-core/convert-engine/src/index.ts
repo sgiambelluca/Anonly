@@ -1,10 +1,13 @@
 export { ConvertEngine } from "./convert.engine.js";
 export {
+  decodeAlignDocxOutput,
   decodeConvertOfficeOutput,
   decodeConvertOutput,
   decodeDecryptOfficeOutput,
 } from "./decode-output.js";
 export type {
+  AlignDocxInput,
+  AlignDocxOutput,
   ConvertImageInput,
   ConvertOfficeInput,
   ConvertOfficeOutput,

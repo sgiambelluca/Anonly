@@ -71,7 +71,6 @@ const REQUEST: OfficeHostRequest = {
   kind: "writer",
   extension: "docx",
   bytes: new Uint8Array([1, 2, 3]).buffer,
-  redlineWaitMs: 100,
 };
 
 describe("office-host", () => {

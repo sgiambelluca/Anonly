@@ -50,36 +50,10 @@ describe("uno-adapter", () => {
     });
   });
 
-  it("accepts tracked changes through the dispatcher and reads them without enumerating", () => {
-    const { uno, doc } = open({ redlines: 3, acceptAfterPolls: 1 });
+  it("reads tracked changes without enumerating them", () => {
+    const { doc } = open({ redlines: 3 });
     expect(doc.hasTrackedChanges()).toBe(true);
-    doc.acceptAllTrackedChanges();
-    expect(uno.log).toContain("dispatch:parsed:.uno:AcceptAllTrackedChanges");
-    expect(doc.hasTrackedChanges()).toBe(true);
-    expect(doc.hasTrackedChanges()).toBe(false);
-  });
-
-  it("fails closed when there is no frame or no dispatcher for accepting changes", () => {
-    expect(() => open({ redlines: 1, noFrame: true }).doc.acceptAllTrackedChanges()).toThrow(
-      "marco",
-    );
-    expect(() => open({ redlines: 1, noDispatch: true }).doc.acceptAllTrackedChanges()).toThrow(
-      "AcceptAllTrackedChanges",
-    );
-  });
-
-  it("counts and disposes only the Word comments, not the other fields", () => {
-    const { uno, doc } = open({ writerComments: 2, otherFields: 3 });
-    expect(doc.writerCommentCount()).toBe(2);
-    doc.disposeWriterComment(0);
-    expect(doc.writerCommentCount()).toBe(1);
-    doc.disposeWriterComment(0);
-    expect(doc.writerCommentCount()).toBe(0);
-    doc.disposeWriterComment(0);
-    expect(uno.log.filter((entry) => entry.startsWith("dispose:"))).toEqual([
-      "dispose:0",
-      "dispose:1",
-    ]);
+    expect(open({ redlines: 0 }).doc.hasTrackedChanges()).toBe(false);
   });
 
   it("removes the notes of an ordinary sheet and hides those of a protected one", () => {
