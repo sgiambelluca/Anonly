@@ -1,3 +1,4 @@
+import type * as OoxmlModule from "@anonly/ooxml";
 import {
   CancelledError,
   DetectionSource,
@@ -16,8 +17,24 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("pdf-lib", () => ({ PDFDocument: { create: vi.fn() } }));
 
+// Caso 30: un plan alterado en el test. Con `dropEdits`, `writeCleanDocx` recibe el plan sin
+// cambios ni valores, así que el Word sale con el valor adentro; el resto pasa al paquete real.
+const ooxmlOverride = vi.hoisted(() => ({ dropEdits: false }));
+vi.mock("@anonly/ooxml", async (importOriginal) => {
+  const actual = await importOriginal<typeof OoxmlModule>();
+  return {
+    ...actual,
+    writeCleanDocx: (input: Parameters<typeof OoxmlModule.writeCleanDocx>[0]) =>
+      actual.writeCleanDocx(
+        ooxmlOverride.dropEdits
+          ? { ...input, plan: { ...input.plan, textPlan: { edits: [], values: [] } } }
+          : input,
+      ),
+  };
+});
+
 import { ExportEngine } from "../export.engine.js";
-import { ExportFailedError } from "../export.errors.js";
+import { ExportDocxVerifyFailedError, ExportFailedError } from "../export.errors.js";
 
 import { buildCleanWord, documentText } from "./fixtures/docx-export.js";
 import {
@@ -545,6 +562,60 @@ describe("ExportEngine — el Word limpio, casos de borde (ADR-243)", () => {
         ctx,
       ),
     ).rejects.toThrow(InvalidInputError);
+  });
+
+  it("a failed verification throws EXPORT_DOCX_VERIFY_FAILED without the value", async () => {
+    const word = await buildCleanWord();
+    const group = createEntityGroup({
+      canonicalValue: "Juan Pérez",
+      replacementValue: "[PERSONA-01]",
+      members: [
+        {
+          occurrenceId: "o1",
+          value: "Juan Pérez",
+          pageIndex: 0,
+          bbox: { x: 50, y: 10, width: 75, height: 10 },
+          source: DetectionSource.Regex,
+        },
+      ],
+    });
+    const createObjectURL = vi.spyOn(URL, "createObjectURL");
+    const ctx = createEngineContext();
+    const engine = new ExportEngine();
+    await engine.init(ctx);
+    const input = createExportEngineInput({
+      document: createDocument({
+        sourceFormat: "docx",
+        pageCount: 1,
+        pages: [createPage({ index: 0, words: word.words })],
+      }),
+      groups: [group],
+      options: createExportOptions({ output: "docx", filename: "a.docx" }),
+      docx: { cleanPackage: word.cleanPackage, alignment: word.alignment },
+    });
+    // El plan alterado: el que escribe no recibe ningún cambio, y el valor queda en el Word.
+    ooxmlOverride.dropEdits = true;
+    let failure: unknown;
+    try {
+      await engine.export(input, ctx);
+    } catch (err: unknown) {
+      failure = err;
+    } finally {
+      ooxmlOverride.dropEdits = false;
+    }
+    expect(failure).toBeInstanceOf(ExportDocxVerifyFailedError);
+    const serialized = JSON.stringify((failure as ExportDocxVerifyFailedError).serialize());
+    expect(serialized).toContain(EngineErrorCode.EXPORT_DOCX_VERIFY_FAILED);
+    expect((failure as ExportDocxVerifyFailedError).details).toMatchObject({ check: "value" });
+    expect(serialized).not.toContain("Pérez");
+    expect(serialized).not.toContain("Juan");
+    const emitted = vi.mocked(ctx.bus.emit).mock.calls;
+    const failed = emitted.filter((call) => call[1] === EngineEvents.EXPORT_FAILED);
+    expect(failed).toHaveLength(1);
+    expect(JSON.stringify(failed[0]?.[2])).not.toContain("Pérez");
+    expect(emitted.some((call) => call[1] === EngineEvents.EXPORT_FINISHED)).toBe(false);
+    expect(createObjectURL).not.toHaveBeenCalled();
+    createObjectURL.mockRestore();
   });
 
   it("a docx legend user type missing from userTypes rejects the export before planning", async () => {
