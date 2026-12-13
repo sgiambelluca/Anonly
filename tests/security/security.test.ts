@@ -169,6 +169,10 @@ function createRealRenderPageProvider(): RenderPageProvider {
         heightPx: 1,
       });
     },
+    // ADR-243 §9: este archivo no exporta un Word; si alguien lo pidiera, falla.
+    coverImagePart(): Promise<never> {
+      return Promise.reject(new Error("sin Word en este archivo"));
+    },
     // ADR-059 §5: misma imagen mínima conocida — el objetivo de este archivo
     // es probar que ningún valor original sobrevive en el ARTEFACTO final,
     // no la rasterización de la leyenda (responsabilidad de render-engine).
@@ -203,6 +207,7 @@ function createEngineConfig(): EngineConfig {
         "convert-image": 30000,
         "convert-office": 120000,
         "decrypt-office": 60000,
+        "align-docx": 60000,
       },
       maxRetries: {
         "pdf-parse": 1,
@@ -214,6 +219,7 @@ function createEngineConfig(): EngineConfig {
         "convert-image": 0,
         "convert-office": 0,
         "decrypt-office": 0,
+        "align-docx": 0,
       },
       baseRetryDelayMs: 250,
       maxRetryDelayMs: 2000,
@@ -234,7 +240,12 @@ function createEngineConfig(): EngineConfig {
     render: { previewScale: 1, fullScale: 2.08, jpegQuality: 0.85, cachePages: 16 },
     export: { defaultDpi: 150, defaultImageFormat: "jpeg", defaultJpegQuality: 0.85 },
     detection: DEFAULT_DETECTION_CONFIG,
-    convert: { maxImagePixels: 50_000_000, maxImageSide: 16_384 },
+    convert: {
+      maxImagePixels: 50_000_000,
+      maxImageSide: 16_384,
+      docxCloseWorkerChars: 0,
+      docxMaxChars: 4_000_000,
+    },
   };
 }
 
