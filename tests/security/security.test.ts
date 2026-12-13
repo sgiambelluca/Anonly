@@ -22,6 +22,7 @@ import {
   type ExportEngineInput,
   type RenderPageProvider,
 } from "@anonly/export-engine";
+import { alignDocx, cleanDocx, encodeAlignment, readZip, writeZip } from "@anonly/ooxml";
 import {
   DEFAULT_DETECTION_CONFIG,
   DetectionSource,
@@ -425,5 +426,179 @@ describe("export-engine — security (leyenda de marcadores, ADR-059)", () => {
       const fontDict = fontEntry instanceof PDFDict ? fontEntry : undefined;
       expect(fontDict === undefined || fontDict.keys().length === 0).toBe(true);
     }
+  });
+});
+
+// ADR-243 §10.1, caso 52 de Export_Engine.md §13 — el mismo criterio que el PDF con leyenda,
+// sobre la salida `docx`: ni el `canonicalValue` ni el `originalValue` de ningún grupo quedan en
+// ninguna parte del .docx descomprimido, hoja de referencia incluida. Datos inventados.
+describe("export-engine — security (Word limpio con hoja de referencia, ADR-243 §10.1)", () => {
+  const XML_HEAD = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n';
+  const W_NS = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"';
+  const enc = new TextEncoder();
+  const NAME = "Ximena Quiroga";
+  const DNI = "12345678";
+  const TEXT = `Ficha de ${NAME} con DNI ${DNI} y cierre`;
+
+  async function buildCleanPackage(): Promise<{
+    cleanPackage: ArrayBuffer;
+    alignment: ArrayBuffer;
+    words: Document["pages"][number]["words"];
+  }> {
+    const original = await writeZip([
+      {
+        name: "[Content_Types].xml",
+        data: enc.encode(
+          `${XML_HEAD}<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>`,
+        ),
+      },
+      {
+        name: "_rels/.rels",
+        data: enc.encode(
+          `${XML_HEAD}<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>`,
+        ),
+      },
+      {
+        name: "word/document.xml",
+        data: enc.encode(
+          `${XML_HEAD}<w:document ${W_NS}><w:body><w:p><w:r><w:t>${TEXT}</w:t></w:r></w:p><w:sectPr><w:pgSz w:w="11906" w:h="16838"/></w:sectPr></w:body></w:document>`,
+        ),
+      },
+    ]);
+    const cleaned = await cleanDocx(original, {
+      recode: () => Promise.reject(new Error("sin imágenes")),
+    });
+    const words = TEXT.split(" ").map((text, i) => ({
+      text,
+      bbox: { x: 10 + i * 40, y: 10, width: 35, height: 10 },
+      pageIndex: 0,
+      confidence: 1,
+      source: "pdf" as const,
+    }));
+    const aligned = await alignDocx(cleaned.package, [words]);
+    return {
+      cleanPackage: cleaned.package,
+      alignment: encodeAlignment(aligned.alignment),
+      words,
+    };
+  }
+
+  function groupOf(
+    id: string,
+    type: EntityType,
+    value: string,
+    bbox: { x: number; y: number; width: number; height: number },
+    replacementValue: string,
+  ): EntityGroup {
+    return {
+      id,
+      type,
+      canonicalValue: value,
+      members: [
+        { occurrenceId: `${id}-o`, value, pageIndex: 0, bbox, source: DetectionSource.Regex },
+      ],
+      replacementMode: ReplacementMode.Placeholder,
+      replacementValue,
+      indexInType: 1,
+      enabled: true,
+      aliases: [],
+      replacementValueUserSet: false,
+      needsReview: false,
+      replacementPreviews: {
+        placeholder: replacementValue,
+        mask: "",
+        synthetic: "",
+        placeholderLadder: [replacementValue],
+      },
+      createdAt: 0,
+      updatedAt: 0,
+    };
+  }
+
+  it("clean Word with legend contains no canonicalValue nor originalValue", async () => {
+    const word = await buildCleanPackage();
+    const groups = [
+      groupOf(
+        "g-person",
+        EntityType.Person,
+        NAME,
+        { x: 90, y: 10, width: 75, height: 10 },
+        "[PERSONA-01]",
+      ),
+      groupOf("g-dni", EntityType.DNI, DNI, { x: 250, y: 10, width: 35, height: 10 }, "[DNI-01]"),
+    ];
+    const engine = new ExportEngine();
+    const ctx = createEngineContext();
+    await engine.init(ctx);
+    const noImages = (): Promise<never> => Promise.reject(new Error("sin imágenes en este Word"));
+    const result = await engine.export(
+      {
+        documentId: "doc-security-docx-legend",
+        document: {
+          id: "doc-security-docx-legend",
+          name: "ficha.docx",
+          pageCount: 1,
+          pages: [
+            {
+              index: 0,
+              width: 595,
+              height: 842,
+              words: word.words,
+              text: TEXT,
+              requiresOCR: false,
+              ocrCompleted: false,
+            },
+          ],
+          metadata: { encrypted: false, hasForms: false },
+          sourceKind: "text",
+          sourceFormat: "docx",
+          importedAt: 0,
+        },
+        groups,
+        rules: [],
+        options: {
+          imageFormat: "png",
+          jpegQuality: 0.85,
+          dpi: 150,
+          includeOriginalMetadata: false,
+          filename: "anonimizado.docx",
+          includeMarkerLegend: true,
+          output: "docx",
+          pdfA: false,
+        },
+        renderPageProvider: {
+          renderFull: noImages,
+          renderLegend: noImages,
+          coverImagePart: noImages,
+        },
+        userTypes: [],
+        docx: { cleanPackage: word.cleanPackage, alignment: word.alignment },
+      },
+      ctx,
+    );
+
+    // Todas las partes del .docx descomprimido, no solo los bytes crudos del zip.
+    const parts = await readZip(result.buffer);
+    const decoded = parts.map((part) => ({
+      name: part.name,
+      body: new TextDecoder().decode(part.data),
+    }));
+    const document = decoded.find((part) => part.name === "word/document.xml")?.body ?? "";
+    // La hoja de referencia está: sin ella el test no probaría el camino con leyenda.
+    expect(document).toContain("Referencia de marcadores");
+    expect(document).toContain("<w:tbl>");
+    expect(document).toContain("[PERSONA-01]");
+    expect(document).toContain("[DNI-01]");
+
+    const forbidden = groups.flatMap((group) => [
+      group.canonicalValue,
+      ...group.members.map((member) => member.value),
+    ]);
+    for (const part of decoded) {
+      for (const value of [...forbidden, "Quiroga", "Ximena"]) {
+        expect(part.body, `${part.name} lleva un valor original`).not.toContain(value);
+      }
+    }
+    expect(decoded.some((part) => part.name.startsWith("docProps/"))).toBe(false);
   });
 });
