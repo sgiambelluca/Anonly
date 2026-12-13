@@ -261,7 +261,13 @@ const ENGINE_OVERRIDE_FIELDS = {
     cachePages: "number",
   },
   export: { defaultDpi: "number", defaultImageFormat: "imageFormat", defaultJpegQuality: "number" },
-  convert: { maxImagePixels: "number", maxImageSide: "number", officeAssetsBase: "string" },
+  convert: {
+    maxImagePixels: "number",
+    maxImageSide: "number",
+    docxCloseWorkerChars: "number",
+    docxMaxChars: "number",
+    officeAssetsBase: "string",
+  },
 } as const satisfies OverrideFieldTypes;
 
 const ENGINE_CONFIG_SECTIONS: ReadonlySet<string> = new Set(Object.keys(ENGINE_OVERRIDE_FIELDS));
@@ -277,6 +283,7 @@ const JOB_TYPE_KEYS = [
   "convert-image",
   "convert-office",
   "decrypt-office",
+  "align-docx",
 ] as const satisfies ReadonlyArray<WorkerJobType>;
 const POOL_KEYS = ["pdf", "ocr", "ner", "render"] as const satisfies ReadonlyArray<
   keyof EngineConfig["workerPool"]["maxQueuePerPool"]
