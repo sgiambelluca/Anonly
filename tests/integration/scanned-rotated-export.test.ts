@@ -250,6 +250,8 @@ describe("integración B-5 (ADR-140 §2) — hoja escaneada con /Rotate 90, de l
               "render-page": 10000,
               "export-page": 30000,
               "convert-image": 30000,
+              "convert-office": 120000,
+              "decrypt-office": 60000,
             },
             maxRetries: {
               "pdf-parse": 1,
@@ -259,6 +261,8 @@ describe("integración B-5 (ADR-140 §2) — hoja escaneada con /Rotate 90, de l
               "render-page": 1,
               "export-page": 1,
               "convert-image": 0,
+              "convert-office": 0,
+              "decrypt-office": 0,
             },
             baseRetryDelayMs: 250,
             maxRetryDelayMs: 2000,
