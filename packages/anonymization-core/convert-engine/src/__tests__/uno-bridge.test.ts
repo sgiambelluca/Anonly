@@ -27,7 +27,6 @@ function conversion(overrides: Partial<HostConversion> = {}): HostConversion {
     kind: "writer",
     extension: "docx",
     bytes: new Uint8Array([1, 2, 3]),
-    redlineWaitMs: 100,
     onPhase: () => undefined,
     ...overrides,
   };
@@ -91,7 +90,6 @@ describe("uno-bridge", () => {
       kind: "writer",
       inputPath: "/tmp/input.docx",
       outputPath: "/tmp/output.pdf",
-      redlineWaitMs: 100,
     });
     // Nada queda en el sistema de archivos en memoria.
     expect(bridge.unlinked).toEqual(["/tmp/input.docx", "/tmp/output.pdf"]);

@@ -37,7 +37,12 @@ import { OFFICE_PASSWORD, encryptedFixture, pdfWithExtras } from "./fixtures/off
 import { installFakeHost } from "./fixtures/office-test-helpers.js";
 import { decoded, nativeMock } from "./fixtures/test-helpers.js";
 
-vi.mock("../decode-native.js", () => ({ decodeNative: vi.fn(), probeNative: vi.fn() }));
+vi.mock("../decode-native.js", () => ({
+  decodeNative: vi.fn(),
+  probeNative: vi.fn(),
+  thumbnailNative: vi.fn(),
+}));
+vi.mock("../recode-native.js", () => ({ createNativeRecoder: vi.fn() }));
 vi.mock("../office-host-port.js", () => ({ createOfficeHost: vi.fn() }));
 
 interface FakeWorkerSelf {
@@ -214,7 +219,7 @@ describe("ConvertWorker entry-point (ADR-239 §1, ADR-036 §3)", () => {
     const payload: ConvertOfficeInput = {
       documentId: "doc-o",
       buffer: new Uint8Array([1, 2, 3]).buffer,
-      sourceFormat: "docx",
+      sourceFormat: "xlsx",
     };
 
     run(fakeSelf, "job-o", payload, "convert-office");
@@ -297,7 +302,12 @@ describe("ConvertWorker entry-point (ADR-239 §1, ADR-036 §3)", () => {
     await vi.waitFor(() => expect(outboundOfType(fakeSelf, "READY")).toBeDefined());
     const config = {
       ...(await import("@anonly/test-utils")).createMockConfig(),
-      convert: { maxImagePixels: 100, maxImageSide: 16_384 },
+      convert: {
+        maxImagePixels: 100,
+        maxImageSide: 16_384,
+        docxCloseWorkerChars: 0,
+        docxMaxChars: 4_000_000,
+      },
     };
 
     fakeSelf.emitMessage({ type: "INIT", config });

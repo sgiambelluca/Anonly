@@ -58,7 +58,6 @@ class StubWorker {
 const CONVERSION = {
   kind: "writer",
   extension: "docx",
-  redlineWaitMs: 1000,
 } as const;
 
 function lastWorker(): FakeWorker {

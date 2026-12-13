@@ -13,6 +13,14 @@
  */
 
 import {
+  alignDocx as alignCleanPackage,
+  buildUnseenDocx,
+  cleanDocx,
+  encodeAlignment,
+  listMediaParts,
+  matchImages,
+} from "@anonly/ooxml";
+import {
   CancelledError,
   EngineDisposedError,
   EngineError,
@@ -35,6 +43,8 @@ import {
   OfficePasswordRequiredError,
 } from "./convert.errors.js";
 import type {
+  AlignDocxInput,
+  AlignDocxOutput,
   ConvertImageInput,
   ConvertOfficeInput,
   ConvertOfficeOutput,
@@ -44,7 +54,7 @@ import type {
   ImageSourceFormat,
   OfficeSourceFormat,
 } from "./convert.types.js";
-import { decodeNative, probeNative } from "./decode-native.js";
+import { decodeNative, probeNative, thumbnailNative } from "./decode-native.js";
 import { isArrayBuffer } from "./decode-output.js";
 import { readImageHeaders, type ImageHeader } from "./image-headers.js";
 import {
@@ -59,7 +69,9 @@ import { isOle, readOle } from "./ole.js";
 import { computePageSize, orientedDpi } from "./page-size.js";
 import { appendJpegPage, appendRasterPage, createIntermediatePdf, savePdf } from "./pdf-builder.js";
 import { cleanIntermediatePdf } from "./pdf-clean.js";
+import { appendPdfPages, countPdfPages } from "./pdf-merge.js";
 import { rgbaToRaster, type Raster } from "./pixels.js";
+import { createNativeRecoder } from "./recode-native.js";
 import { decodeTiffPage, readTiffIfds, type TiffIfd } from "./tiff.js";
 
 const IMAGE_FORMATS: ReadonlySet<string> = new Set<ImageSourceFormat>([
@@ -85,9 +97,6 @@ function isOfficeSourceFormat(value: unknown): value is OfficeSourceFormat {
 /** Prefijo de los archivos de LibreOffice cuando el host no inyecta `officeAssetsBase` (Contracts.md §6). */
 const DEFAULT_OFFICE_ASSETS_BASE = "/lowa/";
 
-/** Cuánto espera el preproceso a que se acepten los cambios de un Word, como mucho (ADR-240 §5, paso 2). */
-const REDLINE_WAIT_MAX_MS = 30_000;
-
 /** El largo máximo del mensaje de una falla del host que viaja en el error. */
 function causeOf(err: unknown): string {
   return (err instanceof Error ? err.message : String(err)).slice(0, 240);
@@ -96,6 +105,10 @@ function causeOf(err: unknown): string {
 /** El lugar de una página de TIFF en la cadena principal de IFD; `-1` si la cabecera no es de un TIFF. */
 function ifdIndexOf(header: ImageHeader): number {
   return "ifdIndex" in header && typeof header.ifdIndex === "number" ? header.ifdIndex : -1;
+}
+
+function toArrayBuffer(bytes: Uint8Array): ArrayBuffer {
+  return bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
 }
 
 function describeFailure(err: unknown): string {
@@ -284,12 +297,43 @@ export class ConvertEngine implements IEngine {
     this.validateOfficeInput(input);
     const { documentId } = input;
     if (ctx.abortSignal.aborted) throw new CancelledError(documentId);
+    // Un Word por debajo de `docxCloseWorkerChars` deja el conversor vivo para
+    // `align-docx` (ADR-243 §3, §6.4); todo lo demás lo cierra al terminar.
+    let keepOpen = false;
     try {
-      return await guardPage(
+      const output = await guardPage(
         () => this.runConvertOffice(input, ctx),
         documentId,
         undefined,
         ctx.config.workerPool.timeouts["convert-office"],
+        ctx.abortSignal,
+      );
+      keepOpen =
+        output.cleanPackage !== undefined &&
+        (output.docxTextLength ?? 0) < ctx.config.convert.docxCloseWorkerChars;
+      return output;
+    } finally {
+      if (!keepOpen) this.closeOfficeHost();
+    }
+  }
+
+  /**
+   * ADR-243 §3, §4 y §9 (`Convert_Engine.md` §6.7): alinea el texto del paquete
+   * limpio con el de las páginas, ubica las imágenes, y arma y convierte las
+   * páginas del texto que LibreOffice no dibuja. Corre después de que el PDF
+   * Engine leyó las páginas del intermedio. Al terminar cierra el conversor.
+   */
+  async alignDocx(input: AlignDocxInput, ctx: EngineContext): Promise<AlignDocxOutput> {
+    this.assertUsable();
+    this.validateAlignInput(input);
+    const { documentId } = input;
+    if (ctx.abortSignal.aborted) throw new CancelledError(documentId);
+    try {
+      return await guardPage(
+        () => this.runAlignDocx(input, ctx),
+        documentId,
+        undefined,
+        ctx.config.workerPool.timeouts["align-docx"],
         ctx.abortSignal,
       );
     } finally {
@@ -330,6 +374,18 @@ export class ConvertEngine implements IEngine {
     this.validateBase(input);
     if (!isOfficeSourceFormat(input.sourceFormat)) {
       throw new InvalidInputError("sourceFormat no es un formato de Office.", {
+        documentId: input.documentId,
+      });
+    }
+  }
+
+  private validateAlignInput(input: AlignDocxInput): void {
+    this.validateBase({ documentId: input?.documentId, buffer: input?.cleanPackage });
+    if (!isArrayBuffer(input.intermediatePdf) || input.intermediatePdf.byteLength === 0) {
+      throw new InvalidInputError("intermediatePdf vacío.", { documentId: input.documentId });
+    }
+    if (!Array.isArray(input.pages) || !Array.isArray(input.drawnImages)) {
+      throw new InvalidInputError("pages y drawnImages tienen que ser arreglos.", {
         documentId: input.documentId,
       });
     }
@@ -521,21 +577,34 @@ export class ConvertEngine implements IEngine {
   ): Promise<ConvertOfficeOutput> {
     const { sourceFormat } = input;
     const timeoutMs = ctx.config.workerPool.timeouts["convert-office"];
-    const host = (this.officeHost ??= createOfficeHost(
-      ctx.config.convert.officeAssetsBase ?? DEFAULT_OFFICE_ASSETS_BASE,
-    ));
+    // Con un Word, lo que convierte LibreOffice es el paquete limpio, no el original (ADR-243 §1).
+    let toConvert = input.buffer;
+    let word:
+      | {
+          readonly cleanPackage: ArrayBuffer;
+          readonly textLength: number;
+          readonly figureText: boolean;
+        }
+      | undefined;
+    if (sourceFormat === "docx") {
+      try {
+        const cleaned = await cleanDocx(input.buffer, createNativeRecoder());
+        word = {
+          cleanPackage: cleaned.package,
+          textLength: cleaned.textLength,
+          figureText: cleaned.figureText,
+        };
+        toConvert = cleaned.package.slice(0);
+      } catch (err: unknown) {
+        throw new OfficeConvertFailedError("clean", causeOf(err));
+      }
+    }
     let rendered: ArrayBuffer;
     try {
-      rendered = await host.convert({
-        kind: OFFICE_KIND_BY_FORMAT[sourceFormat],
-        extension: sourceFormat,
-        bytes: input.buffer,
-        redlineWaitMs: Math.min(REDLINE_WAIT_MAX_MS, Math.floor(timeoutMs / 2)),
-      });
+      rendered = await this.convertWithHost(toConvert, sourceFormat, timeoutMs, ctx);
     } catch (err: unknown) {
-      if (err instanceof OfficeHostFailure) {
+      if (err instanceof OfficeHostFailure)
         throw new OfficeConvertFailedError(err.phase, err.message);
-      }
       throw err;
     }
     // El PDF intermedio no lleva nada por fuera de la página (ADR-240 §3, paso 4).
@@ -546,9 +615,91 @@ export class ConvertEngine implements IEngine {
         cleaned.pdf.byteOffset,
         cleaned.pdf.byteOffset + cleaned.pdf.byteLength,
       ) as ArrayBuffer;
-      return { pdf, pageCount: cleaned.pageCount };
+      if (word === undefined) return { pdf, pageCount: cleaned.pageCount };
+      return {
+        pdf,
+        pageCount: cleaned.pageCount,
+        cleanPackage: word.cleanPackage,
+        docxTextLength: word.textLength,
+        docxFigureText: word.figureText,
+      };
     } catch (err: unknown) {
       throw new OfficeConvertFailedError("export", causeOf(err));
+    }
+  }
+
+  /**
+   * Le pasa un paquete al conversor anidado (que se crea si no estaba) y devuelve
+   * el PDF que dibuja. Rechaza con `OfficeHostFailure`: cada caller le pone su fase.
+   */
+  private async convertWithHost(
+    bytes: ArrayBuffer,
+    sourceFormat: OfficeSourceFormat,
+    timeoutMs: number,
+    ctx: EngineContext,
+  ): Promise<ArrayBuffer> {
+    const host = (this.officeHost ??= createOfficeHost(
+      ctx.config.convert.officeAssetsBase ?? DEFAULT_OFFICE_ASSETS_BASE,
+    ));
+    return host.convert({
+      kind: OFFICE_KIND_BY_FORMAT[sourceFormat],
+      extension: sourceFormat,
+      bytes,
+    });
+  }
+
+  private async runAlignDocx(input: AlignDocxInput, ctx: EngineContext): Promise<AlignDocxOutput> {
+    // Todo lo que falla acá es `phase: "align"` (§6.7); la cancelación y el plazo pasan tal cual.
+    const failed = (err: unknown): never => {
+      if (
+        err instanceof CancelledError ||
+        err instanceof ConvertTimeoutError ||
+        err instanceof InvalidInputError
+      ) {
+        throw err;
+      }
+      throw new OfficeConvertFailedError("align", causeOf(err));
+    };
+    let alignedPages: number;
+    try {
+      alignedPages = await countPdfPages(new Uint8Array(input.intermediatePdf));
+    } catch (err: unknown) {
+      return failed(err);
+    }
+    if (alignedPages !== input.pages.length) {
+      throw new InvalidInputError("pages no tiene una entrada por página del PDF intermedio.", {
+        documentId: input.documentId,
+      });
+    }
+    try {
+      const aligned = await alignCleanPackage(input.cleanPackage, input.pages);
+      // Las imágenes de `word/media` se ubican por su miniatura (ADR-243 §9, punto 3).
+      const media = await listMediaParts(input.cleanPackage);
+      const thumbnails: { readonly partName: string; readonly thumbnail: Uint8Array }[] = [];
+      for (const part of media) {
+        const thumbnail = await thumbnailNative(part.bytes, part.mime);
+        if (thumbnail !== null) thumbnails.push({ partName: part.partName, thumbnail });
+      }
+      const alignment = matchImages(aligned.alignment, input.drawnImages, thumbnails);
+      if (aligned.unseenPieces.length === 0) {
+        return { alignment: encodeAlignment(alignment), extraPageCount: 0 };
+      }
+      // Las páginas del texto que no se ve: el mismo conversor, abierto de nuevo si estaba cerrado.
+      const small = await buildUnseenDocx(aligned.unseenPieces);
+      const timeoutMs = ctx.config.workerPool.timeouts["align-docx"];
+      const rendered = await this.convertWithHost(small, "docx", timeoutMs, ctx);
+      const extra = await cleanIntermediatePdf(new Uint8Array(rendered));
+      if (extra.pageCount < 1) throw new Error("el PDF de las páginas extra no tiene páginas");
+      const merged = await appendPdfPages(new Uint8Array(input.intermediatePdf), extra.pdf);
+      const cleanedMerged = await cleanIntermediatePdf(merged);
+      return {
+        alignment: encodeAlignment(alignment),
+        extraPageCount: extra.pageCount,
+        extraPdf: toArrayBuffer(extra.pdf),
+        mergedPdf: toArrayBuffer(cleanedMerged.pdf),
+      };
+    } catch (err: unknown) {
+      return failed(err);
     }
   }
 

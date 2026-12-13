@@ -20,6 +20,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ConvertEngine } from "../convert.engine.js";
 import type { ConvertImageInput } from "../convert.types.js";
 import {
+  decodeAlignDocxOutput,
   decodeConvertOfficeOutput,
   decodeConvertOutput,
   decodeDecryptOfficeOutput,
@@ -27,6 +28,7 @@ import {
 import { convertWithLibreOffice } from "../office-conversion.js";
 import { OfficeHostFailure } from "../office-host/protocol.js";
 
+import { blankPdf, buildWord, installRecoder, wordsFor } from "./fixtures/docx-fixture.js";
 import {
   buildBmp,
   buildJpeg,
@@ -56,7 +58,12 @@ import {
 } from "./fixtures/test-helpers.js";
 import { resetUtifLog, utifLog } from "./fixtures/utif-spy.js";
 
-vi.mock("../decode-native.js", () => ({ decodeNative: vi.fn(), probeNative: vi.fn() }));
+vi.mock("../decode-native.js", () => ({
+  decodeNative: vi.fn(),
+  probeNative: vi.fn(),
+  thumbnailNative: vi.fn(),
+}));
+vi.mock("../recode-native.js", () => ({ createNativeRecoder: vi.fn() }));
 vi.mock("../office-host-port.js", () => ({ createOfficeHost: vi.fn() }));
 vi.mock("utif2", async (importOriginal) => {
   const { wrapUtif } = await import("./fixtures/utif-spy.js");
@@ -588,14 +595,10 @@ describe("ConvertEngine — Office, casos de borde (ADR-240, ADR-242)", () => {
   );
 
   it("a package with tracked changes left fails in phase preprocess", async () => {
-    const document = createFakeDocument({ trackedChanges: true, acceptDoesNothing: true });
-    let clock = 0;
+    const document = createFakeDocument({ trackedChanges: true });
 
     const failure = await convertWithLibreOffice(createFakeLibreOffice(document), FAKE_PATHS, {
       kind: "writer",
-      redlineWaitMs: 50,
-      now: () => (clock += 20),
-      delay: () => Promise.resolve(),
     }).then(
       () => undefined,
       (err: unknown) => err as OfficeHostFailure,
@@ -611,7 +614,6 @@ describe("ConvertEngine — Office, casos de borde (ADR-240, ADR-242)", () => {
   it("a null load fails in phase load and a crashed host in the current phase", async () => {
     const nothing = await convertWithLibreOffice(createFakeLibreOffice(null), FAKE_PATHS, {
       kind: "calc",
-      redlineWaitMs: 5,
     }).then(
       () => undefined,
       (err: unknown) => err as OfficeHostFailure,
@@ -623,7 +625,7 @@ describe("ConvertEngine — Office, casos de borde (ADR-240, ADR-242)", () => {
         throw new RangeError("memory access out of bounds");
       }),
       FAKE_PATHS,
-      { kind: "impress", redlineWaitMs: 5 },
+      { kind: "impress" },
     ).then(
       () => undefined,
       (err: unknown) => err as OfficeHostFailure,
@@ -633,7 +635,7 @@ describe("ConvertEngine — Office, casos de borde (ADR-240, ADR-242)", () => {
     const exportFails = await convertWithLibreOffice(
       createFakeLibreOffice(createFakeDocument({ exportThrows: true, closeThrows: true })),
       FAKE_PATHS,
-      { kind: "writer", redlineWaitMs: 5 },
+      { kind: "writer" },
     ).then(
       () => undefined,
       (err: unknown) => err as OfficeHostFailure,
@@ -650,7 +652,7 @@ describe("ConvertEngine — Office, casos de borde (ADR-240, ADR-242)", () => {
       );
       const failure = await failureOf(
         engine.convertOffice(
-          { documentId: "doc-1", buffer: SOME_PACKAGE.slice().buffer, sourceFormat: "docx" },
+          { documentId: "doc-1", buffer: SOME_PACKAGE.slice().buffer, sourceFormat: "xlsx" },
           ctx,
         ),
       );
@@ -727,7 +729,7 @@ describe("ConvertEngine — Office, casos de borde (ADR-240, ADR-242)", () => {
     const host = installFakeHost(() => new Promise<ArrayBuffer>(() => undefined));
 
     const pending = engine.convertOffice(
-      { documentId: "doc-1", buffer: SOME_PACKAGE.slice().buffer, sourceFormat: "docx" },
+      { documentId: "doc-1", buffer: SOME_PACKAGE.slice().buffer, sourceFormat: "xlsx" },
       ctx,
     );
     controller.abort();
@@ -737,7 +739,7 @@ describe("ConvertEngine — Office, casos de borde (ADR-240, ADR-242)", () => {
     // Ya abortado, ni arranca.
     await expect(
       engine.convertOffice(
-        { documentId: "doc-1", buffer: SOME_PACKAGE.slice().buffer, sourceFormat: "docx" },
+        { documentId: "doc-1", buffer: SOME_PACKAGE.slice().buffer, sourceFormat: "xlsx" },
         ctx,
       ),
     ).rejects.toBeInstanceOf(CancelledError);
@@ -763,7 +765,7 @@ describe("ConvertEngine — Office, casos de borde (ADR-240, ADR-242)", () => {
     ).rejects.toBeInstanceOf(InvalidInputError);
     await expect(
       engine.convertOffice(
-        { documentId: "", buffer: SOME_PACKAGE.slice().buffer, sourceFormat: "docx" },
+        { documentId: "", buffer: SOME_PACKAGE.slice().buffer, sourceFormat: "xlsx" },
         ctx,
       ),
     ).rejects.toBeInstanceOf(InvalidInputError);
@@ -779,7 +781,7 @@ describe("ConvertEngine — Office, casos de borde (ADR-240, ADR-242)", () => {
     const disposed = new ConvertEngine();
     await expect(
       disposed.convertOffice(
-        { documentId: "doc-1", buffer: SOME_PACKAGE.slice().buffer, sourceFormat: "docx" },
+        { documentId: "doc-1", buffer: SOME_PACKAGE.slice().buffer, sourceFormat: "xlsx" },
         ctx,
       ),
     ).rejects.toBeInstanceOf(EngineNotInitializedError);
@@ -821,5 +823,171 @@ describe("ConvertEngine — Office, casos de borde (ADR-240, ADR-242)", () => {
     ]) {
       expect(() => decodeDecryptOfficeOutput(bad)).toThrow(InvalidInputError);
     }
+  });
+});
+
+const WORD_WITH_HIDDEN_BOX =
+  "<w:p><w:r><w:t>Cuerpo visible del documento</w:t></w:r></w:p><w:p><w:r><w:pict><v:shape><v:textbox><w:txbxContent><w:p><w:r><w:t>Cuadro invisible</w:t></w:r></w:p></w:txbxContent></v:textbox></v:shape></w:pict></w:r></w:p>";
+
+describe("ConvertEngine — el Word limpio, casos de borde (ADR-243)", () => {
+  async function wordInput(
+    ctx: EngineContext,
+  ): Promise<{ engine: ConvertEngine; clean: ArrayBuffer }> {
+    installRecoder();
+    const engine = new ConvertEngine();
+    await engine.init(ctx);
+    installFakeHost(() => blankPdf(1));
+    const out = await engine.convertOffice(
+      {
+        documentId: "d",
+        buffer: await buildWord({ body: WORD_WITH_HIDDEN_BOX }),
+        sourceFormat: "docx",
+      },
+      ctx,
+    );
+    return { engine, clean: out.cleanPackage as ArrayBuffer };
+  }
+
+  const alignInput = async (
+    clean: ArrayBuffer,
+  ): Promise<Parameters<ConvertEngine["alignDocx"]>[0]> => ({
+    documentId: "d",
+    cleanPackage: clean.slice(0),
+    intermediatePdf: await blankPdf(1),
+    pages: [wordsFor("Cuerpo visible del documento")],
+    drawnImages: [],
+  });
+
+  it("an align failure throws OFFICE_CONVERT_FAILED in phase align", async () => {
+    const ctx = createConvertContext();
+    const { engine, clean } = await wordInput(ctx);
+    // LibreOffice falla al convertir el documento chico.
+    installFakeHost(() => Promise.reject(new OfficeHostFailure("export", "falló el filtro")));
+    const failure = await engine.alignDocx(await alignInput(clean), ctx).then(
+      () => undefined,
+      (err: unknown) => err as EngineError,
+    );
+    expect(failure?.code).toBe(EngineErrorCode.OFFICE_CONVERT_FAILED);
+    expect(failure?.details).toEqual({ phase: "align" });
+    // Un paquete que no se puede alinear, igual.
+    const broken = await engine
+      .alignDocx(
+        { ...(await alignInput(clean)), cleanPackage: new Uint8Array([1, 2, 3]).buffer },
+        ctx,
+      )
+      .then(
+        () => undefined,
+        (err: unknown) => err as EngineError,
+      );
+    expect(broken?.details).toEqual({ phase: "align" });
+  });
+
+  it("alignDocx over its timeout throws CONVERT_TIMEOUT with empty details", async () => {
+    const ctx = createConvertContext(
+      undefined,
+      createConvertConfig({ timeouts: { "align-docx": 20 } }),
+    );
+    const { engine, clean } = await wordInput(ctx);
+    installFakeHost(() => new Promise<ArrayBuffer>(() => undefined));
+    const failure = await engine.alignDocx(await alignInput(clean), ctx).then(
+      () => undefined,
+      (err: unknown) => err as EngineError,
+    );
+    expect(failure?.code).toBe(EngineErrorCode.CONVERT_TIMEOUT);
+    expect(failure?.details).toEqual({});
+  });
+
+  it("a Word that cannot be cleaned throws OFFICE_CONVERT_FAILED in phase clean", async () => {
+    installRecoder();
+    const ctx = createConvertContext();
+    const engine = new ConvertEngine();
+    await engine.init(ctx);
+    const failure = await engine
+      .convertOffice(
+        { documentId: "d", buffer: new Uint8Array([1, 2, 3]).buffer, sourceFormat: "docx" },
+        ctx,
+      )
+      .then(
+        () => undefined,
+        (err: unknown) => err as EngineError,
+      );
+    expect(failure?.code).toBe(EngineErrorCode.OFFICE_CONVERT_FAILED);
+    expect(failure?.details).toEqual({ phase: "clean" });
+    expect(hostMock.create).not.toHaveBeenCalled();
+  });
+
+  it("alignDocx rejects an input that does not match its PDF", async () => {
+    const ctx = createConvertContext();
+    const { engine, clean } = await wordInput(ctx);
+    const input = await alignInput(clean);
+    await expect(engine.alignDocx({ ...input, pages: [] }, ctx)).rejects.toBeInstanceOf(
+      InvalidInputError,
+    );
+    await expect(
+      engine.alignDocx({ ...input, intermediatePdf: new ArrayBuffer(0) }, ctx),
+    ).rejects.toBeInstanceOf(InvalidInputError);
+    await expect(engine.alignDocx({ ...input, documentId: "" }, ctx)).rejects.toBeInstanceOf(
+      InvalidInputError,
+    );
+  });
+
+  it("decodeDecryptOfficeOutput, decodeConvertOfficeOutput and decodeAlignDocxOutput reject malformed values", () => {
+    const buffer = new Uint8Array([1]).buffer;
+    const bad: ReadonlyArray<unknown> = [
+      null,
+      {},
+      { pdf: new ArrayBuffer(0) },
+      { output: { pdf: buffer, pageCount: 1 } },
+    ];
+    for (const value of bad) {
+      expect(() => decodeConvertOfficeOutput(value)).toThrow(InvalidInputError);
+      expect(() => decodeDecryptOfficeOutput(value)).toThrow(InvalidInputError);
+      expect(() => decodeAlignDocxOutput(value)).toThrow(InvalidInputError);
+    }
+    expect(() => decodeConvertOfficeOutput({ pdf: buffer, pageCount: 0 })).toThrow(
+      InvalidInputError,
+    );
+    // Los campos de un Word van juntos o ninguno.
+    expect(() =>
+      decodeConvertOfficeOutput({ pdf: buffer, pageCount: 1, cleanPackage: buffer }),
+    ).toThrow(InvalidInputError);
+    expect(
+      decodeConvertOfficeOutput({
+        pdf: buffer,
+        pageCount: 1,
+        cleanPackage: buffer,
+        docxTextLength: 3,
+        docxFigureText: true,
+      }),
+    ).toEqual({
+      pdf: buffer,
+      pageCount: 1,
+      cleanPackage: buffer,
+      docxTextLength: 3,
+      docxFigureText: true,
+    });
+    expect(() => decodeAlignDocxOutput({ alignment: buffer, extraPageCount: -1 })).toThrow(
+      InvalidInputError,
+    );
+    expect(() =>
+      decodeAlignDocxOutput({ alignment: buffer, extraPageCount: 1, extraPdf: buffer }),
+    ).toThrow(InvalidInputError);
+    expect(decodeAlignDocxOutput({ alignment: buffer, extraPageCount: 0 })).toEqual({
+      alignment: buffer,
+      extraPageCount: 0,
+    });
+    expect(
+      decodeAlignDocxOutput({
+        alignment: buffer,
+        extraPageCount: 2,
+        extraPdf: buffer,
+        mergedPdf: buffer,
+      }),
+    ).toEqual({
+      alignment: buffer,
+      extraPageCount: 2,
+      extraPdf: buffer,
+      mergedPdf: buffer,
+    });
   });
 });

@@ -31,8 +31,6 @@ export interface OfficeHostConvertRequest {
   readonly extension: OfficeSourceFormat;
   /** El paquete en claro; se transfiere. */
   readonly bytes: ArrayBuffer;
-  /** Cuánto espera el preproceso a que se acepten los cambios de un Word (ADR-240 §5, paso 2). */
-  readonly redlineWaitMs: number;
 }
 
 export type OfficeHostRequest = OfficeHostConvertRequest;
@@ -81,7 +79,6 @@ export interface ThreadConvertRequest {
   /** Rutas del sistema de archivos en memoria: el host ya escribió `inputPath`. */
   readonly inputPath: string;
   readonly outputPath: string;
-  readonly redlineWaitMs: number;
 }
 
 export type ThreadResponse =

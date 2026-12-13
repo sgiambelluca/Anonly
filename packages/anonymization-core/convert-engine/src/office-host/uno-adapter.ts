@@ -133,7 +133,6 @@ export interface UnoThreadContext {
   readonly desktop: UnoDesktop;
 }
 
-const ANNOTATION_SERVICE = "com.sun.star.text.TextField.Annotation";
 const PAGE_STYLES = "PageStyles";
 
 /**
@@ -177,17 +176,6 @@ export function createUnoLibreOffice(thread: UnoThreadContext): LibreOfficeApi {
     return items;
   };
 
-  const transformUrl = (unoUrl: string): UnoUrl => {
-    const inout = { val: new css.util.URL({ Complete: `.uno:${unoUrl}` }) };
-    css.util.URLTransformer.create(thread.context).parseStrict(inout);
-    return inout.val;
-  };
-
-  const writerComments = (doc: UnoDocument): UnoTextField[] =>
-    collect(doc.getTextFields().createEnumeration()).filter((field) =>
-      Array.from(field.getSupportedServiceNames()).includes(ANNOTATION_SERVICE),
-    );
-
   const slideComments = (page: UnoDrawPage): unknown[] =>
     collect(page.createAnnotationEnumeration());
 
@@ -230,20 +218,6 @@ export function createUnoLibreOffice(thread: UnoThreadContext): LibreOfficeApi {
         );
       }),
     hasTrackedChanges: () => guard(() => doc.getRedlines().hasElements()),
-    acceptAllTrackedChanges: () =>
-      guard(() => {
-        const frame = doc.getCurrentController()?.getFrame() ?? null;
-        if (frame === null) throw new Error("el documento no tiene un marco para despachar");
-        const url = transformUrl("AcceptAllTrackedChanges");
-        const dispatch = frame.queryDispatch(url, "_self", 0);
-        if (dispatch === null) throw new Error("LibreOffice no ofrece AcceptAllTrackedChanges");
-        dispatch.dispatch(url, []);
-      }),
-    writerCommentCount: () => guard(() => writerComments(doc).length),
-    disposeWriterComment: (index) =>
-      guard(() => {
-        writerComments(doc)[index]?.dispose();
-      }),
     sheets: () => guard(() => atIndex(doc.getSheets()).map((sheet) => sheetApi(doc, sheet))),
     slides: () => guard(() => atIndex(doc.getDrawPages()).map(slideApi)),
     exportPdf: (path, filterName, filterData) =>

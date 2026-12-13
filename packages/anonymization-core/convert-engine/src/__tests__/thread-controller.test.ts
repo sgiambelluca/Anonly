@@ -17,7 +17,6 @@ const REQUEST: ThreadConvertRequest = {
   kind: "writer",
   inputPath: "/tmp/input.docx",
   outputPath: "/tmp/output.pdf",
-  redlineWaitMs: 50,
 };
 
 async function settle(): Promise<void> {

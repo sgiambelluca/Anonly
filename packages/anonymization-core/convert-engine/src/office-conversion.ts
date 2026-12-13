@@ -8,9 +8,10 @@
  * de las fases, los topes de vueltas y los `FilterData` se prueba en Node con un
  * doble, sin cargar el WebAssembly (§14).
  *
- * Lo que sale del documento hacia la página es lo que **se ve**: el preproceso
- * acepta los cambios y borra los comentarios para que el PDF no muestre texto
- * borrado ni notas (ADR-240 §5, §8.7 del plan).
+ * Un Word llega ya limpio (ADR-243 §1): sin cambios registrados ni comentarios.
+ * Su preproceso es solo un control (`Convert_Engine.md` §6.6, paso 3). Excel y
+ * PowerPoint siguen vaciando sus comentarios por la API (ADR-240 §5), para que
+ * el PDF no muestre notas.
  */
 
 import {
@@ -38,20 +39,12 @@ export const PDF_FILTER_DATA: Readonly<Record<string, boolean>> = {
   ExportNotesInMargin: false,
 };
 
-/** Cada vuelta del bucle de espera de los cambios; cede el bucle de eventos. */
-const REDLINE_POLL_MS = 10;
-
 /** Un documento abierto oculto. Cada método es una llamada a la API de LibreOffice. */
 export interface OfficeDocumentApi {
   /** `RecordChanges` en `false` y `RedlineProtectionKey` vacío (ADR-240 §5, paso 1). Solo Writer. */
   disableChangeTracking(): void;
   /** `getRedlines().hasElements()`: no enumera, enumerar cuesta ~2 ms por cambio. Solo Writer. */
   hasTrackedChanges(): boolean;
-  /** `.uno:AcceptAllTrackedChanges` por el despachador. Es asíncrono: la espera es del caller. Solo Writer. */
-  acceptAllTrackedChanges(): void;
-  /** Los campos de anotación de Writer, con sus respuestas. */
-  writerCommentCount(): number;
-  disposeWriterComment(index: number): void;
   /** Las hojas de Calc. */
   sheets(): ReadonlyArray<SheetApi>;
   /** Las diapositivas de Impress. */
@@ -95,45 +88,13 @@ export interface ConversionPaths {
 
 export interface ConversionOptions {
   readonly kind: OfficeDocumentKind;
-  readonly redlineWaitMs: number;
   /** Avisa la fase en curso: si el WebAssembly se cae, el motor sabe en cuál estaba. */
   readonly onPhase?: (phase: OfficeHostPhase) => void;
-  readonly now?: () => number;
-  readonly delay?: (ms: number) => Promise<void>;
 }
 
 function describe(err: unknown): string {
   const raw = err instanceof Error ? `${err.name}: ${err.message}` : String(err);
   return raw.slice(0, 240);
-}
-
-/**
- * Todo bucle de borrado tiene un tope de vueltas (ADR-240 §5, paso 3): sin tope,
- * una hoja protegida lo cuelga. El tope es la cantidad inicial más una vuelta.
- */
-async function acceptTrackedChanges(
-  doc: OfficeDocumentApi,
-  waitMs: number,
-  now: () => number,
-  delay: (ms: number) => Promise<void>,
-): Promise<void> {
-  if (!doc.hasTrackedChanges()) return;
-  doc.acceptAllTrackedChanges();
-  const startedAt = now();
-  while (doc.hasTrackedChanges()) {
-    if (now() - startedAt >= waitMs) {
-      // Falla cerrado: nunca se exporta con cambios pendientes (ADR-240 §5).
-      throw new OfficeHostFailure("preprocess", "quedan cambios sin aceptar al vencer el plazo");
-    }
-    await delay(REDLINE_POLL_MS);
-  }
-}
-
-function removeWriterComments(doc: OfficeDocumentApi): void {
-  const cap = doc.writerCommentCount() + 1;
-  for (let turn = 0; turn < cap && doc.writerCommentCount() > 0; turn += 1) {
-    doc.disposeWriterComment(0);
-  }
 }
 
 function removeSheetComments(sheet: SheetApi): void {
@@ -159,23 +120,13 @@ function removeSlideComments(slide: SlideApi): void {
   }
 }
 
-async function preprocess(
-  doc: OfficeDocumentApi,
-  kind: OfficeDocumentKind,
-  options: ConversionOptions,
-): Promise<void> {
-  const now = options.now ?? Date.now;
-  const delay =
-    options.delay ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
+function preprocess(doc: OfficeDocumentApi, kind: OfficeDocumentKind): void {
   if (kind === "writer") {
-    // Antes de tocar nada: sin esto, borrar un comentario queda registrado como
-    // un cambio, y un documento con el control protegido traba la instancia.
+    // Control (ADR-243 §1): el paquete limpio no tiene cambios. Si todavía hay,
+    // la limpieza falló, y la conversión falla cerrada.
     doc.disableChangeTracking();
-    await acceptTrackedChanges(doc, options.redlineWaitMs, now, delay);
-    removeWriterComments(doc);
-    // Control: nada de lo anterior puede haber dejado cambios pendientes.
     if (doc.hasTrackedChanges()) {
-      throw new OfficeHostFailure("preprocess", "quedan cambios sin aceptar");
+      throw new OfficeHostFailure("preprocess", "el paquete limpio todavía tiene cambios");
     }
   } else if (kind === "calc") {
     for (const sheet of doc.sheets()) removeSheetComments(sheet);
@@ -190,11 +141,19 @@ async function preprocess(
  * quita el motor (`pdf-clean.ts`). Lanza `OfficeHostFailure` con la fase en que
  * falló.
  */
-export async function convertWithLibreOffice(
+export function convertWithLibreOffice(
   api: LibreOfficeApi,
   paths: ConversionPaths,
   options: ConversionOptions,
 ): Promise<void> {
+  // Una falla (que es síncrona) llega como un rechazo, como cuando la conversión esperaba los cambios.
+  return new Promise<void>((resolve) => {
+    convertNow(api, paths, options);
+    resolve();
+  });
+}
+
+function convertNow(api: LibreOfficeApi, paths: ConversionPaths, options: ConversionOptions): void {
   const { kind } = options;
   let doc: OfficeDocumentApi | null = null;
   try {
@@ -210,7 +169,7 @@ export async function convertWithLibreOffice(
 
     options.onPhase?.("preprocess");
     try {
-      await preprocess(doc, kind, options);
+      preprocess(doc, kind);
     } catch (err: unknown) {
       if (err instanceof OfficeHostFailure) throw err;
       throw new OfficeHostFailure("preprocess", describe(err));

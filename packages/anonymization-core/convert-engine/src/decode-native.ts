@@ -70,3 +70,29 @@ export async function decodeNative(
     bitmap.close();
   }
 }
+
+/** El lado de las miniaturas con las que se ubican las imágenes de un Word (ADR-243 §9, punto 3). */
+export const THUMBNAIL_SIDE = 16;
+
+/**
+ * La miniatura de 16 × 16 RGBA de una imagen del paquete (`word/media`), para
+ * compararla con las que informa el PDF Engine. Devuelve `null` si Chromium no
+ * la decodifica (un EMF, por ejemplo): esa imagen queda sin ubicar.
+ */
+export async function thumbnailNative(bytes: Uint8Array, mime: string): Promise<Uint8Array | null> {
+  try {
+    const bitmap = await createImageBitmap(new Blob([bytes as BlobPart], { type: mime }));
+    try {
+      const canvas = new OffscreenCanvas(THUMBNAIL_SIDE, THUMBNAIL_SIDE);
+      const context = canvas.getContext("2d", { willReadFrequently: true });
+      if (context === null) return null;
+      context.imageSmoothingQuality = "high";
+      context.drawImage(bitmap, 0, 0, THUMBNAIL_SIDE, THUMBNAIL_SIDE);
+      return new Uint8Array(context.getImageData(0, 0, THUMBNAIL_SIDE, THUMBNAIL_SIDE).data);
+    } finally {
+      bitmap.close();
+    }
+  } catch {
+    return null;
+  }
+}

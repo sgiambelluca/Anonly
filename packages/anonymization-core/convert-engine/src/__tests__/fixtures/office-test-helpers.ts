@@ -78,10 +78,7 @@ export function createFakeSheet(options: FakeSheetOptions = {}): FakeSheet {
 export interface FakeDocumentOptions {
   readonly trackedChanges?: boolean;
   /** Aceptar los cambios no avanza: quedan pendientes para siempre. */
-  readonly acceptDoesNothing?: boolean;
   /** Cuántas consultas tarda en bajar a cero `hasTrackedChanges` después de aceptar. */
-  readonly acceptAfterPolls?: number;
-  readonly writerComments?: number;
   readonly sheets?: ReadonlyArray<SheetApi>;
   readonly slideComments?: ReadonlyArray<number>;
   readonly exportThrows?: boolean;
@@ -100,10 +97,6 @@ export interface FakeDocument extends OfficeDocumentApi {
 export function createFakeDocument(options: FakeDocumentOptions = {}): FakeDocument {
   const log: string[] = [];
   const exportCalls: FakeDocument["exportCalls"] = [];
-  let pending = options.trackedChanges === true;
-  let accepted = false;
-  let polls = 0;
-  let comments = options.writerComments ?? 0;
   const slides: SlideApi[] = (options.slideComments ?? []).map((initial, slideIndex) => {
     let count = initial;
     return {
@@ -118,22 +111,7 @@ export function createFakeDocument(options: FakeDocumentOptions = {}): FakeDocum
     log,
     exportCalls,
     disableChangeTracking: () => void log.push("disableChangeTracking"),
-    hasTrackedChanges() {
-      if (accepted && options.acceptDoesNothing !== true) {
-        polls += 1;
-        if (polls > (options.acceptAfterPolls ?? 0)) pending = false;
-      }
-      return pending;
-    },
-    acceptAllTrackedChanges() {
-      log.push("accept");
-      accepted = true;
-    },
-    writerCommentCount: () => comments,
-    disposeWriterComment(index) {
-      log.push(`dispose:${index}`);
-      comments -= 1;
-    },
+    hasTrackedChanges: () => options.trackedChanges === true,
     sheets: () => options.sheets ?? [],
     slides: () => slides,
     exportPdf(path, filterName, filterData) {

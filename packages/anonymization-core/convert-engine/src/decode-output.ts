@@ -8,7 +8,12 @@
 
 import { InvalidInputError } from "@anonly/shared";
 
-import type { ConvertOfficeOutput, ConvertOutput, DecryptOfficeOutput } from "./convert.types.js";
+import type {
+  AlignDocxOutput,
+  ConvertOfficeOutput,
+  ConvertOutput,
+  DecryptOfficeOutput,
+} from "./convert.types.js";
 
 export function isArrayBuffer(value: unknown): value is ArrayBuffer {
   // `instanceof` falla entre realms (un resultado que cruzó un Worker).
@@ -53,7 +58,13 @@ export function decodeConvertOfficeOutput(value: unknown): ConvertOfficeOutput {
   if (typeof value !== "object" || value === null) {
     throw new InvalidInputError("El resultado de convert-office no es un objeto.");
   }
-  const candidate = value as { readonly pdf?: unknown; readonly pageCount?: unknown };
+  const candidate = value as {
+    readonly pdf?: unknown;
+    readonly pageCount?: unknown;
+    readonly cleanPackage?: unknown;
+    readonly docxTextLength?: unknown;
+    readonly docxFigureText?: unknown;
+  };
   if (!isArrayBuffer(candidate.pdf) || candidate.pdf.byteLength === 0) {
     throw new InvalidInputError("El resultado de convert-office no trae un `pdf` válido.");
   }
@@ -64,5 +75,65 @@ export function decodeConvertOfficeOutput(value: unknown): ConvertOfficeOutput {
   ) {
     throw new InvalidInputError("El resultado de convert-office no trae un `pageCount` válido.");
   }
-  return { pdf: candidate.pdf, pageCount: candidate.pageCount };
+  const output: ConvertOfficeOutput = { pdf: candidate.pdf, pageCount: candidate.pageCount };
+  // ADR-243: los campos de un Word van juntos o ninguno.
+  if (candidate.cleanPackage === undefined) return output;
+  if (
+    !isArrayBuffer(candidate.cleanPackage) ||
+    candidate.cleanPackage.byteLength === 0 ||
+    typeof candidate.docxTextLength !== "number" ||
+    !Number.isInteger(candidate.docxTextLength) ||
+    candidate.docxTextLength < 0 ||
+    typeof candidate.docxFigureText !== "boolean"
+  ) {
+    throw new InvalidInputError(
+      "El resultado de convert-office no trae los campos de un Word válidos.",
+    );
+  }
+  return {
+    ...output,
+    cleanPackage: candidate.cleanPackage,
+    docxTextLength: candidate.docxTextLength,
+    docxFigureText: candidate.docxFigureText,
+  };
+}
+
+/** El resultado de `align-docx` (ADR-243 §7 y §9). */
+export function decodeAlignDocxOutput(value: unknown): AlignDocxOutput {
+  if (typeof value !== "object" || value === null) {
+    throw new InvalidInputError("El resultado de align-docx no es un objeto.");
+  }
+  const candidate = value as {
+    readonly alignment?: unknown;
+    readonly extraPageCount?: unknown;
+    readonly extraPdf?: unknown;
+    readonly mergedPdf?: unknown;
+  };
+  if (!isArrayBuffer(candidate.alignment) || candidate.alignment.byteLength === 0) {
+    throw new InvalidInputError("El resultado de align-docx no trae una `alignment` válida.");
+  }
+  if (
+    typeof candidate.extraPageCount !== "number" ||
+    !Number.isInteger(candidate.extraPageCount) ||
+    candidate.extraPageCount < 0
+  ) {
+    throw new InvalidInputError("El resultado de align-docx no trae un `extraPageCount` válido.");
+  }
+  if (candidate.extraPageCount === 0) {
+    return { alignment: candidate.alignment, extraPageCount: 0 };
+  }
+  if (
+    !isArrayBuffer(candidate.extraPdf) ||
+    candidate.extraPdf.byteLength === 0 ||
+    !isArrayBuffer(candidate.mergedPdf) ||
+    candidate.mergedPdf.byteLength === 0
+  ) {
+    throw new InvalidInputError("El resultado de align-docx no trae los PDF de las páginas extra.");
+  }
+  return {
+    alignment: candidate.alignment,
+    extraPageCount: candidate.extraPageCount,
+    extraPdf: candidate.extraPdf,
+    mergedPdf: candidate.mergedPdf,
+  };
 }

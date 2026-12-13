@@ -44,10 +44,6 @@ export interface ThreadZetajs extends Zetajs {
   getUnoComponentContext(): unknown;
 }
 
-export interface ThreadOptions {
-  readonly delay?: (ms: number) => Promise<void>;
-}
-
 const MESSAGE_LIMIT = 240;
 
 function describe(err: unknown): string {
@@ -55,7 +51,7 @@ function describe(err: unknown): string {
 }
 
 /** Engancha el hilo al puerto del host y avisa `start`. */
-export function attachOfficeThread(zetajs: ThreadZetajs, options: ThreadOptions = {}): void {
+export function attachOfficeThread(zetajs: ThreadZetajs): void {
   const css = zetajs.uno.com.sun.star;
   const context = zetajs.getUnoComponentContext();
   const api = createUnoLibreOffice({
@@ -77,8 +73,6 @@ export function attachOfficeThread(zetajs: ThreadZetajs, options: ThreadOptions 
         { input: request.inputPath, output: request.outputPath },
         {
           kind: request.kind,
-          redlineWaitMs: request.redlineWaitMs,
-          ...(options.delay === undefined ? {} : { delay: options.delay }),
           onPhase: (next) => {
             phase = next;
             post({ cmd: "phase", id: request.id, phase: next });

@@ -41,6 +41,7 @@
     "test": "vitest run --dir src/__tests__"
   },
   "dependencies": {
+    "@anonly/ooxml": "workspace:*",
     "@anonly/shared": "workspace:*",
     "@cantoo/pdf-lib": "2.11.1",
     "html-entities": "^2.6.0",
