@@ -1,4 +1,4 @@
-import { ConvertEngine } from "@anonly/convert-engine";
+import { ConvertEngine, OfficePasswordRequiredError } from "@anonly/convert-engine";
 import { ExportEngine } from "@anonly/export-engine";
 import type { RenderPageProvider } from "@anonly/export-engine";
 import { GroupingEngine } from "@anonly/grouping-engine";
@@ -36,7 +36,13 @@ import {
 } from "../index.js";
 import { PipelineOrchestrator } from "../orchestrator.js";
 
-import { PNG_BYTES } from "./fixtures/source-format-fixtures.js";
+import {
+  buildOle,
+  DOCX_MAIN_TYPE,
+  officeZip,
+  PNG_BYTES,
+  XLSX_MAIN_TYPE,
+} from "./fixtures/source-format-fixtures.js";
 import {
   createConvertOutput,
   createDocument,
@@ -56,6 +62,7 @@ import {
   runOcrPage,
   makeOrchestratorWithRealDetection,
   wireHappyPathSpies,
+  createOfficeOrchestrator,
 } from "./fixtures/test-helpers.js";
 
 describe("Orchestrator — contract tests", () => {
@@ -1779,5 +1786,90 @@ describe("Orchestrator — una imagen suelta pasa por el Convert Engine (ADR-239
       { stage: PipelineStage.Importing, current: 2, total: 3 },
       { stage: PipelineStage.Importing, current: 3, total: 3 },
     ]);
+  });
+});
+
+// ─── Un Office y un Office cifrado (ADR-240, ADR-242, casos 4quater y 4quinquies) ───
+
+describe("Orchestrator — un Office (ADR-240, ADR-242)", () => {
+  it("an Office file is converted before PdfEngine with progress from 0 to 1", async () => {
+    const { bus, engines, orchestrator } = createOfficeOrchestrator();
+    const intermediate = new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x2d, 0x31, 5, 6, 7, 8]).buffer;
+    const stagesSeenByConvert: string[] = [];
+    vi.mocked(engines.convert.convertOffice).mockImplementation(() => {
+      stagesSeenByConvert.push(orchestrator.getState("doc-1").stage);
+      return Promise.resolve(createConvertOutput({ pdf: intermediate }));
+    });
+    const progress: Array<{ current: number; total: number }> = [];
+    bus.on(EventChannel.Pipeline, EngineEvents.PIPELINE_PROGRESS, (p) => {
+      if (p.stage === PipelineStage.Importing)
+        progress.push({ current: p.current, total: p.total });
+    });
+    const buffer = await officeZip(XLSX_MAIN_TYPE);
+
+    await orchestrator.importDocument(createImportInput({ name: "hoja.xlsx", buffer }));
+
+    // Una copia del paquete, con el formato reconocido, todavía en `Importing`.
+    expect(engines.convert.convertImage).not.toHaveBeenCalled();
+    expect(engines.convert.convertOffice).toHaveBeenCalledTimes(1);
+    const converted = vi.mocked(engines.convert.convertOffice).mock.calls[0]?.[0];
+    expect(converted).toMatchObject({ documentId: "doc-1", sourceFormat: "xlsx" });
+    expect(converted?.buffer).not.toBe(buffer);
+    expect(stagesSeenByConvert).toEqual([PipelineStage.Importing]);
+    // LibreOffice convierte el documento entero de una vez: de 0 a 1.
+    expect(progress).toEqual([
+      { current: 0, total: 1 },
+      { current: 1, total: 1 },
+    ]);
+    // El PDF Engine lee el PDF armado con el `sourceFormat` original (ADR-238 §3).
+    const parsed = vi.mocked(engines.pdf.process).mock.calls[0]?.[0];
+    expect(parsed).toMatchObject({ documentId: "doc-1", sourceFormat: "xlsx" });
+    expect([...new Uint8Array(parsed?.buffer ?? new ArrayBuffer(0))]).toEqual([
+      ...new Uint8Array(intermediate),
+    ]);
+    // Lo retenido es el PDF: es lo que carga Render, y el `.xlsx` se soltó.
+    const loaded = vi.mocked(engines.render.loadDocument).mock.calls[0];
+    expect([...new Uint8Array(loaded?.[1] ?? new ArrayBuffer(0))]).toEqual([
+      ...new Uint8Array(intermediate),
+    ]);
+    expect(orchestrator["retainedInputs"].get("doc-1")?.buffer).toBe(intermediate);
+    expect(orchestrator.getState("doc-1").stage).toBe(PipelineStage.Ready);
+  });
+
+  it("an encrypted Office waits for retryWithPassword in Importing", async () => {
+    const { bus, engines, orchestrator } = createOfficeOrchestrator();
+    const encrypted = buildOle(["EncryptionInfo", "EncryptedPackage"]);
+    const wordPackage = await officeZip(DOCX_MAIN_TYPE);
+    vi.mocked(engines.convert.decryptOffice).mockImplementation((input) => {
+      if (input.password === undefined)
+        return Promise.reject(new OfficePasswordRequiredError(false));
+      return Promise.resolve({ package: wordPackage });
+    });
+    const failedSpy = vi.fn();
+    bus.on(EventChannel.Pipeline, EngineEvents.PIPELINE_FAILED, failedSpy);
+
+    await orchestrator.importDocument(createImportInput({ buffer: encrypted }));
+
+    // Primer intento, sin contraseña: espera en `Importing`, sin fallar ni despachar nada más.
+    expect(vi.mocked(engines.convert.decryptOffice).mock.calls[0]?.[0].password).toBeUndefined();
+    expect(orchestrator.getState("doc-1").stage).toBe(PipelineStage.Importing);
+    expect(failedSpy).not.toHaveBeenCalled();
+    expect(engines.convert.convertOffice).not.toHaveBeenCalled();
+    expect(engines.pdf.process).not.toHaveBeenCalled();
+
+    await orchestrator.retryWithPassword("doc-1", "abc");
+
+    // Con la contraseña: el paquete en claro se reconoce y sigue como cualquier Office.
+    expect(vi.mocked(engines.convert.decryptOffice).mock.calls[1]?.[0].password).toBe("abc");
+    expect(engines.convert.convertOffice).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(engines.convert.convertOffice).mock.calls[0]?.[0]).toMatchObject({
+      sourceFormat: "docx",
+    });
+    expect(engines.pdf.process).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(engines.pdf.process).mock.calls[0]?.[0]).toMatchObject({
+      sourceFormat: "docx",
+    });
+    expect(orchestrator.getState("doc-1").stage).toBe(PipelineStage.Ready);
+    expect(failedSpy).not.toHaveBeenCalled();
   });
 });

@@ -28,6 +28,8 @@ const DEFAULT_TIMEOUTS: Readonly<Record<WorkerJobType, number>> = {
   "render-page": 10_000,
   "export-page": 30_000,
   "convert-image": 30_000,
+  "convert-office": 120_000,
+  "decrypt-office": 60_000,
 };
 
 const DEFAULT_MAX_RETRIES: Readonly<Record<WorkerJobType, number>> = {
@@ -38,6 +40,8 @@ const DEFAULT_MAX_RETRIES: Readonly<Record<WorkerJobType, number>> = {
   "render-page": 1,
   "export-page": 1,
   "convert-image": 0,
+  "convert-office": 0,
+  "decrypt-office": 0,
 };
 
 // ADR-034 §7: default 32 para PDF/Render, 8 para OCR/NER.

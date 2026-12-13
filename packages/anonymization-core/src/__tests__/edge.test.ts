@@ -1,7 +1,11 @@
+import { inspect } from "node:util";
+
 import {
   ConvertTimeoutError,
   ImageDecodeFailedError,
   ImageTooLargeError,
+  OfficeConvertFailedError,
+  OfficePasswordRequiredError,
 } from "@anonly/convert-engine";
 import { PdfInvalidError, PdfPasswordRequiredError } from "@anonly/pdf-engine";
 import {
@@ -16,6 +20,7 @@ import {
   EventChannel,
   InvalidInputError,
   PipelineStage,
+  UnsupportedFormatError,
   type Document,
 } from "@anonly/shared";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -46,11 +51,11 @@ import {
   GOOGLE_SHORTCUT_JSON,
   officeZip,
   PNG_BYTES,
-  PPTX_MAIN_TYPE,
   XLSX_MAIN_TYPE,
 } from "./fixtures/source-format-fixtures.js";
 import {
   createConvertWorkerHarness,
+  createOfficeOrchestrator,
   createDeferred,
   createDocument,
   createEngineConfig,
@@ -478,29 +483,6 @@ describe("Orchestrator — edge cases", () => {
       Array.from(new Uint8Array(PNG_BYTES)),
     );
     expect(pngCase.orchestrator.getState("doc-1").stage).not.toBe(PipelineStage.Failed);
-  });
-
-  // Regla de transición de ADR-238 §6: se borra cuando el último formato tiene su camino.
-  it("an admitted format without its entry path is rejected as unknown", async () => {
-    // Las siete imágenes ya tienen su camino (ADR-239); HEIC sigue fuera con su reason (arriba).
-    const cases: ReadonlyArray<ArrayBuffer> = [
-      await officeZip(DOCX_MAIN_TYPE),
-      await officeZip(XLSX_MAIN_TYPE),
-      await officeZip(PPTX_MAIN_TYPE),
-      buildOle(["EncryptionInfo", "EncryptedPackage"]),
-    ];
-    for (const buffer of cases) {
-      const { bus, engines, orchestrator } = makeOrchestrator();
-      const failedSpy = vi.fn();
-      bus.on(EventChannel.Pipeline, EngineEvents.PIPELINE_FAILED, failedSpy);
-
-      await orchestrator.importDocument(createImportInput({ buffer }));
-
-      expect(engines.pdf.process).not.toHaveBeenCalled();
-      expect(failedSpy.mock.calls[0]?.[0]).toMatchObject({
-        error: { code: "FORMAT_UNSUPPORTED", details: { reason: "unknown" } },
-      });
-    }
   });
 
   // ─── ADR-238 §2: casos límite del reconocimiento ───
@@ -2885,5 +2867,182 @@ describe("Orchestrator — errores de la conversión de una imagen (ADR-239)", (
     expect(orchestrator.getState("doc-1").stage).toBe(PipelineStage.Cancelled);
     expect(failedSpy).not.toHaveBeenCalled();
     expect(engines.pdf.process).not.toHaveBeenCalled();
+  });
+});
+
+// ─── Un Office: errores del Convert Engine y contraseña (ADR-240 §8, ADR-242, casos 4quater y 4quinquies) ───
+
+describe("Orchestrator — errores y contraseña de un Office (ADR-240, ADR-242)", () => {
+  const ENCRYPTED = (): ArrayBuffer => buildOle(["EncryptionInfo", "EncryptedPackage"]);
+
+  const officeErrors: ReadonlyArray<readonly [EngineErrorCode, EngineError]> = [
+    [EngineErrorCode.OFFICE_CONVERT_FAILED, new OfficeConvertFailedError("load", "no abrió")],
+    [EngineErrorCode.OFFICE_CONVERT_FAILED, new OfficeConvertFailedError("preprocess", "cambios")],
+    [EngineErrorCode.CONVERT_TIMEOUT, new ConvertTimeoutError(undefined, 120_000)],
+  ];
+
+  it("an Office converter error emits PIPELINE_FAILED and frees resources", async () => {
+    const buffer = await officeZip(DOCX_MAIN_TYPE);
+    for (const [code, error] of officeErrors) {
+      // El error cruza el Worker serializado: llega deserializado y se reconoce por code (ADR-049).
+      const harness = createConvertWorkerHarness({ kind: "failed", error: error.serialize() });
+      const { bus, engines, orchestrator } = createOfficeOrchestrator({ harness });
+      const failedSpy = vi.fn();
+      bus.on(EventChannel.Pipeline, EngineEvents.PIPELINE_FAILED, failedSpy);
+
+      await orchestrator.importDocument(createImportInput({ buffer: buffer.slice(0) }));
+
+      expect(harness.runs()[0]?.jobType).toBe("convert-office");
+      expect(orchestrator.getState("doc-1").stage).toBe(PipelineStage.Failed);
+      expect(failedSpy).toHaveBeenCalledTimes(1);
+      expect(failedSpy.mock.calls[0]?.[0]).toMatchObject({
+        documentId: "doc-1",
+        error: { code, engineId: "convert", retryable: false, details: error.details },
+      });
+      // Sin despachar al pool pdf, y con el pool convert terminado.
+      expect(engines.pdf.process).not.toHaveBeenCalled();
+      expect(harness.workers[0]?.terminate).toHaveBeenCalledTimes(1);
+
+      // Recursos liberados: se puede importar un documento distinto de inmediato.
+      await expect(
+        orchestrator.importDocument(
+          createImportInput({ documentId: "doc-2", buffer: buffer.slice(0) }),
+        ),
+      ).resolves.toBeUndefined();
+    }
+  });
+
+  it("an in-process Office failure and a cancellation are handled like the image ones", async () => {
+    const buffer = await officeZip(XLSX_MAIN_TYPE);
+    const failing = createOfficeOrchestrator();
+    vi.mocked(failing.engines.convert.convertOffice).mockRejectedValue(
+      new OfficeConvertFailedError("export", "falló"),
+    );
+    const failedSpy = vi.fn();
+    failing.bus.on(EventChannel.Pipeline, EngineEvents.PIPELINE_FAILED, failedSpy);
+    await failing.orchestrator.importDocument(createImportInput({ buffer: buffer.slice(0) }));
+    expect(failedSpy.mock.calls[0]?.[0]).toMatchObject({
+      error: { code: EngineErrorCode.OFFICE_CONVERT_FAILED, details: { phase: "export" } },
+    });
+
+    const cancelled = createOfficeOrchestrator();
+    vi.mocked(cancelled.engines.convert.convertOffice).mockRejectedValue(
+      new CancelledError("doc-1"),
+    );
+    await cancelled.orchestrator.importDocument(createImportInput({ buffer: buffer.slice(0) }));
+    expect(cancelled.engines.pdf.process).not.toHaveBeenCalled();
+    expect(cancelled.orchestrator.getState("doc-1").stage).not.toBe(PipelineStage.Failed);
+  });
+
+  it("a wrong Office password emits OFFICE_PASSWORD_REQUIRED with incorrect true", async () => {
+    const { bus, engines, orchestrator } = createOfficeOrchestrator();
+    const wordPackage = await officeZip(DOCX_MAIN_TYPE);
+    // Como el motor real: emite el evento y lanza el error (ADR-242 §3).
+    vi.mocked(engines.convert.decryptOffice).mockImplementation((input) => {
+      if (input.password === "correcta") return Promise.resolve({ package: wordPackage });
+      const incorrect = input.password !== undefined;
+      bus.emit(EventChannel.Convert, EngineEvents.OFFICE_PASSWORD_REQUIRED, {
+        documentId: input.documentId,
+        incorrect,
+      });
+      return Promise.reject(new OfficePasswordRequiredError(incorrect));
+    });
+    const required: Array<{ documentId: string; incorrect: boolean }> = [];
+    bus.on(EventChannel.Convert, EngineEvents.OFFICE_PASSWORD_REQUIRED, (p) => required.push(p));
+    const failedSpy = vi.fn();
+    bus.on(EventChannel.Pipeline, EngineEvents.PIPELINE_FAILED, failedSpy);
+
+    await orchestrator.importDocument(createImportInput({ buffer: ENCRYPTED() }));
+    await orchestrator.retryWithPassword("doc-1", "equivocada");
+    await orchestrator.retryWithPassword("doc-1", "otra-equivocada");
+
+    expect(required).toEqual([
+      { documentId: "doc-1", incorrect: false },
+      { documentId: "doc-1", incorrect: true },
+      { documentId: "doc-1", incorrect: true },
+    ]);
+    // Se puede volver a intentar: sigue en `Importing`, sin fallar.
+    expect(orchestrator.getState("doc-1").stage).toBe(PipelineStage.Importing);
+    expect(failedSpy).not.toHaveBeenCalled();
+
+    await orchestrator.retryWithPassword("doc-1", "correcta");
+    expect(orchestrator.getState("doc-1").stage).toBe(PipelineStage.Ready);
+  });
+
+  it("the Office password is never retained", async () => {
+    const { engines, orchestrator } = createOfficeOrchestrator();
+    const wordPackage = await officeZip(DOCX_MAIN_TYPE);
+    const secret = "clave-que-no-se-retiene-ZZ";
+    vi.mocked(engines.convert.decryptOffice).mockImplementation((input) =>
+      input.password === undefined
+        ? Promise.reject(new OfficePasswordRequiredError(false))
+        : Promise.resolve({ package: wordPackage }),
+    );
+    const retained = (): string => {
+      // Todo el estado por documento del Orchestrator (los mapas y los sets), salvo los motores
+      // espiados, que sí guardan los argumentos con los que los llamaron.
+      return Object.values(orchestrator)
+        .filter((value) => value instanceof Map || value instanceof Set)
+        .map((value) => inspect(value, { depth: 6, maxArrayLength: null, maxStringLength: null }))
+        .join("\n");
+    };
+
+    // Con la contraseña mandada de entrada, y con una que llega después.
+    await orchestrator.importDocument(createImportInput({ buffer: ENCRYPTED(), password: secret }));
+    expect(retained()).not.toContain(secret);
+    expect(orchestrator["retainedInputs"].get("doc-1")?.password).toBeUndefined();
+    await orchestrator.closeDocument("doc-1");
+
+    await orchestrator.importDocument(
+      createImportInput({ documentId: "doc-2", buffer: ENCRYPTED() }),
+    );
+    expect(orchestrator["retainedInputs"].get("doc-2")?.password).toBeUndefined();
+    await orchestrator.retryWithPassword("doc-2", secret);
+
+    // El pipeline siguió (los dobles de los motores responden por doc-1, así que no llega a Ready).
+    expect(engines.convert.convertOffice).toHaveBeenCalledTimes(2);
+    expect(orchestrator.getState("doc-2").stage).not.toBe(PipelineStage.Importing);
+    expect(orchestrator.getState("doc-2").stage).not.toBe(PipelineStage.Failed);
+    expect(retained()).not.toContain(secret);
+    expect(orchestrator["retainedInputs"].get("doc-2")?.password).toBeUndefined();
+    // Y a Render no le llega ninguna contraseña (a diferencia del PDF, ADR-050).
+    const loaded = vi.mocked(engines.render.loadDocument).mock.calls.at(-1);
+    expect(loaded?.[2]).toBeUndefined();
+    await orchestrator.closeDocument("doc-2");
+    expect(orchestrator["awaitingOfficePassword"].has("doc-2")).toBe(false);
+  });
+
+  it("an unsupported encryption ends in PIPELINE_FAILED without asking for the password", async () => {
+    const { bus, engines, orchestrator } = createOfficeOrchestrator();
+    vi.mocked(engines.convert.decryptOffice).mockRejectedValue(
+      new UnsupportedFormatError("office-encryption"),
+    );
+    const failedSpy = vi.fn();
+    bus.on(EventChannel.Pipeline, EngineEvents.PIPELINE_FAILED, failedSpy);
+
+    await orchestrator.importDocument(createImportInput({ buffer: ENCRYPTED() }));
+
+    expect(failedSpy.mock.calls[0]?.[0]).toMatchObject({
+      error: { code: EngineErrorCode.FORMAT_UNSUPPORTED, details: { reason: "office-encryption" } },
+    });
+    expect(orchestrator.getState("doc-1").stage).toBe(PipelineStage.Failed);
+    expect(orchestrator["awaitingOfficePassword"].has("doc-1")).toBe(false);
+    await expect(orchestrator.retryWithPassword("doc-1", "abc")).rejects.toBeInstanceOf(
+      InvalidInputError,
+    );
+  });
+
+  it("a package that is not an Office after decrypting ends in PIPELINE_FAILED", async () => {
+    const { bus, engines, orchestrator } = createOfficeOrchestrator();
+    vi.mocked(engines.convert.decryptOffice).mockResolvedValue({ package: PNG_BYTES });
+    const failedSpy = vi.fn();
+    bus.on(EventChannel.Pipeline, EngineEvents.PIPELINE_FAILED, failedSpy);
+
+    await orchestrator.importDocument(createImportInput({ buffer: ENCRYPTED(), password: "abc" }));
+
+    expect(failedSpy.mock.calls[0]?.[0]).toMatchObject({
+      error: { code: EngineErrorCode.FORMAT_UNSUPPORTED, details: { reason: "unknown" } },
+    });
+    expect(engines.convert.convertOffice).not.toHaveBeenCalled();
   });
 });
