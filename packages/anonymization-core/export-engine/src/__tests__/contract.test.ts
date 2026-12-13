@@ -636,22 +636,70 @@ describe("ExportEngine — el Word limpio (ADR-243)", () => {
     const ctx = createEngineContext();
     await engine.init(ctx);
     const provider = createMockRenderPageProvider();
-    const run = (includeMarkerLegend: boolean) =>
-      engine.export(
-        createExportEngineInput({
-          document: createDocument({ sourceFormat: "docx", pageCount: 1, pages: [page] }),
-          groups: [group],
-          options: docxOptions({ includeMarkerLegend }),
-          renderPageProvider: provider,
-          docx: { cleanPackage: word.cleanPackage.slice(0), alignment: word.alignment.slice(0) },
-        }),
-        ctx,
-      );
-    const withLegend = await documentText((await run(true)).buffer);
+    const withLegend = await documentText(
+      (
+        await engine.export(
+          createExportEngineInput({
+            document: createDocument({ sourceFormat: "docx", pageCount: 1, pages: [page] }),
+            groups: [group],
+            options: docxOptions({ includeMarkerLegend: true }),
+            renderPageProvider: provider,
+            docx: { cleanPackage: word.cleanPackage, alignment: word.alignment },
+          }),
+          ctx,
+        )
+      ).buffer,
+    );
     expect(withLegend).toContain("Referencia de marcadores");
     expect(withLegend).toContain("<w:tbl>");
-    const without = await documentText((await run(false)).buffer);
-    expect(without).not.toContain("Referencia de marcadores");
     expect(provider.renderLegend).not.toHaveBeenCalled();
+  });
+
+  it("a docx export without includeMarkerLegend passes no legend rows", async () => {
+    const { word, page, group } = await setup();
+    const writes: unknown[] = [];
+    const pool = {
+      dispatch: (params: { readonly run: () => Promise<unknown>; readonly payload?: unknown }) => {
+        if (
+          typeof params.payload === "object" &&
+          params.payload !== null &&
+          "legendRows" in params.payload
+        ) {
+          writes.push(params.payload);
+        }
+        return params.run();
+      },
+    };
+    const engine = new ExportEngine(pool);
+    const ctx = createEngineContext();
+    await engine.init(ctx);
+    const provider = createMockRenderPageProvider();
+    const out = await engine.export(
+      createExportEngineInput({
+        document: createDocument({ sourceFormat: "docx", pageCount: 1, pages: [page] }),
+        groups: [group],
+        options: docxOptions({ includeMarkerLegend: false }),
+        renderPageProvider: provider,
+        docx: { cleanPackage: word.cleanPackage, alignment: word.alignment },
+      }),
+      ctx,
+    );
+    // Una sola escritura, sin ninguna fila de leyenda.
+    expect(writes).toHaveLength(1);
+    expect(writes[0]).toMatchObject({ op: "write-docx", legendRows: [] });
+    const text = await documentText(out.buffer);
+    expect(text).toContain("[PERSONA-01]");
+    expect(text).not.toContain("Referencia de marcadores");
+    expect(text).not.toContain("<w:tbl>");
+    expect(provider.renderLegend).not.toHaveBeenCalled();
+    // El progreso no cambia: plan y escritura, sin imágenes.
+    const progress = vi
+      .mocked(ctx.bus.emit)
+      .mock.calls.filter((call) => call[1] === EngineEvents.EXPORT_PROGRESS)
+      .map((call) => call[2] as { current: number; total: number });
+    expect(progress).toEqual([
+      expect.objectContaining({ current: 1, total: 2 }),
+      expect.objectContaining({ current: 2, total: 2 }),
+    ]);
   });
 });

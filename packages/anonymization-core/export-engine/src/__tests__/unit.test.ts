@@ -26,7 +26,13 @@ import {
 } from "../export.errors.js";
 import type { ExportEngineInput } from "../export.types.js";
 
-import { buildCleanWord, documentText } from "./fixtures/docx-export.js";
+import {
+  buildCleanWord,
+  buildCleanWordWithImage,
+  documentText,
+  partBytes,
+  pngBytes,
+} from "./fixtures/docx-export.js";
 import {
   asPdfDocument,
   createDocument,
@@ -1012,6 +1018,59 @@ describe("ExportEngine — el Word limpio, unit (ADR-243)", () => {
     expect(text).not.toContain("Pérez");
     expect(text).not.toContain("12345678");
     expect(text).toContain("█████");
+  });
+
+  it("image covers go through coverImagePart once per part", async () => {
+    const word = await buildCleanWordWithImage();
+    const pages = [
+      createPage({ index: 0, words: [...word.bodyWords, word.ocr] }),
+      createPage({ index: 1, words: [{ ...word.ocr, pageIndex: 1 }] }),
+    ];
+    const member = (pageIndex: number) => ({
+      occurrenceId: `o${pageIndex}`,
+      value: "DNI",
+      pageIndex,
+      bbox: word.ocr.bbox,
+      source: DetectionSource.Regex,
+    });
+    const group = createEntityGroup({
+      canonicalValue: "DNI",
+      replacementValue: "[DNI-01]",
+      members: [member(0), member(1)],
+    });
+    const provider = createMockRenderPageProvider();
+    const covered = pngBytes(100, 50, 9);
+    provider.coverImagePart.mockImplementation(() =>
+      Promise.resolve({ bytes: covered.slice().buffer, mime: "image/png" as const }),
+    );
+    const ctx = createEngineContext();
+    const engine = new ExportEngine();
+    await engine.init(ctx);
+    const out = await engine.export(
+      createExportEngineInput({
+        document: createDocument({ sourceFormat: "docx", pageCount: 2, pages }),
+        groups: [group],
+        options: docxOptions(),
+        renderPageProvider: provider,
+        docx: { cleanPackage: word.cleanPackage, alignment: word.alignment },
+      }),
+      ctx,
+    );
+    // Dos tapas (una por dibujo) sobre una sola parte: una sola llamada, con las dos.
+    expect(provider.coverImagePart).toHaveBeenCalledTimes(1);
+    const request = provider.coverImagePart.mock.calls[0]?.[0];
+    expect(request?.mime).toBe("image/png");
+    expect(request?.covers).toHaveLength(2);
+    expect(request?.covers.every((cover) => cover.replacementValue === "[DNI-01]")).toBe(true);
+    // La parte nueva reemplaza a la vieja.
+    expect(await partBytes(out.buffer, word.partName)).toEqual(covered);
+    // El progreso cuenta la imagen: total = imágenes + 2.
+    const progress = vi
+      .mocked(ctx.bus.emit)
+      .mock.calls.filter((call) => call[1] === EngineEvents.EXPORT_PROGRESS)
+      .map((call) => call[2] as { current: number; total: number });
+    expect(progress.map((p) => p.total)).toEqual([3, 3, 3]);
+    expect(provider.renderFull).not.toHaveBeenCalled();
   });
 
   it("the docx path does not retry and reports progress per step", async () => {
