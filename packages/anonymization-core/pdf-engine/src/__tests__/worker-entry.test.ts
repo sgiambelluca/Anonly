@@ -261,6 +261,8 @@ describe("PdfWorker entry-point (ADR-036 §3, ADR-041 §4)", () => {
           "render-page": 10_000,
           "export-page": 30_000,
           "convert-image": 30_000,
+          "convert-office": 120_000,
+          "decrypt-office": 60_000,
         },
         maxRetries: {
           "pdf-parse": 1,
@@ -269,6 +271,8 @@ describe("PdfWorker entry-point (ADR-036 §3, ADR-041 §4)", () => {
           "render-page": 1,
           "export-page": 1,
           "convert-image": 0,
+          "convert-office": 0,
+          "decrypt-office": 0,
         },
         baseRetryDelayMs: 250,
         maxRetryDelayMs: 2000,

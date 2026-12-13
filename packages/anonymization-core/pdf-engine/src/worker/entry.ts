@@ -103,6 +103,8 @@ function buildLocalDefaultConfig(): EngineConfig {
         "render-page": 10_000,
         "export-page": 30_000,
         "convert-image": 30_000,
+        "convert-office": 120_000,
+        "decrypt-office": 60_000,
       },
       maxRetries: {
         "pdf-parse": 1,
@@ -112,6 +114,8 @@ function buildLocalDefaultConfig(): EngineConfig {
         "render-page": 1,
         "export-page": 1,
         "convert-image": 0,
+        "convert-office": 0,
+        "decrypt-office": 0,
       },
       baseRetryDelayMs: 250,
       maxRetryDelayMs: 2000,
