@@ -203,7 +203,8 @@ export type WorkerJobType =
   | "export-page"
   | "convert-image" // ADR-239 §1: pool propio de un worker
   | "convert-office" // ADR-240 §2: convierte un Office, en el pool convert
-  | "decrypt-office"; // ADR-242 §1: descifra sin cargar el conversor, en el pool convert
+  | "decrypt-office" // ADR-242 §1: descifra sin cargar el conversor, en el pool convert
+  | "align-docx"; // ADR-243 §7: alinea y convierte las páginas del texto que no se ve
 
 /**
  * Códigos de error canónicos del Core.
@@ -231,7 +232,7 @@ export enum EngineErrorCode {
   IMAGE_DECODE_FAILED = "IMAGE_DECODE_FAILED", // details: { pageIndex }
   CONVERT_TIMEOUT = "CONVERT_TIMEOUT", // details: { pageIndex? }; con pageIndex en una imagen (plazo por página), {} en un Office (plazo por documento, ADR-240 §8)
   // Convert, Office (ADR-240 §8, ADR-242 §4), engineId "convert", retryable false
-  OFFICE_CONVERT_FAILED = "OFFICE_CONVERT_FAILED", // details: { phase: "decrypt" | "load" | "preprocess" | "export" } (ADR-243 le suma "clean" y "align")
+  OFFICE_CONVERT_FAILED = "OFFICE_CONVERT_FAILED", // details: { phase: "decrypt" | "clean" | "load" | "preprocess" | "export" | "align" }
   OFFICE_PASSWORD_REQUIRED = "OFFICE_PASSWORD_REQUIRED", // details: { incorrect: boolean }; no lo reintenta el pool (ADR-049 §4)
   // OCR
   OCR_PAGE_FAILED = "OCR_PAGE_FAILED",
@@ -259,6 +260,10 @@ export enum EngineErrorCode {
   // metadata de un warn (mismo patrón que EXPORT_NO_ENABLED_GROUPS, ADR-032
   // §3): sin clase de error ni evento.
   EXPORT_UNRESOLVED_CONFLICTS = "EXPORT_UNRESOLVED_CONFLICTS",
+  // ADR-243 §5 y §7, el Word limpio, retryable false. Ninguno de los dos lleva
+  // un valor original en details.
+  EXPORT_DOCX_UNLOCATED = "EXPORT_DOCX_UNLOCATED", // details: { replacements: ReadonlyArray<{ pageIndex: number; bbox: BoundingBox }> }
+  EXPORT_DOCX_VERIFY_FAILED = "EXPORT_DOCX_VERIFY_FAILED", // details: { check: "value" | "part" | "structure" }
   // Generic
   ENGINE_NOT_INITIALIZED = "ENGINE_NOT_INITIALIZED",
   ENGINE_DISPOSED = "ENGINE_DISPOSED",

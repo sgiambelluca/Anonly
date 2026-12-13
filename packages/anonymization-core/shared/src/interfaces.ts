@@ -37,6 +37,10 @@ export interface PdfEngineConfig {
 export interface ConvertConfig {
   readonly maxImagePixels: number; // default IMAGE_MAX_PIXELS
   readonly maxImageSide: number; // default IMAGE_MAX_SIDE
+  // ADR-243 §3 y §9: los dos números del Word limpio, en caracteres del texto
+  // del paquete limpio. Provisorios hasta la medición de memoria (ADR-243 §11).
+  readonly docxCloseWorkerChars: number; // default DOCX_CLOSE_WORKER_CHARS (0): el Worker se cierra siempre antes de alinear
+  readonly docxMaxChars: number; // default DOCX_MAX_CHARS (4 000 000); por encima, docxUnavailable: "too-large"
   // ADR-240 §6: prefijo same-origin de soffice.js, soffice.wasm y soffice.data,
   // que sirve el host desde app://, nunca un CDN. Solo un string (EngineConfig
   // viaja al worker en INIT). Ausente → "/lowa/".

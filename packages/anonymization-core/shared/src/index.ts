@@ -11,6 +11,8 @@
 export {
   IMAGE_MAX_PIXELS,
   IMAGE_MAX_SIDE,
+  DOCX_CLOSE_WORKER_CHARS,
+  DOCX_MAX_CHARS,
   MAX_RENDER_SCALE,
   PREVIEW_CACHE_MAX_BYTES,
   REPLACEMENT_FONT_HEIGHT_RATIO,
@@ -141,6 +143,11 @@ export type {
   SourceFormat,
   UnsupportedFormatReason,
   ExportOutput,
+  DocxUnavailableReason,
+  DrawnImage,
+  CoverImagePartInput,
+  CoveredImagePart,
+  CoverImagePartPayload,
   WorkerCapabilities,
   EncodedPageImage,
   // Tipos propios, formatos y catálogos por país (Contracts.md §5.2)
