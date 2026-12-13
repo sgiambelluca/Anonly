@@ -1,4 +1,5 @@
 import {
+  CancelledError,
   DetectionSource,
   EngineDisposedError,
   EngineErrorCode,
@@ -18,9 +19,11 @@ vi.mock("pdf-lib", () => ({ PDFDocument: { create: vi.fn() } }));
 import { ExportEngine } from "../export.engine.js";
 import { ExportFailedError } from "../export.errors.js";
 
+import { buildCleanWord, documentText } from "./fixtures/docx-export.js";
 import {
   asPdfDocument,
   createDocument,
+  createPage,
   createDocumentWithPageCount,
   createEngineContext,
   createEntityGroup,
@@ -490,18 +493,13 @@ describe("ExportEngine — edge cases", () => {
   });
 
   // Regla de transición de ADR-238 §5 (precisión del 2026-12-12). Cada caso se
-  // borra cuando su frente implementa la salida: pdf-text y pdfA, el frente 6;
-  // docx, el frente 4.
+  // borra cuando su frente implementa la salida: pdf-text y pdfA, el frente 6.
   it("an output not implemented yet throws InvalidInputError", async () => {
     await engine.init(ctx);
     const cases = [
       {
         document: createDocument({ sourceFormat: "pdf" }),
         options: createExportOptions({ output: "pdf-text" }),
-      },
-      {
-        document: createDocument({ sourceFormat: "docx" }),
-        options: createExportOptions({ output: "docx", filename: "anonimizado.docx" }),
       },
       {
         document: createDocument({ sourceFormat: "pdf" }),
@@ -519,5 +517,102 @@ describe("ExportEngine — edge cases", () => {
       ).rejects.toThrow(InvalidInputError);
       expect(provider.renderFull).not.toHaveBeenCalled();
     }
+  });
+});
+
+describe("ExportEngine — el Word limpio, casos de borde (ADR-243)", () => {
+  it("docx output is rejected with docxUnavailable or without the retained package", async () => {
+    const engine = new ExportEngine();
+    const ctx = createEngineContext();
+    await engine.init(ctx);
+    const word = await buildCleanWord();
+    const options = createExportOptions({ output: "docx", filename: "anonimizado.docx" });
+    const base = { options, groups: [] };
+    const unavailable = createDocument({ sourceFormat: "docx", docxUnavailable: "too-large" });
+    await expect(
+      engine.export(
+        createExportEngineInput({
+          ...base,
+          document: unavailable,
+          docx: { cleanPackage: word.cleanPackage, alignment: word.alignment },
+        }),
+        ctx,
+      ),
+    ).rejects.toThrow(InvalidInputError);
+    await expect(
+      engine.export(
+        createExportEngineInput({ ...base, document: createDocument({ sourceFormat: "docx" }) }),
+        ctx,
+      ),
+    ).rejects.toThrow(InvalidInputError);
+  });
+
+  it("a docx legend user type missing from userTypes rejects the export before planning", async () => {
+    const engine = new ExportEngine();
+    const ctx = createEngineContext();
+    await engine.init(ctx);
+    const word = await buildCleanWord();
+    const group = createEntityGroup({ type: "user:inexistente" as never });
+    await expect(
+      engine.export(
+        createExportEngineInput({
+          document: createDocument({ sourceFormat: "docx" }),
+          groups: [group],
+          options: createExportOptions({
+            output: "docx",
+            filename: "a.docx",
+            includeMarkerLegend: true,
+          }),
+          docx: { cleanPackage: word.cleanPackage, alignment: word.alignment },
+        }),
+        ctx,
+      ),
+    ).rejects.toThrow(InvalidInputError);
+  });
+
+  it("a docx legend with no placeholder groups adds nothing and warns", async () => {
+    const engine = new ExportEngine();
+    const ctx = createEngineContext();
+    await engine.init(ctx);
+    const word = await buildCleanWord();
+    const out = await engine.export(
+      createExportEngineInput({
+        document: createDocument({
+          sourceFormat: "docx",
+          pageCount: 1,
+          pages: [createPage({ index: 0, words: word.words })],
+        }),
+        groups: [],
+        options: createExportOptions({
+          output: "docx",
+          filename: "a.docx",
+          includeMarkerLegend: true,
+        }),
+        docx: { cleanPackage: word.cleanPackage, alignment: word.alignment },
+      }),
+      ctx,
+    );
+    expect(await documentText(out.buffer)).not.toContain("Referencia de marcadores");
+    expect(vi.mocked(ctx.logger.warn)).toHaveBeenCalled();
+  });
+
+  it("cancel during a docx export discards the plan", async () => {
+    const engine = new ExportEngine();
+    const controller = new AbortController();
+    const ctx = createEngineContext({ abortSignal: controller.signal });
+    await engine.init(ctx);
+    const word = await buildCleanWord();
+    controller.abort();
+    await expect(
+      engine.export(
+        createExportEngineInput({
+          document: createDocument({ sourceFormat: "docx" }),
+          groups: [],
+          options: createExportOptions({ output: "docx", filename: "a.docx" }),
+          docx: { cleanPackage: word.cleanPackage, alignment: word.alignment },
+        }),
+        ctx,
+      ),
+    ).rejects.toThrow(CancelledError);
   });
 });

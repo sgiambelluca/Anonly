@@ -26,6 +26,8 @@
  */
 
 import type {
+  CoverImagePartInput,
+  CoveredImagePart,
   Document,
   EncodedPageImage,
   EntityGroup,
@@ -54,6 +56,8 @@ export interface RenderPageProvider {
     rows: ReadonlyArray<MarkerLegendRow>,
     abortSignal: AbortSignal,
   ): Promise<ReadonlyArray<EncodedPageImage>>;
+  // ADR-243 §9, punto 4: tapar una parte de imagen del Word. Solo con output "docx".
+  coverImagePart(input: CoverImagePartInput, abortSignal: AbortSignal): Promise<CoveredImagePart>;
 }
 
 export interface ExportEngineInput {
@@ -66,6 +70,11 @@ export interface ExportEngineInput {
   // ADR-219 §6: tipos propios guardados y del documento, para nombrar sus filas
   // en la hoja de referencia. Los pasa el Orchestrator.
   readonly userTypes: ReadonlyArray<UserEntityTypeDefinition>;
+  // ADR-243 §5 y §9: solo con options.output "docx". Copias de lo que retiene el Orchestrator.
+  readonly docx?: {
+    readonly cleanPackage: ArrayBuffer;
+    readonly alignment: ArrayBuffer; // formato de core/OOXML.md §6.5
+  };
 }
 
 export interface ExportEngineOutput {
