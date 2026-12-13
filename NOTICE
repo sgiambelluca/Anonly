@@ -68,6 +68,9 @@ Electron y de Chromium van aparte, en `LICENSE.electron.txt` y
 - pdf-lib — MIT
 - @cantoo/pdf-lib — MIT
 - UTIF.js (utif2) — MIT
+- LibreOffice — MPL-2.0 (con las bibliotecas de terceros que lleva compilada; sus
+  textos van en `THIRD_PARTY_LICENSES.txt`)
+- zetajs — MIT
 - Tesseract (tesseract.js y tesseract.js-core) — Apache-2.0
 - Datos de idioma de Tesseract (tessdata: spa, eng, osd) — Apache-2.0
 - Transformers.js — Apache-2.0

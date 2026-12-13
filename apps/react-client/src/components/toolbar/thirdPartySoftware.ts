@@ -49,6 +49,18 @@ export const THIRD_PARTY_SOFTWARE: ReadonlyArray<ThirdPartySoftware> = [
   },
   { id: "utif2", name: "UTIF.js (utif2)", usedFor: "Leer las imágenes TIFF.", license: "MIT" },
   {
+    id: "libreoffice",
+    name: "LibreOffice",
+    usedFor: "Convertir Word, Excel y PowerPoint a PDF para leerlos.",
+    license: "MPL-2.0",
+  },
+  {
+    id: "zetajs",
+    name: "zetajs",
+    usedFor: "Hablar con LibreOffice para abrir y convertir esos documentos.",
+    license: "MIT",
+  },
+  {
     id: "tesseract",
     name: "Tesseract",
     usedFor: "Reconocer el texto de los documentos escaneados (motor).",
