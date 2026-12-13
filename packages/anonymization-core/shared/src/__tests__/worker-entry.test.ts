@@ -163,6 +163,27 @@ describe("startWorkerEntry", () => {
       expect(JSON.stringify(failed)).toContain("render-page");
     });
 
+    it("acepta los extraJobTypes y le dice a run cuál llegó (ADR-240 §2, ADR-242 §1)", async () => {
+      const runFn = vi.fn().mockResolvedValue("ok");
+      const h = install({
+        jobType: "convert-image",
+        extraJobTypes: ["decrypt-office"],
+        run: runFn,
+      });
+      h.send(run("decrypt-office"));
+      h.send(run("convert-image"));
+      h.send(run("convert-office"));
+      await flush();
+
+      expect(runFn).toHaveBeenCalledTimes(2);
+      expect(runFn.mock.calls.map((call) => (call[1] as { jobType: string }).jobType)).toEqual([
+        "decrypt-office",
+        "convert-image",
+      ]);
+      // Un jobType que no es el del worker ni uno de los extra se rechaza.
+      expect(h.posted.filter((m) => m.type === "FAILED")).toHaveLength(1);
+    });
+
     it("pasa el payload crudo y devuelve COMPLETED con el resultado", async () => {
       const runFn = vi.fn().mockResolvedValue({ words: [] });
       const h = install({ run: runFn });

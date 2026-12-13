@@ -268,8 +268,9 @@ describe("@anonly/shared — Contracts", () => {
         "DOCUMENT_PARSED",
         "PDF_PASSWORD_REQUIRED",
         "PDF_INVALID",
-        // Convert (1)
+        // Convert (2)
         "CONVERSION_PAGE_FINISHED", // ADR-239 §2
+        "OFFICE_PASSWORD_REQUIRED", // ADR-242 §3
         // OCR (4)
         "OCR_STARTED",
         "OCR_PAGE_FINISHED",
@@ -339,10 +340,12 @@ describe("@anonly/shared — Contracts", () => {
         "PDF_TIMEOUT",
         // Formato (1)
         "FORMAT_UNSUPPORTED", // ADR-238 §4
-        // Convert (3)
+        // Convert (5)
         "IMAGE_TOO_LARGE", // ADR-239 §6
         "IMAGE_DECODE_FAILED",
         "CONVERT_TIMEOUT",
+        "OFFICE_CONVERT_FAILED", // ADR-240 §8
+        "OFFICE_PASSWORD_REQUIRED", // ADR-242 §3
         // OCR (3)
         "OCR_PAGE_FAILED",
         "OCR_TIMEOUT",
@@ -1984,6 +1987,8 @@ describe("@anonly/shared — Contracts", () => {
             "render-page": 10000,
             "export-page": 30000,
             "convert-image": 30000,
+            "convert-office": 120000,
+            "decrypt-office": 60000,
           },
           maxRetries: {
             "pdf-parse": 1,
@@ -1993,6 +1998,8 @@ describe("@anonly/shared — Contracts", () => {
             "render-page": 1,
             "export-page": 1,
             "convert-image": 0,
+            "convert-office": 0,
+            "decrypt-office": 0,
           },
           baseRetryDelayMs: 250,
           maxRetryDelayMs: 2000,

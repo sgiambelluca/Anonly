@@ -47,7 +47,8 @@ export type UnsupportedFormatReason =
   | "office-variant"
   | "opendocument"
   | "google-shortcut"
-  | "heic";
+  | "heic"
+  | "office-encryption"; // ADR-242 §2: cifrado Extensible, RC4 de CryptoAPI o IRM
 
 /** ADR-238 §5 */
 export type ExportOutput = "pdf-image" | "pdf-text" | "docx";

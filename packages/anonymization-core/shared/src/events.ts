@@ -101,6 +101,13 @@ export interface ConversionPageFinished {
   readonly pageCount: number;
 }
 
+// ─── Convert, Office (ADR-242 §3) ───
+// `incorrect` es true si llegó una contraseña y no es la correcta.
+export interface OfficePasswordRequired {
+  readonly documentId: string;
+  readonly incorrect: boolean;
+}
+
 // ─── OCR ───
 export interface OcrStarted {
   readonly documentId: string;
@@ -423,6 +430,7 @@ export type EventPayloadMap = {
   [EngineEvents.PDF_PASSWORD_REQUIRED]: PdfPasswordRequired;
   [EngineEvents.PDF_INVALID]: PdfInvalid;
   [EngineEvents.CONVERSION_PAGE_FINISHED]: ConversionPageFinished; // ADR-239 §2
+  [EngineEvents.OFFICE_PASSWORD_REQUIRED]: OfficePasswordRequired; // ADR-242 §3
   [EngineEvents.OCR_STARTED]: OcrStarted;
   [EngineEvents.OCR_PAGE_FINISHED]: OcrPageFinished;
   [EngineEvents.OCR_FINISHED]: OcrFinished;
