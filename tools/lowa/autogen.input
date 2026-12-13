@@ -1,0 +1,20 @@
+--disable-debug
+--disable-crashdump
+--host=wasm32-local-emscripten
+--disable-gui
+--disable-gen
+--disable-scripting
+--with-wasm-module=calc impress writer
+--with-package-format=emscripten
+--enable-ccache
+--with-build-platform-configure-options=--enable-ccache
+--without-java
+--without-doxygen
+--disable-cups
+--disable-dbus
+--disable-gio
+--disable-sdremote
+--disable-odk
+--disable-dconf
+--without-help
+--without-myspell-dicts
