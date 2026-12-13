@@ -44,6 +44,27 @@ export interface AssetsLock {
   readonly assets: ReadonlyArray<AssetLockEntry>;
 }
 
+/**
+ * Archivos que viven junto a los del lock pero **no son del mirror**: los arma
+ * el build de la app. `office-host.js` es el Worker clásico anidado donde corre
+ * LibreOffice (ADR-240 §2, `Convert_Engine.md` §6.4): se compila desde
+ * `packages/anonymization-core/convert-engine` con `vite.office-host.config.ts`
+ * y se sirve en `officeAssetsBase` junto a `soffice.js`, así que cae en
+ * `public/lowa/`, que el lock declara. `findStaleAssets` no lo cuenta como sobra.
+ *
+ * Con él caen en `public/lowa/` el módulo del hilo de LibreOffice
+ * (`office-thread.js`) y su envoltorio (`office-thread-wrap.js`), armados con la
+ * misma config, y `zeta.js` y `zetaHelper.js` de `zetajs` (ADR-248 §2), que
+ * `apps/react-client/scripts/copy-zetajs-assets.ts` copia de `node_modules`.
+ */
+export const GENERATED_FILES: ReadonlySet<string> = new Set([
+  "office-host.js",
+  "office-thread.js",
+  "office-thread-wrap.js",
+  "zeta.js",
+  "zetaHelper.js",
+]);
+
 export type MirrorResult = "skipped" | "downloaded";
 
 export interface MirrorOutcome {
@@ -167,6 +188,7 @@ export async function findStaleAssets(
     for (const dirent of entries) {
       if (dirent.isDirectory()) continue;
       if (dirent.name.startsWith(".")) continue;
+      if (GENERATED_FILES.has(dirent.name)) continue;
       if (declared.has(dirent.name)) continue;
       stale.push(`${dir}/${dirent.name}`);
     }

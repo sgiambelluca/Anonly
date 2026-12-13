@@ -233,6 +233,27 @@ describe("mirror-assets", () => {
       ]);
     });
 
+    it("ignores the files the app build generates next to the mirrored ones", async () => {
+      const lock: AssetsLock = {
+        version: 1,
+        assets: [makeEntry({ destination: "public/lowa/soffice.js" })],
+      };
+      await writeFileAt("public/lowa/soffice.js", "x");
+      // El Worker anidado de LibreOffice lo arma el build, no el mirror (ADR-240 §2).
+      await writeFileAt("public/lowa/office-host.js", "worker");
+      // Y los del puente con LibreOffice (ADR-248 §2): el hilo, su envoltorio y los dos de zetajs.
+      for (const file of [
+        "office-thread.js",
+        "office-thread-wrap.js",
+        "zeta.js",
+        "zetaHelper.js",
+      ]) {
+        await writeFileAt(`public/lowa/${file}`, "x");
+      }
+
+      expect(await findStaleAssets(lock, rootDir)).toEqual([]);
+    });
+
     it("ignores directories the lock does not declare a destination in", async () => {
       const lock: AssetsLock = {
         version: 1,
