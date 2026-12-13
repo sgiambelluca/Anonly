@@ -49,6 +49,9 @@ export enum EngineEvents {
   // Convert (ADR-239 §2): una página convertida; el Orchestrator lo traduce a
   // PIPELINE_PROGRESS en la etapa Importing.
   CONVERSION_PAGE_FINISHED = "CONVERSION_PAGE_FINISHED",
+  // ADR-242 §3: un Office cifrado necesita contraseña, o la que llegó no es la
+  // correcta. El Orchestrator espera retryWithPassword, como con el PDF.
+  OFFICE_PASSWORD_REQUIRED = "OFFICE_PASSWORD_REQUIRED",
 
   // OCR
   OCR_STARTED = "OCR_STARTED",
@@ -198,7 +201,9 @@ export type WorkerJobType =
   | "ner-page"
   | "render-page"
   | "export-page"
-  | "convert-image"; // ADR-239 §1: pool propio de un worker
+  | "convert-image" // ADR-239 §1: pool propio de un worker
+  | "convert-office" // ADR-240 §2: convierte un Office, en el pool convert
+  | "decrypt-office"; // ADR-242 §1: descifra sin cargar el conversor, en el pool convert
 
 /**
  * Códigos de error canónicos del Core.
@@ -224,7 +229,10 @@ export enum EngineErrorCode {
   // Convert (ADR-239 §6), engineId "convert", retryable false
   IMAGE_TOO_LARGE = "IMAGE_TOO_LARGE", // details: { reason: "pixels" | "side" | "pages", width?, height?, pageIndex?, pageCount? }
   IMAGE_DECODE_FAILED = "IMAGE_DECODE_FAILED", // details: { pageIndex }
-  CONVERT_TIMEOUT = "CONVERT_TIMEOUT", // details: { pageIndex }: plazo por página (ADR-239 §6)
+  CONVERT_TIMEOUT = "CONVERT_TIMEOUT", // details: { pageIndex? }; con pageIndex en una imagen (plazo por página), {} en un Office (plazo por documento, ADR-240 §8)
+  // Convert, Office (ADR-240 §8, ADR-242 §4), engineId "convert", retryable false
+  OFFICE_CONVERT_FAILED = "OFFICE_CONVERT_FAILED", // details: { phase: "decrypt" | "load" | "preprocess" | "export" } (ADR-243 le suma "clean" y "align")
+  OFFICE_PASSWORD_REQUIRED = "OFFICE_PASSWORD_REQUIRED", // details: { incorrect: boolean }; no lo reintenta el pool (ADR-049 §4)
   // OCR
   OCR_PAGE_FAILED = "OCR_PAGE_FAILED",
   OCR_TIMEOUT = "OCR_TIMEOUT",

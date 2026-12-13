@@ -234,6 +234,7 @@ export type {
   PdfPasswordRequired,
   PdfInvalid,
   ConversionPageFinished,
+  OfficePasswordRequired,
   // OCR
   OcrStarted,
   OcrPageFinished,

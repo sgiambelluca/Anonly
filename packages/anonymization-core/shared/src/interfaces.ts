@@ -37,6 +37,10 @@ export interface PdfEngineConfig {
 export interface ConvertConfig {
   readonly maxImagePixels: number; // default IMAGE_MAX_PIXELS
   readonly maxImageSide: number; // default IMAGE_MAX_SIDE
+  // ADR-240 §6: prefijo same-origin de soffice.js, soffice.wasm y soffice.data,
+  // que sirve el host desde app://, nunca un CDN. Solo un string (EngineConfig
+  // viaja al worker en INIT). Ausente → "/lowa/".
+  readonly officeAssetsBase?: string;
 }
 
 export interface EngineConfig {
