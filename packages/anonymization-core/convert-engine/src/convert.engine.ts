@@ -1,8 +1,11 @@
 /**
  * Convert Engine (`core/Convert_Engine.md`, ADR-239): convierte un archivo que
  * no es PDF en un PDF intermedio para que el resto del pipeline lo lea como
- * cualquier PDF. Esta versión convierte imágenes sueltas (PNG, JPEG, WebP, GIF,
- * BMP, TIFF y AVIF): una página por imagen, o por página de un TIFF.
+ * cualquier PDF. Convierte imágenes sueltas (PNG, JPEG, WebP, GIF, BMP, TIFF y
+ * AVIF: una página por imagen, o por página de un TIFF), y Word, Excel y
+ * PowerPoint con un LibreOffice compilado a WebAssembly (ADR-240), que corre en
+ * un Worker clásico anidado. Descifra un Office con contraseña antes de
+ * convertir (ADR-242).
  *
  * Patrón de ADR-055: el worker corre el motor completo (`worker/entry.ts`) y el
  * façade decodifica su resultado host-side (`decodeConvertOutput`). Los eventos
@@ -18,6 +21,7 @@ import {
   EngineNotInitializedError,
   EventChannel,
   InvalidInputError,
+  UnsupportedFormatError,
   type EngineContext,
   type IEngine,
 } from "@anonly/shared";
@@ -27,13 +31,34 @@ import {
   ConvertTimeoutError,
   ImageDecodeFailedError,
   ImageTooLargeError,
+  OfficeConvertFailedError,
+  OfficePasswordRequiredError,
 } from "./convert.errors.js";
-import type { ConvertImageInput, ConvertOutput, ImageSourceFormat } from "./convert.types.js";
+import type {
+  ConvertImageInput,
+  ConvertOfficeInput,
+  ConvertOfficeOutput,
+  ConvertOutput,
+  DecryptOfficeInput,
+  DecryptOfficeOutput,
+  ImageSourceFormat,
+  OfficeSourceFormat,
+} from "./convert.types.js";
 import { decodeNative, probeNative } from "./decode-native.js";
 import { isArrayBuffer } from "./decode-output.js";
 import { readImageHeaders, type ImageHeader } from "./image-headers.js";
+import {
+  decryptPackage,
+  OfficeCryptoError,
+  parseEncryptionInfo,
+  type EncryptionKind,
+} from "./office-crypto.js";
+import { OFFICE_KIND_BY_FORMAT, OfficeHostFailure } from "./office-host/protocol.js";
+import { createOfficeHost, type OfficeHost } from "./office-host-port.js";
+import { isOle, readOle } from "./ole.js";
 import { computePageSize, orientedDpi } from "./page-size.js";
 import { appendJpegPage, appendRasterPage, createIntermediatePdf, savePdf } from "./pdf-builder.js";
+import { cleanIntermediatePdf } from "./pdf-clean.js";
 import { rgbaToRaster, type Raster } from "./pixels.js";
 import { decodeTiffPage, readTiffIfds, type TiffIfd } from "./tiff.js";
 
@@ -49,6 +74,23 @@ const IMAGE_FORMATS: ReadonlySet<string> = new Set<ImageSourceFormat>([
 
 function isImageSourceFormat(value: unknown): value is ImageSourceFormat {
   return typeof value === "string" && IMAGE_FORMATS.has(value);
+}
+
+const OFFICE_FORMATS: ReadonlySet<string> = new Set<OfficeSourceFormat>(["docx", "xlsx", "pptx"]);
+
+function isOfficeSourceFormat(value: unknown): value is OfficeSourceFormat {
+  return typeof value === "string" && OFFICE_FORMATS.has(value);
+}
+
+/** Prefijo de los archivos de LibreOffice cuando el host no inyecta `officeAssetsBase` (Contracts.md §6). */
+const DEFAULT_OFFICE_ASSETS_BASE = "/lowa/";
+
+/** Cuánto espera el preproceso a que se acepten los cambios de un Word, como mucho (ADR-240 §5, paso 2). */
+const REDLINE_WAIT_MAX_MS = 30_000;
+
+/** El largo máximo del mensaje de una falla del host que viaja en el error. */
+function causeOf(err: unknown): string {
+  return (err instanceof Error ? err.message : String(err)).slice(0, 240);
 }
 
 /** El lugar de una página de TIFF en la cadena principal de IFD; `-1` si la cabecera no es de un TIFF. */
@@ -94,7 +136,7 @@ interface PendingYield {
 function guardPage<T>(
   run: () => Promise<T>,
   documentId: string,
-  pageIndex: number,
+  pageIndex: number | undefined,
   timeoutMs: number,
   signal: AbortSignal,
 ): Promise<T> {
@@ -152,6 +194,8 @@ export class ConvertEngine implements IEngine {
   private initialized = false;
   private disposed = false;
   private readonly pendingYields = new Set<PendingYield>();
+  /** El conversor anidado: se crea con el primer `convert-office` y se cierra al terminar (§6.4). */
+  private officeHost: OfficeHost | undefined;
 
   init(ctx: EngineContext): Promise<void> {
     // §8: sin suscripciones. El Orchestrator invoca el motor directamente.
@@ -210,7 +254,51 @@ export class ConvertEngine implements IEngine {
     return { pdf: await savePdf(pdf), pageCount };
   }
 
+  /**
+   * ADR-242 §1 (`Convert_Engine.md` §6.5): devuelve el paquete OOXML en claro, o
+   * pide la contraseña. **No carga el conversor.** La contraseña vive solo en la
+   * pila de esta llamada: no se retiene, no se loguea y ningún error la lleva.
+   */
+  async decryptOffice(input: DecryptOfficeInput, ctx: EngineContext): Promise<DecryptOfficeOutput> {
+    this.assertUsable();
+    this.validateDecryptInput(input);
+    const { documentId } = input;
+    if (ctx.abortSignal.aborted) throw new CancelledError(documentId);
+    return guardPage(
+      () => this.runDecrypt(input, ctx),
+      documentId,
+      undefined,
+      ctx.config.workerPool.timeouts["decrypt-office"],
+      ctx.abortSignal,
+    );
+  }
+
+  /**
+   * ADR-240 §3 a §5 (`Convert_Engine.md` §6.6): LibreOffice abre el paquete,
+   * lo preprocesa y lo exporta, y el motor limpia el PDF intermedio. El
+   * conversor se carga con este trabajo y se cierra al terminar, con éxito o con
+   * error (§6.4): el Orchestrator termina también el pool.
+   */
+  async convertOffice(input: ConvertOfficeInput, ctx: EngineContext): Promise<ConvertOfficeOutput> {
+    this.assertUsable();
+    this.validateOfficeInput(input);
+    const { documentId } = input;
+    if (ctx.abortSignal.aborted) throw new CancelledError(documentId);
+    try {
+      return await guardPage(
+        () => this.runConvertOffice(input, ctx),
+        documentId,
+        undefined,
+        ctx.config.workerPool.timeouts["convert-office"],
+        ctx.abortSignal,
+      );
+    } finally {
+      this.closeOfficeHost();
+    }
+  }
+
   dispose(): Promise<void> {
+    this.closeOfficeHost();
     this.disposed = true;
     this.initialized = false;
     for (const entry of this.pendingYields) {
@@ -226,6 +314,37 @@ export class ConvertEngine implements IEngine {
   private assertUsable(): void {
     if (this.disposed) throw new EngineDisposedError(EngineId.Convert);
     if (!this.initialized) throw new EngineNotInitializedError(EngineId.Convert);
+  }
+
+  private validateDecryptInput(input: DecryptOfficeInput): void {
+    this.validateBase(input);
+    if (
+      input.password !== undefined &&
+      (typeof input.password !== "string" || input.password.length === 0)
+    ) {
+      throw new InvalidInputError("password vacía.", { documentId: input.documentId });
+    }
+  }
+
+  private validateOfficeInput(input: ConvertOfficeInput): void {
+    this.validateBase(input);
+    if (!isOfficeSourceFormat(input.sourceFormat)) {
+      throw new InvalidInputError("sourceFormat no es un formato de Office.", {
+        documentId: input.documentId,
+      });
+    }
+  }
+
+  private validateBase(input: { readonly documentId: string; readonly buffer: ArrayBuffer }): void {
+    if (input == null) {
+      throw new InvalidInputError("Input es null o undefined.", { engineId: EngineId.Convert });
+    }
+    if (typeof input.documentId !== "string" || input.documentId.length === 0) {
+      throw new InvalidInputError("documentId vacío.", { engineId: EngineId.Convert });
+    }
+    if (!isArrayBuffer(input.buffer) || input.buffer.byteLength === 0) {
+      throw new InvalidInputError("buffer vacío.", { documentId: input.documentId });
+    }
   }
 
   private validateInput(input: ConvertImageInput): void {
@@ -343,5 +462,98 @@ export class ConvertEngine implements IEngine {
       throw new Error("la decodificación devolvió píxeles inconsistentes");
     }
     return rgbaToRaster(rgba, width, height);
+  }
+
+  // ─── Office (§6.5 y §6.6) ───
+
+  private async runDecrypt(
+    input: DecryptOfficeInput,
+    ctx: EngineContext,
+  ): Promise<DecryptOfficeOutput> {
+    const { documentId, password } = input;
+    const failed = (cause: string): OfficeConvertFailedError =>
+      new OfficeConvertFailedError("decrypt", cause);
+    let encryptionInfo: Uint8Array;
+    let packageStream: Uint8Array;
+    try {
+      const bytes = new Uint8Array(input.buffer);
+      if (!isOle(bytes)) throw new OfficeCryptoError("corrupt", "no es un contenedor OLE");
+      const container = readOle(bytes);
+      encryptionInfo = container.readStream("EncryptionInfo");
+      packageStream = container.readStream("EncryptedPackage");
+    } catch (err: unknown) {
+      throw failed(causeOf(err));
+    }
+    let encryption: EncryptionKind;
+    try {
+      encryption = parseEncryptionInfo(encryptionInfo);
+    } catch (err: unknown) {
+      throw failed(causeOf(err));
+    }
+    // Extensible, RC4 de CryptoAPI o IRM: antes de pedir la contraseña (ADR-242 §2).
+    if (encryption.kind === "unsupported") throw new UnsupportedFormatError("office-encryption");
+    if (password === undefined) {
+      this.emitPasswordRequired(documentId, false, ctx);
+      throw new OfficePasswordRequiredError(false);
+    }
+    try {
+      return { package: await decryptPackage(encryption, password, packageStream) };
+    } catch (err: unknown) {
+      if (err instanceof OfficeCryptoError && err.kind === "wrong-password") {
+        this.emitPasswordRequired(documentId, true, ctx);
+        throw new OfficePasswordRequiredError(true);
+      }
+      // Ningún mensaje de acá lleva la contraseña: viene de la estructura del archivo o de WebCrypto.
+      throw failed(err instanceof OfficeCryptoError ? err.message : "el descifrado falló");
+    }
+  }
+
+  private emitPasswordRequired(documentId: string, incorrect: boolean, ctx: EngineContext): void {
+    ctx.bus.emit(EventChannel.Convert, EngineEvents.OFFICE_PASSWORD_REQUIRED, {
+      documentId,
+      incorrect,
+    });
+  }
+
+  private async runConvertOffice(
+    input: ConvertOfficeInput,
+    ctx: EngineContext,
+  ): Promise<ConvertOfficeOutput> {
+    const { sourceFormat } = input;
+    const timeoutMs = ctx.config.workerPool.timeouts["convert-office"];
+    const host = (this.officeHost ??= createOfficeHost(
+      ctx.config.convert.officeAssetsBase ?? DEFAULT_OFFICE_ASSETS_BASE,
+    ));
+    let rendered: ArrayBuffer;
+    try {
+      rendered = await host.convert({
+        kind: OFFICE_KIND_BY_FORMAT[sourceFormat],
+        extension: sourceFormat,
+        bytes: input.buffer,
+        redlineWaitMs: Math.min(REDLINE_WAIT_MAX_MS, Math.floor(timeoutMs / 2)),
+      });
+    } catch (err: unknown) {
+      if (err instanceof OfficeHostFailure) {
+        throw new OfficeConvertFailedError(err.phase, err.message);
+      }
+      throw err;
+    }
+    // El PDF intermedio no lleva nada por fuera de la página (ADR-240 §3, paso 4).
+    try {
+      const cleaned = await cleanIntermediatePdf(new Uint8Array(rendered));
+      if (cleaned.pageCount < 1) throw new Error("el PDF no tiene páginas");
+      const pdf = cleaned.pdf.buffer.slice(
+        cleaned.pdf.byteOffset,
+        cleaned.pdf.byteOffset + cleaned.pdf.byteLength,
+      ) as ArrayBuffer;
+      return { pdf, pageCount: cleaned.pageCount };
+    } catch (err: unknown) {
+      throw new OfficeConvertFailedError("export", causeOf(err));
+    }
+  }
+
+  private closeOfficeHost(): void {
+    this.officeHost?.terminate();
+    this.officeHost = undefined;
   }
 }

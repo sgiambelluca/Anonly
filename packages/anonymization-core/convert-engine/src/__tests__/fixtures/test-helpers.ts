@@ -3,7 +3,7 @@
  * (§14) e inspección del PDF resultante con `@cantoo/pdf-lib` real.
  */
 
-import type { EngineConfig, EngineContext } from "@anonly/shared";
+import type { EngineConfig, EngineContext, WorkerJobType } from "@anonly/shared";
 import { createEngineContext, createMockConfig } from "@anonly/test-utils";
 import {
   PDFArray,
@@ -24,6 +24,8 @@ export function createConvertConfig(overrides?: {
   readonly convert?: Partial<EngineConfig["convert"]>;
   readonly maxPageCount?: number;
   readonly timeoutMs?: number;
+  /** Plazos de los trabajos de Office, por documento (ADR-240 §7, ADR-242 §4). */
+  readonly timeouts?: Partial<Record<WorkerJobType, number>>;
 }): EngineConfig {
   const base = createMockConfig();
   return {
@@ -35,6 +37,7 @@ export function createConvertConfig(overrides?: {
       timeouts: {
         ...base.workerPool.timeouts,
         "convert-image": overrides?.timeoutMs ?? base.workerPool.timeouts["convert-image"],
+        ...overrides?.timeouts,
       },
     },
   };

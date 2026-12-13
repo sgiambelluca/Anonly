@@ -7,11 +7,19 @@
  * llamadas sin cambiar su comportamiento; `@cantoo/pdf-lib` real.
  */
 
-import { type EngineContext } from "@anonly/shared";
+import {
+  EngineErrorCode,
+  EngineEvents,
+  EventChannel,
+  type EngineContext,
+  type EngineError,
+} from "@anonly/shared";
+import { PDFDocument } from "@cantoo/pdf-lib";
 import type * as UtifTypes from "utif2";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ConvertEngine } from "../convert.engine.js";
+import type { OfficeSourceFormat } from "../convert.types.js";
 import type * as decodeNativeModule from "../decode-native.js";
 import {
   readAvifHeader,
@@ -23,7 +31,17 @@ import {
   readTiffHeaders,
   readWebpHeader,
 } from "../image-headers.js";
+import {
+  PDF_EXPORT_FILTER,
+  PDF_FILTER_DATA,
+  convertWithLibreOffice,
+} from "../office-conversion.js";
+import { OfficeCryptoError, parseEncryptionInfo } from "../office-crypto.js";
+import { OfficeHostFailure } from "../office-host/protocol.js";
+import { startLibreOffice } from "../office-host/uno-bridge.js";
+import { OleFormatError, isOle, readOle } from "../ole.js";
 import { A4_LONG_SIDE_PT, computePageSize, orientedDpi, pageSizeFromHeader } from "../page-size.js";
+import { cleanIntermediatePdf } from "../pdf-clean.js";
 import { applyOrientation, rgbaToRaster, type Raster } from "../pixels.js";
 
 import {
@@ -36,6 +54,28 @@ import {
   buildWebp,
   solidPixels,
 } from "./fixtures/image-fixtures.js";
+import { createFakeBridge } from "./fixtures/office-bridge-helpers.js";
+import {
+  OFFICE_PASSWORD,
+  PDF_AUTHOR,
+  PDF_LINK,
+  PDF_PRODUCER,
+  PDF_TITLE,
+  annotationCounts,
+  buildOle,
+  catalogKeys,
+  encryptedFixture,
+  pdfBytesAsText,
+  pdfWithExtras,
+} from "./fixtures/office-fixtures.js";
+import {
+  createFakeDocument,
+  createFakeLibreOffice,
+  FAKE_PATHS,
+  createFakeSheet,
+  hostMock,
+  installFakeHost,
+} from "./fixtures/office-test-helpers.js";
 import {
   containsBytes,
   createConvertContext,
@@ -46,6 +86,7 @@ import {
 import { resetUtifLog, utifLog } from "./fixtures/utif-spy.js";
 
 vi.mock("../decode-native.js", () => ({ decodeNative: vi.fn(), probeNative: vi.fn() }));
+vi.mock("../office-host-port.js", () => ({ createOfficeHost: vi.fn() }));
 vi.mock("utif2", async (importOriginal) => {
   const { wrapUtif } = await import("./fixtures/utif-spy.js");
   return wrapUtif(await importOriginal<typeof UtifTypes>());
@@ -528,5 +569,332 @@ describe("Convert Engine — píxeles", () => {
     const color = rgbaToRaster(new Uint8ClampedArray([5, 5, 5, 255, 9, 9, 10, 255]), 2, 1);
     expect(color.channels).toBe(3);
     expect([...color.data]).toEqual([5, 5, 5, 9, 9, 10]);
+  });
+});
+
+// ─── Office (ADR-240, ADR-242) ───
+
+const KDF_TIMEOUT_MS = 60_000;
+const NO_WAIT = { redlineWaitMs: 5, delay: () => Promise.resolve() };
+
+describe("ConvertEngine — descifrado de un Office (ADR-242)", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it(
+    "a wrong password is rejected by the verifier with incorrect true",
+    async () => {
+      const ctx = createConvertContext();
+      const engine = new ConvertEngine();
+      await engine.init(ctx);
+      const decrypt = vi.spyOn(globalThis.crypto.subtle, "decrypt");
+
+      for (const name of ["MSO2013", "MSO2007"] as const) {
+        decrypt.mockClear();
+        const failure = await engine
+          .decryptOffice(
+            { documentId: "doc-1", buffer: encryptedFixture(name), password: "equivocada" },
+            ctx,
+          )
+          .then(
+            () => undefined,
+            (err: unknown) => err as EngineError,
+          );
+
+        expect(failure?.code).toBe(EngineErrorCode.OFFICE_PASSWORD_REQUIRED);
+        expect(failure?.details).toEqual({ incorrect: true });
+        expect(ctx.bus.emit).toHaveBeenLastCalledWith(
+          EventChannel.Convert,
+          EngineEvents.OFFICE_PASSWORD_REQUIRED,
+          { documentId: "doc-1", incorrect: true },
+        );
+        // Solo se descifra el verificador (bloques de 16 a 64 bytes); el paquete no se toca.
+        const sizes = decrypt.mock.calls.map((call) => (call[2] as ArrayBuffer).byteLength);
+        expect(sizes.length).toBeGreaterThan(0);
+        expect(Math.max(...sizes)).toBeLessThanOrEqual(80);
+      }
+      decrypt.mockRestore();
+    },
+    KDF_TIMEOUT_MS,
+  );
+
+  it(
+    "decryptOffice does not load the converter",
+    async () => {
+      const ctx = createConvertContext();
+      const engine = new ConvertEngine();
+      await engine.init(ctx);
+
+      await engine
+        .decryptOffice(
+          {
+            documentId: "doc-1",
+            buffer: encryptedFixture("LO_Standard"),
+            password: OFFICE_PASSWORD,
+          },
+          ctx,
+        )
+        .catch(() => undefined);
+      await engine
+        .decryptOffice({ documentId: "doc-1", buffer: encryptedFixture("LO_Standard") }, ctx)
+        .catch(() => undefined);
+
+      expect(hostMock.create).not.toHaveBeenCalled();
+    },
+    KDF_TIMEOUT_MS,
+  );
+
+  it("reads the encryption type from EncryptionInfo", async () => {
+    const infoOf = (name: Parameters<typeof encryptedFixture>[0]): Uint8Array =>
+      readOle(new Uint8Array(encryptedFixture(name))).readStream("EncryptionInfo");
+
+    expect(parseEncryptionInfo(infoOf("MSO2013")).kind).toBe("agile");
+    expect(parseEncryptionInfo(infoOf("MSO2010")).kind).toBe("agile");
+    expect(parseEncryptionInfo(infoOf("MSO2007")).kind).toBe("standard");
+    expect(parseEncryptionInfo(infoOf("LO_Standard")).kind).toBe("standard");
+    expect(() => parseEncryptionInfo(new Uint8Array(4))).toThrow(OfficeCryptoError);
+    // Una versión que no conoce es un cifrado que no entra, no un archivo roto.
+    const unknown = new Uint8Array(16);
+    new DataView(unknown.buffer).setUint16(0, 9, true);
+    expect(parseEncryptionInfo(unknown).kind).toBe("unsupported");
+  });
+
+  it("reads the root streams of an OLE container and rejects anything else", () => {
+    const streams = [
+      { name: "Chico", data: new Uint8Array([1, 2, 3]) },
+      { name: "Grande", data: new Uint8Array(6000).fill(7) },
+    ];
+    const container = readOle(buildOle(streams));
+
+    expect(container.names.slice().sort()).toEqual(["Chico", "Grande"]);
+    expect(container.has("Chico")).toBe(true);
+    expect(container.has("Otro")).toBe(false);
+    expect(Array.from(container.readStream("Chico"))).toEqual([1, 2, 3]);
+    expect(container.readStream("Grande")).toEqual(new Uint8Array(6000).fill(7));
+    expect(() => container.readStream("Otro")).toThrow(OleFormatError);
+    expect(isOle(new Uint8Array(10))).toBe(false);
+    expect(() => readOle(new Uint8Array(600))).toThrow(OleFormatError);
+  });
+});
+
+describe("ConvertEngine — conversión de un Office (ADR-240)", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it("the intermediate PDF has no Info, XMP, Annots or catalog extras", async () => {
+    const source = await pdfWithExtras();
+    // El PDF de partida sí lleva todo lo que la limpieza tiene que quitar.
+    const before = pdfBytesAsText(source);
+    for (const marker of [
+      PDF_TITLE,
+      PDF_AUTHOR,
+      PDF_LINK,
+      PDF_PRODUCER,
+      "xmp-secreto-zz",
+      "huerfano-secreto-zz",
+    ]) {
+      expect(before).toContain(marker);
+    }
+    expect(await annotationCounts(source)).toEqual([2, 2]);
+
+    const { pdf, pageCount } = await cleanIntermediatePdf(source);
+
+    expect(pageCount).toBe(2);
+    const text = pdfBytesAsText(pdf);
+    for (const marker of [
+      PDF_TITLE,
+      PDF_AUTHOR,
+      PDF_LINK,
+      "LibreOffice",
+      "palabra-clave-zz",
+      "xmp-secreto-zz",
+      "comentario-secreto-zz",
+      "estructura-secreta-zz",
+      "huerfano-secreto-zz",
+    ]) {
+      expect(text).not.toContain(marker);
+    }
+    expect(await annotationCounts(pdf)).toEqual([0, 0]);
+    const keys = await catalogKeys(pdf);
+    for (const dropped of [
+      "Metadata",
+      "Outlines",
+      "Names",
+      "AcroForm",
+      "StructTreeRoot",
+      "MarkInfo",
+      "OpenAction",
+    ]) {
+      expect(keys).not.toContain("/" + dropped);
+    }
+    // Las páginas quedan con su caja.
+    const reread = await PDFDocument.load(pdf, { updateMetadata: false });
+    expect(reread.getPage(0).getSize()).toEqual({ width: 300, height: 200 });
+  });
+
+  it("the export filter data disables tags and notes", async () => {
+    expect(PDF_FILTER_DATA).toEqual({
+      UseTaggedPDF: false,
+      ExportNotes: false,
+      ExportNotesPages: false,
+      ExportNotesInMargin: false,
+    });
+    const expected: ReadonlyArray<readonly ["writer" | "calc" | "impress", string, string]> = [
+      ["writer", "docx", "writer_pdf_Export"],
+      ["calc", "xlsx", "calc_pdf_Export"],
+      ["impress", "pptx", "impress_pdf_Export"],
+    ];
+    for (const [kind, _extension, filterName] of expected) {
+      const document = createFakeDocument();
+      const libreOffice = createFakeLibreOffice(document);
+      await convertWithLibreOffice(libreOffice, FAKE_PATHS, { kind, ...NO_WAIT });
+
+      expect(libreOffice.loaded).toEqual([FAKE_PATHS.input]);
+      expect(PDF_EXPORT_FILTER[kind]).toBe(filterName);
+      expect(document.exportCalls).toEqual([
+        { path: "/tmp/output.pdf", filterName, filterData: PDF_FILTER_DATA },
+      ]);
+      expect(document.log.at(-1)).toBe("close");
+    }
+  });
+
+  it("a protected sheet hides its notes instead of deleting them", async () => {
+    const protectedSheet = createFakeSheet({ protectedSheet: true, comments: 3 });
+    const stuckSheet = createFakeSheet({ comments: 2, removeDoesNothing: true });
+    const plainSheet = createFakeSheet({ comments: 2 });
+    const quietSheet = createFakeSheet();
+
+    await convertWithLibreOffice(
+      createFakeLibreOffice(
+        createFakeDocument({ sheets: [protectedSheet, stuckSheet, plainSheet, quietSheet] }),
+      ),
+      FAKE_PATHS,
+      { kind: "calc", ...NO_WAIT },
+    );
+
+    // Protegida: no se intenta borrar; se vacía, se oculta y se saca de la impresión.
+    expect(protectedSheet.log).toEqual(["blank:0", "blank:1", "blank:2", "print:false"]);
+    expect(protectedSheet.texts).toEqual(["", "", ""]);
+    expect(protectedSheet.hiddenCount()).toBe(3);
+    // Un borrado que no avanza se corta por el tope de vueltas y cae en la misma vía.
+    expect(stuckSheet.log.filter((entry) => entry.startsWith("remove:"))).toHaveLength(3);
+    expect(stuckSheet.hiddenCount()).toBe(2);
+    expect(stuckSheet.log.at(-1)).toBe("print:false");
+    // Una hoja común sí borra, y no toca la impresión.
+    expect(plainSheet.texts).toEqual([]);
+    expect(plainSheet.log).toEqual(["remove:0", "remove:0"]);
+    expect(quietSheet.log).toEqual([]);
+  });
+
+  it("accepts a Word's tracked changes, drops its comments and clears the PowerPoint ones", async () => {
+    const word = createFakeDocument({
+      trackedChanges: true,
+      acceptAfterPolls: 2,
+      writerComments: 2,
+    });
+    await convertWithLibreOffice(createFakeLibreOffice(word), FAKE_PATHS, {
+      kind: "writer",
+      ...NO_WAIT,
+      redlineWaitMs: 1000,
+    });
+    // RecordChanges y la clave de protección van antes que cualquier otra cosa (ADR-240 §5, paso 1).
+    expect(word.log.slice(0, 2)).toEqual(["disableChangeTracking", "accept"]);
+    expect(word.log.filter((entry) => entry.startsWith("dispose:"))).toHaveLength(2);
+
+    const slides = createFakeDocument({ slideComments: [2, 0, 1] });
+    await convertWithLibreOffice(createFakeLibreOffice(slides), FAKE_PATHS, {
+      kind: "impress",
+      ...NO_WAIT,
+    });
+    expect(slides.log.filter((entry) => entry.includes(":remove:"))).toHaveLength(3);
+  });
+
+  it("the converter closes after a large Word, an Excel and a PowerPoint", async () => {
+    const ctx = createConvertContext();
+    const engine = new ConvertEngine();
+    await engine.init(ctx);
+    const rendered = await pdfWithExtras();
+
+    // Con `docxCloseWorkerChars` en 0 todo Word cierra el conversor: el criterio
+    // de tamaño llega con ADR-243. Acá, cada formato lo cierra al terminar.
+    for (const sourceFormat of ["docx", "xlsx", "pptx"] satisfies OfficeSourceFormat[]) {
+      const host = installFakeHost(() => Promise.resolve(rendered.slice().buffer));
+
+      await engine.convertOffice(
+        { documentId: "doc-1", buffer: new Uint8Array([1]).buffer, sourceFormat },
+        ctx,
+      );
+
+      expect(hostMock.create).toHaveBeenLastCalledWith("/lowa/");
+      expect(host.terminate).toHaveBeenCalledTimes(1);
+    }
+    expect(hostMock.create).toHaveBeenCalledTimes(3);
+  });
+
+  it("uses officeAssetsBase from the config and terminates the host on dispose", async () => {
+    const ctx = createConvertContext(undefined, {
+      ...createConvertContext().config,
+      convert: { ...createConvertContext().config.convert, officeAssetsBase: "app://x/office/" },
+    });
+    const engine = new ConvertEngine();
+    await engine.init(ctx);
+    const host = installFakeHost(() => new Promise<ArrayBuffer>(() => undefined));
+    const pending = engine.convertOffice(
+      { documentId: "doc-1", buffer: new Uint8Array([1]).buffer, sourceFormat: "docx" },
+      ctx,
+    );
+    pending.catch(() => undefined);
+    await Promise.resolve();
+    await engine.dispose();
+
+    expect(hostMock.create).toHaveBeenCalledWith("app://x/office/");
+    expect(host.terminate).toHaveBeenCalled();
+  });
+});
+
+describe("OfficeHostFailure", () => {
+  it("carries the phase and the cause", () => {
+    const failure = new OfficeHostFailure("export", "falló");
+    expect(failure.phase).toBe("export");
+    expect(failure.message).toBe("falló");
+  });
+});
+
+describe("el puente UNO de office-host", () => {
+  it("every zetajs URL comes from officeAssetsBase and never from a CDN", async () => {
+    // Una base que no es la de siempre: nada de lo que se arma puede estar escrito a mano.
+    const base = "app://local/otra-carpeta/office/";
+    const bridge = createFakeBridge();
+
+    await startLibreOffice(base, bridge.scope);
+
+    const module = bridge.module();
+    if (module === undefined) throw new Error("el puente no armó el Module");
+    const urls = [
+      ...bridge.imported,
+      ...module.uno_scripts,
+      module.modUrlDir,
+      module.locateFile("soffice.wasm"),
+      module.locateFile("soffice.data"),
+      ...bridge.sent.flatMap((message) => {
+        const { threadJs } = message as { readonly threadJs?: string };
+        return threadJs === undefined ? [] : [threadJs];
+      }),
+      // El blob de los hilos de LibreOffice solo importa `soffice.js`.
+      ...Array.from(
+        (await module.mainScriptUrlOrBlob.text()).matchAll(/"([^"]+)"/g),
+        (m) => m[1] ?? "",
+      ),
+    ];
+
+    expect(urls.length).toBeGreaterThanOrEqual(8);
+    for (const url of urls) {
+      expect(url.startsWith(base)).toBe(true);
+      expect(url).not.toMatch(/zetaoffice|cdn|https?:/i);
+    }
+    // Y los archivos son los que el build copia a esa carpeta (ADR-248 §2).
+    expect(module.uno_scripts).toEqual([`${base}zeta.js`, `${base}office-thread-wrap.js`]);
   });
 });
