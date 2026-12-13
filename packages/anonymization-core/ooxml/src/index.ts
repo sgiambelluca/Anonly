@@ -1,0 +1,18 @@
+export { OoxmlError } from "./errors.js";
+export type { OoxmlErrorReason } from "./errors.js";
+export { readZip, writeZip } from "./zip.js";
+export type { ZipEntry } from "./zip.js";
+export { cleanDocx } from "./clean.js";
+export type { CleanDocxResult, ImageRecoder } from "./clean.js";
+export { alignDocx, buildUnseenDocx } from "./align-docx.js";
+export type { DocxAlignResult, UnseenPiece } from "./align-docx.js";
+export type { UnseenLabel } from "./text-model.js";
+export { listMediaParts, matchImages } from "./images.js";
+export type { MediaPart } from "./images.js";
+export { decodeAlignment, encodeAlignment } from "./alignment.js";
+export type { DocxAlignment } from "./alignment.js";
+export { planDocxReplacements } from "./plan.js";
+export type { DocxReplacementPlan, ImageCoverRequest, PlanInput } from "./plan.js";
+export { writeCleanDocx } from "./write.js";
+export { verifyCleanDocx } from "./verify.js";
+export type { DocxVerifyResult } from "./verify.js";
