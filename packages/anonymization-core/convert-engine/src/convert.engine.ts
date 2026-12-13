@@ -380,7 +380,10 @@ export class ConvertEngine implements IEngine {
   }
 
   private validateAlignInput(input: AlignDocxInput): void {
-    this.validateBase({ documentId: input?.documentId, buffer: input?.cleanPackage });
+    if (input == null) {
+      throw new InvalidInputError("Input es null o undefined.", { engineId: EngineId.Convert });
+    }
+    this.validateBase({ documentId: input.documentId, buffer: input.cleanPackage });
     if (!isArrayBuffer(input.intermediatePdf) || input.intermediatePdf.byteLength === 0) {
       throw new InvalidInputError("intermediatePdf vacío.", { documentId: input.documentId });
     }
