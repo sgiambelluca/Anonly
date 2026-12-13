@@ -41,6 +41,12 @@ export default tseslint.config(
       // bundles de terceros descargados tal cual, no código propio.
       "apps/react-client/public/wasm/**",
       "apps/react-client/public/models/**",
+      // ADR-240 §6: LibreOffice mirroreado, más el `office-host.js` que arma
+      // `vite.office-host.config.ts` (un bundle generado, no código propio).
+      "apps/react-client/public/lowa/**",
+      // ADR-240 §1: la receta del conversor es shell y un script de Node
+      // suelto que se corre a mano, fuera de todo tsconfig.
+      "tools/lowa/**",
       // ADR-039 §3: los dos archivos de onnxruntime-web movidos a src/assets/
       // (Vite los procesa como módulos vía `?url`) siguen siendo vendor, no
       // código propio — mismo criterio que los de public/ de arriba.
