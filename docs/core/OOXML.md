@@ -182,6 +182,10 @@ export function planDocxReplacements(input: {
   readonly alignment: DocxAlignment;
   readonly pages: ReadonlyArray<Page>;            // las del Document, con las de origin "unseen-text"
   readonly replacements: ReadonlyArray<Replacement>;
+  // Precisión del 2026-12-13: las páginas de ExportOptions.coveredPages
+  // (ADR-190 §5). Cada imagen ubicada que dibujan va entera a imageCovers;
+  // sus palabras las pasa el Export Engine como reemplazos redact (Export §10.1).
+  readonly coveredPages?: ReadonlyArray<number>;
 }): Promise<DocxReplacementPlan>;
 
 // §6.7

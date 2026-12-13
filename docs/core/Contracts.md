@@ -1238,7 +1238,7 @@ export type UnsupportedFormatReason =
 export interface DrawnImage {
   readonly pageIndex: number;
   readonly bbox: BoundingBox;   // la caja en la página, en el marco de §6 de 03_Data_Model.md
-  readonly transform: readonly [number, number, number, number, number, number]; // matriz de la imagen en la página, con el giro y el espejo
+  readonly transform: readonly [number, number, number, number, number, number]; // lleva el cuadrado unidad de la imagen (y hacia arriba, como la pinta el PDF) al marco de la página de bbox, con el giro y el espejo (precisión del 2026-12-13)
   readonly thumbnail: Uint8Array; // 16 × 16 RGBA, 1024 bytes, sin girar
 }
 
