@@ -319,6 +319,15 @@ export function wireHappyPathSpies(
     });
     return Promise.resolve(createConvertOutput());
   });
+  // ADR-240 §2: un Office pasa por `convertOffice`, sin progreso por página.
+  vi.spyOn(engines.convert, "convertOffice").mockImplementation(() =>
+    Promise.resolve(createConvertOutput()),
+  );
+  // ADR-242 §1: por defecto devuelve un paquete que no es un Office; los tests
+  // que lo necesitan lo reemplazan.
+  vi.spyOn(engines.convert, "decryptOffice").mockImplementation(() =>
+    Promise.resolve({ package: new ArrayBuffer(8) }),
+  );
   vi.spyOn(engines.convert, "dispose").mockResolvedValue(undefined);
 
   vi.spyOn(engines.ocr, "processSession").mockImplementation((requests) =>
@@ -844,4 +853,30 @@ export function createConvertWorkerHarness(
       return worker;
     },
   };
+}
+
+// ─── ADR-240 y ADR-242: un Office, y un Office cifrado ───
+
+/** Un `PipelineOrchestrator` con los motores mockeados, y el bus real. */
+export function createOfficeOrchestrator(options?: {
+  readonly harness?: ConvertWorkerHarness;
+}): {
+  readonly bus: ReturnType<typeof createRealBus>;
+  readonly engines: ReturnType<typeof createMockEngines>;
+  readonly orchestrator: PipelineOrchestrator;
+} {
+  const bus = createRealBus();
+  const engines = createMockEngines();
+  wireHappyPathSpies(engines, bus);
+  const orchestrator = new PipelineOrchestrator({
+    bus,
+    logger: createMockLogger(),
+    cache: new LruCache(),
+    config: createEngineConfig(),
+    engines,
+    ...(options?.harness !== undefined
+      ? { runtime: { workers: { convert: options.harness.factory } } }
+      : {}),
+  });
+  return { bus, engines, orchestrator };
 }

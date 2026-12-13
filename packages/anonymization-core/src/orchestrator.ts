@@ -17,8 +17,16 @@
  * adicional basada en eventos para saber cuándo el pipeline llegó a `Ready`.
  */
 
-import { decodeConvertOutput } from "@anonly/convert-engine";
-import type { ConvertImageInput } from "@anonly/convert-engine";
+import {
+  decodeConvertOfficeOutput,
+  decodeConvertOutput,
+  decodeDecryptOfficeOutput,
+} from "@anonly/convert-engine";
+import type {
+  ConvertImageInput,
+  ConvertOfficeInput,
+  DecryptOfficeInput,
+} from "@anonly/convert-engine";
 import { buildPageReplacements } from "@anonly/export-engine";
 import type { ExportEngineInput, RenderPageProvider } from "@anonly/export-engine";
 import type { NerPageInput } from "@anonly/ner-engine";
@@ -264,6 +272,17 @@ function isImageSourceFormat(format: SourceFormat): format is ImageSourceFormat 
   return IMAGE_SOURCE_FORMATS.has(format);
 }
 
+/** Los formatos de Office que entran por el Convert Engine: los de su contrato (`ConvertOfficeInput`). */
+type OfficeSourceFormat = ConvertOfficeInput["sourceFormat"];
+
+/** ADR-238 §1: Word, Excel y PowerPoint, que entran por el Convert Engine (ADR-240). */
+function isOfficeSourceFormat(format: SourceFormat): format is OfficeSourceFormat {
+  return format === "docx" || format === "xlsx" || format === "pptx";
+}
+
+/** Lo que reconoce `recognizeSourceFormat`: un formato, o un Office cifrado (ADR-242 §3, paso 1). */
+type RecognizedFormat = SourceFormat | "encrypted-office";
+
 export interface PipelineOrchestratorOptions {
   readonly bus: IEventBus;
   readonly logger: ILogger;
@@ -302,6 +321,9 @@ export class PipelineOrchestrator implements IPipelineOrchestrator {
   // ADR-238 §2: el formato reconocido por el contenido en la etapa Importing.
   // Viaja a PdfEngineInput.sourceFormat; retryWithPassword lo reutiliza.
   private readonly sourceFormatByDocument = new Map<string, SourceFormat>();
+  // ADR-242 §3: los Office cifrados que esperan `retryWithPassword`, todavía en
+  // `Importing`. Lo retenido de ellos son los bytes cifrados y nunca la contraseña.
+  private readonly awaitingOfficePassword = new Set<string>();
   // ADR-065 §8: las regiones de OCR (páginas CON texto nativo, una imagen sin
   // explicar) no viven en el modelo de datos — a diferencia de textlessPages,
   // que se recomputa en cualquier momento desde page.requiresOCR — así que se
@@ -446,6 +468,14 @@ export class PipelineOrchestrator implements IPipelineOrchestrator {
       this.failPipeline(documentId, recognized);
       return;
     }
+    if (recognized === "encrypted-office") {
+      // ADR-242 §3: lo retenido es el contenedor cifrado, sin contraseña. El
+      // primer intento es sin ella, salvo que el caller ya la haya mandado.
+      const { password, ...withoutPassword } = input;
+      this.retainedInputs.set(documentId, withoutPassword);
+      await this.importEncryptedOffice(documentId, withoutPassword, password, ctx);
+      return;
+    }
     this.sourceFormatByDocument.set(documentId, recognized);
 
     let pipelineInput = input;
@@ -460,11 +490,145 @@ export class PipelineOrchestrator implements IPipelineOrchestrator {
       // (el caller es dueño de su propia copia, ADR-239 §2).
       input = pipelineInput;
       if (ctx.abortSignal.aborted || !this.state.has(documentId)) return;
+    } else if (isOfficeSourceFormat(recognized)) {
+      const converted = await this.convertOfficeToIntermediate(documentId, input, recognized, ctx);
+      if (converted === undefined) return;
+      pipelineInput = converted;
+      input = converted;
+      if (ctx.abortSignal.aborted || !this.state.has(documentId)) return;
     }
 
     this.setStage(documentId, PipelineStage.Extracting);
 
     await this.runPipelineFrom(documentId, pipelineInput, ctx);
+  }
+
+  /**
+   * ADR-240 §2 y §7 (`Orchestrator.md` §2, caso 4quater): despacha
+   * `convert-office` al pool `convert`, con una copia del buffer, y decodifica
+   * con `decodeConvertOfficeOutput`. El progreso va de 0 a 1: LibreOffice
+   * convierte el documento entero de una vez. Con éxito, con error o
+   * cancelado, **termina el pool**, que se lleva el conversor y su memoria
+   * (ADR-240 §2). Lo retenido pasa a ser el PDF intermedio: el `.docx`,
+   * `.xlsx` o `.pptx` se suelta. Devuelve `undefined` si el documento falló o
+   * se canceló (ya resuelto acá: sin despachar nada al pool `pdf`).
+   */
+  private async convertOfficeToIntermediate(
+    documentId: string,
+    input: ImportDocumentInput,
+    sourceFormat: OfficeSourceFormat,
+    ctx: EngineContext,
+  ): Promise<ImportDocumentInput | undefined> {
+    const payload: ConvertOfficeInput = { documentId, buffer: input.buffer.slice(0), sourceFormat };
+    this.emitProgress(documentId, 0, 1);
+    try {
+      const raw = await this.pools.getPool("convert").dispatch<unknown>({
+        run: () => this.engines.convert.convertOffice(payload, ctx),
+        signal: ctx.abortSignal,
+        priority: 100,
+        payload,
+        jobType: "convert-office",
+        transferList: [payload.buffer],
+      });
+      const { pdf } = decodeConvertOfficeOutput(raw);
+      this.emitProgress(documentId, 1, 1);
+      const intermediate: ImportDocumentInput = { documentId, name: input.name, buffer: pdf };
+      this.retainedInputs.set(documentId, intermediate);
+      return intermediate;
+    } catch (err: unknown) {
+      if (this.handleCancellationIfAny(documentId, err)) return undefined;
+      this.failPipeline(documentId, err);
+      return undefined;
+    } finally {
+      this.pools.disposePool("convert");
+    }
+  }
+
+  /**
+   * ADR-242 §3 (`Orchestrator.md` §2, caso 4quinquies): despacha `decrypt-office`
+   * y, con el paquete en claro, sigue como cualquier Office. Sin contraseña (o
+   * con una que no es) el motor lanza `OFFICE_PASSWORD_REQUIRED`: el documento
+   * queda en `Importing` esperando `retryWithPassword`. **La contraseña es un
+   * argumento de esta llamada y nada más**: no entra a `retainedInputs` ni a
+   * ningún otro estado, y los bytes cifrados se sueltan al terminar.
+   */
+  private async importEncryptedOffice(
+    documentId: string,
+    encrypted: ImportDocumentInput,
+    password: string | undefined,
+    ctx: EngineContext,
+  ): Promise<void> {
+    const decrypted = await this.decryptOffice(documentId, encrypted.buffer, password, ctx);
+    if (decrypted === undefined) return;
+
+    // Con el paquete en claro, el reconocimiento corre sobre él (ADR-242 §3,
+    // paso 5): un `.docm` cifrado termina en `office-variant`.
+    const recognized = await this.recognizeSourceFormat(decrypted);
+    if (ctx.abortSignal.aborted || !this.state.has(documentId)) return;
+    if (recognized instanceof UnsupportedFormatError) {
+      this.failPipeline(documentId, recognized);
+      return;
+    }
+    if (recognized === "encrypted-office" || !isOfficeSourceFormat(recognized)) {
+      // Un paquete en claro que no es Word, Excel ni PowerPoint no tiene camino.
+      this.failPipeline(documentId, new UnsupportedFormatError("unknown"));
+      return;
+    }
+    this.sourceFormatByDocument.set(documentId, recognized);
+
+    const pipelineInput = await this.convertOfficeToIntermediate(
+      documentId,
+      { documentId, name: encrypted.name, buffer: decrypted },
+      recognized,
+      ctx,
+    );
+    if (pipelineInput === undefined) return;
+    if (ctx.abortSignal.aborted || !this.state.has(documentId)) return;
+
+    this.setStage(documentId, PipelineStage.Extracting);
+    await this.runPipelineFrom(documentId, pipelineInput, ctx);
+  }
+
+  /** Despacha `decrypt-office`. Devuelve el paquete en claro, o `undefined` si espera la contraseña, falló o se canceló. */
+  private async decryptOffice(
+    documentId: string,
+    encrypted: ArrayBuffer,
+    password: string | undefined,
+    ctx: EngineContext,
+  ): Promise<ArrayBuffer | undefined> {
+    const payload: DecryptOfficeInput = {
+      documentId,
+      buffer: encrypted.slice(0),
+      ...(password !== undefined ? { password } : {}),
+    };
+    try {
+      const raw = await this.pools.getPool("convert").dispatch<unknown>({
+        run: () => this.engines.convert.decryptOffice(payload, ctx),
+        signal: ctx.abortSignal,
+        priority: 100,
+        payload,
+        jobType: "decrypt-office",
+        transferList: [payload.buffer],
+      });
+      const { package: decrypted } = decodeDecryptOfficeOutput(raw);
+      this.awaitingOfficePassword.delete(documentId);
+      return decrypted;
+    } catch (err: unknown) {
+      // Por `code`, no por `instanceof`: con un worker real el error llega
+      // deserializado (ADR-049 §5).
+      if (isEngineErrorCode(err, EngineErrorCode.OFFICE_PASSWORD_REQUIRED)) {
+        this.awaitingOfficePassword.add(documentId);
+        return undefined;
+      }
+      if (this.handleCancellationIfAny(documentId, err)) return undefined;
+      this.awaitingOfficePassword.delete(documentId);
+      this.failPipeline(documentId, err);
+      return undefined;
+    } finally {
+      // El descifrado no carga el conversor, pero el worker no se deja vivo
+      // esperando la contraseña ni entre un intento y el siguiente.
+      this.pools.disposePool("convert");
+    }
   }
 
   /**
@@ -509,41 +673,39 @@ export class PipelineOrchestrator implements IPipelineOrchestrator {
   /**
    * ADR-238 §2 y §6. Devuelve el formato que entra o el error que lo rechaza.
    *
-   * Regla de transición (ADR-238 §6, `Orchestrator.md` §13 caso 4bis): mientras
-   * un formato admitido no tenga su camino de entrada (frentes 3 a 5 de
-   * `Plan_1.2.md` §9), se rechaza con `reason: "unknown"`, y lo mismo vale para
-   * un Office cifrado. Entran `pdf` y las siete imágenes (ADR-239, frente 2);
-   * HEIC sigue fuera, con su `reason`. Los `reason` específicos de lo que no se
-   * admite no cambian. Es un estado de la branch de trabajo: cada rama se
-   * borra, con su test, cuando llega su frente.
+   * La regla de transición de ADR-238 §6 ya no rige: con ADR-240 y ADR-242 todos
+   * los formatos admitidos tienen su camino de entrada, Office y Office cifrado
+   * incluidos. Lo que no entra en la 1.2 sigue con su `reason`.
    */
   private async recognizeSourceFormat(
     buffer: ArrayBuffer,
-  ): Promise<SourceFormat | UnsupportedFormatError> {
+  ): Promise<RecognizedFormat | UnsupportedFormatError> {
     const detection = await detectSourceFormat(buffer);
     if (detection.kind === "unsupported") return new UnsupportedFormatError(detection.reason);
-    if (
-      detection.kind === "supported" &&
-      (detection.format === "pdf" || isImageSourceFormat(detection.format))
-    ) {
-      return detection.format;
-    }
-    return new UnsupportedFormatError("unknown");
+    if (detection.kind === "encrypted-office") return "encrypted-office";
+    return detection.format;
   }
 
   async retryWithPassword(documentId: string, password: string): Promise<void> {
     this.assertNotDisposed();
     const retained = this.retainedInputs.get(documentId);
+    const awaitingOffice = this.awaitingOfficePassword.has(documentId);
     if (
       retained === undefined ||
       !this.state.has(documentId) ||
-      !this.sourceFormatByDocument.has(documentId)
+      (!awaitingOffice && !this.sourceFormatByDocument.has(documentId))
     ) {
       throw new InvalidInputError(`No hay un import en curso para ${documentId}.`, { documentId });
     }
 
     const controller = this.abortRegistry.get(documentId) ?? this.abortRegistry.create(documentId);
     const ctx = this.ctxFor(controller.signal, documentId);
+    if (awaitingOffice) {
+      // ADR-242 §3, paso 4: un Office cifrado vuelve a despachar `decrypt-office`
+      // con la contraseña, que no se retiene (a diferencia del PDF, ADR-050).
+      await this.importEncryptedOffice(documentId, retained, password, ctx);
+      return;
+    }
     const retryInput: ImportDocumentInput = { ...retained, password };
     // ADR-050 §4: reescribe `retainedInputs` con el input que incluye el
     // password — `ensureRenderDocumentLoaded` lee este mismo mapa más
@@ -1196,6 +1358,7 @@ export class PipelineOrchestrator implements IPipelineOrchestrator {
     this.documents.delete(documentId);
     this.retainedInputs.delete(documentId);
     this.sourceFormatByDocument.delete(documentId);
+    this.awaitingOfficePassword.delete(documentId);
     // ADR-065 §8: las regiones retenidas se descartan junto al resto del
     // estado por documento — no viven en el modelo de datos, así que no hay
     // otra copia de la que recuperarlas.
@@ -1249,6 +1412,7 @@ export class PipelineOrchestrator implements IPipelineOrchestrator {
     this.documents.clear();
     this.retainedInputs.clear();
     this.sourceFormatByDocument.clear();
+    this.awaitingOfficePassword.clear();
     this.ocrRegionsByDocument.clear();
     this.renderLoadedDocuments.clear();
     this.exportQueues.clear();

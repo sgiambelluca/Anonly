@@ -1,6 +1,6 @@
 import { getEventListeners } from "node:events";
 
-import { ImageDecodeFailedError } from "@anonly/convert-engine";
+import { ImageDecodeFailedError, OfficePasswordRequiredError } from "@anonly/convert-engine";
 import { GroupingEngine } from "@anonly/grouping-engine";
 import { PdfPasswordRequiredError, PdfTimeoutError } from "@anonly/pdf-engine";
 import { RenderEngine } from "@anonly/render-engine";
@@ -65,6 +65,7 @@ import {
 } from "./fixtures/source-format-fixtures.js";
 import {
   createConvertWorkerHarness,
+  createOfficeOrchestrator,
   createDeferred,
   createDocument,
   createEngineConfig,
@@ -5135,5 +5136,77 @@ describe("Orchestrator — el pool convert (ADR-239)", () => {
     manager.disposePool("convert");
     expect(manager.getPool("convert")).not.toBe(first);
     manager.disposeAll();
+  });
+});
+
+// ─── Un Office: el pool convert y el reconocimiento del paquete (ADR-240 §2, ADR-242 §3) ───
+
+describe("Orchestrator — el pool convert con un Office (ADR-240, ADR-242)", () => {
+  it("an Excel or PowerPoint conversion terminates the convert pool", async () => {
+    for (const [mainType, format] of [
+      [XLSX_MAIN_TYPE, "xlsx"],
+      [PPTX_MAIN_TYPE, "pptx"],
+    ] as const) {
+      const harness = createConvertWorkerHarness({
+        kind: "completed",
+        result: { pdf: createIntermediatePdf(), pageCount: 1 },
+      });
+      const { orchestrator } = createOfficeOrchestrator({ harness });
+
+      await orchestrator.importDocument(createImportInput({ buffer: await officeZip(mainType) }));
+
+      // El worker se termina apenas vuelve el PDF, sin esperar `idleDisposeMs` (60 s).
+      expect(harness.workers).toHaveLength(1);
+      expect(harness.workers[0]?.terminate).toHaveBeenCalledTimes(1);
+      // El job viaja como `convert-office`, con una copia del paquete que se transfiere.
+      const [run] = harness.runs();
+      expect(run?.jobType).toBe("convert-office");
+      const payload = run?.payload as { sourceFormat: string; buffer: ArrayBuffer };
+      expect(payload.sourceFormat).toBe(format);
+      expect(run?.transfer).toEqual([payload.buffer]);
+      expect(orchestrator.getState("doc-1").stage).toBe(PipelineStage.Ready);
+    }
+  });
+
+  it("an encrypted Office goes through decrypt-office in the convert pool, which is terminated", async () => {
+    const harness = createConvertWorkerHarness({
+      kind: "failed",
+      error: new OfficePasswordRequiredError(false).serialize(),
+    });
+    const { orchestrator, engines } = createOfficeOrchestrator({ harness });
+
+    await orchestrator.importDocument(
+      createImportInput({ buffer: buildOle(["EncryptionInfo", "EncryptedPackage"]) }),
+    );
+
+    // Reconocido por `code` (ADR-049 §5): el documento espera la contraseña en `Importing`.
+    expect(harness.runs()[0]?.jobType).toBe("decrypt-office");
+    expect(harness.runs()[0]?.payload).not.toHaveProperty("password");
+    expect(orchestrator.getState("doc-1").stage).toBe(PipelineStage.Importing);
+    expect(harness.workers[0]?.terminate).toHaveBeenCalledTimes(1);
+    expect(engines.pdf.process).not.toHaveBeenCalled();
+  });
+
+  it("the decrypted package goes through source-format before converting", async () => {
+    // Un `.docm` cifrado: descifra bien, pero el paquete en claro es una variante que no entra.
+    const { bus, engines, orchestrator } = createOfficeOrchestrator();
+    vi.mocked(engines.convert.decryptOffice).mockResolvedValue({
+      package: await officeZip("application/vnd.ms-word.document.macroEnabled.main+xml"),
+    });
+    const failedSpy = vi.fn();
+    bus.on(EventChannel.Pipeline, EngineEvents.PIPELINE_FAILED, failedSpy);
+
+    await orchestrator.importDocument(
+      createImportInput({
+        buffer: buildOle(["EncryptionInfo", "EncryptedPackage"]),
+        password: "abc",
+      }),
+    );
+
+    expect(failedSpy.mock.calls[0]?.[0]).toMatchObject({
+      error: { code: "FORMAT_UNSUPPORTED", details: { reason: "office-variant" } },
+    });
+    expect(engines.convert.convertOffice).not.toHaveBeenCalled();
+    expect(engines.pdf.process).not.toHaveBeenCalled();
   });
 });

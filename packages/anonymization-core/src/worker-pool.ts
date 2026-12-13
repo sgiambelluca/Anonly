@@ -199,6 +199,13 @@ export interface DispatchParams<TResult> {
    */
   readonly payload?: unknown;
   /**
+   * El `jobType` del `RUN` de este job, si no es el del pool. Existe por el
+   * pool `convert`, que corre tres trabajos en un solo worker (`convert-image`,
+   * `convert-office` y `decrypt-office`, ADR-240 §2 y ADR-242 §1). Ausente, el
+   * del pool (`WorkerPoolOptions.jobType`).
+   */
+  readonly jobType?: WorkerJobType;
+  /**
    * Override del criterio de reintento (por defecto, `err.retryable`).
    *
    * **Sin call sites hoy.** El único que existió fue el dispatch de
@@ -656,7 +663,7 @@ export class WorkerPool {
     this.options.bus.emit(EventChannel.Workers, EngineEvents.WORKER_JOB_DISPATCHED, {
       jobId,
       workerId: `${this.options.poolKey}-pool`,
-      type: this.options.jobType,
+      type: params.jobType ?? this.options.jobType,
     });
 
     while (attempt <= maxRetries) {
@@ -721,6 +728,7 @@ export class WorkerPool {
         params.signal,
         params.onProgress,
         params.transferList,
+        params.jobType ?? this.options.jobType,
       );
     }
     return params.run();
@@ -740,6 +748,7 @@ export class WorkerPool {
     signal: AbortSignal,
     onProgress?: (progress: number, partial?: Serializable) => void,
     transferList?: ReadonlyArray<globalThis.Transferable>,
+    jobType: WorkerJobType = this.options.jobType,
   ): Promise<TResult> {
     const slot = this.assignRemoteSlot();
 
@@ -797,7 +806,7 @@ export class WorkerPool {
             type: "RUN",
             jobId,
             signalId: jobId,
-            jobType: this.options.jobType,
+            jobType,
             payload,
           };
           // ADR-079 §2: sin transfer list, `postMessage` clona — un memcpy
