@@ -177,6 +177,13 @@ export default defineConfig({
         find: /^@anonly\/render-engine$/,
         replacement: resolve(rootDir, "packages/anonymization-core/render-engine/src/index.ts"),
       },
+      // El paquete puro `@anonly/ooxml` (1.2, ADR-243 §2) lo importan el Convert
+      // Engine y el Export Engine, y los tests de `tests/`. No es un motor: sin
+      // subpath `./worker`, así que alcanza un `find` string, como `shared`.
+      {
+        find: "@anonly/ooxml",
+        replacement: resolve(rootDir, "packages/anonymization-core/ooxml/src/index.ts"),
+      },
       // El Convert Engine (1.2, ADR-239) tiene el mismo subpath "./worker" que
       // export-engine y render-engine: RegExp anclado, por el mismo motivo.
       {
@@ -333,6 +340,12 @@ export default defineConfig({
           functions: 80,
         },
         "packages/anonymization-core/export-engine/src/**": {
+          lines: 85,
+          statements: 85,
+          branches: 80,
+          functions: 80,
+        },
+        "packages/anonymization-core/ooxml/src/**": {
           lines: 85,
           statements: 85,
           branches: 80,
