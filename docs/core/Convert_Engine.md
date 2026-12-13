@@ -263,19 +263,27 @@ blanco. De un GIF o un WebP animado, Chromium entrega el primer cuadro.
 El motor lo corre en un **Worker clásico anidado**, `office-host`, que crea
 dentro del Worker del pool `convert`:
 
-- `office-host.js` es nuestro: se compila desde este paquete como un script
-  clásico y se sirve junto a los archivos del conversor, en
-  `officeAssetsBase`. Hace `importScripts` de `soffice.js` y fija
-  `Module.mainScriptUrlOrBlob` para los hilos de LibreOffice, que son workers
-  `blob:` con `SharedArrayBuffer`, como en el spike (`Spike_LOWA` §2). La CSP
-  no cambia (ADR-240 §2).
-- **El host le habla a LibreOffice con `zetajs`** (ADR-248): `zeta.js` entra
-  por `Module.uno_scripts`, y el hilo se envuelve con un script propio del
-  mismo origen, no con la URL `data:` de `zetaHelper.js`. Toda URL que recibe
-  zetajs es de `officeAssetsBase`; el CDN que trae por defecto nunca se usa.
-- **El motor le habla por mensajes**: le pasa los bytes al sistema de
-  archivos en memoria de Emscripten y recibe el PDF. Todo lo que toca la API
-  de LibreOffice (abrir, preprocesar, exportar) corre adentro del host.
+- **Tres scripts propios**, compilados desde este paquete y servidos junto a
+  los archivos del conversor, en `officeAssetsBase` (precisión del
+  2026-12-13, ronda 2 del frente 3):
+  - `office-host.js`, script clásico: hace `importScripts` de `soffice.js` y
+    fija `Module.mainScriptUrlOrBlob` para los hilos de LibreOffice, que son
+    workers `blob:` con `SharedArrayBuffer`, como en el spike
+    (`Spike_LOWA` §2). Es dueño del sistema de archivos en memoria de
+    Emscripten;
+  - `office-thread-wrap.js`, script clásico: envuelve el hilo de LibreOffice
+    en lugar de la URL `data:` de `zetaHelper.js`;
+  - `office-thread.js`, módulo: corre dentro del hilo de LibreOffice, donde la
+    API UNO es síncrona, y es el que abre, preprocesa y exporta.
+
+  La CSP no cambia (ADR-240 §2).
+- **El hilo le habla a LibreOffice con `zetajs`** (ADR-248): `zeta.js` entra
+  por `Module.uno_scripts`. El host no usa `ZetaHelperMain`, que necesita
+  `document`: hace el mismo arranque sin él. Toda URL que recibe zetajs es
+  de `officeAssetsBase`; el CDN que trae por defecto nunca se usa.
+- **El motor le habla al host por mensajes**: el host escribe los bytes en
+  el sistema de archivos en memoria, le pasa al hilo solo las rutas, y lee
+  el PDF. Ningún mensaje lleva la contraseña.
 - **Se crea con el primer trabajo que lo necesita** (`convert-office`, o un
   `align-docx` con páginas extra) y no lo carga una imagen ni un
   `decrypt-office` (ADR-240 §2, ADR-242 §1).
@@ -663,8 +671,8 @@ Cobertura ≥ 85 % de líneas del paquete (R-13), con su glob en
   test.
 - [ ] 10. Tests de §14 y glob de cobertura.
 - [ ] 11. `decryptOffice` con el lector de OLE, Agile y Standard (§6.5).
-- [ ] 12. `office-host.js` como script clásico, servido en
-  `officeAssetsBase`, y `office-host-port.ts` (§6.4).
+- [ ] 12. `office-host.js`, `office-thread-wrap.js` y `office-thread.js`,
+  servidos en `officeAssetsBase`, y `office-host-port.ts` (§6.4).
 - [ ] 13. `convertOffice` con la limpieza, el preproceso, los `FilterData` y
   la limpieza del PDF (§6.6).
 - [ ] 14. `alignDocx` con las imágenes, la alineación y las páginas extra
