@@ -369,6 +369,8 @@ describe("@anonly/shared — Contracts", () => {
         "EXPORT_NO_ENABLED_GROUPS",
         "EXPORT_TIMEOUT",
         "EXPORT_UNRESOLVED_CONFLICTS", // ADR-176 §1
+        "EXPORT_DOCX_UNLOCATED", // ADR-243 §5
+        "EXPORT_DOCX_VERIFY_FAILED", // ADR-243 §6
         // Generic (5)
         "ENGINE_NOT_INITIALIZED",
         "ENGINE_DISPOSED",
@@ -1989,6 +1991,7 @@ describe("@anonly/shared — Contracts", () => {
             "convert-image": 30000,
             "convert-office": 120000,
             "decrypt-office": 60000,
+            "align-docx": 60000,
           },
           maxRetries: {
             "pdf-parse": 1,
@@ -2000,6 +2003,7 @@ describe("@anonly/shared — Contracts", () => {
             "convert-image": 0,
             "convert-office": 0,
             "decrypt-office": 0,
+            "align-docx": 0,
           },
           baseRetryDelayMs: 250,
           maxRetryDelayMs: 2000,
@@ -2036,7 +2040,12 @@ describe("@anonly/shared — Contracts", () => {
           defaultJpegQuality: 0.85,
         },
         detection: DEFAULT_DETECTION_CONFIG,
-        convert: { maxImagePixels: IMAGE_MAX_PIXELS, maxImageSide: IMAGE_MAX_SIDE },
+        convert: {
+          maxImagePixels: IMAGE_MAX_PIXELS,
+          maxImageSide: IMAGE_MAX_SIDE,
+          docxCloseWorkerChars: 0,
+          docxMaxChars: 4_000_000,
+        },
       };
       expect(_check).toBeDefined();
     });

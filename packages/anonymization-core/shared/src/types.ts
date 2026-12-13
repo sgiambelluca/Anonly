@@ -139,6 +139,13 @@ export interface Page {
   readonly dpi?: number;
   /** Cap seguro derivado de un único ráster fuente (ADR-163). */
   readonly ocrDpiCap?: number;
+  /**
+   * ADR-243 §4: una página que la app suma al final de un Word con el texto que
+   * LibreOffice no dibuja. Ausente ≡ una página del documento, así que todo
+   * `Page` previo sigue valiendo. Los detectores la leen como a las demás;
+   * ninguna salida PDF la lleva.
+   */
+  readonly origin?: "unseen-text";
 }
 
 /**
@@ -179,6 +186,32 @@ export interface Document {
   readonly sourceKind: DocumentSourceKind;
   readonly sourceFormat: SourceFormat; // ADR-238 §3: el formato del archivo del usuario
   readonly importedAt: number;
+  /** ADR-243 §7: solo con `sourceFormat: "docx"`. Presente, la salida `docx` no se ofrece. */
+  readonly docxUnavailable?: DocxUnavailableReason;
+  /** ADR-243 §10.2: solo con `sourceFormat: "docx"`. El paquete limpio tiene una marca de agua o un WordArt con texto. */
+  readonly figureText?: true;
+}
+
+/** ADR-243 §7: por qué un Word entró sin el Word limpio como salida. */
+export type DocxUnavailableReason = "too-large" | "align-failed";
+
+/**
+ * ADR-243 §9, punto 3: una imagen que dibuja una página de un Word, como la
+ * informa el PDF Engine. Solo con `sourceFormat: "docx"`. `align-docx` la
+ * compara con las partes de `word/media` para tapar la imagen adentro del Word.
+ */
+export interface DrawnImage {
+  readonly pageIndex: number;
+  /** La caja en la página, en el marco de `03_Data_Model.md` §6. */
+  readonly bbox: BoundingBox;
+  /**
+   * La matriz de la imagen: lleva el cuadrado unidad de la imagen (y hacia
+   * arriba, como la pinta el PDF) al marco de la página de `bbox`, con el giro
+   * y el espejo.
+   */
+  readonly transform: readonly [number, number, number, number, number, number];
+  /** 16 × 16 RGBA, 1024 bytes, sin girar. */
+  readonly thumbnail: Uint8Array;
 }
 
 /**
@@ -537,6 +570,9 @@ export interface PdfParsePayload {
   // entry-point del PdfWorker lo pasa a PdfEngineInput.sourceFormat.
   readonly sourceFormat: SourceFormat;
   readonly pageRange?: ReadonlyArray<number>;
+  // ADR-243 §9, punto 2: las páginas extra de un Word. Juntos o ninguno.
+  readonly pageIndexOffset?: number;
+  readonly pageOrigin?: "unseen-text";
 }
 
 export interface OcrPagePayload {
@@ -815,6 +851,37 @@ export interface WorkerCapabilities {
  * (`RenderPageProvider.renderFull`), el Orchestrator la transporta
  * (ADR-034 §3). Fuente de verdad: Contracts.md §7.
  */
+// ADR-243 §9, punto 4: tapar una parte de imagen del Word (`word/media`).
+export interface CoverImagePartInput {
+  readonly bytes: ArrayBuffer;
+  /** El de la parte: `image/png`, `image/jpeg`… */
+  readonly mime: string;
+  /** Las tapas, en píxeles de la parte. */
+  readonly covers: ReadonlyArray<{
+    readonly bbox: BoundingBox;
+    readonly replacementValue: string;
+    readonly mode: ReplacementMode;
+  }>;
+}
+
+export interface CoveredImagePart {
+  readonly bytes: ArrayBuffer;
+  /** JPEG sigue JPEG; lo demás, PNG. */
+  readonly mime: "image/png" | "image/jpeg";
+}
+
+/**
+ * ADR-243 §9, punto 4: el payload de `coverImagePart` en el RenderWorker, bajo
+ * `jobType: "render-page"`. Sexto caso de la discriminación por forma del
+ * entry-point (ADR-043 §4): se reconoce por `"covers" in payload`. Sin
+ * `documentId`: mismo perfil que `RenderLegendPayload`. Los bytes se clonan.
+ */
+export interface CoverImagePartPayload {
+  readonly bytes: ArrayBuffer;
+  readonly mime: string;
+  readonly covers: CoverImagePartInput["covers"];
+}
+
 export interface EncodedPageImage {
   readonly bytes: ArrayBuffer; // imagen codificada (PNG o JPEG)
   readonly format: "png" | "jpeg";
