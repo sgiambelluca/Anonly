@@ -1,0 +1,306 @@
+Textos de licencia de lo que LibreOffice 26.8.3.1 lleva adentro, para el aviso de terceros (ADR-240 §6, ADR-196).
+Cada archivo se copió sin editar del tarball de la fuente que baja la compilación de LibreOffice (ver
+tools/lowa/README.md), desde workdir/UnpackedTarball/ del árbol compilado. No son archivos de un repositorio con
+commit, así que van aparte de licenses/SOURCES.txt: el origen es el tarball.
+
+Campos: "tarball" es el archivo que bajó la compilación y la ruta del texto adentro; "tarball-sha256" es el hash del
+tarball (el de external/tarballs/, que download.lst de LibreOffice verifica); "sha256" es el hash del archivo tal
+como está acá (lo verifica src/__tests__/third-party-licenses.test.ts).
+
+Qué entra y por qué. Criterio:
+  - BIBLIOTECAS: lo que figura en la línea de enlace de soffice.js (instdir/program/soffice.js.linkdeps del árbol
+    compilado: los -l y los .a de terceros). Es lo que el WebAssembly lleva compilado.
+  - SOLO CÓDIGO DE ENCABEZADOS (boost, mdds, frozen, fast_float, dragonbox): no se enlazan, pero los objetos de
+    LibreOffice que sí se enlazan los incluyen (workdir/Dep/*.d los cita) y su código termina en el binario.
+  - NO ENTRAN: cppunit (pruebas), meson y cargo (herramientas de compilación); glm, libeot, libepoxy y libexttextcat (ni están
+    en la línea de enlace ni los incluye ningún objeto); y las fuentes que el recorte saca de soffice.data.
+  - Las bibliotecas con varias licencias a elección van con el texto que trae su tarball. Las que están bajo la MPL 2.0
+    (los importadores libabw, libcdr, libe-book, libetonyek, libfreehand, libmspub, libpagemaker, libqxp, libvisio,
+    libzmf, libmwaw, libodfgen, librevenge, libstaroffice, libwpd, libwpg, libwps, y liborcus) traen el mismo texto que
+    la MPL 2.0 de LibreOffice (salvo un espacio al final de una línea; libmwaw trae el texto sin el Exhibit B): usan el
+    archivo LibreOffice-26.8.3.1-COPYING.MPL.txt de licenses/, sin copiarlo de nuevo.
+  - OpenSymbol (opens___.ttf) no tiene un texto propio: es una fuente del repositorio de LibreOffice
+    (extras/source/truetype/symbol/OpenSymbol.sfd), y ni el tarball ni el árbol traen una licencia aparte. Se trata como parte de
+    LibreOffice, bajo su MPL 2.0 (el árbol no dice otra cosa). Sus titulares están en el campo "Copyright" de la propia fuente.
+
+Liberation-fonts-LICENSE.txt
+  tarball: liberation-fonts-ttf-2.1.5.tar.gz (font_liberation/LICENSE)
+  tarball-sha256: 7191c669bf38899f73a2094ed00f7b800553364f90e2637010a69c0e268f25d0
+  sha256:  93fed46019c38bbe566b479d22148e2e8a1e85ada614accb0211c37b2c61c19b
+  licencia: SIL Open Font License 1.1
+
+Carlito-LICENSE.txt
+  tarball: crosextrafonts-carlito-20130920.tar.gz (font_carlito/LICENSE)
+  tarball-sha256: 4bd12b6cbc321c1cf16da76e2c585c925ce956a08067ae6f6c64eff6ccfdaf5a
+  sha256:  bbcf8ce9c8acc91355ab5d263ec9e37d498de2222336e7d42e589f791afe56c4
+  licencia: SIL Open Font License 1.1
+
+DejaVu-fonts-LICENSE.txt
+  tarball: dejavu-fonts-ttf-2.37.zip (font_dejavu/LICENSE; incluye la sección de DejaVu Math TeX Gyre y el aviso de AMSFonts)
+  tarball-sha256: 7576310b219e04159d35ff61dd4a4ec4cdba4f35c00e002a136f00e96a908b0a
+  sha256:  7a083b136e64d064794c3419751e5c7dd10d2f64c108fe5ba161eae5e5958a93
+  licencia: Bitstream Vera Fonts Copyright, con los cambios de DejaVu en dominio público
+
+Noto-OFL.txt
+  tarball: NotoSans-v2.015.zip (font_noto_sans/OFL.txt); el de Noto Serif es el mismo texto (mismo sha256)
+  tarball-sha256: 0c34df072a3fa7efbb7cbf34950e1f971a4447cffe365d3a359e2d4089b958f5
+  sha256:  cee9892f9f0cc8fe882c9e9537ee6a89621d86ee7ceaf70b02e2b2b1c25c061a
+  licencia: SIL Open Font License 1.1
+
+curl-COPYING.txt
+  tarball: curl-8.23.0.tar.xz (curl/COPYING)
+  tarball-sha256: 8dadd7d2536a314f982ad05a651b713f426bf7d02cc2c76cffb9796f2218e6c5
+  sha256:  82f2f4427d6545ee5aaac4f0b80428da6cc8ba41c2cf5da3a03680ec327b9681
+  licencia: curl (MIT/X derivada)
+
+libxslt-Copyright.txt
+  tarball: libxslt-1.1.45.tar.xz (libxslt/Copyright)
+  tarball-sha256: 9acfe68419c4d06a45c550321b3212762d92f41465062ca4ea19e632ee5d216e
+  sha256:  7e48e290b6bfccc2ec1b297023a1d77f2fd87417f71fbb9f50aabef40a851819
+  licencia: MIT (cubre libxslt y libexslt)
+
+libxml2-Copyright.txt
+  tarball: libxml2-2.15.4.tar.xz (libxml2/Copyright)
+  tarball-sha256: 98087fd181d9070724f3fbc65c7377db03038eb92bd882374daff44940138821
+  sha256:  5d4873884a890122a4b9b20ad56ac6f7da1d796a5bfcf04a427970ac96217626
+  licencia: MIT
+
+fontconfig-COPYING.txt
+  tarball: fontconfig-2.18.3.tar.xz (fontconfig/COPYING)
+  tarball-sha256: 4f7b554a38cdf78c033f666c8871f3749e14a094f65a07f630c91ed0b43d35e3
+  sha256:  51a51aa9823704fd90bccc616cdd17ebabb5b2b3e9cbde886ca02c7002288067
+  licencia: MIT-Modern-Variant
+
+FreeType-LICENSE.txt
+  tarball: freetype-2.15.0.tar.xz (freetype/LICENSE.TXT)
+  tarball-sha256: 93cd47eb719c325107f2d3cf087d06299e944c3b48a40b55537302304dea1dd5
+  sha256:  bd36c8b474855fa294c2ec5c184544478ef3720aad37d65a6296a4f264fd2d3b
+  licencia: FreeType License (FTL) o GPL 2, a elección
+
+FreeType-FTL.txt
+  tarball: freetype-2.15.0.tar.xz (freetype/docs/FTL.TXT)
+  tarball-sha256: 93cd47eb719c325107f2d3cf087d06299e944c3b48a40b55537302304dea1dd5
+  sha256:  5a5ee54c5001bbad1cdc1a57cc3dd4c42199b2da09d39c7ee41fab002d02967f
+  licencia: FreeType License (FTL)
+
+Graphite-LICENSE.txt
+  tarball: graphite2-minimal-1.3.15.tgz (graphite/LICENSE)
+  tarball-sha256: 10cfc69a6f859ce875b9708d170b8222eba76cdb89b6dbb4ee1e375bc7242409
+  sha256:  cab46cd45adbfea4b1d0f14b033c70062c73074fa0b56532c2f351576ddf455e
+  licencia: LGPL 2.1+, MPL 2.0, GPL 2+ o MIT, a elección
+
+HarfBuzz-COPYING.txt
+  tarball: harfbuzz-14.2.1.tar.xz (harfbuzz/COPYING)
+  tarball-sha256: a54a5d8e9380a41fbb762ce367bcbf7704792dfca0d93f1bbca86c5a57902e0e
+  sha256:  ba8f810f2455c2f08e2d56bb49b72f37fcf68f1f4fade38977cfd7372050ad64
+  licencia: Old MIT
+
+Hunspell-license.txt
+  tarball: hunspell-1.7.6.tar.gz (hunspell/license.hunspell)
+  tarball-sha256: 9c650ace31d4d8cc1da925a9507c3de1d50f1a54857af2f72429f517d5d53467
+  sha256:  3f7ddd07c296edbfe0a47c7bcc82038ad347a2c4f672345b24f95c624db68513
+  licencia: MPL 1.1, GPL 2+ o LGPL 2.1+, a elección
+
+MPL-1.1.txt
+  tarball: hunspell-1.7.6.tar.gz (hunspell/COPYING.MPL)
+  tarball-sha256: 9c650ace31d4d8cc1da925a9507c3de1d50f1a54857af2f72429f517d5d53467
+  sha256:  53692a2ed6c6a2c6ec9b32dd0b820dfae91e0a1fcdf625ca9ed0bdf8705fcc4f
+  licencia: MPL 1.1 (el mismo texto, byte por byte, en los tarballs de hyphen y cairo)
+
+Hyphen-COPYING.txt
+  tarball: hyphen-2.8.9.tar.gz (hyphen/COPYING)
+  tarball-sha256: 783743daf477de8c4d16e3c74b4d2827377017718d8e17e2d9440210246f6abe
+  sha256:  8674da7542da10dec11e50a0d3cdad219a79de80f405bc54894fb20207944d94
+  licencia: GPL 2+, LGPL 2.1+ o MPL 1.1, a elección
+
+ICU-LICENSE.txt
+  tarball: icu4c-78.3-sources.tgz (icu/LICENSE)
+  tarball-sha256: 3a2e7a47604ba702f345878308e6fefeca612ee895cf4a5f222e7955fabfe0c0
+  sha256:  e55522d81edc687a341a4411e0776e54ca654e90147f354a90458aaced4116af
+  licencia: Unicode License v3 (y los avisos de terceros de ICU)
+
+liblangtag-COPYING.txt
+  tarball: liblangtag-0.6.8.tar.bz2 (liblangtag/COPYING)
+  tarball-sha256: a96975b79ddd8fef6d9295c083fe3f1afa1a8898a57235d4069255ade44e5cf2
+  sha256:  da7eabb7bafdf7d3ae5e9f223aa5bdc1eece45ac569dc21b3b037520b4464768
+  licencia: LGPL 3+ o MPL 2.0, a elección (este archivo es la LGPL 3)
+
+lcms2-LICENSE.txt
+  tarball: lcms2-2.20.tar.gz (lcms2/LICENSE)
+  tarball-sha256: 18ff5504fa9cc8a2b1f3591180d90ead16c8a2ea78e530523b46eab70e1ca6b9
+  sha256:  6dbd60437f8ef91d8de1f08ad75882547fd4931bfcc3566a0735f28db1484d31
+  licencia: MIT
+
+mythes-COPYING.txt
+  tarball: mythes-1.2.6.tar.xz (mythes/COPYING)
+  tarball-sha256: 97bd2ba5738aebdba1bc31f30f1be42f1404386c94105ad5990d839a1311c8a5
+  sha256:  253031afa265c7bec5d2e195c659129a7ff254f9d57c57a08eba4a9051868840
+  licencia: BSD
+
+Raptor-LICENSE.txt
+  tarball: raptor2-2.0.16.tar.gz (raptor/LICENSE.txt)
+  tarball-sha256: 089db78d7ac982354bdbf39d973baf09581e6904ac4c92a98c5caadb3de44680
+  sha256:  0f0c719a05c9f7a0be2051ab83c1470837f595ed23e34989f46fd8eb45cfc251
+  licencia: LGPL 2.1+, GPL 2+ o Apache 2.0, a elección
+
+Rasqal-LICENSE.txt
+  tarball: rasqal-0.9.33.tar.gz (rasqal/LICENSE.txt)
+  tarball-sha256: 6924c9ac6570bd241a9669f83b467c728a322470bf34f4b2da4f69492ccfd97c
+  sha256:  e5f4cc7d46b4328fda2b4ae8b3921c257c1ec547369fb9b525b5848aa526f978
+  licencia: LGPL 2.1+, GPL 2+ o Apache 2.0, a elección
+
+Redland-LICENSE.txt
+  tarball: redland-1.0.17.tar.gz (redland/LICENSE.txt)
+  tarball-sha256: de1847f7b59021c16bdc72abb4d8e2d9187cd6124d69156f3326dd34ee043681
+  sha256:  4353d442a39648337ef63d6e2ef24f2c2d2b66c6f6adedff71ec479dc1743961
+  licencia: LGPL 2.1+, GPL 2+ o Apache 2.0, a elección
+
+Apache-2.0.txt
+  tarball: raptor2-2.0.16.tar.gz (raptor/LICENSE-2.0.txt)
+  tarball-sha256: 089db78d7ac982354bdbf39d973baf09581e6904ac4c92a98c5caadb3de44680
+  sha256:  cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30
+  licencia: Apache 2.0 (el mismo texto, byte por byte, en los tarballs de rasqal y redland)
+
+Redland-NOTICE.txt
+  tarball: raptor2-2.0.16.tar.gz (raptor/NOTICE)
+  tarball-sha256: 089db78d7ac982354bdbf39d973baf09581e6904ac4c92a98c5caadb3de44680
+  sha256:  9cb542a679b36ffefa60760ac94237d80083de20785a223d35885132436e4c08
+  licencia: Apache 2.0, aviso (el mismo texto, byte por byte, en los tarballs de rasqal y redland)
+
+libtiff-LICENSE.txt
+  tarball: tiff-4.7.2.tar.xz (libtiff/LICENSE.md)
+  tarball-sha256: 4996f0c4f93094719b1ca5c6279b20e588773ba8a247533e486416fb662ddb88
+  sha256:  0e27c2382d7b8147972bbb746e04059a1152c8d0fda9d03ef1399d1a433c4ade
+  licencia: libtiff (BSD-like)
+
+libwebp-COPYING.txt
+  tarball: libwebp-1.6.0.tar.gz (libwebp/COPYING)
+  tarball-sha256: e4ab7009bf0629fd11982d4c2aa83964cf244cffba7347ecd39019a9e38c4564
+  sha256:  5aec868f669e384a22372a4e8a1a6cd7d44c64cd451f960ca69cc170d1e13acf
+  licencia: BSD 3-Clause
+
+argon2-LICENSE.txt
+  tarball: phc-winner-argon2-20190702.tar.gz (argon2/LICENSE)
+  tarball-sha256: daf972a89577f8772602bf2eb38b6a3dd3d922bf5724d45e7f9589b5e830442c
+  sha256:  220f8736a89ff51c92ef3d497f413b48e6cf1df3d6278bc909c6308c78e1718e
+  licencia: CC0 1.0 o Apache 2.0, a elección
+
+Boost-LICENSE_1_0.txt
+  tarball: boost_1_91_0.tar.xz (boost/LICENSE_1_0.txt)
+  tarball-sha256: 2f975c10da79511c2f218189fc8a12eef1a92e3bd18206e9841d406296d065eb
+  sha256:  c9bff75738922193e67fa726fa225535870d2aa1059f91452c411736284ad566
+  licencia: Boost Software License 1.0 (el mismo texto, byte por byte, en el tarball de dragonbox)
+
+box2d-LICENSE.txt
+  tarball: box2d-3.1.1.tar.gz (box2d/LICENSE)
+  tarball-sha256: fb6ef914b50f4312d7d921a600eabc12318bb3c55a0b8c0b90608fa4488ef2e4
+  sha256:  68a3e676d7e94093b102d5cba0d4e04af812040d6f230c3db67a6664574e43d2
+  licencia: MIT
+
+cairo-COPYING.txt
+  tarball: cairo-1.18.4.tar.xz (cairo/COPYING)
+  tarball-sha256: 445ed8208a6e4823de1226a74ca319d3600e83f6369f99b14265006599c32ccb
+  sha256:  67228a9f7c5f9b67c58f556f1be178f62da4d9e2e6285318d8c74d567255abdf
+  licencia: LGPL 2.1 o MPL 1.1, a elección
+
+OpenSSL-LICENSE.txt
+  tarball: openssl-3.5.9.tar.gz (openssl/LICENSE.txt)
+  tarball-sha256: 603f5602e2eef00d77fbd429d34dcd5822bb301757a1bc9cdb24c670f1eb859a
+  sha256:  7d5450cb2d142651b8afa315b5f238efc805dad827d91ba367d8516bc9d49e7a
+  licencia: Apache 2.0
+
+expat-COPYING.txt
+  tarball: expat-2.10.0.tar.xz (expat/COPYING)
+  tarball-sha256: c624ba2998fc65df1163a49641ff3f9ab73138b11641d92c86bee0fb01b1bc7f
+  sha256:  31b15de82aa19a845156169a17a5488bf597e561b2c318d159ed583139b25e87
+  licencia: MIT
+
+libjpeg-turbo-LICENSE.txt
+  tarball: libjpeg-turbo-3.1.4.1.tar.gz (libjpeg-turbo/LICENSE.md)
+  tarball-sha256: ecae8008e2cc9ade2f2c1bb9d5e6d4fb73e7c433866a056bd82980741571a022
+  sha256:  e10114e6e40f3d0311c401ca25245ac5ef459a43c20f976fd63f03e816f5741f
+  licencia: IJG y BSD-3-Clause
+
+libjpeg-turbo-README.ijg.txt
+  tarball: libjpeg-turbo-3.1.4.1.tar.gz (libjpeg-turbo/README.ijg)
+  tarball-sha256: ecae8008e2cc9ade2f2c1bb9d5e6d4fb73e7c433866a056bd82980741571a022
+  sha256:  75815e3bf6484201a3c3d17a1bbf10f2e8e3237f84df10a2357ea896db2a81d6
+  licencia: IJG (la licencia que LICENSE.md remite a este archivo)
+
+libpng-LICENSE.txt
+  tarball: libpng-1.6.59.tar.xz (libpng/LICENSE)
+  tarball-sha256: d80dd2a38a37f803cb9b6ac7b14bd6e74ddc3b654780a8380bdf93523fdb4389
+  sha256:  bdb0a645ea18c60507d0368379b1ac5474b92255fcc2d115e07486a7672ba526
+  licencia: PNG Reference Library License v2
+
+md4c-LICENSE.txt
+  tarball: md4c-0.6.0.tar.gz (md4c/LICENSE.md)
+  tarball-sha256: 4d151298125a81da3b2efa2e0eed8bdb7a9318569804e4fa4d7a2375ab83ef70
+  sha256:  e547c9a66c120b19f9838a1f7c2f51137f5c71ba27b70c3611b673f2cdb4e02e
+  licencia: MIT
+
+libnumbertext-COPYING.txt
+  tarball: libnumbertext-1.0.11.tar.xz (libnumbertext/COPYING)
+  tarball-sha256: 5dcb4db3b2340f81f601ce86d8d76b69e34d70f84f804192c901e4b7f84d5fb0
+  sha256:  796cd2a7d16296a2f00e3070950c056430a3d0efa4a9010ad6a7d1c1bd18db63
+  licencia: BSD 2-Clause, LGPL 3+ o MPL 2.0, a elección (este archivo es la BSD)
+
+pixman-COPYING.txt
+  tarball: pixman-0.46.4.tar.xz (pixman/COPYING)
+  tarball-sha256: a098c33924754ad43f981b740f6d576c70f9ed1006e12221b1845431ebce1239
+  sha256:  fac9270f0987b96ff4533fca3548c633e02083cbba4a0172a3b149b2e4019793
+  licencia: MIT
+
+xmlsec-Copyright.txt
+  tarball: xmlsec1-1.3.12.tar.gz (xmlsec/Copyright)
+  tarball-sha256: 24045199af12d93fe5fdbbbf7e386e823e4842071e9432e2b90ac108b889a923
+  sha256:  a6d217151f3d423e06639c075bad8e442ea1936828d3a660105122ef78ecd96d
+  licencia: MIT
+
+zlib-LICENSE.txt
+  tarball: zlib-1.4.tar.xz (zlib/LICENSE)
+  tarball-sha256: 4f11c512053d7bab8d9e9b89bde3575add3e4c50a383b42ef6cb837035fc5a7c
+  sha256:  e32ff4e00d9d94930537635291da39e7e612703334bf6fde8c7f1686fe8a45a2
+  licencia: zlib
+
+zstd-LICENSE.txt
+  tarball: zstd-1.5.7.tar.gz (zstd/LICENSE)
+  tarball-sha256: eb33e51f49a15e023950cd7825ca74a4a2b43db8354825ac24fc1b7ee09e6fa3
+  sha256:  7055266497633c9025b777c78eb7235af13922117480ed5c674677adc381c9d8
+  licencia: BSD 3-Clause (o GPL 2, a elección)
+
+zxcvbn-c-LICENSE.txt
+  tarball: zxcvbn-c-2.6.tar.gz (zxcvbn-c/LICENSE.txt)
+  tarball-sha256: 11e39f6776f9c82c68b2acb94336e32697d4ab6cdb4ac16f9583ccbdd735113a
+  sha256:  f898e43b397754b7d345d38f6d37803fa5939e9f8d73a231669f9c39c79fee75
+  licencia: MIT
+
+mdds-LICENSE.txt
+  tarball: mdds-3.2.1.tar.xz (mdds/LICENSE)
+  tarball-sha256: 673f5bb94612dbba581fc92b99b5e5dd1a53e29496a5dbc936432f6b0687c112
+  sha256:  559cdfad8d02644df807f40fa43e9895c021d516f2e1c87bda406dbd1c69e4b5
+  licencia: MIT
+
+frozen-LICENSE.txt
+  tarball: frozen-1.2.0.tar.gz (frozen/LICENSE)
+  tarball-sha256: ed8339c017d7c5fe019ac2c642477f435278f0dc643c1d69d3f3b1e95915e823
+  sha256:  f6099ed23682840ae60a76fce378faae9b5c75f7d162188883e13b790ca18b98
+  licencia: Apache 2.0
+
+fast_float-LICENSE-MIT.txt
+  tarball: fast_float-8.2.10.tar.gz (fast_float/LICENSE-MIT)
+  tarball-sha256: 76f958dd97b1cf4d8862d1f0986a47d4bdfa8845252bae15ef0f40de3b95961f
+  sha256:  e562f3f974ced7e69dd1db77b820b36bcf8f30377f1aa105723fba449c53c4e6
+  licencia: Apache 2.0, MIT o Boost, a elección (este archivo es la MIT)
+
+Caladea-LICENSE.txt
+  arbol: instdir/LICENSE de la compilación (generado de readlicense_oo/license/license.xml). El tarball (crosextrafonts-20130214.tar.gz) trae solo los .ttf, sin licencia.
+  extracto: líneas 1734-1738 (el aviso de Caladea) y 4383-4507 (el texto de la Apache License 2.0, hasta END OF TERMS AND CONDITIONS), sin editar
+  sha256 de instdir/LICENSE: 3feb7b38862796d5d6e3047178b43b29c3b88467720e429dc8d0a17d082b9e4a
+  sha256:  9702b64c281f81f90e523a8401b746db7939f3a9b3ab218ea5cbdd8678e33ec8
+  licencia: Apache License 2.0
+
+LibreOffice-instdir-LICENSE.txt
+  arbol: instdir/LICENSE de la compilación de LibreOffice 26.8.3.1 (generado de readlicense_oo/license/license.xml), completo y sin editar. Es lo que LibreOffice distribuye para su código de terceros embebido.
+  sha256:  3feb7b38862796d5d6e3047178b43b29c3b88467720e429dc8d0a17d082b9e4a
+  licencia: la de cada componente que lista (MPL 2.0 y las de terceros)

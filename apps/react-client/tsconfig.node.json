@@ -13,7 +13,9 @@
     "tailwind.config.js",
     "postcss.config.js",
     "scripts/copy-pdfjs-assets.ts",
+    "scripts/copy-zetajs-assets.ts",
     "scripts/third-party-licenses.ts",
-    "scripts/third-party-licenses-plugin.ts"
+    "scripts/third-party-licenses-plugin.ts",
+    "vite.office-host.config.ts"
   ]
 }
