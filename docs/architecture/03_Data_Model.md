@@ -663,6 +663,9 @@ export interface PdfParsePayload {
   readonly password?: string;
   readonly pageRange?: ReadonlyArray<number>;
   readonly sourceFormat: SourceFormat; // ADR-238 §3: PdfEngineInput.sourceFormat, que el motor copia al Document (06_Pipeline.md §2)
+  readonly readHiddenLayer: boolean; // ADR-245 §3: OcrConfig.readHiddenLayer de la config efectiva; el entry-point lo pasa a PdfEngineInput.readHiddenLayer (precisión del 2026-12-15)
+  readonly pageIndexOffset?: number;  // ADR-243 §9, punto 2: las páginas extra de un Word; juntos con pageOrigin o ninguno
+  readonly pageOrigin?: "unseen-text";
 }
 
 // ADR-244 §7: la relectura del PDF con texto, bajo jobType "pdf-parse" y sin
