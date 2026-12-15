@@ -160,6 +160,11 @@ export interface OcrConfig {
   // OcrEngine.processSession produce a la vez. Un descriptor que lo supera
   // por sí solo falla la página, no se encoge en silencio (ADR-143 §4).
   readonly maxLiveImageBytes: number; // OCR_MAX_LIVE_IMAGE_BYTES, default 128 MiB
+  // ADR-245 §5: leer con OCR un escaneo con capa invisible. Default false
+  // (enmienda de ADR-245 §1, 2026-12-11). La pasa el Orchestrator al PDF
+  // Engine (PdfEngineInput.readHiddenLayer) y la cambia reanalyze. Un
+  // consumidor que no la conoce recibe el default por mergeConfig.
+  readonly readHiddenLayer: boolean;
 }
 
 /**
@@ -173,7 +178,13 @@ export interface OcrConfig {
  */
 export interface ReanalyzeConfigPatch {
   readonly ner?: { readonly enabled: boolean };
-  readonly ocr?: { readonly languages: ReadonlyArray<string> };
+  // ADR-245 §5: `readHiddenLayer` es opcional para que un patch de solo idiomas
+  // siga valiendo; ausente ≡ el valor de la config efectiva. `languages` sigue
+  // obligatorio: el cliente manda los idiomas vigentes cuando solo cambia la opción.
+  readonly ocr?: {
+    readonly languages: ReadonlyArray<string>;
+    readonly readHiddenLayer?: boolean;
+  };
 }
 
 export interface GroupingConfig {

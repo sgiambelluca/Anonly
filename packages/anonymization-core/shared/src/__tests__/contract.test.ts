@@ -35,6 +35,9 @@ import {
   FORMAT_MAX_STATES,
   FORMAT_MAX_TEXT,
   FORMAT_MAX_VARIANTS,
+  HIDDEN_LAYER_COVERING_IMAGE_COVERAGE,
+  HIDDEN_LAYER_FUSION_MIN_OVERLAP,
+  HIDDEN_LAYER_MIN_IMAGE_COVERAGE,
   InvalidInputError,
   isEngineErrorCode,
   IMAGE_MAX_PIXELS,
@@ -105,6 +108,7 @@ import type {
   ExportSavePayload,
   GroupRemoveRequested,
   GroupUpdateRequested,
+  HiddenLayer,
   EventPayloadMap,
   ICache,
   IEngine,
@@ -124,6 +128,7 @@ import type {
   PersonGender,
   PersonGenderChoice,
   PreviewUpdated,
+  ReanalyzeConfigPatch,
   RenderLegendPayload,
   RenderLegendPageResult,
   WorkerJob,
@@ -1031,6 +1036,42 @@ describe("@anonly/shared — Contracts", () => {
     it("IMAGE_MAX_PIXELS e IMAGE_MAX_SIDE son los topes de ADR-239 §3 (Contracts.md §6)", () => {
       expect(IMAGE_MAX_PIXELS).toBe(50_000_000);
       expect(IMAGE_MAX_SIDE).toBe(16_384);
+    });
+
+    it("las constantes del escaneo con capa invisible son las de ADR-245 (Contracts.md §6)", () => {
+      expect(HIDDEN_LAYER_MIN_IMAGE_COVERAGE).toBe(0.6);
+      expect(HIDDEN_LAYER_COVERING_IMAGE_COVERAGE).toBe(0.5);
+      expect(HIDDEN_LAYER_FUSION_MIN_OVERLAP).toBe(0.5);
+    });
+
+    it("Page, Occurrence y el patch de reanalyze llevan los campos de ADR-245 (Contracts.md §5)", () => {
+      const word: Word = {
+        text: "x",
+        bbox: { x: 0, y: 0, width: 1, height: 1 },
+        pageIndex: 0,
+        confidence: 1,
+        source: "pdf",
+      };
+      const layer: HiddenLayer = { words: [word], text: "x" };
+      const scanned: Page = {
+        index: 0,
+        width: 1,
+        height: 1,
+        words: [],
+        text: "",
+        requiresOCR: true,
+        ocrCompleted: false,
+        hiddenLayer: layer,
+      };
+      const native: Page = { ...scanned, requiresOCR: false, hiddenLayerInWords: true };
+      const occurrence: Pick<Occurrence, "fromHiddenLayer"> = { fromHiddenLayer: true };
+      const patch: ReanalyzeConfigPatch = { ocr: { languages: ["spa"], readHiddenLayer: true } };
+      const languagesOnly: ReanalyzeConfigPatch = { ocr: { languages: ["spa"] } };
+      expect(scanned.hiddenLayer?.words).toHaveLength(1);
+      expect(native.hiddenLayerInWords).toBe(true);
+      expect(occurrence.fromHiddenLayer).toBe(true);
+      expect(patch.ocr?.readHiddenLayer).toBe(true);
+      expect(languagesOnly.ocr?.readHiddenLayer).toBeUndefined();
     });
 
     it("PREVIEW_CACHE_MAX_BYTES es 200 MB (Contracts.md §6)", () => {
@@ -2023,6 +2064,7 @@ describe("@anonly/shared — Contracts", () => {
           languages: ["spa", "eng"],
           dpi: 300,
           maxLiveImageBytes: 128 * 1024 * 1024,
+          readHiddenLayer: false,
         },
         grouping: {
           similarityThreshold: 0.88,

@@ -146,6 +146,29 @@ export interface Page {
    * ninguna salida PDF la lleva.
    */
   readonly origin?: "unseen-text";
+  /**
+   * ADR-245 §3: un escaneo con capa invisible (la regla de §2 del ADR), con
+   * `OcrConfig.readHiddenLayer` prendida. La capa sale de `words`, que pasan a
+   * ser las del OCR, y queda acá. La leen solo Regex y NER. Ausente en
+   * cualquier otra página.
+   */
+  readonly hiddenLayer?: HiddenLayer;
+  /**
+   * ADR-245 §3: la misma página con la opción apagada. La capa sigue en
+   * `words`, como hasta la 1.1, y la página sale sin texto en el PDF con texto
+   * (ADR-244 §4). Nunca junto con `hiddenLayer`.
+   */
+  readonly hiddenLayerInWords?: true;
+}
+
+/**
+ * ADR-245 §3. `words` tienen source "pdf" y el mismo pageIndex que la página;
+ * `text` se arma con ellas como `Page.text` con las suyas. El `wordSpan` de una
+ * ocurrencia con `fromHiddenLayer` apunta a estas palabras.
+ */
+export interface HiddenLayer {
+  readonly words: ReadonlyArray<Word>;
+  readonly text: string;
 }
 
 /**
@@ -240,6 +263,13 @@ export interface Occurrence {
   /** Formato de máscara del patrón que matcheó (Regex lo copia de `RegexPattern.maskFormat`; ausente en NER). ADR-029. */
   readonly maskFormat?: string;
   readonly wordSpan?: WordSpan;
+  /**
+   * ADR-245 §4: encontrada en `Page.hiddenLayer` (la capa invisible de un
+   * escaneo que pasó por OCR) por el Regex Engine o el NER Engine. Su
+   * `wordSpan`, `bbox` y `fragments` salen de `hiddenLayer.words`. El Grouping
+   * Engine la usa para fundir las dos fuentes y no la copia a `OccurrenceRef`.
+   */
+  readonly fromHiddenLayer?: true;
   /**
    * ADR-074 §1: descomposición de `bbox` en un rectángulo por línea, para
    * una entidad cuyas `Word` caen en más de un renglón (un nombre partido al
@@ -570,6 +600,9 @@ export interface PdfParsePayload {
   // entry-point del PdfWorker lo pasa a PdfEngineInput.sourceFormat.
   readonly sourceFormat: SourceFormat;
   readonly pageRange?: ReadonlyArray<number>;
+  // ADR-245 §3: OcrConfig.readHiddenLayer de la config efectiva del documento;
+  // el entry-point del PdfWorker lo pasa a PdfEngineInput.readHiddenLayer.
+  readonly readHiddenLayer: boolean;
   // ADR-243 §9, punto 2: las páginas extra de un Word. Juntos o ninguno.
   readonly pageIndexOffset?: number;
   readonly pageOrigin?: "unseen-text";
