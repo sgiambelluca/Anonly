@@ -1489,4 +1489,36 @@ describe("NerEngine — unit tests", () => {
 
     await pooledEngine.dispose();
   });
+  it("a page with a hidden layer input emits one NER_PAGE_FINISHED", async () => {
+    asPipelineMock(pipeline).mockResolvedValue(
+      mockTokenClassificationPipeline(() => Promise.resolve([nerToken("B-PER", "Juan", 0.9, 0)])),
+    );
+    await engine.init(ctx);
+    const busEmitSpy = vi.spyOn(ctx.bus, "emit");
+    const pageInput = makeNerPageInput("doc-two-inputs", 0, ["Juan", "Pérez"]);
+    const layerInput = makeNerPageInput("doc-two-inputs", 0, ["Juan", "Perez"], {
+      fromHiddenLayer: true,
+    });
+
+    const outputs = await engine.processPages([pageInput, layerInput], ctx);
+
+    expect(outputs).toHaveLength(2);
+    expect(outputs[0]?.occurrences.map((o) => o.fromHiddenLayer)).toEqual([undefined]);
+    expect(outputs[1]?.occurrences.map((o) => o.fromHiddenLayer)).toEqual([true]);
+    const calls = busEmitSpy.mock.calls;
+    const pageFinished = calls.filter(([, event]) => event === EngineEvents.NER_PAGE_FINISHED);
+    expect(pageFinished).toHaveLength(1);
+    expect((pageFinished[0]?.[2] as NerPageFinished).pageIndex).toBe(0);
+    expect(calls.filter(([, event]) => event === EngineEvents.NER_FINISHED)).toHaveLength(1);
+    // La capa no cuenta como una página más.
+    const started = calls.find(([, event]) => event === EngineEvents.NER_STARTED);
+    expect((started?.[2] as { pageCount: number }).pageCount).toBe(1);
+    // Una capa sin texto no emite nada de página y no rompe.
+    busEmitSpy.mockClear();
+    const empty = makeNerPageInput("doc-two-inputs", 0, [], { fromHiddenLayer: true });
+    await engine.processPage(empty, ctx);
+    expect(busEmitSpy.mock.calls.map(([, event]) => event)).not.toContain(
+      EngineEvents.NER_PAGE_FINISHED,
+    );
+  });
 });
