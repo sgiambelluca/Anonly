@@ -718,6 +718,9 @@ export class NerEngine implements IEngine {
     }
 
     const { documentId, pageIndex, text, words } = input;
+    // ADR-245 §4: el input de la capa invisible marca sus ocurrencias y no emite
+    // NER_PAGE_FINISHED: la página lo emite una sola vez, con su input de Page.text.
+    const fromHiddenLayer = input.fromHiddenLayer === true;
 
     if (pageIndex < 0) {
       throw new InvalidInputError(`pageIndex inválido: ${pageIndex}. Debe ser >= 0.`, {
@@ -730,12 +733,12 @@ export class NerEngine implements IEngine {
 
     // Caso 11 (§13): NER desactivado — sin carga de modelo, occurrences=[].
     if (!ctx.config.ner.enabled) {
-      return this.finishEmptyPage(documentId, pageIndex, startedAt, ctx);
+      return this.finishEmptyPage(documentId, pageIndex, startedAt, ctx, fromHiddenLayer);
     }
 
     // Caso 1 (§13): texto vacío.
     if (text.length === 0) {
-      return this.finishEmptyPage(documentId, pageIndex, startedAt, ctx);
+      return this.finishEmptyPage(documentId, pageIndex, startedAt, ctx, fromHiddenLayer);
     }
 
     if (ctx.abortSignal.aborted) {
@@ -762,7 +765,7 @@ export class NerEngine implements IEngine {
           extendAddressSpanWithinAngle(span, input.text, words),
         );
         const occurrences = spans.map((span) =>
-          this.buildOccurrence(span, words, pageIndex, input.text),
+          this.buildOccurrence(span, words, pageIndex, input.text, fromHiddenLayer),
         );
 
         for (const occurrence of occurrences) {
@@ -770,11 +773,13 @@ export class NerEngine implements IEngine {
         }
 
         const durationMs = Date.now() - startedAt;
-        ctx.bus.emit(EventChannel.Ner, EngineEvents.NER_PAGE_FINISHED, {
-          documentId,
-          pageIndex,
-          occurrenceCount: occurrences.length,
-        });
+        if (!fromHiddenLayer) {
+          ctx.bus.emit(EventChannel.Ner, EngineEvents.NER_PAGE_FINISHED, {
+            documentId,
+            pageIndex,
+            occurrenceCount: occurrences.length,
+          });
+        }
 
         return { documentId, pageIndex, occurrences, durationMs };
       } catch (err: unknown) {
@@ -842,7 +847,8 @@ export class NerEngine implements IEngine {
 
     ctx.bus.emit(EventChannel.Ner, EngineEvents.NER_STARTED, {
       documentId,
-      pageCount: inputs.length,
+      // ADR-245 §4: el input de una capa invisible no es una página más.
+      pageCount: inputs.filter((input) => input.fromHiddenLayer !== true).length,
       modelId,
       ...(modelAlreadyLoaded ? {} : { modelLoading: true }),
     });
@@ -935,13 +941,16 @@ export class NerEngine implements IEngine {
     pageIndex: number,
     startedAt: number,
     ctx: EngineContext,
+    fromHiddenLayer: boolean,
   ): NerPageOutput {
     const durationMs = Date.now() - startedAt;
-    ctx.bus.emit(EventChannel.Ner, EngineEvents.NER_PAGE_FINISHED, {
-      documentId,
-      pageIndex,
-      occurrenceCount: 0,
-    });
+    if (!fromHiddenLayer) {
+      ctx.bus.emit(EventChannel.Ner, EngineEvents.NER_PAGE_FINISHED, {
+        documentId,
+        pageIndex,
+        occurrenceCount: 0,
+      });
+    }
     return { documentId, pageIndex, occurrences: [], durationMs };
   }
 
@@ -950,6 +959,7 @@ export class NerEngine implements IEngine {
     words: ReadonlyArray<Word>,
     pageIndex: number,
     pageText: string,
+    fromHiddenLayer: boolean,
   ): Occurrence {
     const wordMapping = mapSpanToWords(words, span.startIndex, span.endIndexExclusive);
     const base = {
@@ -977,7 +987,9 @@ export class NerEngine implements IEngine {
      * pueden importarse entre sí.
      */
     const context = buildOccurrenceContext(pageText, span.startIndex, span.endIndexExclusive);
-    return context ? { ...withFragments, context } : withFragments;
+    const withContext = context ? { ...withFragments, context } : withFragments;
+    // ADR-245 §4: lo encontrado en la capa invisible lleva la marca; el resto, nada.
+    return fromHiddenLayer ? { ...withContext, fromHiddenLayer: true as const } : withContext;
   }
 
   /**

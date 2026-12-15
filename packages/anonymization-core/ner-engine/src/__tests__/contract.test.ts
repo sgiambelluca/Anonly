@@ -484,4 +484,36 @@ describe("NerEngine — contract tests", () => {
 
     await pooledEngine.dispose();
   });
+  it("a hidden layer input marks its occurrences and emits no NER_PAGE_FINISHED", async () => {
+    asPipelineMock(pipeline).mockResolvedValue(
+      mockTokenClassificationPipeline(() =>
+        Promise.resolve([nerToken("B-PER", "Juan", 0.9, 0), nerToken("B-ORG", "Acme", 0.9, 2)]),
+      ),
+    );
+    await engine.init(ctx);
+    const busEmitSpy = vi.spyOn(ctx.bus, "emit");
+    // El input de la capa invisible: text y words salen de Page.hiddenLayer.
+    const layerInput = makeNerPageInput("doc-layer", 3, ["Juan", "trabaja", "Acme"], {
+      fromHiddenLayer: true,
+    });
+
+    const output = await engine.processPage(layerInput, ctx);
+
+    expect(output.occurrences).toHaveLength(2);
+    expect(output.occurrences.every((o) => o.fromHiddenLayer === true)).toBe(true);
+    expect(output.occurrences[0]?.wordSpan).toEqual({ startIndex: 0, endIndexExclusive: 1 });
+    expect(output.occurrences[1]?.wordSpan).toEqual({ startIndex: 2, endIndexExclusive: 3 });
+    expect(output.occurrences[0]?.bbox).toEqual(layerInput.words[0]?.bbox);
+    const events = busEmitSpy.mock.calls.map(([, event]) => event);
+    expect(events.filter((e) => e === EngineEvents.ENTITY_FOUND)).toHaveLength(2);
+    expect(events).not.toContain(EngineEvents.NER_PAGE_FINISHED);
+
+    // Sin la marca, ninguna ocurrencia lleva el campo y la página sí emite NER_PAGE_FINISHED.
+    busEmitSpy.mockClear();
+    const plain = await engine.processPage(makeNerPageInput("doc-layer", 3, ["Juan"]), ctx);
+    expect(plain.occurrences.every((o) => !("fromHiddenLayer" in o))).toBe(true);
+    expect(busEmitSpy.mock.calls.map(([, event]) => event)).toContain(
+      EngineEvents.NER_PAGE_FINISHED,
+    );
+  });
 });

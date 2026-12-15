@@ -25,6 +25,12 @@ export interface NerPageInput {
   readonly text: string;
   /** Page.words, para mapear bbox. Debe estar ordenado por bbox.y asc, luego bbox.x asc. */
   readonly words: ReadonlyArray<Word>;
+  /**
+   * ADR-245 §4: el input arma `text` y `words` desde `Page.hiddenLayer`. Cada
+   * ocurrencia sale con `fromHiddenLayer: true`, y el input no emite
+   * `NER_PAGE_FINISHED` (la página lo emite con su input de `Page.text`).
+   */
+  readonly fromHiddenLayer?: true;
 }
 
 export interface NerPageOutput {
