@@ -3298,3 +3298,116 @@ describe("GroupingEngine — tipos propios, país y formato del grupo (ADR-219 a
     expect(events).toEqual([EngineEvents.ENTITY_GROUP_REMOVED]);
   });
 });
+
+describe("GroupingEngine — la capa invisible de un escaneo, unit (ADR-245 §4)", () => {
+  let engine: GroupingEngine;
+  let ctx: EngineContext;
+
+  beforeEach(async () => {
+    engine = new GroupingEngine();
+    ctx = createEngineContext();
+    await engine.init(ctx);
+    engine.startSession("doc-1");
+  });
+
+  afterEach(async () => {
+    if (!engine["disposed"]) {
+      await engine.dispose();
+    }
+  });
+
+  const emitFound = (occurrence: Occurrence): void => {
+    ctx.bus.emit(EventChannel.Regex, EngineEvents.ENTITY_FOUND, {
+      documentId: "doc-1",
+      occurrence,
+    });
+  };
+
+  it("a hidden layer occurrence without an ocr twin is kept", async () => {
+    // El OCR leyó mal el correo y la capa no: la ocurrencia de la capa se queda.
+    emitFound(
+      makeOccurrence({
+        id: "ocr-dni",
+        bbox: makeBBox(10, 100, 80, 12),
+      }),
+    );
+    emitFound(
+      makeOccurrence({
+        id: "layer-mail",
+        entityType: EntityType.Email,
+        value: "ana@example.com",
+        normalizedValue: "ana@example.com",
+        bbox: makeBBox(10, 300, 120, 12),
+        fromHiddenLayer: true,
+      }),
+    );
+
+    await engine.finishSession("doc-1");
+
+    const { groups } = engine.getSnapshot("doc-1");
+    expect(groups).toHaveLength(2);
+    const email = groups.find((g) => g.type === EntityType.Email);
+    expect(email?.members.map((m) => m.value)).toEqual(["ana@example.com"]);
+    expect(email?.canonicalValue).toBe("ana@example.com");
+  });
+
+  it("dropOccurrences takes the stored hidden layer ones of those pages (ADR-245)", async () => {
+    emitFound(
+      makeOccurrence({
+        id: "layer-p0",
+        pageIndex: 0,
+        bbox: makeBBox(10, 100),
+        fromHiddenLayer: true,
+      }),
+    );
+    emitFound(
+      makeOccurrence({
+        id: "layer-p1",
+        pageIndex: 1,
+        normalizedValue: "99999999",
+        value: "99.999.999",
+        bbox: makeBBox(10, 100),
+        fromHiddenLayer: true,
+      }),
+    );
+
+    engine.dropOccurrences("doc-1", { pageIndices: [0] });
+    await engine.finishSession("doc-1");
+
+    const members = engine.getSnapshot("doc-1").groups.flatMap((g) => g.members);
+    expect(members.map((m) => m.occurrenceId)).toEqual(["layer-p1"]);
+  });
+
+  it("a stored hidden layer occurrence travels in the restore points (ADR-245)", async () => {
+    emitFound(makeOccurrence({ id: "layer", bbox: makeBBox(10, 100), fromHiddenLayer: true }));
+    const checkpointId = engine.createCheckpoint("doc-1");
+    engine.dropOccurrences("doc-1", { pageIndices: [0] });
+    await engine.restoreCheckpoint("doc-1", checkpointId);
+
+    await engine.finishSession("doc-1");
+
+    expect(engine.getSnapshot("doc-1").groups.flatMap((g) => g.members)).toHaveLength(1);
+  });
+
+  it("a manual occurrence fused with an ocr one counts as absorbed by it (ADR-245, ADR-176)", async () => {
+    emitFound(makeOccurrence({ id: "ocr", bbox: makeBBox(10, 100, 100, 12) }));
+    engine.reopenSession("doc-1", { expectRegex: true, expectNer: false });
+    emitFound(
+      makeOccurrence({
+        id: "manual-layer",
+        source: DetectionSource.Manual,
+        bbox: makeBBox(10, 100, 100, 12),
+        normalizedValue: "34567899",
+        fromHiddenLayer: true,
+      }),
+    );
+
+    await engine.finishSession("doc-1");
+
+    const outcome = engine.manualOutcome("doc-1", ["manual-layer"]);
+    const groups = engine.getSnapshot("doc-1").groups;
+    expect(groups).toHaveLength(1);
+    expect(outcome.groupIds).toEqual([groups[0]?.id]);
+    expect(outcome.heldConflictIds).toEqual([]);
+  });
+});

@@ -177,6 +177,7 @@ import {
   EntityType,
   EventChannel,
   InvalidInputError,
+  HIDDEN_LAYER_FUSION_MIN_OVERLAP,
   MAX_EDIT_CHECKPOINTS,
   ReplacementMode,
   synthesize,
@@ -393,6 +394,12 @@ interface SessionOccurrenceRecord {
   /** ADR-222 §2 / ADR-224 §2: el formato que matcheó; ausente fuera de Regex. */
   readonly formatId?: string;
   readonly formatOrigin?: "base" | "user";
+  /**
+   * ADR-245 §4: la ocurrencia salió de la capa invisible de un escaneo. Solo lo
+   * lee la fusión de las dos fuentes de `finishSession`; no se copia a
+   * `OccurrenceRef`.
+   */
+  readonly fromHiddenLayer?: true;
   groupId: string;
 }
 
@@ -504,6 +511,15 @@ interface Session {
    * agregado.
    */
   readonly manualOutcomes: Map<string, ManualOutcomeAnnotation>;
+  /**
+   * ADR-245 §4: ocurrencias con `fromHiddenLayer` que llegaron y esperan a
+   * `finishSession`, en orden de llegada. Ahí se funden con las del OCR y las
+   * que quedan siguen el camino de siempre. Viaja en los puntos de restauración
+   * (`cloneSession` copia el array), `dropOccurrences` se lleva las de sus
+   * páginas, sobrevive a `reopenSession` (se vacía al finalizar) y muere con la
+   * sesión; no sale en el snapshot.
+   */
+  pendingHiddenLayer: Occurrence[];
   readonly seed: string;
   /**
    * ADR-219 §5 / ADR-225 §6: los tipos propios del documento, en orden de
@@ -781,6 +797,9 @@ function cloneSession(session: Session): Session {
     // basura (el agregado que la escribió ya devolvió su resultado) y en el
     // peor, un grupo/conflicto que el punto restaurado no tiene más.
     manualOutcomes: new Map(),
+    // ADR-245 §4: las ocurrencias de la capa guardadas viajan en la copia;
+    // las `Occurrence` son inmutables, así que alcanza copiar el array.
+    pendingHiddenLayer: [...session.pendingHiddenLayer],
     seed: session.seed,
     // ADR-225 §6: las definiciones de los tipos de la sesión viajan en la
     // copia; el array nunca se muta en el lugar, así que se comparte.
@@ -1076,6 +1095,14 @@ function bboxIntersectionRatio(a: BoundingBox, b: BoundingBox): number {
 function bboxEquals(a: BoundingBox, b: BoundingBox): boolean {
   return a.x === b.x && a.y === b.y && a.width === b.width && a.height === b.height;
 }
+
+/**
+ * Un filtro que no alcanza a ninguna ocurrencia (`pageIndices` vacío no incluye
+ * ninguna página). `doDropOccurrences` lo usa cuando saca registros por id: las
+ * retenidas y las contenidas no se descartan por filtro, solo se reprocesan si su
+ * contenedor se fue.
+ */
+const NO_STORED_OCCURRENCE_FILTER: DropOccurrencesFilter = { pageIndices: [] };
 
 /** `DropOccurrencesFilter`: al menos un campo presente, AND si ambos (ADR-038 §2). */
 function matchesDropFilter(
@@ -1426,6 +1453,7 @@ export class GroupingEngine implements IEngine {
       heldManualOccurrences: new Map(),
       containedManualOccurrences: new Map(),
       manualOutcomes: new Map(),
+      pendingHiddenLayer: [],
       seed: crypto.randomUUID(),
       sessionTypes: [],
       reservedSplitGroupId: crypto.randomUUID(),
@@ -1463,6 +1491,11 @@ export class GroupingEngine implements IEngine {
     }
     if (session.finished) return Promise.resolve();
     session.finished = true;
+
+    // ADR-245 §4: las dos fuentes de un escaneo con capa invisible se funden
+    // antes de renumerar, así los índices y los placeholders ya salen con lo
+    // que queda.
+    this.fuseHiddenLayerOccurrences(session);
 
     // ADR-069 §6(b): red de convergencia — corre ANTES de la renumeración
     // canónica para que un género recién resuelto entre en la misma pasada
@@ -1554,12 +1587,31 @@ export class GroupingEngine implements IEngine {
       this.ctx?.logger.warn("dropOccurrences() sin sesión activa.", { documentId });
       return;
     }
+    // ADR-245 §4: las ocurrencias de la capa que esperan a finishSession y caen
+    // en el filtro se van sin dejar rastro, como las no registradas que son.
+    session.pendingHiddenLayer = session.pendingHiddenLayer.filter(
+      (occurrence) => !matchesDropFilter(occurrence, filter),
+    );
     this.doDropOccurrences(session, filter);
   }
 
-  private doDropOccurrences(session: Session, filter: DropOccurrencesFilter): void {
+  /**
+   * `explicitIds` (ADR-245 §4): saca esos registros y nada más. La fusión de
+   * `finishSession` lo usa para las ocurrencias de la capa que ahora pisa una del
+   * OCR; el resto del barrido (grupos, conflictos, retenidas, contenidas) es el
+   * mismo, con un filtro que no alcanza a ninguna ocurrencia guardada.
+   */
+  private doDropOccurrences(
+    session: Session,
+    filter: DropOccurrencesFilter,
+    explicitIds?: ReadonlySet<string>,
+  ): void {
     const documentId = session.documentId;
-    const toDrop = session.recordedOccurrences.filter((rec) => matchesDropFilter(rec, filter));
+    const toDrop = session.recordedOccurrences.filter((rec) =>
+      explicitIds !== undefined
+        ? explicitIds.has(rec.occurrenceId)
+        : matchesDropFilter(rec, filter),
+    );
     // Calculado ANTES del early-return: `reconcileContainedOccurrencesForDrop`
     // (ADR-178 §2) lo necesita en los dos caminos, y un `toDrop` vacío es un
     // Set vacío legítimo (ningún contenedor se borra, pero una guardada
@@ -1737,7 +1789,7 @@ export class GroupingEngine implements IEngine {
         session.containedManualOccurrences.set(containerId, kept);
       }
     }
-    for (const occurrence of toReprocess) this.processOccurrence(session, occurrence);
+    for (const occurrence of toReprocess) this.processOccurrenceNow(session, occurrence);
   }
 
   /**
@@ -2604,7 +2656,7 @@ export class GroupingEngine implements IEngine {
         if (!saved) continue;
         session.containedManualOccurrences.delete(containerRecord.occurrenceId);
         for (const occurrence of saved) {
-          this.processOccurrence(session, occurrence);
+          this.processOccurrenceNow(session, occurrence);
         }
       }
 
@@ -3432,7 +3484,111 @@ export class GroupingEngine implements IEngine {
     }
   }
 
+  /**
+   * La puerta de entrada de las ocurrencias que llegan por el bus (ADR-245 §4):
+   * una con `fromHiddenLayer` no se procesa al llegar, queda guardada hasta
+   * `finishSession`, salvo que ya esté registrada o guardada (dedup por
+   * identidad, ADR-038 §3). Todo lo demás sigue de largo.
+   */
   private processOccurrence(session: Session, occurrence: Occurrence): void {
+    if (!this.ctx) return;
+    if (occurrence.fromHiddenLayer !== true) {
+      this.processOccurrenceNow(session, occurrence);
+      return;
+    }
+    if (!this.isKnownType(session, occurrence.entityType)) {
+      // Mismo descarte que processOccurrenceNow (caso 88, ADR-219).
+      this.processOccurrenceNow(session, occurrence);
+      return;
+    }
+    const duplicateAnnotation = this.findDuplicateAnnotation(session, occurrence);
+    if (duplicateAnnotation) {
+      this.recordManualOutcome(session, occurrence, duplicateAnnotation);
+      this.ctx.logger.debug(
+        "ENTITY_FOUND de la capa con identidad duplicada; se descarta en silencio (ADR-038 §3).",
+        {
+          documentId: session.documentId,
+          occurrenceId: occurrence.id,
+          entityType: occurrence.entityType,
+          pageIndex: occurrence.pageIndex,
+        },
+      );
+      return;
+    }
+    const alreadyPending = session.pendingHiddenLayer.some(
+      (held) =>
+        held.entityType === occurrence.entityType &&
+        held.pageIndex === occurrence.pageIndex &&
+        held.normalizedValue === occurrence.normalizedValue &&
+        bboxEquals(held.bbox, occurrence.bbox),
+    );
+    if (alreadyPending) return;
+    session.pendingHiddenLayer.push(occurrence);
+  }
+
+  /**
+   * ADR-245 §4, en `finishSession` y antes de renumerar. Una ocurrencia de la
+   * capa y una del OCR, de la misma página y del mismo tipo, que se pisan en al
+   * menos `HIDDEN_LAYER_FUSION_MIN_OVERLAP` del área de la caja más chica, son
+   * el mismo dato: queda la del OCR, con su valor.
+   *
+   *  1. Las ocurrencias de la capa ya registradas por una pasada anterior que
+   *     ahora pisa una del OCR salen de su grupo como en `dropOccurrences`, así
+   *     no importa en qué orden llegaron las dos fuentes.
+   *  2. Las guardadas que pisa una del OCR se descartan en silencio (una manual
+   *     cuenta como absorbida por la que la pisó, ADR-176 §3). Las demás siguen
+   *     el camino de siempre, en orden de llegada: una que está solo en la capa
+   *     se queda, con el valor de la capa.
+   */
+  private fuseHiddenLayerOccurrences(session: Session): void {
+    const overlappingOcrRecord = (occurrence: {
+      readonly pageIndex: number;
+      readonly entityType: EntityTypeId;
+      readonly bbox: BoundingBox;
+    }): SessionOccurrenceRecord | undefined =>
+      session.recordedOccurrences.find(
+        (rec) =>
+          rec.fromHiddenLayer !== true &&
+          rec.pageIndex === occurrence.pageIndex &&
+          rec.entityType === occurrence.entityType &&
+          bboxIntersectionRatio(rec.bbox, occurrence.bbox) >= HIDDEN_LAYER_FUSION_MIN_OVERLAP,
+      );
+
+    const staleLayerRecordIds = new Set<string>();
+    for (const rec of session.recordedOccurrences) {
+      if (rec.fromHiddenLayer === true && overlappingOcrRecord(rec) !== undefined) {
+        staleLayerRecordIds.add(rec.occurrenceId);
+      }
+    }
+    if (staleLayerRecordIds.size > 0) {
+      this.doDropOccurrences(session, NO_STORED_OCCURRENCE_FILTER, staleLayerRecordIds);
+    }
+
+    const pending = session.pendingHiddenLayer;
+    session.pendingHiddenLayer = [];
+    for (const occurrence of pending) {
+      const twin = overlappingOcrRecord(occurrence);
+      if (twin !== undefined) {
+        this.recordManualOutcome(session, occurrence, {
+          kind: "record",
+          occurrenceId: twin.occurrenceId,
+        });
+        this.ctx?.logger.debug(
+          "ENTITY_FOUND de la capa pisada por una del OCR; se descarta (ADR-245 §4).",
+          {
+            documentId: session.documentId,
+            occurrenceId: occurrence.id,
+            entityType: occurrence.entityType,
+            pageIndex: occurrence.pageIndex,
+          },
+        );
+        continue;
+      }
+      this.processOccurrenceNow(session, occurrence);
+    }
+  }
+
+  private processOccurrenceNow(session: Session, occurrence: Occurrence): void {
     if (!this.ctx) return;
 
     // Caso 88 (§9, ADR-219): una ocurrencia de un tipo propio desconocido se
@@ -4390,6 +4546,8 @@ export class GroupingEngine implements IEngine {
       // del grupo leen el formato del registro.
       ...(occurrence.formatId !== undefined ? { formatId: occurrence.formatId } : {}),
       ...(occurrence.formatOrigin !== undefined ? { formatOrigin: occurrence.formatOrigin } : {}),
+      // ADR-245 §4: solo el registro lo sabe; después de fundir, nada más lo lee.
+      ...(occurrence.fromHiddenLayer === true ? { fromHiddenLayer: true as const } : {}),
     });
   }
 
