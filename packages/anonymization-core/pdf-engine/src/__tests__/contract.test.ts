@@ -193,6 +193,45 @@ describe("PdfEngine — contract tests", () => {
     expect(updatedDoc.pages[1]!.ocrCompleted).toBe(false);
   });
 
+  it("fuseOcrPage keeps the hidden layer (ADR-245)", async () => {
+    vi.mocked(getDocument).mockReturnValue(
+      mockGetDocumentResult(createMockPdfDocument(1, { textless: true })),
+    );
+    await engine.init(ctx);
+    const output = await engine.process(createValidInput("doc-fuse-layer"), ctx);
+    const layer = {
+      words: [
+        {
+          text: "capa",
+          bbox: { x: 10, y: 10, width: 30, height: 12 },
+          pageIndex: 0,
+          confidence: 1,
+          source: "pdf" as const,
+        },
+      ],
+      text: "capa",
+    };
+    const withLayer = {
+      ...output.document,
+      pages: output.document.pages.map((p) => ({ ...p, hiddenLayer: layer })),
+    };
+    const ocrWords: Word[] = [
+      {
+        text: "ocr",
+        bbox: { x: 50, y: 800, width: 30, height: 12 },
+        pageIndex: 0,
+        confidence: 0.85,
+        source: "ocr",
+      },
+    ];
+
+    const fused = fuseOcrPage(withLayer, 0, ocrWords);
+
+    expect(fused.pages[0]!.words.map((w) => w.text)).toEqual(["ocr"]);
+    expect(fused.pages[0]!.text).toBe("ocr");
+    expect(fused.pages[0]!.hiddenLayer).toBe(layer);
+  });
+
   it("fuseOcrPage on non-OCR page throws InvalidInputError", async () => {
     const docId = "doc-fuse-guard";
 

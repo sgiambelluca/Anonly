@@ -6,6 +6,8 @@ import {
   EngineId,
   EngineNotInitializedError,
   EventChannel,
+  HIDDEN_LAYER_COVERING_IMAGE_COVERAGE,
+  HIDDEN_LAYER_MIN_IMAGE_COVERAGE,
   InvalidInputError,
   type BoundingBox,
   type Document,
@@ -1791,6 +1793,26 @@ function buildAnnotationTextRun(
   };
 }
 
+/**
+ * ADR-245 §2: lo que el recorrido junta para decidir si la página es un
+ * escaneo con capa invisible. `hiddenByWriting` es la condición 2 en sus dos
+ * primeras formas (modo de dibujo, opacidad); las corridas de glifos y los
+ * pintados de imagen de página alcanzan para la tercera (el texto dibujado
+ * antes de una imagen que lo tapa).
+ */
+interface HiddenLayerSignals {
+  readonly hiddenByWriting: boolean;
+  readonly glyphRuns: ReadonlyArray<{
+    readonly start: number;
+    readonly end: number;
+    readonly opIndex: number;
+  }>;
+  readonly pageImagePlacements: ReadonlyArray<{
+    readonly opIndex: number;
+    readonly rect: BoundingBox;
+  }>;
+}
+
 interface AnnotationsAndImages {
   readonly imageRects: ReadonlyArray<BoundingBox>;
   readonly rasterCandidates: ReadonlyArray<{
@@ -1807,6 +1829,52 @@ interface AnnotationsAndImages {
   readonly originCorrections: ReadonlyArray<TextOriginCorrection>;
   // ADR-102 §1: flujo continuo de glifos de la página, en orden de dibujo.
   readonly pageGlyphs: ReadonlyArray<PageGlyph>;
+  readonly hiddenLayerSignals: HiddenLayerSignals;
+}
+
+/** ADR-245 §2: estado gráfico que decide si el texto se ve (Tr, ca, CA). */
+interface TextVisibilityState {
+  readonly renderMode: number;
+  readonly fillAlpha: number;
+  readonly strokeAlpha: number;
+}
+
+const INITIAL_TEXT_VISIBILITY: TextVisibilityState = {
+  renderMode: 0,
+  fillAlpha: 1,
+  strokeAlpha: 1,
+};
+
+/*
+ * ADR-245 §2, condición 2: un glifo no se ve por cómo está escrito si el modo
+ * de dibujo es invisible (3) o de solo recorte (7); si la opacidad de relleno
+ * es 0 y el modo rellena (0, 2, 4, 6); o si la opacidad de trazo es 0 y el
+ * modo es de solo trazo (1).
+ */
+function isWrittenInvisible(state: TextVisibilityState): boolean {
+  const { renderMode, fillAlpha, strokeAlpha } = state;
+  if (renderMode === 3 || renderMode === 7) return true;
+  if (
+    fillAlpha <= 0 &&
+    (renderMode === 0 || renderMode === 2 || renderMode === 4 || renderMode === 6)
+  )
+    return true;
+  return strokeAlpha <= 0 && renderMode === 1;
+}
+
+/** Aplica las parejas [clave, valor] de un `setGState` que importan acá (`ca` y `CA`). */
+function applyGStateAlpha(state: TextVisibilityState, args: unknown): TextVisibilityState {
+  const pairs: unknown = Array.isArray(args) ? (args as ReadonlyArray<unknown>)[0] : undefined;
+  if (!Array.isArray(pairs)) return state;
+  let { fillAlpha, strokeAlpha } = state;
+  for (const pair of pairs as ReadonlyArray<unknown>) {
+    if (!Array.isArray(pair)) continue;
+    const [key, value] = pair as ReadonlyArray<unknown>;
+    if (typeof value !== "number" || !Number.isFinite(value)) continue;
+    if (key === "ca") fillAlpha = value;
+    else if (key === "CA") strokeAlpha = value;
+  }
+  return { ...state, fillAlpha, strokeAlpha };
 }
 
 /*
@@ -1837,6 +1905,16 @@ function walkOperatorListForAnnotationsAndImages(
   const annotationWords: Word[] = [];
   const originCorrections: TextOriginCorrection[] = [];
   const pageGlyphs: PageGlyph[] = [];
+  // ADR-245 §2: lo que el mismo recorrido junta para la regla del escaneo con
+  // capa invisible. No agrega una pasada ni cambia lo que ya se calcula.
+  let visibility: TextVisibilityState = INITIAL_TEXT_VISIBILITY;
+  const visibilityStack: TextVisibilityState[] = [];
+  let visibilityBeforeAnnotation:
+    | { readonly state: TextVisibilityState; readonly stack: ReadonlyArray<TextVisibilityState> }
+    | undefined;
+  let hiddenByWriting = false;
+  const glyphRuns: { start: number; end: number; opIndex: number }[] = [];
+  const pageImagePlacements: { opIndex: number; rect: BoundingBox }[] = [];
 
   const text = new TextState();
   // El cuerpo y el escalado horizontal son estado gráfico: `save`/`restore` los
@@ -1851,13 +1929,31 @@ function walkOperatorListForAnnotationsAndImages(
     const fn = fnArray[i];
     const args = argsArray[i];
 
+    // ADR-245 §2: estas cuatro cosas solo alimentan la visibilidad del texto y
+    // NO consumen el operador: siguen su camino de siempre (los dos primeros,
+    // como operadores desconocidos que cuentan como pintado).
+    if (fn === OPS.setTextRenderingMode) {
+      const mode = Array.isArray(args) ? (args as ReadonlyArray<unknown>)[0] : undefined;
+      if (typeof mode === "number" && Number.isFinite(mode)) {
+        visibility = { ...visibility, renderMode: mode };
+      }
+    } else if (fn === OPS.setGState) {
+      visibility = applyGStateAlpha(visibility, args);
+    } else if (fn === OPS.paintFormXObjectBegin) {
+      visibilityStack.push(visibility);
+    } else if (fn === OPS.paintFormXObjectEnd) {
+      visibility = visibilityStack.pop() ?? visibility;
+    }
+
     if (fn === OPS.save) {
       ctm.save();
       textStateStack.push(text.snapshotGraphicsState());
+      visibilityStack.push(visibility);
     } else if (fn === OPS.restore) {
       ctm.restore();
       const restored = textStateStack.pop();
       if (restored !== undefined) text.restoreGraphicsState(restored);
+      visibility = visibilityStack.pop() ?? visibility;
     } else if (fn === OPS.transform) {
       if (isNumberArray(args) && args.length >= 6) {
         ctm.transform(toMatrix2D(args));
@@ -1880,12 +1976,22 @@ function walkOperatorListForAnnotationsAndImages(
       text.fontSize = 1;
       text.horizontalScale = 1;
       textStateStack.length = 0;
+      // ADR-245 §2: la anotación tiene su propio estado gráfico, y al terminar
+      // la página vuelve al que tenía.
+      visibilityBeforeAnnotation = { state: visibility, stack: [...visibilityStack] };
+      visibilityStack.length = 0;
     } else if (fn === OPS.endAnnotation) {
       ctm.endAnnotation();
       currentAnnotationRect = undefined;
       currentAnnotationId = "";
       text.beginText();
       textStateStack.length = 0;
+      if (visibilityBeforeAnnotation !== undefined) {
+        visibility = visibilityBeforeAnnotation.state;
+        visibilityStack.length = 0;
+        visibilityStack.push(...visibilityBeforeAnnotation.stack);
+        visibilityBeforeAnnotation = undefined;
+      }
     } else if (fn === OPS.beginText) {
       text.beginText();
     } else if (fn === OPS.setTextMatrix) {
@@ -1956,12 +2062,26 @@ function walkOperatorListForAnnotationsAndImages(
       // y —ADR-102 §1— los glifos del run, al flujo continuo de la página.
       const correction = buildOriginCorrection(args, text, ctm.current);
       if (correction !== undefined) originCorrections.push(correction);
+      const glyphStart = pageGlyphs.length;
       appendRunGlyphs(pageGlyphs, args, text, ctm.current);
+      // ADR-245 §2: un espacio escrito invisible no cuenta; hace falta un glifo
+      // visible por escrito que no se vea.
+      glyphRuns.push({ start: glyphStart, end: pageGlyphs.length, opIndex: i });
+      if (!hiddenByWriting && isWrittenInvisible(visibility)) {
+        for (let g = glyphStart; g < pageGlyphs.length; g++) {
+          if (!isBlankGlyph(pageGlyphs[g])) {
+            hiddenByWriting = true;
+            break;
+          }
+        }
+      }
     } else if (fn !== undefined && IMAGE_PAINT_OPS.has(fn)) {
       // ADR-066 §5: `ctm.current` ya aplica beginAnnotation.transform cuando
       // la imagen está dentro de una anotación — corrige el defecto latente
       // de ADR-065, Contexto §4.
-      imageRects.push(imageRectFromCTM(ctm.current));
+      const paintedRect = imageRectFromCTM(ctm.current);
+      imageRects.push(paintedRect);
+      if (!ctm.isInsideAnnotation) pageImagePlacements.push({ opIndex: i, rect: paintedRect });
       if (fn === OPS.paintImageMaskXObject) {
         // A mask is not a demonstrably self-contained raster for this ADR.
         hasAdditionalPainting = true;
@@ -1999,7 +2119,59 @@ function walkOperatorListForAnnotationsAndImages(
     annotationWords,
     originCorrections,
     pageGlyphs,
+    hiddenLayerSignals: { hiddenByWriting, glyphRuns, pageImagePlacements },
   };
+}
+
+/** Fracción de la página que cubre un rectángulo, recortado a la página. */
+function pageCoverageOf(rect: BoundingBox, pageWidth: number, pageHeight: number): number {
+  const pageArea = pageWidth * pageHeight;
+  if (pageArea <= 0) return 0;
+  const width = Math.min(rect.x + rect.width, pageWidth) - Math.max(rect.x, 0);
+  const height = Math.min(rect.y + rect.height, pageHeight) - Math.max(rect.y, 0);
+  if (width <= 0 || height <= 0) return 0;
+  return (width * height) / pageArea;
+}
+
+/*
+ * ADR-245 §2: una página con palabras nativas es un escaneo con capa invisible
+ * si (1) una imagen cubre al menos HIDDEN_LAYER_MIN_IMAGE_COVERAGE de la página,
+ * por rectángulo y nunca sumando imágenes, y (2) al menos un glifo que no es un
+ * espacio no se ve por cómo está escrito: por su modo de dibujo o su opacidad
+ * (`hiddenByWriting`), o porque se dibujó antes de una imagen que cubre al menos
+ * HIDDEN_LAYER_COVERING_IMAGE_COVERAGE y tapa el punto donde empieza. No usa la
+ * prueba de visibilidad ni ningún dibujo de la página.
+ */
+function isScanWithInvisibleLayer(
+  signals: HiddenLayerSignals,
+  glyphs: ReadonlyArray<PageGlyph>,
+  pageWidth: number,
+  pageHeight: number,
+): boolean {
+  const covers = signals.pageImagePlacements.map((placement) => ({
+    opIndex: placement.opIndex,
+    rect: placement.rect,
+    coverage: pageCoverageOf(placement.rect, pageWidth, pageHeight),
+  }));
+  if (!covers.some((c) => c.coverage >= HIDDEN_LAYER_MIN_IMAGE_COVERAGE)) return false;
+  if (signals.hiddenByWriting) return true;
+
+  const covering = covers.filter((c) => c.coverage >= HIDDEN_LAYER_COVERING_IMAGE_COVERAGE);
+  if (covering.length === 0) return false;
+  for (const run of signals.glyphRuns) {
+    for (const cover of covering) {
+      if (cover.opIndex <= run.opIndex) continue;
+      const { x, y, width, height } = cover.rect;
+      for (let g = run.start; g < run.end; g++) {
+        const glyph = glyphs[g];
+        if (glyph === undefined || isBlankGlyph(glyph)) continue;
+        if (glyph.x >= x && glyph.x <= x + width && glyph.y >= y && glyph.y <= y + height) {
+          return true;
+        }
+      }
+    }
+  }
+  return false;
 }
 
 const THUMB_SIDE = 16;
@@ -2373,6 +2545,8 @@ interface ParsePageOptions {
   readonly finalIndex: number;
   readonly origin?: "unseen-text";
   readonly collectImages: boolean;
+  // ADR-245 §3: OcrConfig.readHiddenLayer de la config efectiva del documento.
+  readonly readHiddenLayer: boolean;
 }
 
 /*
@@ -2451,6 +2625,7 @@ async function parsePage(
     annotationWords,
     originCorrections,
     pageGlyphs,
+    hiddenLayerSignals,
   } = walkOperatorListForAnnotationsAndImages(
     operatorList,
     options.finalIndex,
@@ -2515,7 +2690,7 @@ async function parsePage(
   const requiresOCR = sortedWords.length === 0;
   const ocrDpiCap = deriveOcrDpiCap(requiresOCR, rasterCandidates, hasAdditionalPainting);
 
-  const page: Page = {
+  const parsedPage: Page = {
     index: options.finalIndex,
     width: pageWidth,
     height: pageHeight,
@@ -2526,6 +2701,18 @@ async function parsePage(
     ...(ocrDpiCap !== undefined ? { ocrDpiCap } : {}),
     ...(options.origin !== undefined ? { origin: options.origin } : {}),
   };
+  // ADR-245 §2-§3: un escaneo con capa invisible se arma como hasta la 1.1 y
+  // lleva la marca; con la opción prendida, el mismo paso que
+  // applyHiddenLayerOption la manda a OCR de página entera con la capa aparte.
+  // Una página de texto que la app suma a un Word (origin) no entra en la regla.
+  const recognized =
+    !requiresOCR &&
+    options.origin === undefined &&
+    isScanWithInvisibleLayer(hiddenLayerSignals, pageGlyphs, pageWidth, pageHeight);
+  const markedPage: Page = recognized ? { ...parsedPage, hiddenLayerInWords: true } : parsedPage;
+  const page: Page = recognized
+    ? pageWithHiddenLayerOption(markedPage, options.readHiddenLayer)
+    : markedPage;
   const drawnImages: DrawnImage[] = options.collectImages
     ? imagePaints.flatMap((paint) => {
         const thumbnail = thumbnails.get(paint.opIndex);
@@ -2547,8 +2734,9 @@ async function parsePage(
   // página textless va entera por fuseOcrPage; correr las compuertas ahí
   // violaría trivialmente el invariante de disjunción con textlessPages
   // (grilla de palabras vacía = "toda la imagen es hueco", falso positivo
-  // garantizado).
-  if (requiresOCR) {
+  // garantizado). ADR-245 §3: una página reconocida con la opción prendida ya
+  // es `requiresOCR` acá, así que tampoco lleva región (ADR-065 §4).
+  if (page.requiresOCR) {
     return options.collectImages ? { page, drawnImages } : { page };
   }
 
@@ -2581,6 +2769,9 @@ function reasonFromCorruptedError(err: PdfCorruptedError): string {
  * el guard de ADR-020 §6 (requiresOCR) y la normalización NFC (ADR-020 §2).
  * Reemplaza al método PdfEngine.fuseOcrPage; el caso "documento no
  * encontrado" desaparece porque el caller siempre provee el Document.
+ *
+ * ADR-245 §3: conserva `Page.hiddenLayer` tal cual (el spread de la página);
+ * solo reemplaza `words` y `text`.
  */
 export function fuseOcrPage(
   document: Document,
@@ -2629,6 +2820,80 @@ export function fuseOcrPage(
   return {
     ...document,
     pages: updatedPages,
+  };
+}
+
+/*
+ * ADR-245 §3 y §5: pasa una página reconocida como escaneo con capa invisible
+ * al estado que pide la opción. Lo comparten `parsePage` y
+ * `applyHiddenLayerOption`, para que el parseo y `reanalyze` dejen la misma
+ * página. Una página que ya está en el estado pedido vuelve tal cual.
+ *
+ *  - Prendida: las palabras y el texto nativos pasan a `hiddenLayer`; la página
+ *    queda sin palabras, `requiresOCR` y sin `dpi`.
+ *  - Apagada: la capa vuelve a `words` y `text`, se descartan las palabras del
+ *    OCR, y la página queda sin `dpi` ni `ocrDpiCap`, con `hiddenLayerInWords`.
+ *
+ * Lanza InvalidInputError si la página no lleva ninguno de los dos campos.
+ */
+function pageWithHiddenLayerOption(page: Page, readHiddenLayer: boolean): Page {
+  if (readHiddenLayer) {
+    if (page.hiddenLayer !== undefined) return page;
+    if (page.hiddenLayerInWords !== true) throw notRecognizedPageError(page);
+    const { hiddenLayerInWords: _inWords, dpi: _dpi, ...rest } = page;
+    return {
+      ...rest,
+      words: [],
+      text: "",
+      requiresOCR: true,
+      ocrCompleted: false,
+      hiddenLayer: { words: page.words, text: page.text },
+    };
+  }
+  if (page.hiddenLayerInWords === true) return page;
+  if (page.hiddenLayer === undefined) throw notRecognizedPageError(page);
+  const { hiddenLayer, hiddenLayerInWords: _inWords, dpi: _dpi, ocrDpiCap: _cap, ...rest } = page;
+  return {
+    ...rest,
+    words: hiddenLayer.words,
+    text: hiddenLayer.text,
+    requiresOCR: false,
+    ocrCompleted: false,
+    hiddenLayerInWords: true,
+  };
+}
+
+function notRecognizedPageError(page: Page): InvalidInputError {
+  return new InvalidInputError(
+    `La página ${page.index} no es un escaneo con capa invisible (sin hiddenLayer ni hiddenLayerInWords); ` +
+      "applyHiddenLayerOption solo aplica a una página reconocida.",
+    { pageIndex: page.index },
+  );
+}
+
+/*
+ * ADR-245 §3 y §5: función pura y síncrona, del mismo perfil que fuseOcrPage
+ * (ADR-041). El Orchestrator la llama en `reanalyze`; `parsePage` hace el mismo
+ * paso sobre la página que arma, con la opción de la entrada. Pedir el estado
+ * que la página ya tiene devuelve el mismo Document.
+ */
+export function applyHiddenLayerOption(
+  document: Document,
+  pageIndex: number,
+  readHiddenLayer: boolean,
+): Document {
+  const existingPage = document.pages[pageIndex];
+  if (pageIndex < 0 || pageIndex >= document.pageCount || existingPage === undefined) {
+    throw new InvalidInputError(
+      `pageIndex ${pageIndex} fuera de rango para documento con ${document.pageCount} páginas.`,
+      { pageIndex },
+    );
+  }
+  const updatedPage = pageWithHiddenLayerOption(existingPage, readHiddenLayer);
+  if (updatedPage === existingPage) return document;
+  return {
+    ...document,
+    pages: document.pages.map((p) => (p.index === pageIndex ? updatedPage : p)),
   };
 }
 
@@ -2985,6 +3250,7 @@ export class PdfEngine implements IEngine {
             finalIndex: offset + pageIndex,
             ...(pageOrigin !== undefined ? { origin: pageOrigin } : {}),
             collectImages,
+            readHiddenLayer: input.readHiddenLayer === true,
           },
         );
       } catch (err: unknown) {

@@ -133,7 +133,12 @@ function buildLocalDefaultConfig(): EngineConfig {
       batchSize: 256,
       enabled: true,
     },
-    ocr: { languages: ["spa", "eng"], dpi: 300, maxLiveImageBytes: 128 * 1024 * 1024 },
+    ocr: {
+      languages: ["spa", "eng"],
+      dpi: 300,
+      maxLiveImageBytes: 128 * 1024 * 1024,
+      readHiddenLayer: false,
+    },
     grouping: { similarityThreshold: 0.88, minAliasFrequency: 1 },
     render: { previewScale: 1, fullScale: 2.08, jpegQuality: 0.85, cachePages: 16 },
     export: { defaultDpi: 150, defaultImageFormat: "jpeg", defaultJpegQuality: 0.85 },
@@ -275,6 +280,7 @@ startWorkerEntry({
       documentId: parsePayload.documentId,
       buffer: parsePayload.buffer,
       sourceFormat: parsePayload.sourceFormat,
+      readHiddenLayer: parsePayload.readHiddenLayer,
       ...(parsePayload.pageIndexOffset !== undefined
         ? { pageIndexOffset: parsePayload.pageIndexOffset }
         : {}),

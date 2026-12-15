@@ -18,10 +18,11 @@ import {
   type WorkerInbound,
   type WorkerOutbound,
 } from "@anonly/shared";
-import { getDocument } from "pdfjs-dist";
+import { getDocument, OPS } from "pdfjs-dist";
 import type * as PdfjsDist from "pdfjs-dist";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import type { PdfEngineOutput } from "../pdf.types.js";
 import type * as PdfWorkerEntryModule from "../worker/entry.js";
 
 // ADR-065 §1 (compuerta 1): PdfEngine lee `OPS` real (save, restore,
@@ -33,7 +34,11 @@ vi.mock("pdfjs-dist", async (importOriginal) => {
 });
 vi.mock("pdfjs-dist/build/pdf.worker.min.mjs?url", () => ({ default: "mock-pdf-worker-url" }));
 
-import { createMockPdfDocument, mockGetDocumentResult } from "./fixtures/test-helpers.js";
+import {
+  createMockPage,
+  createMockPdfDocument,
+  mockGetDocumentResult,
+} from "./fixtures/test-helpers.js";
 
 interface FakeWorkerSelf {
   readonly postMessage: ReturnType<typeof vi.fn>;
@@ -103,6 +108,7 @@ describe("PdfWorker entry-point (ADR-036 §3, ADR-041 §4)", () => {
       documentId: "doc-worker",
       buffer: validPdfBuffer(),
       sourceFormat: "pdf",
+      readHiddenLayer: false,
     };
     fakeSelf.emitMessage({
       type: "RUN",
@@ -129,6 +135,62 @@ describe("PdfWorker entry-point (ADR-036 §3, ADR-041 §4)", () => {
     expect(logs.some((l) => l.meta !== undefined)).toBe(true);
   });
 
+  it("RUN(pdf-parse) pasa readHiddenLayer del payload al motor (ADR-245)", async () => {
+    // Una imagen a página completa y la capa en modo 3: la página es un escaneo
+    // con capa invisible, y el payload decide qué se hace con ella.
+    const ops: ReadonlyArray<readonly [number, unknown]> = [
+      [OPS.save, []],
+      [OPS.transform, [595, 0, 0, 842, 0, 0]],
+      [OPS.paintImageXObject, ["img", 2480, 3508]],
+      [OPS.restore, []],
+      [OPS.setTextRenderingMode, [3]],
+      [OPS.beginText, []],
+      [OPS.setFont, ["f", 12]],
+      [OPS.setTextMatrix, [1, 0, 0, 1, 50, 800]],
+      [OPS.showText, [[{ unicode: "H", width: 500 }]]],
+    ];
+    const hiddenLayerPage = (): Record<string, unknown> => ({
+      ...createMockPage(0, [{ str: "H", x: 50, y: 800, width: 6, height: 12 }]),
+      getOperatorList: vi.fn(() =>
+        Promise.resolve({ fnArray: ops.map((o) => o[0]), argsArray: ops.map((o) => o[1]) }),
+      ),
+    });
+    vi.mocked(getDocument).mockReturnValue(
+      mockGetDocumentResult(createMockPdfDocument(1, hiddenLayerPage)),
+    );
+
+    const pageOf = async (
+      jobId: string,
+      readHiddenLayer: boolean,
+    ): Promise<{ readonly requiresOCR: boolean; readonly hasLayer: boolean }> => {
+      const payload: PdfParsePayload = {
+        documentId: `doc-${jobId}`,
+        buffer: validPdfBuffer(),
+        sourceFormat: "pdf",
+        readHiddenLayer,
+      };
+      fakeSelf.emitMessage({ type: "RUN", jobId, signalId: jobId, jobType: "pdf-parse", payload });
+      await vi.waitFor(() =>
+        expect(
+          fakeSelf.postMessage.mock.calls.some(
+            (c) =>
+              (c[0] as WorkerOutbound).type === "COMPLETED" &&
+              (c[0] as { jobId: string }).jobId === jobId,
+          ),
+        ).toBe(true),
+      );
+      const completed = fakeSelf.postMessage.mock.calls
+        .map((c) => c[0] as WorkerOutbound)
+        .find((m) => m.type === "COMPLETED" && m.jobId === jobId);
+      const result = (completed as { result: PdfEngineOutput }).result;
+      const page = result.document.pages[0];
+      return { requiresOCR: page?.requiresOCR === true, hasLayer: page?.hiddenLayer !== undefined };
+    };
+
+    expect(await pageOf("job-on", true)).toEqual({ requiresOCR: true, hasLayer: true });
+    expect(await pageOf("job-off", false)).toEqual({ requiresOCR: false, hasLayer: false });
+  });
+
   it("RUN con jobType no soportado responde FAILED sin invocar PdfEngine", async () => {
     fakeSelf.emitMessage({
       type: "RUN",
@@ -150,6 +212,7 @@ describe("PdfWorker entry-point (ADR-036 §3, ADR-041 §4)", () => {
       documentId: "doc-empty",
       buffer: new ArrayBuffer(0),
       sourceFormat: "pdf",
+      readHiddenLayer: false,
     };
     fakeSelf.emitMessage({
       type: "RUN",
@@ -193,6 +256,7 @@ describe("PdfWorker entry-point (ADR-036 §3, ADR-041 §4)", () => {
       documentId: "doc-cancel",
       buffer: validPdfBuffer(),
       sourceFormat: "pdf",
+      readHiddenLayer: false,
     };
     // Mismo tick: RUN registra el AbortController síncronamente (antes del
     // primer await de handleRun); CANCEL lo aborta antes de que
@@ -229,6 +293,7 @@ describe("PdfWorker entry-point (ADR-036 §3, ADR-041 §4)", () => {
       documentId: "doc-after-dispose",
       buffer: validPdfBuffer(),
       sourceFormat: "pdf",
+      readHiddenLayer: false,
     };
     fakeSelf.emitMessage({
       type: "RUN",
@@ -314,6 +379,7 @@ describe("PdfWorker entry-point (ADR-036 §3, ADR-041 §4)", () => {
       documentId: "doc-init",
       buffer: validPdfBuffer(),
       sourceFormat: "pdf",
+      readHiddenLayer: false,
     };
     fakeSelf.emitMessage({
       type: "RUN",
