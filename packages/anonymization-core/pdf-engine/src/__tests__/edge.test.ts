@@ -58,6 +58,7 @@ describe("PdfEngine — edge case tests", () => {
         documentId: "doc-empty-buf",
         buffer: new ArrayBuffer(0),
         sourceFormat: "pdf",
+        readHiddenLayer: false,
       };
 
       await expect(engine.process(input, ctx)).rejects.toThrow(PdfInvalidError);
@@ -70,7 +71,12 @@ describe("PdfEngine — edge case tests", () => {
     it("throws PdfInvalidError on non-pdf buffer", async () => {
       await engine.init(ctx);
       const buffer = new Uint8Array([0x48, 0x65, 0x6c, 0x6c, 0x6f]).buffer;
-      const input: PdfEngineInput = { documentId: "doc-nonpdf", buffer, sourceFormat: "pdf" };
+      const input: PdfEngineInput = {
+        documentId: "doc-nonpdf",
+        buffer,
+        sourceFormat: "pdf",
+        readHiddenLayer: false,
+      };
 
       await expect(engine.process(input, ctx)).rejects.toThrow(PdfInvalidError);
       await expect(engine.process(input, ctx)).rejects.toThrow("no comienza con %PDF-");
@@ -83,6 +89,7 @@ describe("PdfEngine — edge case tests", () => {
         documentId: "doc-corrupt-header",
         buffer,
         sourceFormat: "pdf",
+        readHiddenLayer: false,
       };
       await expect(engine.process(input, ctx)).rejects.toThrow(PdfInvalidError);
     });
@@ -681,6 +688,7 @@ describe("PdfEngine — edge case tests", () => {
         documentId: "doc-no-pwd-field",
         buffer: createValidInput("tmp").buffer,
         sourceFormat: "pdf",
+        readHiddenLayer: false,
       };
       const output = await engine.process(input, ctx);
       expect(output.pageCount).toBe(1);

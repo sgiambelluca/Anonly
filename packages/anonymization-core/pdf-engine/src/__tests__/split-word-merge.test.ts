@@ -35,7 +35,7 @@ describe("PdfEngine — palabra partida entre items adyacentes (ADR-142)", () =>
     const buffer = buildMinimalPdf(contentStream);
     await engine.init(ctx);
     const output = await engine.process(
-      { documentId: "adr-142", buffer, sourceFormat: "pdf" },
+      { documentId: "adr-142", buffer, sourceFormat: "pdf", readHiddenLayer: false },
       ctx,
     );
     return output.document.pages[0]!.words;

@@ -23,7 +23,12 @@ function buildSnapshotInput(): PdfEngineInput {
   combined.set(pdfHeader, 0);
   combined.set(body, pdfHeader.length);
 
-  return { documentId: "snapshot-doc", buffer: combined.buffer, sourceFormat: "pdf" };
+  return {
+    documentId: "snapshot-doc",
+    buffer: combined.buffer,
+    sourceFormat: "pdf",
+    readHiddenLayer: false,
+  };
 }
 
 function createSnapshotPdfDocument(): Record<string, unknown> {

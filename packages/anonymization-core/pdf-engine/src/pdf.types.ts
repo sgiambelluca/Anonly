@@ -11,6 +11,10 @@ export interface PdfEngineInput {
   // motor numera desde el offset, les pone ese origin y no emite DOCUMENT_PARSED.
   readonly pageIndexOffset?: number;
   readonly pageOrigin?: "unseen-text";
+  // ADR-245 §3: OcrConfig.readHiddenLayer de la config efectiva del documento.
+  // Decide qué pasa con una página que la regla de §12 reconoce como escaneo
+  // con capa invisible; no cambia nada en las demás.
+  readonly readHiddenLayer: boolean;
 }
 
 export interface PdfEngineOutput {
