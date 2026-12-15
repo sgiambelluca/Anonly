@@ -125,6 +125,26 @@ export const AVG_GLYPH_ADVANCE_RATIO = 0.6;
 export const DEGRADED_FONT_RATIO = 0.5;
 
 /**
+ * Escaneo con capa invisible (ADR-245 §2, condición 1): fracción de la página
+ * que cubre una imagen. Constante del PDF Engine, no es un campo de config.
+ */
+export const HIDDEN_LAYER_MIN_IMAGE_COVERAGE = 0.6;
+
+/**
+ * Escaneo con capa invisible (ADR-245 §2, condición 2): una imagen de al menos
+ * esta fracción de la página, dibujada después del texto, lo tapa. Constante
+ * del PDF Engine.
+ */
+export const HIDDEN_LAYER_COVERING_IMAGE_COVERAGE = 0.5;
+
+/**
+ * Fusión de las dos fuentes de un escaneo con capa invisible (ADR-245 §4):
+ * fracción del área de la caja más chica en que se pisan. Constante del
+ * Grouping Engine.
+ */
+export const HIDDEN_LAYER_FUSION_MIN_OVERLAP = 0.5;
+
+/**
  * Puntos de restauración del estado de edición (sesión de Grouping + literales
  * manuales retenidos) que el Core guarda por documento (ADR-172 §1). Al
  * pasarse, se descarta el más viejo. No es un campo de ninguna config: es un
