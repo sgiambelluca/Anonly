@@ -538,6 +538,122 @@ export async function makeOrchestratorWithRealDetection(
   return { bus, engines, orchestrator };
 }
 
+// ─── El escaneo con capa invisible (ADR-245) ───
+
+/** La palabra de la capa invisible de una página: nativa, con el texto "capa". */
+export function createLayerWord(pageIndex: number): Word {
+  return createWord({
+    text: "capa",
+    pageIndex,
+    source: "pdf",
+    bbox: { x: 10, y: 10, width: 30, height: 12 },
+  });
+}
+
+/** La palabra que lee el OCR de una página: "ocr". */
+export function createOcrWordFor(pageIndex: number): Word {
+  return createWord({
+    text: "ocr",
+    pageIndex,
+    source: "ocr",
+    confidence: 0.9,
+    bbox: { x: 10, y: 10, width: 30, height: 12 },
+  });
+}
+
+/**
+ * Un escaneo con capa invisible (ADR-245 §3), en uno de los dos estados que
+ * deja el PDF Engine: con la opción apagada, la capa en `words`
+ * (`hiddenLayerInWords`); prendida, la página lista para el OCR con la capa en
+ * `hiddenLayer`.
+ */
+export function createHiddenLayerPage(index: number, state: "in-words" | "aside"): Page {
+  const layer = createLayerWord(index);
+  return state === "in-words"
+    ? createPage({ index, words: [layer], text: "capa", hiddenLayerInWords: true })
+    : createPage({
+        index,
+        requiresOCR: true,
+        hiddenLayer: { words: [layer], text: "capa" },
+      });
+}
+
+export interface HiddenLayerHarness {
+  readonly bus: EventBus;
+  readonly engines: AnonymizationCoreEngines;
+  readonly orchestrator: PipelineOrchestrator;
+  /** Las páginas de cada `ocr.processSession`, en orden de llamada. */
+  readonly ocrCalls: number[][];
+  /** Frena el OCR de cada llamada (después de la primera página) hasta que se resuelva. */
+  ocrGate: Deferred<void> | undefined;
+}
+
+/**
+ * Orchestrator con los motores mockeados (`wireHappyPathSpies`) y un OCR que,
+ * por cada página que le piden, deposita sus palabras en el cache y emite
+ * `OCR_PAGE_FINISHED`, como el motor real (ADR-014). Con `ocrGate` se frena
+ * después de la primera página, para cancelar con el OCR en vuelo. El documento
+ * ya está importado y en Ready.
+ */
+export async function createHiddenLayerHarness(options: {
+  readonly readHiddenLayer: boolean;
+  readonly pages: ReadonlyArray<Page>;
+  readonly textlessPages?: ReadonlyArray<number>;
+}): Promise<HiddenLayerHarness> {
+  const bus = createRealBus();
+  const engines = createMockEngines();
+  const cache = new LruCache();
+  const pdfOutput = createPdfEngineOutput({
+    document: createDocument({ pageCount: options.pages.length, pages: [...options.pages] }),
+    textlessPages: [...(options.textlessPages ?? [])],
+  });
+  wireHappyPathSpies(engines, bus, { pdfOutput });
+
+  const ocrCalls: number[][] = [];
+  const harness: HiddenLayerHarness = {
+    bus,
+    engines,
+    ocrCalls,
+    ocrGate: undefined,
+    orchestrator: new PipelineOrchestrator({
+      bus,
+      logger: createMockLogger(),
+      cache,
+      config: createEngineConfig({
+        ocr: { ...createEngineConfig().ocr, readHiddenLayer: options.readHiddenLayer },
+      }),
+      engines,
+    }),
+  };
+  vi.spyOn(engines.ocr, "processSession").mockImplementation(async (requests) => {
+    ocrCalls.push(requests.map((request) => request.pageIndex));
+    const outputs = [];
+    for (const [position, request] of requests.entries()) {
+      const words = [createOcrWordFor(request.pageIndex)];
+      cache.set(`ocr-words:${request.documentId}:${request.pageIndex}`, words);
+      bus.emit(EventChannel.Ocr, EngineEvents.OCR_PAGE_FINISHED, {
+        documentId: request.documentId,
+        pageIndex: request.pageIndex,
+        wordCount: words.length,
+        confidence: 0.9,
+      });
+      outputs.push({
+        documentId: request.documentId,
+        pageIndex: request.pageIndex,
+        words,
+        confidence: 0.9,
+        durationMs: 1,
+      });
+      if (position === 0 && harness.ocrGate !== undefined) await harness.ocrGate.promise;
+    }
+    return outputs;
+  });
+
+  await harness.orchestrator.importDocument(createImportInput());
+  ocrCalls.length = 0;
+  return harness;
+}
+
 export interface Deferred<T> {
   readonly promise: Promise<T>;
   resolve: (value: T) => void;

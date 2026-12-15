@@ -49,6 +49,7 @@ import {
   createEngineConfig,
   createEntityGroup,
   createFakeWorker,
+  createHiddenLayerPage,
   createImportInput,
   createMockEngines,
   createMockLogger,
@@ -1871,5 +1872,43 @@ describe("Orchestrator — un Office (ADR-240, ADR-242)", () => {
     });
     expect(orchestrator.getState("doc-1").stage).toBe(PipelineStage.Ready);
     expect(failedSpy).not.toHaveBeenCalled();
+  });
+});
+
+describe("Orchestrator — la opción de la capa invisible al importar (ADR-245 §3)", () => {
+  it("the import passes readHiddenLayer from the effective config (ADR-245)", async () => {
+    // El default del Core es apagado (enmienda de ADR-245 §1, 2026-12-11).
+    expect(createEngineConfig().ocr.readHiddenLayer).toBe(false);
+
+    for (const readHiddenLayer of [false, true]) {
+      const bus = createRealBus();
+      const engines = createMockEngines();
+      // Con la opción prendida el PDF Engine real manda la página al OCR; el doble no.
+      const pdfOutput = createPdfEngineOutput({
+        document: createDocument({
+          pageCount: 1,
+          pages: [createHiddenLayerPage(0, readHiddenLayer ? "aside" : "in-words")],
+        }),
+        textlessPages: readHiddenLayer ? [0] : [],
+      });
+      wireHappyPathSpies(engines, bus, { pdfOutput });
+      const orchestrator = new PipelineOrchestrator({
+        bus,
+        logger: createMockLogger(),
+        cache: new LruCache(),
+        config: createEngineConfig({
+          ocr: { ...createEngineConfig().ocr, readHiddenLayer },
+        }),
+        engines,
+      });
+
+      await orchestrator.importDocument(createImportInput());
+
+      const pdfProcess = engines.pdf.process as ReturnType<typeof vi.fn>;
+      expect(pdfProcess.mock.calls[0]?.[0].readHiddenLayer).toBe(readHiddenLayer);
+      // Una página reconocida con la opción prendida va por la etapa de OCR; apagada, no.
+      const ocrProcess = engines.ocr.processSession as ReturnType<typeof vi.fn>;
+      expect(ocrProcess).toHaveBeenCalledTimes(readHiddenLayer ? 1 : 0);
+    }
   });
 });

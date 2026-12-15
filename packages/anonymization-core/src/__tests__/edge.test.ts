@@ -54,6 +54,10 @@ import {
   XLSX_MAIN_TYPE,
 } from "./fixtures/source-format-fixtures.js";
 import {
+  createHiddenLayerHarness,
+  createHiddenLayerPage,
+  createLayerWord,
+  createOcrWordFor,
   createConvertWorkerHarness,
   createOfficeOrchestrator,
   createDeferred,
@@ -3044,5 +3048,99 @@ describe("Orchestrator — errores y contraseña de un Office (ADR-240, ADR-242)
       error: { code: EngineErrorCode.FORMAT_UNSUPPORTED, details: { reason: "unknown" } },
     });
     expect(engines.convert.convertOffice).not.toHaveBeenCalled();
+  });
+});
+
+describe("Orchestrator — la opción de la capa invisible, casos límite (ADR-245 §5)", () => {
+  const languages = createEngineConfig().ocr.languages;
+
+  it("cancelling a readHiddenLayer reanalyze in OCRing leaves the document as it was (ADR-245)", async () => {
+    const harness = await createHiddenLayerHarness({
+      readHiddenLayer: false,
+      pages: [createHiddenLayerPage(0, "in-words"), createHiddenLayerPage(1, "in-words")],
+    });
+    const { orchestrator, engines, bus } = harness;
+    const gate = createDeferred<void>();
+    harness.ocrGate = gate;
+    const cancelled: string[] = [];
+    bus.on(EventChannel.Pipeline, EngineEvents.PIPELINE_CANCELLED, (p) => cancelled.push(p.reason));
+
+    const reanalyzing = orchestrator.reanalyze("doc-1", {
+      ocr: { languages, readHiddenLayer: true },
+    });
+    // La página 0 ya pasó (palabras del OCR, capa aparte); la 1 todavía no.
+    await vi.waitFor(() => expect(harness.ocrCalls).toEqual([[0, 1]]));
+    expect(orchestrator.getPageWords("doc-1", 0)).toEqual([createOcrWordFor(0)]);
+    const cancelling = orchestrator.cancel("doc-1");
+    gate.reject(new CancelledError("doc-1"));
+    await cancelling;
+    await reanalyzing;
+
+    // Las dos páginas con su capa en words: ninguna sin palabras.
+    expect(orchestrator.getPageWords("doc-1", 0)).toEqual([createLayerWord(0)]);
+    expect(orchestrator.getPageWords("doc-1", 1)).toEqual([createLayerWord(1)]);
+    expect(orchestrator.getState("doc-1").stage).toBe(PipelineStage.Ready);
+    expect(cancelled).toEqual(["user_requested"]);
+    // No se descartó ninguna ocurrencia.
+    expect(engines.grouping.dropOccurrences).not.toHaveBeenCalled();
+    // La config efectiva volvió a la opción apagada: pedirla de nuevo corre el OCR otra vez.
+    harness.ocrGate = undefined;
+    harness.ocrCalls.length = 0;
+    await orchestrator.reanalyze("doc-1", { ocr: { languages, readHiddenLayer: true } });
+    expect(harness.ocrCalls).toEqual([[0, 1]]);
+    expect(orchestrator.getPageWords("doc-1", 1)).toEqual([createOcrWordFor(1)]);
+  });
+
+  it("languages and readHiddenLayer in one patch run a single pass (ADR-245)", async () => {
+    // Prender la opción y cambiar los idiomas: la 0 va al OCR por la opción, la 1 por el idioma.
+    const on = await createHiddenLayerHarness({
+      readHiddenLayer: false,
+      pages: [createHiddenLayerPage(0, "in-words"), createPage({ index: 1, requiresOCR: true })],
+      textlessPages: [1],
+    });
+    const regexProcess = on.engines.regex.process as ReturnType<typeof vi.fn>;
+    on.ocrCalls.length = 0;
+    regexProcess.mockClear();
+    await on.orchestrator.reanalyze("doc-1", {
+      ocr: { languages: ["eng"], readHiddenLayer: true },
+    });
+    expect(on.ocrCalls).toEqual([[0, 1]]);
+    expect(regexProcess).toHaveBeenCalledTimes(1);
+
+    // Apagarla y cambiar los idiomas: la 0 vuelve a la capa sin OCR, la 1 se re-OCR-ea.
+    const off = await createHiddenLayerHarness({
+      readHiddenLayer: true,
+      pages: [createHiddenLayerPage(0, "aside"), createPage({ index: 1, requiresOCR: true })],
+      textlessPages: [0, 1],
+    });
+    off.ocrCalls.length = 0;
+    await off.orchestrator.reanalyze("doc-1", {
+      ocr: { languages: ["eng"], readHiddenLayer: false },
+    });
+    expect(off.ocrCalls).toEqual([[1]]);
+    expect(off.orchestrator.getPageWords("doc-1", 0)).toEqual([createLayerWord(0)]);
+
+    // Con solo la opción cambiada, los idiomas no cambian y la 1 no se re-OCR-ea.
+    const only = await createHiddenLayerHarness({
+      readHiddenLayer: false,
+      pages: [createHiddenLayerPage(0, "in-words"), createPage({ index: 1, requiresOCR: true })],
+      textlessPages: [1],
+    });
+    only.ocrCalls.length = 0;
+    await only.orchestrator.reanalyze("doc-1", { ocr: { languages, readHiddenLayer: true } });
+    expect(only.ocrCalls).toEqual([[0]]);
+  });
+
+  it("a readHiddenLayer that is not a boolean is rejected (ADR-245)", async () => {
+    const harness = await createHiddenLayerHarness({
+      readHiddenLayer: false,
+      pages: [createPage({ index: 0, text: "x" })],
+    });
+    await expect(
+      harness.orchestrator.reanalyze("doc-1", {
+        // @ts-expect-error un cliente sin tipos manda cualquier cosa: la forma se valida en runtime
+        ocr: { languages, readHiddenLayer: "yes" },
+      }),
+    ).rejects.toThrow(InvalidInputError);
   });
 });
