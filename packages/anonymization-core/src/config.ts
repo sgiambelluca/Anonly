@@ -123,6 +123,8 @@ export function buildDefaultEngineConfig(hints?: DeviceHints): EngineConfig {
       languages: ["spa", "eng"],
       dpi: 300,
       maxLiveImageBytes: DEFAULT_OCR_MAX_LIVE_IMAGE_BYTES,
+      // ADR-245 §5, enmienda de §1 (2026-12-11): viene apagada, como en el cliente.
+      readHiddenLayer: false,
     },
     grouping: { similarityThreshold: 0.88, minAliasFrequency: 1 },
     render: { previewScale: 1, fullScale: 2.08, jpegQuality: 0.85, cachePages: 16 },

@@ -33,7 +33,12 @@ import { buildPageReplacements } from "@anonly/export-engine";
 import type { ExportEngineInput, RenderPageProvider } from "@anonly/export-engine";
 import type { NerPageInput } from "@anonly/ner-engine";
 import type { OcrImageProducer, OcrPageRequest } from "@anonly/ocr-engine";
-import { decodePdfEngineOutput, fuseOcrPage, fuseOcrRegion } from "@anonly/pdf-engine";
+import {
+  applyHiddenLayerOption,
+  decodePdfEngineOutput,
+  fuseOcrPage,
+  fuseOcrRegion,
+} from "@anonly/pdf-engine";
 import type { PdfEngineOutput } from "@anonly/pdf-engine";
 import { RenderFailedError } from "@anonly/render-engine";
 import type { RenderPageInput } from "@anonly/render-engine";
@@ -199,15 +204,65 @@ function validateReanalyzePatch(patch: ReanalyzeConfigPatch): void {
   if (patch.ocr !== undefined && !Array.isArray(patch.ocr.languages)) {
     throw new InvalidInputError("patch.ocr.languages debe ser un array de strings.");
   }
+  if (patch.ocr?.readHiddenLayer !== undefined && typeof patch.ocr.readHiddenLayer !== "boolean") {
+    throw new InvalidInputError("patch.ocr.readHiddenLayer debe ser boolean (ADR-245 §5).");
+  }
 }
 
-/** Merge de un patch sobre la config efectiva vigente (solo ner.enabled/ocr.languages). */
+/**
+ * Merge de un patch sobre la config efectiva vigente (solo ner.enabled,
+ * ocr.languages y, desde ADR-245 §5, ocr.readHiddenLayer: ausente ≡ la vigente).
+ */
 function mergeReanalyzePatch(current: EngineConfig, patch: ReanalyzeConfigPatch): EngineConfig {
   return {
     ...current,
     ner: patch.ner !== undefined ? { ...current.ner, enabled: patch.ner.enabled } : current.ner,
-    ocr: patch.ocr !== undefined ? { ...current.ocr, languages: patch.ocr.languages } : current.ocr,
+    ocr:
+      patch.ocr !== undefined
+        ? {
+            ...current.ocr,
+            languages: patch.ocr.languages,
+            ...(patch.ocr.readHiddenLayer !== undefined
+              ? { readHiddenLayer: patch.ocr.readHiddenLayer }
+              : {}),
+          }
+        : current.ocr,
   };
+}
+
+/**
+ * ADR-245 §4: los inputs de NER de una página. El de `Page.text` siempre; y, si
+ * la página tiene `hiddenLayer`, un segundo con el texto y las palabras de la
+ * capa y la marca, que el motor procesa por separado y no cuenta como página.
+ */
+function nerInputsForPage(documentId: string, page: Page): ReadonlyArray<NerPageInput> {
+  const pageInput: NerPageInput = {
+    documentId,
+    pageIndex: page.index,
+    text: page.text,
+    words: page.words,
+  };
+  if (page.hiddenLayer === undefined) return [pageInput];
+  return [
+    pageInput,
+    {
+      documentId,
+      pageIndex: page.index,
+      text: page.hiddenLayer.text,
+      words: page.hiddenLayer.words,
+      fromHiddenLayer: true,
+    },
+  ];
+}
+
+/** Lo que cambió un patch de `reanalyze` que pasa por el flujo de OCR (casos 20 y 56 a 59). */
+interface ReanalyzeOcrChange {
+  /** `ocr.languages` cambió (caso 20). */
+  readonly languagesChanged: boolean;
+  /** El valor nuevo de `ocr.readHiddenLayer`, solo si el patch lo cambió (ADR-245 §5). */
+  readonly readHiddenLayer?: boolean;
+  /** El valor que tenía antes del patch, para volver a él si el pase se cancela (caso 58). */
+  readonly previousReadHiddenLayer: boolean;
 }
 
 function stringArraysEqual(a: ReadonlyArray<string>, b: ReadonlyArray<string>): boolean {
@@ -360,6 +415,11 @@ export class PipelineOrchestrator implements IPipelineOrchestrator {
   // de `cancel()`, la cancelación de un reanalyze (vuelve a Ready, caso 22)
   // de la cancelación de un importDocument (va a Cancelled, caso 8).
   private readonly reanalyzeInFlight = new Set<string>();
+  // ADR-245 §5, casos 56 y 58: las páginas que un `reanalyze` con
+  // `readHiddenLayer: true` pasó de la capa en `words` al OCR (`applyHiddenLayerOption`
+  // junto con `fuseOcrPage`), mientras el pase está en la etapa de OCR. Si se
+  // cancela, esas páginas vuelven a la capa. Existe solo durante ese pase.
+  private readonly hiddenLayerFlipsByDocument = new Map<string, Set<number>>();
   // ADR-061 §5: literales agregados a mano por documento, durables — se
   // re-aplican tras cualquier re-detección que pueda haber descartado sus
   // ocurrencias (reapplyManualLiterals, invocado desde runReanalyzeOcrFlow).
@@ -634,6 +694,7 @@ export class PipelineOrchestrator implements IPipelineOrchestrator {
           documentId,
           buffer: aligned.extraPdf,
           sourceFormat: "docx",
+          readHiddenLayer: ctx.config.ocr.readHiddenLayer === true,
           pageIndexOffset: base.pageCount,
           pageOrigin: "unseen-text",
         };
@@ -875,8 +936,13 @@ export class PipelineOrchestrator implements IPipelineOrchestrator {
     const ocrChanged =
       patch.ocr !== undefined &&
       !stringArraysEqual(currentEffective.ocr.languages, nextEffective.ocr.languages);
+    // ADR-245 §5: `readHiddenLayer` ausente ≡ la vigente, así que solo cambia si viene.
+    const previousReadHiddenLayer = currentEffective.ocr.readHiddenLayer === true;
+    const hiddenLayerChanged =
+      patch.ocr?.readHiddenLayer !== undefined &&
+      patch.ocr.readHiddenLayer !== previousReadHiddenLayer;
 
-    if (!nerChanged && !ocrChanged) {
+    if (!nerChanged && !ocrChanged && !hiddenLayerChanged) {
       // Caso 21: patch idéntico a la config efectiva vigente -> no-op sin eventos.
       return;
     }
@@ -892,10 +958,16 @@ export class PipelineOrchestrator implements IPipelineOrchestrator {
 
     this.reanalyzeInFlight.add(documentId);
     try {
-      if (ocrChanged) {
+      if (ocrChanged || hiddenLayerChanged) {
         // Caso 20/patch combinado (caso "4" de ADR-038 §5): OCR primero, la
         // config NER final decide si además re-corre NER en las páginas re-OCR.
-        await this.runReanalyzeOcrFlow(documentId, ctx, nextEffective);
+        // Casos 56 a 59 (ADR-245 §5): la opción de la capa invisible viaja por
+        // el mismo flujo, en un solo pase con los idiomas si cambian los dos.
+        await this.runReanalyzeOcrFlow(documentId, ctx, nextEffective, {
+          languagesChanged: ocrChanged,
+          previousReadHiddenLayer,
+          ...(hiddenLayerChanged ? { readHiddenLayer: nextEffective.ocr.readHiddenLayer } : {}),
+        });
       } else if (nextEffective.ner.enabled) {
         await this.runReanalyzeNerOnFlow(documentId, ctx); // Caso 18.
       } else {
@@ -1312,12 +1384,7 @@ export class PipelineOrchestrator implements IPipelineOrchestrator {
 
     this.progressByDocument.set(documentId, { total: document.pageCount, current: 0 });
 
-    const nerInputs: NerPageInput[] = document.pages.map((page) => ({
-      documentId,
-      pageIndex: page.index,
-      text: page.text,
-      words: page.words,
-    }));
+    const nerInputs = document.pages.flatMap((page) => nerInputsForPage(documentId, page));
 
     // ADR-046 §7: el Orchestrator deja de envolver `processPages` en
     // `pools.getPool("ner").dispatch({run})` — invoca el método del motor
@@ -1345,11 +1412,25 @@ export class PipelineOrchestrator implements IPipelineOrchestrator {
    * `requiresOCR` solo — y si el OCR del documento fue **solo** por región,
    * la guarda de salida temprana volvería el `reanalyze` entero un no-op
    * silencioso (el test que fija la regresión más peligrosa del ADR).
+   *
+   * Casos 56 a 59 (ADR-245 §5): el mismo flujo pasa las páginas reconocidas
+   * como escaneo con capa invisible de un estado al otro cuando cambia
+   * `readHiddenLayer`, en un solo pase con los idiomas si cambian los dos.
+   *  - Prendida: las páginas con `hiddenLayerInWords` van al OCR de página entera
+   *    con su capa todavía en `words`; `handleOcrPageFinished` las pasa a
+   *    `hiddenLayer` junto con su `fuseOcrPage`. No se descarta ninguna ocurrencia
+   *    hasta que el OCR terminó, así una cancelación en `OCRing` deja el documento
+   *    como estaba (caso 58).
+   *  - Apagada: las páginas con `hiddenLayer` vuelven a la capa con
+   *    `applyHiddenLayerOption(…, false)`, ya en `Detecting`, y no se OCR-ean.
+   * Después, `dropOccurrences` de esas páginas, Regex sobre el documento completo
+   * y NER sobre las páginas afectadas, cada uno sobre `text` y sobre `hiddenLayer`.
    */
   private async runReanalyzeOcrFlow(
     documentId: string,
     ctx: EngineContext,
     effectiveConfig: EngineConfig,
+    change: ReanalyzeOcrChange,
   ): Promise<void> {
     const document = this.documents.get(documentId);
     if (document === undefined) {
@@ -1358,25 +1439,49 @@ export class PipelineOrchestrator implements IPipelineOrchestrator {
       });
     }
 
-    const requiresOcrPages = document.pages
-      .filter((page) => page.requiresOCR)
-      .map((page) => page.index);
-    const retainedRegions = this.ocrRegionsByDocument.get(documentId) ?? [];
+    // ADR-245 §5: las páginas que cambian de estado con la opción.
+    const flipOn =
+      change.readHiddenLayer === true
+        ? document.pages.filter((page) => page.hiddenLayerInWords === true).map((p) => p.index)
+        : [];
+    const flipOff =
+      change.readHiddenLayer === false
+        ? document.pages.filter((page) => page.hiddenLayer !== undefined).map((p) => p.index)
+        : [];
+    const flipped = new Set<number>([...flipOn, ...flipOff]);
+    const byIndex = (a: number, b: number): number => a - b;
+
+    // Las que cambian de estado no entran al OCR por idioma: las que vuelven a la
+    // capa no se OCR-ean (caso 59) y las que van al OCR ya están en `flipOn`.
+    const requiresOcrPages = change.languagesChanged
+      ? document.pages
+          .filter((page) => page.requiresOCR && !flipped.has(page.index))
+          .map((page) => page.index)
+      : [];
+    const allRegions = this.ocrRegionsByDocument.get(documentId) ?? [];
+    const retainedRegions = change.languagesChanged
+      ? allRegions.filter((region) => !flipped.has(region.pageIndex))
+      : [];
     // ADR-065 §4: los dos conjuntos son disjuntos por contrato — la unión
     // los combina sin necesidad de dedupe.
-    const affectedPages = new Set<number>([
+    const languagePages = new Set<number>([
       ...requiresOcrPages,
       ...retainedRegions.map((region) => region.pageIndex),
     ]);
+    const affectedPages = new Set<number>([...languagePages, ...flipped]);
 
     if (affectedPages.size === 0) {
       // Sin páginas OCR ni regiones: los idiomas de OCR no afectan texto
       // nativo, nada que re-detectar (la config efectiva ya quedó
-      // actualizada arriba).
+      // actualizada arriba). Lo mismo con una opción de la capa invisible sin
+      // ninguna página reconocida (caso 56).
       return;
     }
 
-    this.setStage(documentId, PipelineStage.OCRing);
+    const ocrPages = [...new Set<number>([...requiresOcrPages, ...flipOn])].sort(byIndex);
+    const needsOcr = ocrPages.length > 0 || retainedRegions.length > 0;
+
+    this.setStage(documentId, needsOcr ? PipelineStage.OCRing : PipelineStage.Detecting);
     this.engines.grouping.reopenSession(documentId, {
       expectRegex: true,
       expectNer: effectiveConfig.ner.enabled,
@@ -1386,17 +1491,61 @@ export class PipelineOrchestrator implements IPipelineOrchestrator {
     // el documento completo y NER sobre las páginas re-OCR, así que se
     // vuelven a detectar (visible: una edición manual sobre esa página se
     // pierde igual que en cualquier página re-OCR-eada).
-    this.engines.grouping.dropOccurrences(documentId, {
-      pageIndices: [...affectedPages].sort((a, b) => a - b),
-    });
+    if (languagePages.size > 0) {
+      this.engines.grouping.dropOccurrences(documentId, {
+        pageIndices: [...languagePages].sort(byIndex),
+      });
+    }
 
-    await this.runOcrStage(documentId, requiresOcrPages, retainedRegions, ctx);
+    if (needsOcr) {
+      // ADR-245 §5: una página que pasa a OCR de página entera deja de tener una
+      // región retenida (disjuntos, ADR-065 §4); si el pase se cancela, vuelve.
+      if (flipOn.length > 0) {
+        this.ocrRegionsByDocument.set(
+          documentId,
+          allRegions.filter((region) => !flipOn.includes(region.pageIndex)),
+        );
+        this.hiddenLayerFlipsByDocument.set(documentId, new Set());
+      }
+      try {
+        await this.runOcrStage(documentId, ocrPages, retainedRegions, ctx);
+      } catch (err: unknown) {
+        // Caso 58: las páginas de este pase que ya pasaron vuelven a la capa y la
+        // config efectiva vuelve a la opción de antes; no se descartó ninguna ocurrencia.
+        if (flipOn.length > 0) {
+          this.revertHiddenLayerFlips(documentId, allRegions, change.previousReadHiddenLayer);
+        }
+        throw err;
+      } finally {
+        this.hiddenLayerFlipsByDocument.delete(documentId);
+      }
+      this.setStage(documentId, PipelineStage.Detecting);
+    }
 
-    this.setStage(documentId, PipelineStage.Detecting);
-    const updatedDocument = this.documents.get(documentId);
+    let updatedDocument = this.documents.get(documentId);
     if (updatedDocument === undefined) {
       throw new InvalidInputError(`Documento ${documentId} no disponible tras re-OCR.`, {
         documentId,
+      });
+    }
+
+    if (flipped.size > 0) {
+      // Una página cuyo OCR falló sigue con la capa en `words`: pasa igual a
+      // `hiddenLayer`, como un escaneo cuyo OCR falla (06_Pipeline.md §6).
+      for (const index of flipOn) {
+        if (updatedDocument.pages[index]?.hiddenLayerInWords === true) {
+          updatedDocument = applyHiddenLayerOption(updatedDocument, index, true);
+          this.incrementInteractionRevision(documentId, index);
+        }
+      }
+      // Caso 57: la capa vuelve a `words` y se descartan las palabras del OCR.
+      for (const index of flipOff) {
+        updatedDocument = applyHiddenLayerOption(updatedDocument, index, false);
+        this.incrementInteractionRevision(documentId, index);
+      }
+      this.documents.set(documentId, updatedDocument);
+      this.engines.grouping.dropOccurrences(documentId, {
+        pageIndices: [...flipped].sort(byIndex),
       });
     }
 
@@ -1415,11 +1564,11 @@ export class PipelineOrchestrator implements IPipelineOrchestrator {
       return;
     }
 
-    const nerInputs: NerPageInput[] = updatedDocument.pages
+    const nerInputs = updatedDocument.pages
       .filter((page) => affectedPages.has(page.index))
-      .map((page) => ({ documentId, pageIndex: page.index, text: page.text, words: page.words }));
+      .flatMap((page) => nerInputsForPage(documentId, page));
 
-    this.progressByDocument.set(documentId, { total: nerInputs.length, current: 0 });
+    this.progressByDocument.set(documentId, { total: affectedPages.size, current: 0 });
 
     // ADR-046 §7 (mismo tratamiento que el call site de
     // `runReanalyzeNerOnFlow`, aplicado acá por consistencia: el motor ya no
@@ -1430,6 +1579,35 @@ export class PipelineOrchestrator implements IPipelineOrchestrator {
     // cerró la sesión para cuando este await resuelve (misma nota de
     // sincronía). ADR-061 §5: mismo motivo que la rama de arriba.
     await this.reapplyManualLiterals(documentId, ctx);
+  }
+
+  /**
+   * ADR-245 §5, caso 58: deshace el pase de `readHiddenLayer: true` cancelado
+   * (o fallado) en `OCRing`. Las páginas que ya habían pasado vuelven a la capa
+   * con `applyHiddenLayerOption(…, false)`, que descarta sus palabras de OCR;
+   * las regiones retenidas vuelven; y la config efectiva recupera la opción de
+   * antes. Nada de esto toca las ocurrencias: en `OCRing` no se descartó ninguna.
+   */
+  private revertHiddenLayerFlips(
+    documentId: string,
+    regions: ReadonlyArray<OcrRegion>,
+    previousReadHiddenLayer: boolean,
+  ): void {
+    let document = this.documents.get(documentId);
+    const flips = this.hiddenLayerFlipsByDocument.get(documentId);
+    if (document !== undefined && flips !== undefined) {
+      for (const index of [...flips].sort((a, b) => a - b)) {
+        document = applyHiddenLayerOption(document, index, false);
+        this.incrementInteractionRevision(documentId, index);
+      }
+      this.documents.set(documentId, document);
+    }
+    this.ocrRegionsByDocument.set(documentId, regions);
+    const effective = this.effectiveConfigFor(documentId);
+    this.effectiveConfigByDocument.set(documentId, {
+      ...effective,
+      ocr: { ...effective.ocr, readHiddenLayer: previousReadHiddenLayer },
+    });
   }
 
   /**
@@ -1496,6 +1674,7 @@ export class PipelineOrchestrator implements IPipelineOrchestrator {
     this.progressByDocument.delete(documentId);
     this.effectiveConfigByDocument.delete(documentId);
     this.reanalyzeInFlight.delete(documentId);
+    this.hiddenLayerFlipsByDocument.delete(documentId);
     // ADR-061 §5: mismo patrón que el resto del estado por documento.
     this.manualLiteralsByDocument.delete(documentId);
     // ADR-172 §1: ídem — los puntos de restauración (los de Grouping y esta
@@ -1549,6 +1728,7 @@ export class PipelineOrchestrator implements IPipelineOrchestrator {
     this.progressByDocument.clear();
     this.effectiveConfigByDocument.clear();
     this.reanalyzeInFlight.clear();
+    this.hiddenLayerFlipsByDocument.clear();
     this.manualLiteralsByDocument.clear();
     // ADR-172 §1: ídem closeDocument — los checkpoints de Grouping ya se
     // limpian solos vía `this.engines.grouping.dispose()` más abajo; esta
@@ -1608,6 +1788,8 @@ export class PipelineOrchestrator implements IPipelineOrchestrator {
         buffer: input.buffer.slice(0),
         ...(input.password !== undefined ? { password: input.password } : {}),
         sourceFormat,
+        // ADR-245 §3: de la config efectiva del documento.
+        readHiddenLayer: ctx.config.ocr.readHiddenLayer === true,
       };
 
       // Frontera de transporte (ADR-042): WorkerOutbound.COMPLETED.result es
@@ -1927,12 +2109,8 @@ export class PipelineOrchestrator implements IPipelineOrchestrator {
     // documento, no por página).
     this.progressByDocument.set(documentId, { total: document.pageCount, current: 0 });
 
-    const nerInputs: NerPageInput[] = document.pages.map((page) => ({
-      documentId,
-      pageIndex: page.index,
-      text: page.text,
-      words: page.words,
-    }));
+    // ADR-245 §4: una página con `hiddenLayer` suma un segundo input con su capa.
+    const nerInputs = document.pages.flatMap((page) => nerInputsForPage(documentId, page));
 
     // ADR-046 §7: el Orchestrator deja de envolver `processPages` en
     // `pools.getPool("ner").dispatch({run})` — invoca el método del motor
@@ -2326,11 +2504,24 @@ export class PipelineOrchestrator implements IPipelineOrchestrator {
       // The incoming OCR words replace interaction-source geometry. Invalidate
       // any map built against the previous words before publishing the new page.
       this.incrementInteractionRevision(payload.documentId, payload.pageIndex);
+      const flips = this.hiddenLayerFlipsByDocument.get(payload.documentId);
+      // ADR-245 §5, caso 56: la página que `reanalyze` manda al OCR con su capa
+      // todavía en `words` pasa a `hiddenLayer` junto con su fusión, así nunca
+      // queda sin palabras ni con las del OCR a medias.
+      const layerAside =
+        region === undefined &&
+        flips !== undefined &&
+        document.pages[payload.pageIndex]?.hiddenLayerInWords === true;
       const updatedDocument =
         region !== undefined
           ? fuseOcrRegion(document, payload.pageIndex, region.bbox, words)
-          : fuseOcrPage(document, payload.pageIndex, words);
+          : fuseOcrPage(
+              layerAside ? applyHiddenLayerOption(document, payload.pageIndex, true) : document,
+              payload.pageIndex,
+              words,
+            );
       this.documents.set(payload.documentId, updatedDocument);
+      if (layerAside) flips?.add(payload.pageIndex);
     } catch (err: unknown) {
       this.logger.warn("fuseOcrPage/fuseOcrRegion falló para una página OCR.", {
         documentId: payload.documentId,

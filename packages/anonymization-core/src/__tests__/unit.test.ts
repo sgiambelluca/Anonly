@@ -64,6 +64,10 @@ import {
   XLSX_MAIN_TYPE,
 } from "./fixtures/source-format-fixtures.js";
 import {
+  createHiddenLayerHarness,
+  createHiddenLayerPage,
+  createLayerWord,
+  createOcrWordFor,
   createConvertWorkerHarness,
   createOfficeOrchestrator,
   createDeferred,
@@ -5208,5 +5212,98 @@ describe("Orchestrator — el pool convert con un Office (ADR-240, ADR-242)", ()
     });
     expect(engines.convert.convertOffice).not.toHaveBeenCalled();
     expect(engines.pdf.process).not.toHaveBeenCalled();
+  });
+});
+
+describe("Orchestrator — la opción de la capa invisible en reanalyze (ADR-245 §5)", () => {
+  const stagesOf = (bus: ReturnType<typeof createRealBus>): PipelineStage[] => {
+    const stages: PipelineStage[] = [];
+    bus.on(EventChannel.Pipeline, EngineEvents.PIPELINE_STAGE_CHANGED, (p) => stages.push(p.stage));
+    return stages;
+  };
+  const languages = createEngineConfig().ocr.languages;
+
+  it("turning readHiddenLayer on sends the recognized pages through OCR (ADR-245)", async () => {
+    const harness = await createHiddenLayerHarness({
+      readHiddenLayer: false,
+      pages: [createHiddenLayerPage(0, "in-words"), createPage({ index: 1, text: "otra" })],
+    });
+    const { orchestrator, engines, bus } = harness;
+    const stages = stagesOf(bus);
+    const regexProcess = engines.regex.process as ReturnType<typeof vi.fn>;
+    const nerProcess = engines.ner.processPages as ReturnType<typeof vi.fn>;
+    const drop = engines.grouping.dropOccurrences as ReturnType<typeof vi.fn>;
+    regexProcess.mockClear();
+    nerProcess.mockClear();
+
+    await orchestrator.reanalyze("doc-1", { ocr: { languages, readHiddenLayer: true } });
+
+    // Solo la página con su capa en words va al OCR de página entera.
+    expect(harness.ocrCalls).toEqual([[0]]);
+    expect(stages).toEqual([PipelineStage.OCRing, PipelineStage.Detecting]);
+    expect(orchestrator.getState("doc-1").stage).toBe(PipelineStage.Ready);
+    // Nada se descarta hasta que el OCR terminó.
+    const ocrOrder = (engines.ocr.processSession as ReturnType<typeof vi.fn>).mock
+      .invocationCallOrder[0];
+    expect(drop).toHaveBeenCalledWith("doc-1", { pageIndices: [0] });
+    expect(drop.mock.invocationCallOrder[0]).toBeGreaterThan(ocrOrder ?? Infinity);
+    // La página quedó como un escaneo: palabras del OCR, la capa aparte.
+    const page = regexProcess.mock.calls[0]?.[0].document.pages[0];
+    expect(page.requiresOCR).toBe(true);
+    expect(page.ocrCompleted).toBe(true);
+    expect(page.words).toEqual([createOcrWordFor(0)]);
+    expect(page.hiddenLayerInWords).toBeUndefined();
+    expect(page.hiddenLayer).toEqual({ words: [createLayerWord(0)], text: "capa" });
+    // NER solo sobre esa página, con el texto del OCR y con el de la capa.
+    expect(nerProcess.mock.calls[0]?.[0]).toEqual([
+      expect.objectContaining({ pageIndex: 0, text: "ocr" }),
+      expect.objectContaining({ pageIndex: 0, text: "capa", fromHiddenLayer: true }),
+    ]);
+    expect(orchestrator.getPageWords("doc-1", 0)).toEqual([createOcrWordFor(0)]);
+
+    // Sin páginas reconocidas, la opción solo cambia la config efectiva.
+    const noPages = await createHiddenLayerHarness({
+      readHiddenLayer: false,
+      pages: [createPage({ index: 0, text: "x" })],
+    });
+    await noPages.orchestrator.reanalyze("doc-1", { ocr: { languages, readHiddenLayer: true } });
+    expect(noPages.ocrCalls).toEqual([]);
+    expect(noPages.engines.grouping.dropOccurrences).not.toHaveBeenCalled();
+    expect(noPages.orchestrator.getState("doc-1").stage).toBe(PipelineStage.Ready);
+  });
+
+  it("turning readHiddenLayer off puts the layer back without OCR (ADR-245)", async () => {
+    const harness = await createHiddenLayerHarness({
+      readHiddenLayer: true,
+      pages: [createHiddenLayerPage(0, "aside"), createPage({ index: 1, text: "otra" })],
+      textlessPages: [0],
+    });
+    const { orchestrator, engines, bus } = harness;
+    // El import ya pasó la página por el OCR y la fusionó, con su capa aparte.
+    expect(orchestrator.getPageWords("doc-1", 0)).toEqual([createOcrWordFor(0)]);
+    const stages = stagesOf(bus);
+    const regexProcess = engines.regex.process as ReturnType<typeof vi.fn>;
+    const nerProcess = engines.ner.processPages as ReturnType<typeof vi.fn>;
+    regexProcess.mockClear();
+    nerProcess.mockClear();
+
+    await orchestrator.reanalyze("doc-1", { ocr: { languages, readHiddenLayer: false } });
+
+    expect(harness.ocrCalls).toEqual([]);
+    expect(stages).toEqual([PipelineStage.Detecting]);
+    expect(orchestrator.getState("doc-1").stage).toBe(PipelineStage.Ready);
+    expect(engines.grouping.dropOccurrences).toHaveBeenCalledWith("doc-1", { pageIndices: [0] });
+    const page = regexProcess.mock.calls[0]?.[0].document.pages[0];
+    expect(page.requiresOCR).toBe(false);
+    expect(page.ocrCompleted).toBe(false);
+    expect(page.words).toEqual([createLayerWord(0)]);
+    expect(page.text).toBe("capa");
+    expect(page.hiddenLayerInWords).toBe(true);
+    expect(page.hiddenLayer).toBeUndefined();
+    // NER solo sobre esa página, y con un solo input: ya no hay capa aparte.
+    expect(nerProcess.mock.calls[0]?.[0]).toEqual([
+      expect.objectContaining({ pageIndex: 0, text: "capa" }),
+    ]);
+    expect(orchestrator.getPageWords("doc-1", 0)).toEqual([createLayerWord(0)]);
   });
 });
