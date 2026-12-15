@@ -37,6 +37,7 @@ import {
   letters,
   makeDocument,
   makeFormat,
+  makeHiddenLayerPage,
   optionalOf,
   separator,
   makeEmptyPage,
@@ -2526,6 +2527,67 @@ describe("RegexEngine — unit tests", () => {
       const controlIds = ["cuit-ar", "email", "iban", "credit-card", "date-ar", "license-ar"];
       const overlapIds = compareFormat(lettersOnly, none).overlaps.map((o) => o.formatId);
       expect(overlapIds.filter((id) => controlIds.includes(id))).toEqual([]);
+    });
+  });
+
+  describe("la capa invisible de un escaneo (ADR-245 §4)", () => {
+    it("findLiteral searches the hidden layer and searchText does not (ADR-245)", async () => {
+      // "Ana Gómez" solo está en la capa; el OCR la leyó mal.
+      const page = makeHiddenLayerPage(0, ["Aha", "Gomez"], ["Firma", "de", "Ana", "Gómez", "hoy"]);
+      const document = makeDocument("doc-hidden-literal", [page]);
+      const busEmitSpy = vi.spyOn(ctx.bus, "emit");
+      busEmitSpy.mockClear();
+
+      const output = await engine.findLiteral(
+        { document, value: "Ana Gómez", entityType: EntityType.Person },
+        ctx,
+      );
+
+      const found = busEmitSpy.mock.calls
+        .filter(([, event]) => event === EngineEvents.ENTITY_FOUND)
+        .map(([, , payload]) => (payload as EntityFound).occurrence);
+      expect(output.occurrenceCount).toBe(1);
+      expect(found).toHaveLength(1);
+      expect(found[0]?.fromHiddenLayer).toBe(true);
+      expect(found[0]?.wordSpan).toEqual({ startIndex: 2, endIndexExclusive: 4 });
+      expect(found[0]?.bbox).toMatchObject({ y: 300 });
+      expect(found[0]?.source).toBe("manual");
+
+      // La lupa muestra lo que se ve: no mira la capa.
+      expect(engine.searchText({ document, query: "Ana Gómez" })).toEqual([]);
+      // Un literal que el OCR sí leyó se encuentra en la fuente del OCR, sin marca.
+      busEmitSpy.mockClear();
+      await engine.findLiteral({ document, value: "Gomez", entityType: EntityType.Person }, ctx);
+      const fromOcr = busEmitSpy.mock.calls
+        .filter(([, event]) => event === EngineEvents.ENTITY_FOUND)
+        .map(([, , payload]) => (payload as EntityFound).occurrence);
+      expect(fromOcr.map((o) => o.fromHiddenLayer)).toEqual([undefined, true]);
+    });
+
+    it("pages without a hidden layer give the same output as before (ADR-245)", async () => {
+      const page = makePage(0, ["DNI", "34.567.891", "y", "juan.perez@example.com"]);
+      const occurrences = await processPage(engine, ctx, page);
+      expect(occurrences.map((o) => o.entityType)).toEqual([EntityType.DNI, EntityType.Email]);
+      expect(occurrences.every((o) => !("fromHiddenLayer" in o))).toBe(true);
+
+      // Una página con la capa vacía sigue su camino: solo cuenta lo que dice el texto.
+      const emptyLayer = {
+        ...makeHiddenLayerPage(0, ["DNI", "34.567.891"], []),
+        hiddenLayer: { words: [], text: "" },
+      };
+      const fromOcrOnly = await processPage(engine, ctx, emptyLayer);
+      expect(fromOcrOnly).toHaveLength(1);
+      expect(fromOcrOnly[0]?.fromHiddenLayer).toBeUndefined();
+
+      // Sin texto de OCR pero con capa: se recorre la capa.
+      const ocrFailed = {
+        ...makeHiddenLayerPage(0, [], ["DNI", "34.567.891"]),
+        words: [],
+        text: "",
+      };
+      const fromLayerOnly = await processPage(engine, ctx, ocrFailed);
+      expect(fromLayerOnly).toHaveLength(1);
+      expect(fromLayerOnly[0]?.fromHiddenLayer).toBe(true);
     });
   });
 });
