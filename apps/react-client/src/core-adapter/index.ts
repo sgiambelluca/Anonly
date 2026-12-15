@@ -252,7 +252,12 @@ const ENGINE_OVERRIDE_FIELDS = {
     enabled: "boolean",
     wasmPaths: "wasmPaths",
   },
-  ocr: { languages: "stringArray", dpi: "number", maxLiveImageBytes: "number" },
+  ocr: {
+    languages: "stringArray",
+    dpi: "number",
+    maxLiveImageBytes: "number",
+    readHiddenLayer: "boolean",
+  },
   grouping: { similarityThreshold: "number", minAliasFrequency: "number" },
   render: {
     previewScale: "number",

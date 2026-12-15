@@ -20,6 +20,7 @@ const settings = (
   performancePreset,
   nerEnabled: true,
   ocrLanguages: ["spa", "eng"],
+  readHiddenLayer: false,
 });
 
 describe("deriveEngineConfigOverrides", () => {
@@ -28,6 +29,7 @@ describe("deriveEngineConfigOverrides", () => {
       performancePreset: "auto",
       nerEnabled: true,
       ocrLanguages: ["spa", "eng"],
+      readHiddenLayer: false,
     });
     expect(overrides.ner).toEqual({ enabled: true });
   });
@@ -37,8 +39,30 @@ describe("deriveEngineConfigOverrides", () => {
       performancePreset: "auto",
       nerEnabled: false,
       ocrLanguages: ["spa", "eng"],
+      readHiddenLayer: false,
     });
     expect(overrides.ner).toEqual({ enabled: false });
+  });
+
+  it("maps readHiddenLayer directly to ocr.readHiddenLayer (ADR-245)", () => {
+    for (const readHiddenLayer of [false, true]) {
+      const overrides = deriveEngineConfigOverrides({
+        performancePreset: "auto",
+        nerEnabled: true,
+        ocrLanguages: ["spa", "eng"],
+        readHiddenLayer,
+      });
+      expect(overrides.ocr?.readHiddenLayer).toBe(readHiddenLayer);
+    }
+  });
+
+  it("notices a different readHiddenLayer, so a saved change recreates the core (ADR-245)", () => {
+    const off = deriveEngineConfigOverrides(settings("auto"), {});
+    const on = deriveEngineConfigOverrides({ ...settings("auto"), readHiddenLayer: true }, {});
+    expect(sameEngineConfigOverrides(off, on)).toBe(false);
+    expect(sameEngineConfigOverrides(off, deriveEngineConfigOverrides(settings("auto"), {}))).toBe(
+      true,
+    );
   });
 
   it("maps ocrLanguages directly to ocr.languages", () => {
@@ -46,18 +70,24 @@ describe("deriveEngineConfigOverrides", () => {
       performancePreset: "auto",
       nerEnabled: true,
       ocrLanguages: ["eng"],
+      readHiddenLayer: false,
     });
-    expect(overrides.ocr).toEqual({ languages: ["eng"] });
+    expect(overrides.ocr).toEqual({ languages: ["eng"], readHiddenLayer: false });
   });
 
   it("auto derives the override of the resolved level, no longer an override without workerPool", () => {
     const overrides = deriveEngineConfigOverrides(
-      { performancePreset: "auto", nerEnabled: true, ocrLanguages: ["spa", "eng"] },
+      {
+        performancePreset: "auto",
+        nerEnabled: true,
+        ocrLanguages: ["spa", "eng"],
+        readHiddenLayer: false,
+      },
       { totalMemoryBytes: 16 * GIB, hardwareConcurrency: 12 },
     );
     expect(overrides).toEqual({
       ner: { enabled: true },
-      ocr: { languages: ["spa", "eng"], maxLiveImageBytes: 200 * MIB },
+      ocr: { languages: ["spa", "eng"], readHiddenLayer: false, maxLiveImageBytes: 200 * MIB },
       workerPool: { ocrPoolSize: 6, nerPoolSize: 2 },
     });
   });
@@ -84,7 +114,7 @@ describe("deriveEngineConfigOverrides", () => {
       nerPoolSize: 1,
       renderPoolSize: 1,
     });
-    expect(overrides.ocr).toEqual({ languages: ["spa", "eng"] });
+    expect(overrides.ocr).toEqual({ languages: ["spa", "eng"], readHiddenLayer: false });
     expect("maxLiveImageBytes" in (overrides.ocr ?? {})).toBe(false);
   });
 
@@ -92,19 +122,27 @@ describe("deriveEngineConfigOverrides", () => {
     const overrides = deriveEngineConfigOverrides(settings("medium"), {});
     expect(overrides.workerPool).toEqual({ ocrPoolSize: 2, nerPoolSize: 2 });
     expect(Object.keys(overrides.workerPool ?? {}).sort()).toEqual(["nerPoolSize", "ocrPoolSize"]);
-    expect(overrides.ocr).toEqual({ languages: ["spa", "eng"] });
+    expect(overrides.ocr).toEqual({ languages: ["spa", "eng"], readHiddenLayer: false });
   });
 
   it("high sends 4 recognizers, 2 NER and a 136 MiB image cap next to the languages", () => {
     const overrides = deriveEngineConfigOverrides(settings("high"), {});
     expect(overrides.workerPool).toEqual({ ocrPoolSize: 4, nerPoolSize: 2 });
-    expect(overrides.ocr).toEqual({ languages: ["spa", "eng"], maxLiveImageBytes: 136 * MIB });
+    expect(overrides.ocr).toEqual({
+      languages: ["spa", "eng"],
+      readHiddenLayer: false,
+      maxLiveImageBytes: 136 * MIB,
+    });
   });
 
   it("ultra sends 6 recognizers, 2 NER and a 200 MiB image cap next to the languages", () => {
     const overrides = deriveEngineConfigOverrides(settings("ultra"), {});
     expect(overrides.workerPool).toEqual({ ocrPoolSize: 6, nerPoolSize: 2 });
-    expect(overrides.ocr).toEqual({ languages: ["spa", "eng"], maxLiveImageBytes: 200 * MIB });
+    expect(overrides.ocr).toEqual({
+      languages: ["spa", "eng"],
+      readHiddenLayer: false,
+      maxLiveImageBytes: 200 * MIB,
+    });
   });
 
   it("a manual choice wins over the device: ultra on an 8 GiB machine is ultra", () => {
@@ -117,12 +155,17 @@ describe("deriveEngineConfigOverrides", () => {
 
   it("returns the full override shape for a representative low case", () => {
     const overrides = deriveEngineConfigOverrides(
-      { performancePreset: "low", nerEnabled: false, ocrLanguages: ["spa"] },
+      {
+        performancePreset: "low",
+        nerEnabled: false,
+        ocrLanguages: ["spa"],
+        readHiddenLayer: false,
+      },
       {},
     );
     expect(overrides).toEqual({
       ner: { enabled: false },
-      ocr: { languages: ["spa"] },
+      ocr: { languages: ["spa"], readHiddenLayer: false },
       workerPool: { pdfPoolSize: 1, ocrPoolSize: 1, nerPoolSize: 1, renderPoolSize: 1 },
     });
   });
@@ -213,6 +256,7 @@ describe("sameEngineConfigOverrides", () => {
     performancePreset: "auto",
     nerEnabled: true,
     ocrLanguages: ["spa", "eng"],
+    readHiddenLayer: false,
   };
 
   // Un equipo de 16 GiB y 12 hilos: `auto` resuelve a `ultra`.

@@ -170,7 +170,12 @@ describe("el perfil elegido con un documento abierto rige al cerrarlo (ADR-194 Â
   describe("los consumidores del bus siguen al Core vivo", () => {
     const override = (level: "high" | "ultra") =>
       deriveEngineConfigOverrides(
-        { performancePreset: level, nerEnabled: true, ocrLanguages: ["spa", "eng"] },
+        {
+          performancePreset: level,
+          nerEnabled: true,
+          ocrLanguages: ["spa", "eng"],
+          readHiddenLayer: false,
+        },
         {},
       );
 
@@ -245,7 +250,12 @@ describe("el perfil elegido con un documento abierto rige al cerrarlo (ADR-194 Â
     actions.closeDocument();
     const fromDialog = recreateCore(
       deriveEngineConfigOverrides(
-        { performancePreset: "ultra", nerEnabled: true, ocrLanguages: ["spa", "eng"] },
+        {
+          performancePreset: "ultra",
+          nerEnabled: true,
+          ocrLanguages: ["spa", "eng"],
+          readHiddenLayer: false,
+        },
         {},
       ),
     );
@@ -277,7 +287,12 @@ describe("el perfil elegido con un documento abierto rige al cerrarlo (ADR-194 Â
 
       await recreateCore(
         deriveEngineConfigOverrides(
-          { performancePreset: "high", nerEnabled: true, ocrLanguages: ["spa", "eng"] },
+          {
+            performancePreset: "high",
+            nerEnabled: true,
+            ocrLanguages: ["spa", "eng"],
+            readHiddenLayer: false,
+          },
           {},
         ),
       );
