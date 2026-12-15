@@ -166,6 +166,38 @@ export async function addressValuesOf(
   return occurrences.filter((o) => o.entityType === EntityType.Address).map((o) => o.value);
 }
 
+/**
+ * Un escaneo con capa invisible que ya pasó por OCR (ADR-245 §3): `words` y
+ * `text` son las del OCR, y la capa nativa queda en `hiddenLayer`, con el
+ * `source: "pdf"` y el `pageIndex` de la página. Cada fuente arma su `text`
+ * como `Page.text` (palabras unidas con un espacio).
+ */
+export function makeHiddenLayerPage(
+  pageIndex: number,
+  ocrTokens: ReadonlyArray<string>,
+  layerTokens: ReadonlyArray<string>,
+): Page {
+  const ocrWords: Word[] = [];
+  let x = 10;
+  for (const token of ocrTokens) {
+    ocrWords.push(makeOcrWord(token, x, pageIndex));
+    x += token.length * 6 + 10;
+  }
+  const layerWords: Word[] = [];
+  x = 10;
+  for (const token of layerTokens) {
+    // Otra línea: la capa y el OCR no comparten geometría en estos tests.
+    layerWords.push(makeWord(token, x, pageIndex, 300));
+    x += token.length * 6 + 10;
+  }
+  return {
+    ...makePageFromWords(pageIndex, ocrWords),
+    requiresOCR: true,
+    ocrCompleted: true,
+    hiddenLayer: { words: layerWords, text: layerTokens.join(" ") },
+  };
+}
+
 /** Página sin texto (requiresOCR aún pendiente de fusión OCR). */
 export function makeEmptyPage(pageIndex: number): Page {
   return {
