@@ -280,7 +280,12 @@ describe("integración B-5 (ADR-140 §2) — hoja escaneada con /Rotate 90, de l
             batchSize: 1,
             enabled: false,
           },
-          ocr: { languages: ["spa", "eng"], dpi: 300, maxLiveImageBytes: 128 * 1024 * 1024 },
+          ocr: {
+            languages: ["spa", "eng"],
+            dpi: 300,
+            maxLiveImageBytes: 128 * 1024 * 1024,
+            readHiddenLayer: false,
+          },
           grouping: { similarityThreshold: 0.88, minAliasFrequency: 1 },
           render: { previewScale: 1, fullScale, jpegQuality: 0.85, cachePages: 16 },
           export: { defaultDpi: 150, defaultImageFormat: "jpeg", defaultJpegQuality: 0.85 },
