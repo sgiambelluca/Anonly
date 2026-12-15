@@ -121,6 +121,14 @@ export interface SettingsSlice {
   readonly nerEnabled: boolean;
   readonly ocrLanguages: ReadonlyArray<string>;
   /**
+   * ADR-245 §5: leer con OCR un escaneo que ya trae una capa de texto
+   * invisible. Default `false` (enmienda de ADR-245 §1, 2026-12-11).
+   * Persistido; un valor guardado que no es booleano se ignora y queda el
+   * default. Se mapea directo a `ocr.readHiddenLayer` (`React_Client.md`
+   * §3.7). El control y su texto: ADR-247 §6.
+   */
+  readonly readHiddenLayer: boolean;
+  /**
    * Qué hace Anonly con las versiones nuevas (ADR-195): `install` busca y
    * aplica sola al reiniciar, `notify` busca y pregunta, `off` no se conecta
    * salvo con "Buscar actualizaciones ahora".
@@ -189,6 +197,7 @@ type SettingsData = Pick<
   | "defaultReplacementMode"
   | "nerEnabled"
   | "ocrLanguages"
+  | "readHiddenLayer"
   | "updateMode"
   | "theme"
   | "dismissedHints"
@@ -201,6 +210,7 @@ const DEFAULT_SETTINGS: SettingsData = {
   defaultReplacementMode: ReplacementMode.Placeholder,
   nerEnabled: true,
   ocrLanguages: ["spa", "eng"],
+  readHiddenLayer: false,
   updateMode: "notify",
   theme: "system",
   dismissedHints: [],
@@ -228,6 +238,7 @@ export const useSettingsStore = create<SettingsSlice>((set, get) => ({
       performancePreset: state.performancePreset,
       defaultReplacementMode: state.defaultReplacementMode,
       ocrLanguages: state.ocrLanguages,
+      readHiddenLayer: state.readHiddenLayer,
       updateMode: state.updateMode,
       theme: state.theme,
       dismissedHints: state.dismissedHints,
@@ -275,6 +286,10 @@ export const useSettingsStore = create<SettingsSlice>((set, get) => ({
         : {}),
       ...(parsed.nerEnabled !== undefined ? { nerEnabled: parsed.nerEnabled } : {}),
       ...(parsed.ocrLanguages !== undefined ? { ocrLanguages: parsed.ocrLanguages } : {}),
+      // ADR-245 §5: solo un booleano; cualquier otra cosa deja el default (apagado).
+      ...(typeof parsed.readHiddenLayer === "boolean"
+        ? { readHiddenLayer: parsed.readHiddenLayer }
+        : {}),
       updateMode: migrateUpdateMode(parsed),
       ...(parsed.theme !== undefined ? { theme: parsed.theme } : {}),
       // Se filtra contra los avisos que existen: una clave vieja o corrupta no

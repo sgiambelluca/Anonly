@@ -271,6 +271,9 @@ export function SettingsDialog({ open, onClose }: SettingsDialogProps) {
       performancePreset,
       nerEnabled,
       ocrLanguages,
+      // ADR-245 §5: todavía sin control en este diálogo (ADR-247 §6, frente 7): la
+      // opción viaja con el valor vigente para que guardar no la altere.
+      readHiddenLayer: previous.readHiddenLayer,
       updateMode,
       theme,
       highlightEntities,
@@ -333,6 +336,9 @@ export function SettingsDialog({ open, onClose }: SettingsDialogProps) {
       performancePreset,
       nerEnabled,
       ocrLanguages,
+      // ADR-245 §5: todavía sin control en este diálogo (ADR-247 §6, frente 7): la
+      // opción viaja con el valor vigente para que guardar no la altere.
+      readHiddenLayer: previous.readHiddenLayer,
       updateMode,
       theme,
       highlightEntities,

@@ -17,7 +17,12 @@ import { DEFAULT_DETECTION_STATE } from "../store/detectionState.js";
 
 import { stateWith, userFormat, userType } from "./helpers/detectionFixtures.js";
 
-const SETTINGS = { performancePreset: "low", nerEnabled: true, ocrLanguages: ["spa"] } as const;
+const SETTINGS = {
+  performancePreset: "low",
+  nerEnabled: true,
+  ocrLanguages: ["spa"],
+  readHiddenLayer: false,
+} as const;
 
 describe("detectionToEngineConfig", () => {
   it("el estado por defecto es la detección de la 1.0.2: país AR y nada propio", () => {

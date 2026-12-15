@@ -7,7 +7,8 @@
  * Fuente de verdad: docs/ui/React_Client.md §3.7 y ADR-194 (§2 qué manda cada
  * nivel, §3 la regla de Automático).
  *
- * `nerEnabled` → `ner.enabled` y `ocrLanguages` → `ocr.languages` son directos.
+ * `nerEnabled` → `ner.enabled`, `ocrLanguages` → `ocr.languages` y (ADR-245 §5)
+ * `readHiddenLayer` → `ocr.readHiddenLayer` son directos.
  * `performancePreset` se deriva del **nivel**: `auto` se resuelve a uno de los
  * cuatro con las señales del equipo (`resolveAutoLevel`, función pura) y manda
  * el override de ese nivel. Lo que un nivel no nombra no se envía: queda en el
@@ -35,7 +36,7 @@ import type { SettingsSlice } from "../store/settings.store.js";
 
 export type BootstrapSettings = Pick<
   SettingsSlice,
-  "performancePreset" | "nerEnabled" | "ocrLanguages"
+  "performancePreset" | "nerEnabled" | "ocrLanguages" | "readHiddenLayer"
 >;
 
 type WorkerPoolSizes = Partial<
@@ -151,6 +152,8 @@ export function deriveEngineConfigOverrides(
     ner: { enabled: settings.nerEnabled },
     ocr: {
       languages: settings.ocrLanguages,
+      // ADR-245 §5: directo, como los idiomas.
+      readHiddenLayer: settings.readHiddenLayer,
       ...(level.maxLiveImageBytes !== undefined
         ? { maxLiveImageBytes: level.maxLiveImageBytes }
         : {}),
@@ -245,6 +248,9 @@ export function sameEngineConfigOverrides(
   if (langsA.some((lang, i) => lang !== langsB[i])) return false;
 
   if (a.ocr?.maxLiveImageBytes !== b.ocr?.maxLiveImageBytes) return false;
+
+  // ADR-245 §5: ausente ≡ apagada (el default del Core).
+  if ((a.ocr?.readHiddenLayer ?? false) !== (b.ocr?.readHiddenLayer ?? false)) return false;
 
   const poolA = a.workerPool;
   const poolB = b.workerPool;
