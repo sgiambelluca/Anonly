@@ -615,7 +615,7 @@ Cobertura ≥ 85 % de líneas del paquete (R-13), con su glob en
   (§6.6 y §6.7).
 - [ ] 8. `verifyCleanDocx`, independiente del lector (§6.8).
 - [ ] 9. Tests de §14.
-- [ ] 9b. (ADR-243 §10) `figureText` en `cleanDocx` y `legendRows` en
+- [x] 9b. (ADR-243 §10) `figureText` en `cleanDocx` y `legendRows` en
   `writeCleanDocx` (§6.2 y §6.7, casos 23 a 26).
 - [ ] 10. `CLAUDE.md` y `ai/Code_Standards.md` §12 nombran el paquete como
   importable por los motores.
