@@ -688,7 +688,6 @@ describe("dist/licenses/THIRD_PARTY_LICENSES.txt", () => {
     lucide: /^lucide-react \S+$/m,
     zustand: /^zustand \S+$/m,
     pdfjs: /^pdfjs-dist \S+$/m,
-    "pdf-lib": /^pdf-lib \S+$/m,
     "cantoo-pdf-lib": /^@cantoo\/pdf-lib \S+$/m,
     utif2: /^utif2 \S+$/m,
     libreoffice: /^LibreOffice \S+$/m,
