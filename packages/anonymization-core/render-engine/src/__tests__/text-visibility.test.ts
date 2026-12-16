@@ -253,6 +253,57 @@ describe("la prueba de visibilidad (ADR-244 §3)", () => {
     expect(filteredListsAreSound([good], [before], 1, 1, 1, text)).toBe(true);
   });
 
+  it("a hidden word over the sentinel does not pass", async () => {
+    // Texto invisible (Tr 3) en la esquina inferior derecha, donde el dibujo B pone el testigo.
+    const content = `BT 3 Tr /F1 6 Tf 192 1 Td (XY) Tj ET\n0 Tr\n` + text(10, 70, "HELLO");
+    const id = await load([content]);
+    const hidden = word("XY", { x: 192, y: 95, width: 8, height: 5 });
+    const result = await render(id, 0, [hidden, TRAPS.visible.word]);
+    // La visible pasa; la escondida sobre el testigo no, aunque ahí cambien píxeles entre A y B.
+    expect(indices(result)).toEqual([1]);
+  });
+
+  it("the page is cleaned up on every path when the probe is active", async () => {
+    const cleanups = vi.fn();
+    const watch = (page: object): void => {
+      const original = Reflect.get(page, "cleanup") as () => void;
+      Reflect.set(page, "cleanup", () => {
+        cleanups();
+        original.call(page);
+      });
+    };
+    // Falla pintar o codificar después del dibujo A: la señal se cancela justo después del primer dibujo.
+    const id = await load([TRAPS.visible.content]);
+    const controller = new AbortController();
+    simulate.afterFirstRender = (page) => {
+      watch(page);
+      controller.abort();
+    };
+    await expect(
+      kernelRenderPage(
+        {
+          documentId: id,
+          pageIndex: 0,
+          kind: "anonymized",
+          mode: "full",
+          replacements: [],
+          scale: SCALE,
+          imageFormat: "png",
+          visibilityWords: [TRAPS.visible.word],
+        },
+        { ...OPTIONS, abortSignal: controller.signal },
+      ),
+    ).rejects.toBeDefined();
+    expect(cleanups).toHaveBeenCalledTimes(1);
+
+    // Y por el camino normal: una sola vez.
+    cleanups.mockClear();
+    const other = await load([TRAPS.visible.content]);
+    simulate.afterFirstRender = watch;
+    await render(other, 0, [TRAPS.visible.word]);
+    expect(cleanups).toHaveBeenCalledTimes(1);
+  });
+
   it("pdfjs version is the one the visibility checks were proven on", () => {
     // Al actualizar pdfjs, las cuatro comprobaciones se vuelven a probar contra sus fallas simuladas.
     expect(pdfjsVersion).toBe("4.10.38");

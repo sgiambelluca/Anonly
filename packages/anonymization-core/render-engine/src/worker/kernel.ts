@@ -1579,6 +1579,9 @@ export async function kernelRenderPage(
   const probesVisibility =
     visibilityWords !== undefined && visibilityWords.some((word) => word.source === "pdf");
   let drawA: DrawnPixels | undefined;
+  // ADR-244 §3, paso 5: con la prueba activa la limpieza va **en todo camino**, también si
+  // pintar los reemplazos o codificar la imagen lanza después del dibujo A.
+  let probeOpen = false;
   try {
     await renderPageOntoContext(
       pageProxy,
@@ -1590,6 +1593,7 @@ export async function kernelRenderPage(
     );
     if (probesVisibility) {
       drawA = context2d.getImageData(0, 0, canvas.width, canvas.height);
+      probeOpen = true;
     } else if (mode === "full") {
       // ADR-232: solo en `mode: "full"` (export, una vez por página). El preview
       // conserva lo que dibujó para que un zoom o un cambio de vista no vuelva
@@ -1598,139 +1602,145 @@ export async function kernelRenderPage(
       pageProxy.cleanup();
     }
   } catch (err: unknown) {
-    // Con el dibujo A hecho no se llega acá: `getImageData` falla antes de tocar la lista.
+    // El render A pudo terminar y `getImageData` fallar: la página igual se limpia.
+    if (probesVisibility) releasePageAfterProbe(pageProxy);
     throw toPageFailure(documentId, pageIndex, err);
   }
 
-  if (opts.abortSignal.aborted) throw new CancelledError(documentId);
+  try {
+    if (opts.abortSignal.aborted) throw new CancelledError(documentId);
 
-  let degradedVerdict: ReadonlyArray<Annotation> = [];
-  const interaction =
-    mode === "preview" && kind === "anonymized"
-      ? {
-          wordPositions: new Map<string, PreviewWordPosition>(),
-          coveredRegions: [] as PreviewCoveredRegion[],
-        }
-      : undefined;
-  if (kind === "anonymized") {
-    // ADR-058 §5: `lineWords` ausente es el caso normal (página donde todo
-    // entra a tamaño natural) y nunca un error — se resuelve a `[]`, que hace
-    // que `tryRepaintLine` falle la condición (a) para cada reemplazo y el
-    // kernel caiga al shrink-to-fit de PR1 sin tocar `getImageData` ni una vez.
-    const degraded = paintReplacements(
-      context2d,
-      replacements,
-      payload.lineWords ?? [],
-      scale,
-      viewport.width,
-      viewport.height,
-      opts.abortSignal,
-      documentId,
-      interaction,
-    );
-    // ADR-058 §7 + nota posterior (ver ADR-058 "Docs actualizados", entrada de
-    // repintado preview-only): la anotación Degraded se pinta reutilizando
-    // `paintAnnotations`, pero SOLO en `mode: "preview"`. El export es el
-    // archivo que un tercero recibe; un recuadro de aviso ahí no tiene ninguna
-    // afordancia que lo explique (ADR-062 dejó la marca accionable del árbol
-    // fuera de este hito) y queda como ruido visual permanente en el
-    // documento final. El veredicto en sí (`degraded`) se sigue calculando
-    // igual en los dos modos — es invariante a la escala por diseño (§7) — solo
-    // cambia si se pinta.
-    if (mode === "preview" && degraded.length > 0) {
-      paintAnnotations(context2d, degraded, scale, opts.abortSignal, documentId);
-    }
-    degradedVerdict = degraded;
-  } else {
-    paintAnnotations(context2d, annotations, scale, opts.abortSignal, documentId);
-  }
-
-  if (opts.abortSignal.aborted) throw new CancelledError(documentId);
-
-  const imageData = context2d.getImageData(0, 0, viewport.width, viewport.height);
-
-  // ADR-034 §3 + ADR-043 (relocalizado al kernel): se codifica siempre —
-  // tanto `mode: "full"` (para `RenderPageOutput.encoded` público) como
-  // `mode: "preview"` (para el blob de `PREVIEW_UPDATED`, que antes de
-  // ADR-043 se re-codificaba por fuera, host-side; ahora lo hace el mismo
-  // kernel una sola vez). El host decide qué exponer públicamente.
-  const encoded = await encodeImageData(
-    imageData,
-    imageFormat,
-    opts.jpegQuality,
-    documentId,
-    pageIndex,
-    opts.onWarn,
-  );
-
-  // ADR-244 §3: el segundo dibujo va **después** de codificar la imagen del export, y
-  // la limpieza de la página después de él, aunque falle (si no, un preview de la
-  // misma página saldría sin texto).
-  let textVisibility: TextVisibility | undefined;
-  if (visibilityWords !== undefined) {
-    if (drawA === undefined) {
-      textVisibility = { status: "ok", visibleWordIndices: visibilityWords.map((_word, i) => i) };
+    let degradedVerdict: ReadonlyArray<Annotation> = [];
+    const interaction =
+      mode === "preview" && kind === "anonymized"
+        ? {
+            wordPositions: new Map<string, PreviewWordPosition>(),
+            coveredRegions: [] as PreviewCoveredRegion[],
+          }
+        : undefined;
+    if (kind === "anonymized") {
+      // ADR-058 §5: `lineWords` ausente es el caso normal (página donde todo
+      // entra a tamaño natural) y nunca un error — se resuelve a `[]`, que hace
+      // que `tryRepaintLine` falle la condición (a) para cada reemplazo y el
+      // kernel caiga al shrink-to-fit de PR1 sin tocar `getImageData` ni una vez.
+      const degraded = paintReplacements(
+        context2d,
+        replacements,
+        payload.lineWords ?? [],
+        scale,
+        viewport.width,
+        viewport.height,
+        opts.abortSignal,
+        documentId,
+        interaction,
+      );
+      // ADR-058 §7 + nota posterior (ver ADR-058 "Docs actualizados", entrada de
+      // repintado preview-only): la anotación Degraded se pinta reutilizando
+      // `paintAnnotations`, pero SOLO en `mode: "preview"`. El export es el
+      // archivo que un tercero recibe; un recuadro de aviso ahí no tiene ninguna
+      // afordancia que lo explique (ADR-062 dejó la marca accionable del árbol
+      // fuera de este hito) y queda como ruido visual permanente en el
+      // documento final. El veredicto en sí (`degraded`) se sigue calculando
+      // igual en los dos modos — es invariante a la escala por diseño (§7) — solo
+      // cambia si se pinta.
+      if (mode === "preview" && degraded.length > 0) {
+        paintAnnotations(context2d, degraded, scale, opts.abortSignal, documentId);
+      }
+      degradedVerdict = degraded;
     } else {
-      try {
-        textVisibility = await measureTextVisibility({
-          pageProxy,
-          viewport,
-          scale,
-          drawA,
-          words: visibilityWords,
-          drawB: async (): Promise<DrawnPixels> => {
-            const canvasB = createCanvas(
-              documentId,
-              pageIndex,
-              viewport.width,
-              viewport.height,
-              opts.onWarn,
-            );
-            const contextB = get2dContext(canvasB, documentId, pageIndex);
-            await renderPageOntoContext(
-              pageProxy,
-              contextB,
-              viewport,
-              documentId,
-              pageIndex,
-              opts.timeoutMs,
-            );
-            return contextB.getImageData(0, 0, canvasB.width, canvasB.height);
-          },
-        });
-      } catch (err: unknown) {
-        throw toPageFailure(documentId, pageIndex, err);
-      } finally {
-        releasePageAfterProbe(pageProxy);
+      paintAnnotations(context2d, annotations, scale, opts.abortSignal, documentId);
+    }
+
+    if (opts.abortSignal.aborted) throw new CancelledError(documentId);
+
+    const imageData = context2d.getImageData(0, 0, viewport.width, viewport.height);
+
+    // ADR-034 §3 + ADR-043 (relocalizado al kernel): se codifica siempre —
+    // tanto `mode: "full"` (para `RenderPageOutput.encoded` público) como
+    // `mode: "preview"` (para el blob de `PREVIEW_UPDATED`, que antes de
+    // ADR-043 se re-codificaba por fuera, host-side; ahora lo hace el mismo
+    // kernel una sola vez). El host decide qué exponer públicamente.
+    const encoded = await encodeImageData(
+      imageData,
+      imageFormat,
+      opts.jpegQuality,
+      documentId,
+      pageIndex,
+      opts.onWarn,
+    );
+
+    // ADR-244 §3: el segundo dibujo va **después** de codificar la imagen del export, y
+    // la limpieza de la página después de él, aunque falle (si no, un preview de la
+    // misma página saldría sin texto).
+    let textVisibility: TextVisibility | undefined;
+    if (visibilityWords !== undefined) {
+      if (drawA === undefined) {
+        textVisibility = { status: "ok", visibleWordIndices: visibilityWords.map((_word, i) => i) };
+      } else {
+        try {
+          textVisibility = await measureTextVisibility({
+            pageProxy,
+            viewport,
+            scale,
+            drawA,
+            words: visibilityWords,
+            drawB: async (): Promise<DrawnPixels> => {
+              const canvasB = createCanvas(
+                documentId,
+                pageIndex,
+                viewport.width,
+                viewport.height,
+                opts.onWarn,
+              );
+              const contextB = get2dContext(canvasB, documentId, pageIndex);
+              await renderPageOntoContext(
+                pageProxy,
+                contextB,
+                viewport,
+                documentId,
+                pageIndex,
+                opts.timeoutMs,
+              );
+              return contextB.getImageData(0, 0, canvasB.width, canvasB.height);
+            },
+          });
+        } catch (err: unknown) {
+          throw toPageFailure(documentId, pageIndex, err);
+        } finally {
+          releasePageAfterProbe(pageProxy);
+          probeOpen = false;
+        }
       }
     }
-  }
 
-  // ADR-156 §2: `imageData` solo cruza el postMessage en `mode: "full"` — es
-  // exactamente el ahorro del ADR (no materializar en el host una copia que
-  // nadie lee en preview). `getImageData()` de arriba ya corrió en los dos
-  // modos, sin condicional: hace falta igual para producir `encoded`.
-  const interactionGeometry =
-    interaction === undefined
-      ? undefined
+    // ADR-156 §2: `imageData` solo cruza el postMessage en `mode: "full"` — es
+    // exactamente el ahorro del ADR (no materializar en el host una copia que
+    // nadie lee en preview). `getImageData()` de arriba ya corrió en los dos
+    // modos, sin condicional: hace falta igual para producir `encoded`.
+    const interactionGeometry =
+      interaction === undefined
+        ? undefined
+        : {
+            revision: payload.interactionRevision ?? 0,
+            scale,
+            wordPositions: [...interaction.wordPositions.values()],
+            coveredRegions: interaction.coveredRegions,
+          };
+    return mode === "full"
+      ? {
+          imageData,
+          encoded,
+          degraded: degradedVerdict,
+          ...(textVisibility !== undefined ? { textVisibility } : {}),
+        }
       : {
-          revision: payload.interactionRevision ?? 0,
-          scale,
-          wordPositions: [...interaction.wordPositions.values()],
-          coveredRegions: interaction.coveredRegions,
+          encoded,
+          degraded: degradedVerdict,
+          ...(interactionGeometry !== undefined ? { interactionGeometry } : {}),
         };
-  return mode === "full"
-    ? {
-        imageData,
-        encoded,
-        degraded: degradedVerdict,
-        ...(textVisibility !== undefined ? { textVisibility } : {}),
-      }
-    : {
-        encoded,
-        degraded: degradedVerdict,
-        ...(interactionGeometry !== undefined ? { interactionGeometry } : {}),
-      };
+  } finally {
+    if (probeOpen) releasePageAfterProbe(pageProxy);
+  }
 }
 
 export interface KernelRasterizeOptions {
