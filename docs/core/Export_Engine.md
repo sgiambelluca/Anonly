@@ -267,7 +267,7 @@ ExportOptions {
   - si `options.output` no está en `exportOutputsFor(document.sourceFormat)`;
   - si `options.pdfA` es `true` con `options.output === "docx"`;
   - si `options.filename` no termina en `exportExtension(options.output)`, sin importar mayúsculas.
-- **La regla de transición** de ADR-238 §5 (precisión del 2026-12-12): las tres salidas tienen su ADR, pero hasta que su frente de `Plan_1.2.md` §9 las implementa, el motor rechaza con `InvalidInputError`, antes de cualquier trabajo, `output: "pdf-text"` y `pdfA: true` (frente 6) y `output: "docx"` (frente 4). Nunca cae en `pdf-image` con otra salida pedida. Es un estado de la branch de trabajo: ningún build publicado pasa por él, y cada rechazo se borra con su test cuando llega su frente. Con `output: "pdf-image"` y `pdfA: false`, el export es el de siempre (ADR-009): las mismas páginas, los mismos píxeles, sin texto y con las mismas claves de Info (caso 51). Ya no es igual byte por byte, porque el fork arma el flujo de objetos de otra forma y recomprime el PNG con `fflate` (ADR-246 §6).
+- **La regla de transición** de ADR-238 §5 terminó con el PR 3 de la 1.2: las tres salidas están implementadas. Con `output: "pdf-image"` y `pdfA: false`, el export es el de siempre (ADR-009): las mismas páginas, los mismos píxeles, sin texto y con las mismas claves de Info (caso 51). Ya no es igual byte por byte, porque el fork arma el flujo de objetos de otra forma y recomprime el PNG con `fflate` (ADR-246 §6).
 - **Con `output: "pdf-text"`** (ADR-244 §7), además lanza `InvalidInputError` si falta `input.exportedPdfReader`, antes de rasterizar ninguna página.
 - **Con `output: "docx"`** (ADR-243 §7), además lanza `InvalidInputError`:
   - si `document.docxUnavailable` está;
@@ -522,7 +522,6 @@ ADR-246. Es una variante de las dos salidas PDF, no una salida aparte.
 | `duplicate coveredPages entries are ignored` | `contract.test.ts` | contract | ADR-190 §5 |
 | `empty coveredPages leaves the export identical to an absent one` | `contract.test.ts` | contract | ADR-190 §5: no-regresión |
 | `EXPORT_FINISHED carries the output and pdfA of the options` | `contract.test.ts` | contract | ADR-238 §5 |
-| `an output not implemented yet throws InvalidInputError` | `edge.test.ts` | edge | regla de transición de ADR-238 §5 (§9): `pdf-text`, `docx` y `pdfA: true`, sin render de ninguna página; cada caso se borra cuando su frente implementa la salida |
 | `an output the source format does not admit throws InvalidInputError` | `edge.test.ts` | edge | ADR-238 §5: `output: "docx"` con `sourceFormat: "pdf"`, sin render de ninguna página |
 | `pdfA with a docx output throws InvalidInputError` | `edge.test.ts` | edge | ADR-238 §5 |
 | `a filename without the output extension throws InvalidInputError` | `edge.test.ts` | edge | ADR-238 §5: `anonimizado.docx` con `pdf-image`; `ANONIMIZADO.PDF` sí pasa |

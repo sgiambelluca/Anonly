@@ -266,7 +266,7 @@ Semántica de `visibilityWords` y `textVisibility` (ADR-244 §3, la prueba de vi
 - **El orden**, en el mismo trabajo `render-page`, sin un trabajo nuevo:
   1. Dibuja la página como siempre (dibujo A) y guarda una copia de sus píxeles **antes** de pintar ningún reemplazo.
   2. Pinta los reemplazos y codifica la imagen del export, que sale idéntica a la de un render sin el campo.
-  3. Dibuja la página otra vez, en otro canvas del mismo tamaño, con la lista de operaciones filtrada (dibujo B): sin las operaciones de texto de pdfjs, de `beginText` a `endText` con todo lo que va entre ellas, y con el testigo.
+  3. Dibuja la página otra vez, en otro canvas del mismo tamaño, con la lista de operaciones filtrada (dibujo B): sin las operaciones que muestran texto (`showText`, `showSpacedText`, `nextLineShowText` y `nextLineSetSpacingShowText`, cambiadas por `dependency`) y con el testigo. El resto del bloque `beginText`…`endText` queda, porque un cambio de estado gráfico adentro del bloque sigue valiendo después; así se cumple la comprobación 3 (precisión del 2026-12-16, como lo midió el spike de `Texto_Preservado_R2`).
   4. Corre las cuatro comprobaciones y, si pasan, la prueba por palabra.
   5. Recién ahí llama a `pageProxy.cleanup()` (ADR-232). Sacar el texto deja la página de pdfjs sin texto hasta esa limpieza: si la imagen del export se dibujara después, saldría sin texto.
 - **Falla cerrada.** Filtrar la lista exige tocar `_intentStates`, una parte interna de pdfjs 4.10. Cada página comprueba:
