@@ -317,9 +317,12 @@ importers:
       '@anonly/shared':
         specifier: workspace:*
         version: link:../shared
-      pdf-lib:
-        specifier: ^1.17.1
-        version: 1.17.1
+      '@cantoo/pdf-lib':
+        specifier: 2.11.1
+        version: 2.11.1(html-entities@2.6.0)
+      html-entities:
+        specifier: ^2.6.0
+        version: 2.6.0
     devDependencies:
       '@anonly/event-system':
         specifier: workspace:*

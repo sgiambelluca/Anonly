@@ -11,5 +11,6 @@ export {
   ExportDocxVerifyFailedError,
   ExportFailedError,
   ExportNoEnabledGroupsError,
+  ExportPdfTextVerifyFailedError,
   ExportTimeoutError,
 } from "./export.errors.js";
