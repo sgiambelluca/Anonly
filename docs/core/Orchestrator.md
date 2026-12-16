@@ -682,13 +682,13 @@ Los tests de contract/unit/edge mockean los motores (interfaces de `Contracts.md
 - [x] 35. (ADR-189 §3) `prewarmFirstPagePreview` solo en el primer `Ready` de cada documento; marca en el estado del documento, borrada por `closeDocument`. Test de §14 (caso 32).
 
 - [x] 40. (1.1 — ADR-231) `runOcrStage` llama a `this.engines.ner.releaseIdleWorkers()` antes de despachar la primera página de OCR. Actualizar los dobles de `NerEngine` de los tests del Orchestrator con el método nuevo. Tests de §14 con los nombres exactos. Caso 55.
-- [ ] 41. (1.2 — **ADR-245 §3 y §5**) `readHiddenLayer` en `PdfEngineInput` desde la config efectiva; `ReanalyzeConfigPatch.ocr.readHiddenLayer` con los flujos de los casos 56 a 59, sobre `applyHiddenLayerOption` de `pdf-engine`. El default lo cubre el ítem 43. Casos 56-60 y sus filas de §14.
-- [ ] 42. (1.2, frente 6 — **ADR-244 §3 y §7**) `renderFullWithText` en el `RenderPageProvider` y `exportedPdfReader` sobre `PdfEngine.readExportedText`, solo con `output: "pdf-text"`; `EXPORT_PDF_TEXT_VERIFY_FAILED` en la lista de los códigos que devuelven el documento a su etapa (§8). Caso 61 y sus filas de §14.
-- [ ] 43. (1.2 — **ADR-243 §10.2 y ADR-245 §1**) `docxFigureText` → `Document.figureText` (caso 62), y el default `false` de `readHiddenLayer` en `mergeConfig`.
-- [ ] 44. (1.2, frente 1 — **ADR-238 §2 a §4**) `source-format.ts`: el reconocimiento por contenido en la etapa 0, `sourceFormat` en `PdfEngineInput`, y `FORMAT_UNSUPPORTED` después de `DOCUMENT_IMPORTED` con su `reason`. Caso 4bis y sus filas de §14.
-- [ ] 45. (1.2, frente 2 — **ADR-239**) Una imagen suelta pasa por `convert-image` en el pool `convert` antes de la etapa 1, y el PDF armado alimenta al PDF Engine y al Render Engine. Caso 4ter y sus filas de §14.
-- [ ] 46. (1.2, frentes 3 y 5 — **ADR-240 y ADR-242**) Un Office pasa por `convert-office`, y uno cifrado antes por `decrypt-office` con `OFFICE_PASSWORD_REQUIRED` y `retryWithPassword`. Casos 4quater y 4quinquies y sus filas de §14.
-- [ ] 47. (1.2, frente 4 — **ADR-243 §7 y §9**) El Word: `align-docx` con el techo `docxMaxChars`, las páginas extra con `pageIndexOffset` y `pageOrigin`, `docxUnavailable`, y `coverImagePart` en el `RenderPageProvider` del export. Caso 4sexies y sus filas de §14.
+- [x] 41. (1.2 — **ADR-245 §3 y §5**) `readHiddenLayer` en `PdfEngineInput` desde la config efectiva; `ReanalyzeConfigPatch.ocr.readHiddenLayer` con los flujos de los casos 56 a 59, sobre `applyHiddenLayerOption` de `pdf-engine`. El default lo cubre el ítem 43. Casos 56-60 y sus filas de §14.
+- [x] 42. (1.2, frente 6 — **ADR-244 §3 y §7**) `renderFullWithText` en el `RenderPageProvider` y `exportedPdfReader` sobre `PdfEngine.readExportedText`, solo con `output: "pdf-text"`; `EXPORT_PDF_TEXT_VERIFY_FAILED` en la lista de los códigos que devuelven el documento a su etapa (§8). Caso 61 y sus filas de §14.
+- [x] 43. (1.2 — **ADR-243 §10.2 y ADR-245 §1**) `docxFigureText` → `Document.figureText` (caso 62), y el default `false` de `readHiddenLayer` en `mergeConfig`.
+- [x] 44. (1.2, frente 1 — **ADR-238 §2 a §4**) `source-format.ts`: el reconocimiento por contenido en la etapa 0, `sourceFormat` en `PdfEngineInput`, y `FORMAT_UNSUPPORTED` después de `DOCUMENT_IMPORTED` con su `reason`. Caso 4bis y sus filas de §14.
+- [x] 45. (1.2, frente 2 — **ADR-239**) Una imagen suelta pasa por `convert-image` en el pool `convert` antes de la etapa 1, y el PDF armado alimenta al PDF Engine y al Render Engine. Caso 4ter y sus filas de §14.
+- [x] 46. (1.2, frentes 3 y 5 — **ADR-240 y ADR-242**) Un Office pasa por `convert-office`, y uno cifrado antes por `decrypt-office` con `OFFICE_PASSWORD_REQUIRED` y `retryWithPassword`. Casos 4quater y 4quinquies y sus filas de §14.
+- [x] 47. (1.2, frente 4 — **ADR-243 §7 y §9**) El Word: `align-docx` con el techo `docxMaxChars`, las páginas extra con `pageIndexOffset` y `pageOrigin`, `docxUnavailable`, y `coverImagePart` en el `RenderPageProvider` del export. Caso 4sexies y sus filas de §14.
 
 ---
 

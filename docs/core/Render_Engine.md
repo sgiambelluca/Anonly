@@ -637,6 +637,7 @@ RenderPageOutput {
 | `every simulated filter failure returns unavailable without throwing` | `text-visibility.test.ts` | edge | caso 47: las cinco fallas simuladas, `encoded` presente |
 | `visibilityWords outside the export render is rejected` | `edge.test.ts` | edge | caso 48 |
 | `pdfjs version is the one the visibility checks were proven on` | `text-visibility.test.ts` | contract | caso 49 |
+| `a hidden word over the sentinel does not pass` | `text-visibility.test.ts` | edge | §6, comprobación 4: los píxeles del testigo no cuentan para ninguna palabra (revisor del PR 3, 2026-12-16) |
 | `higher-priority waiter gets the next free slot` | `preview-scheduler.test.ts` | unit | ADR-144 §7: con N esperas de prioridad 20, una de 70 toma el siguiente cupo; FIFO dentro de la misma prioridad |
 | `cancelled waiter leaves the queue without leaking a slot` | `preview-scheduler.test.ts` | unit | ADR-144: cancelar una espera no bloquea a las que siguen ni pierde cupo |
 | `visible RENDER_REQUESTED preempts queued mediated previews` | `unit.test.ts` | unit | ADR-144 §7 de punta a punta: el pedido del visor pasa delante de los renders mediados encolados |
@@ -706,9 +707,9 @@ Fixtures: `tests/fixtures/text-10p.pdf`, `scanned-10p.pdf`, una página con rota
 
 - [x] 35. (1.1 — ADR-232) `pageProxy.cleanup()` en `kernelRasterizePage` después de `renderPageOntoContext`, y en `kernelRenderPage` solo con `mode === "full"`. El preview no cambia. Tests de §14 con los nombres exactos. Caso 41.
 
-- [ ] 36. (1.2, frente 6 — **ADR-244 §3**) `visibilityWords` en `RenderPageInput` y en `RenderPagePayload` (`@anonly/shared`, `03_Data_Model.md` §18), y `textVisibility` en `RenderPageOutput` y en el resultado del job. En `kernelRenderPage`: copia del dibujo A antes de tapar, segundo dibujo con la lista filtrada y el testigo, las cuatro comprobaciones, la prueba por palabra con el alto, el área propia y los tramos, y el `cleanup()` de ADR-232 al final. Las constantes `TEXT_VISIBILITY_*` de `Contracts.md` §6 van en `@anonly/shared`. Las páginas trampa de las rondas 1 a 4 del spike (`roadmap/formatos/`) se rearman como fixtures sintéticos, más las cuatro que el spike no midió (ADR-244 §3). Casos 42-49 de §13 y ocho filas de §14.
+- [x] 36. (1.2, frente 6 — **ADR-244 §3**) `visibilityWords` en `RenderPageInput` y en `RenderPagePayload` (`@anonly/shared`, `03_Data_Model.md` §18), y `textVisibility` en `RenderPageOutput` y en el resultado del job. En `kernelRenderPage`: copia del dibujo A antes de tapar, segundo dibujo con la lista filtrada y el testigo, las cuatro comprobaciones, la prueba por palabra con el alto, el área propia y los tramos, y el `cleanup()` de ADR-232 al final. Las constantes `TEXT_VISIBILITY_*` de `Contracts.md` §6 van en `@anonly/shared`. Las páginas trampa de las rondas 1 a 4 del spike (`roadmap/formatos/`) se rearman como fixtures sintéticos, más las cuatro que el spike no midió (ADR-244 §3). Casos 42-49 de §13 y ocho filas de §14.
 
-- [ ] 37. (1.2, frente 4 — **ADR-243 §9, punto 4**) `coverImagePart` (su semántica, junto a la de `renderLegendPages`), con `CoverImagePartPayload` en `@anonly/shared` como sexto caso de la discriminación por forma del entry-point (ADR-043 §4). Las filas de §14 de `coverImagePart` y la del sexto caso del entry-point.
+- [x] 37. (1.2, frente 4 — **ADR-243 §9, punto 4**) `coverImagePart` (su semántica, junto a la de `renderLegendPages`), con `CoverImagePartPayload` en `@anonly/shared` como sexto caso de la discriminación por forma del entry-point (ADR-043 §4). Las filas de §14 de `coverImagePart` y la del sexto caso del entry-point.
 
 ---
 

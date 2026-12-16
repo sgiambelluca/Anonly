@@ -249,6 +249,13 @@ export function fuseOcrRegion(
 // Ante cualquier otra forma LANZA InvalidInputError con details.receivedShape
 // (§11). Devolver un default en silencio está prohibido (ADR-055 §3).
 export function decodePdfEngineOutput(value: unknown): PdfEngineOutput;
+
+// ADR-055 §10, aplicado a la relectura de ADR-244 §7 (precisión del
+// 2026-12-16): el decoder del resultado de readExportedText cuando viaja por
+// el PdfPool. Verifica que sea un arreglo con un arreglo de palabras por
+// página, sin recorrer las palabras. Ante otra forma lanza InvalidInputError
+// con details.receivedShape; nunca devuelve un default.
+export function decodeExportedText(value: unknown): ReadonlyArray<ReadonlyArray<Word>>;
 ```
 
 Semántica de `readExportedText` (ADR-244 §7, la relectura del PDF con texto):
@@ -742,10 +749,10 @@ PdfEngineOutput {
 - [x] 35. (ADR-140 §2, revisión de la ronda A, B-5) Verificar el export de una **hoja escaneada con `/Rotate 90`** sobre el producto: escenario E2E en Electron con `tests/e2e/support/scannedPdf.ts` más `setRotation(degrees(90))`, export y comprobación de los píxeles del PDF exportado sobre la entidad (tapada, en su lugar, con el texto vecino intacto). Si sale rojo, el guard se ensancha según ADR-140 §2, con decisión del planificador. El test de integración `scanned-rotated-export.test.ts` cubre la fusión y el render `full`, pero no reemplaza esta verificación. Verde el 2026-09-27 (`tests/e2e/scanned-rotated-export.spec.ts`). Queda sin cubrir la variante inversa, la más común en escáneres: imagen almacenada de costado y `/Rotate` que la endereza (revisión de la ronda A, N-8).
 
 - [x] 36. (1.1 — ADR-230) `parsePage` llama a `pageProxy.cleanup()` inmediatamente después de `getOperatorList()`, dentro del mismo `try`, antes de recorrer el operator list. Tests de §14 con los nombres exactos. Caso 72.
-- [ ] 37. (1.2 — **ADR-245 §2-§3**) La regla del escaneo con capa invisible en el recorrido del operator list de `parsePage` (§12), `PdfEngineInput.readHiddenLayer`, `applyHiddenLayerOption` exportada como función pura, y `fuseOcrPage` que conserva `hiddenLayer`. Las constantes `HIDDEN_LAYER_*` de `Contracts.md` §6 y los campos de `Page` en `@anonly/shared`. Las páginas armadas de la medición (`roadmap/formatos/OCR_Al_Importar_2026-12-03.md`) se rearman como fixtures sintéticos. Casos 73-82 de §13 y sus filas de §14.
-- [ ] 38. (1.2, frente 6 — **ADR-244 §7**) `readExportedText` (§6), con su `ReadExportedTextPayload` en `@anonly/shared` y su caso en el entry-point del PdfWorker. Casos 83-84 y sus filas de §14.
-- [ ] 39. (1.2, frente 1 — **ADR-238 §3**) `PdfEngineInput.sourceFormat`, copiado a `Document.sourceFormat` y a `DocumentParsed.sourceFormat`; sin `pdfVersion` cuando no es `"pdf"`. Sus filas de §14.
-- [ ] 40. (1.2, frente 4 — **ADR-243 §9**) `pageIndexOffset`, `pageOrigin` y `drawnImages` (§6 y §10), con la miniatura leída antes del `cleanup()` de ADR-230. Sus filas de §14.
+- [x] 37. (1.2 — **ADR-245 §2-§3**) La regla del escaneo con capa invisible en el recorrido del operator list de `parsePage` (§12), `PdfEngineInput.readHiddenLayer`, `applyHiddenLayerOption` exportada como función pura, y `fuseOcrPage` que conserva `hiddenLayer`. Las constantes `HIDDEN_LAYER_*` de `Contracts.md` §6 y los campos de `Page` en `@anonly/shared`. Las páginas armadas de la medición (`roadmap/formatos/OCR_Al_Importar_2026-12-03.md`) se rearman como fixtures sintéticos. Casos 73-82 de §13 y sus filas de §14.
+- [x] 38. (1.2, frente 6 — **ADR-244 §7**) `readExportedText` (§6), con su `ReadExportedTextPayload` en `@anonly/shared` y su caso en el entry-point del PdfWorker. Casos 83-84 y sus filas de §14.
+- [x] 39. (1.2, frente 1 — **ADR-238 §3**) `PdfEngineInput.sourceFormat`, copiado a `Document.sourceFormat` y a `DocumentParsed.sourceFormat`; sin `pdfVersion` cuando no es `"pdf"`. Sus filas de §14.
+- [x] 40. (1.2, frente 4 — **ADR-243 §9**) `pageIndexOffset`, `pageOrigin` y `drawnImages` (§6 y §10), con la miniatura leída antes del `cleanup()` de ADR-230. Sus filas de §14.
 
 ---
 

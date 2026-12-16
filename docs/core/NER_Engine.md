@@ -551,7 +551,7 @@ Nada de esto lo frena hoy el umbral de sugerencia de ADR-094 (`MIN_SUGGESTION_CO
 - [x] 33. (Enmienda de ADR-167, 2026-09-30) El listener de `onWorkersReleased` descarta el kernel in-process si el motor lo cargó, y la siguiente carga in-process espera ese descarte. Caso 33.
 
 - [x] 35. (1.1 — ADR-231) `releaseIdleWorkers(): void` en `NerEngine`, con contadores de `processPage`/`processPages` en curso como guarda (decrementados en `finally`), y `releaseIdleWorkers(): boolean` en `NerJobPool` e `IMMEDIATE_POOL` (este devuelve `false`). Reusar el listener de `onWorkersReleased`; no reiniciar `modelWarm` en otro lado. Tests de §14 con los nombres exactos. Casos 35-37.
-- [ ] 36. (1.2 — **ADR-245 §4**) `NerPageInput.fromHiddenLayer`: marcar las ocurrencias y no emitir `NER_PAGE_FINISHED` por ese input. El input lo arma el Orchestrator (`core/Orchestrator.md` §15 ítem 41). Casos 38-39 y sus filas de §14.
+- [x] 36. (1.2 — **ADR-245 §4**) `NerPageInput.fromHiddenLayer`: marcar las ocurrencias y no emitir `NER_PAGE_FINISHED` por ese input. El input lo arma el Orchestrator (`core/Orchestrator.md` §15 ítem 41). Casos 38-39 y sus filas de §14.
 
 ---
 
