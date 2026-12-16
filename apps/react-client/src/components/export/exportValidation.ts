@@ -102,10 +102,9 @@ export function buildExportOptions(form: ExportFormState): ExportOptions {
     filename: normalizeExportFilename(form.filename),
     includeMarkerLegend: form.includeMarkerLegend,
     output: defaultExportOutput(form.sourceFormat),
-    // ADR-247: la regla final es `true` con las salidas PDF y `false` con docx.
-    // Hasta que el frente 6 implemente PDF/A, el Export Engine rechaza
-    // `pdfA: true` (regla de transición de ADR-238 §5), así que se manda `false`
-    // para que el export siga andando. Se cambia junto con ese frente.
+    // ADR-247 §5: la regla final es `true` con las salidas PDF y `false` con docx.
+    // El Export Engine ya exporta PDF/A (ADR-246), pero la interfaz de la 1.2
+    // sigue mandando `false` hasta el frente 7, que es el de la UI.
     pdfA: false,
     // `exactOptionalPropertyTypes`: no se puede pasar `coveredPages` en
     // `undefined` explícito a un campo opcional — se omite del todo cuando no
