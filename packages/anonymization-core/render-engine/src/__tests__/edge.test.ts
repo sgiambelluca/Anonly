@@ -870,6 +870,43 @@ describe("RenderEngine — edge cases", () => {
     await expect(engine.rasterizePage(docId, 0, -1, ctx)).rejects.toThrow(InvalidInputError);
   });
 
+  it("rasterizePage throws InvalidInputError when document not loaded or scale <= 0", async () => {
+    // El mismo caso de las dos filas de arriba, con el nombre exacto de §14 (ADR-034 §1).
+    await engine.init(ctx);
+    await expect(engine.rasterizePage("doc-never-loaded", 0, 2, ctx)).rejects.toThrow(
+      InvalidInputError,
+    );
+    const docId = "doc-rasterize-combined";
+    vi.mocked(getDocument).mockReturnValue(
+      mockGetDocumentResult(createMockPdfDocument({ pageCount: 1 })),
+    );
+    await engine.loadDocument(docId, createValidBuffer());
+    await expect(engine.rasterizePage(docId, 0, 0, ctx)).rejects.toThrow(InvalidInputError);
+    await expect(engine.rasterizePage(docId, 0, -1, ctx)).rejects.toThrow(InvalidInputError);
+  });
+
+  it("visibilityWords outside the export render is rejected", async () => {
+    const docId = "doc-visibility-outside";
+    vi.mocked(getDocument).mockReturnValue(
+      mockGetDocumentResult(createMockPdfDocument({ pageCount: 1 })),
+    );
+    await engine.init(ctx);
+    await engine.loadDocument(docId, createValidBuffer());
+
+    // kind "original", o mode "preview": InvalidInputError. Vacío vale igual de rechazado.
+    for (const overrides of [
+      { kind: "original" as const, mode: "full" as const },
+      { kind: "anonymized" as const, mode: "preview" as const },
+    ]) {
+      await expect(
+        engine.renderPage(
+          createRenderPageInput({ documentId: docId, ...overrides, visibilityWords: [] }),
+          ctx,
+        ),
+      ).rejects.toThrow(InvalidInputError);
+    }
+  });
+
   it("rasterizePage throws InvalidInputError when pageIndex out of range", async () => {
     const docId = "doc-rasterize-bad-page";
     vi.mocked(getDocument).mockReturnValue(

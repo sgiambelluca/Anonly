@@ -21,6 +21,7 @@ import type {
   EncodedPageImage,
   PreviewInteractionGeometry,
   Replacement,
+  TextVisibility,
   Word,
 } from "@anonly/shared";
 
@@ -43,6 +44,13 @@ export interface RenderPageInput {
   readonly lineWords?: ReadonlyArray<Word>;
   /** ADR-204: page revision attached to anonymized preview geometry. */
   readonly interactionRevision?: number;
+  /**
+   * ADR-244 §3: las `Page.words` de la página, para la prueba de visibilidad del
+   * PDF con texto. Solo con `kind: "anonymized"` y `mode: "full"`; con otra
+   * combinación es `InvalidInputError`. Vacío es válido. El render del export no
+   * cambia en nada con el campo.
+   */
+  readonly visibilityWords?: ReadonlyArray<Word>;
 }
 
 export interface RenderPageOutput {
@@ -65,4 +73,6 @@ export interface RenderPageOutput {
   readonly durationMs: number;
   /** Present only for anonymized previews, including previews with no replacements. */
   readonly interactionGeometry?: PreviewInteractionGeometry;
+  /** ADR-244 §3: presente si y solo si la entrada trajo `visibilityWords`. Los índices son de ese arreglo. */
+  readonly textVisibility?: TextVisibility;
 }
