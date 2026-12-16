@@ -8,10 +8,10 @@
  * render-engine/src/__tests__/stress.test.ts.
  */
 import type { EngineContext } from "@anonly/shared";
-import { PDFDocument } from "pdf-lib";
+import { PDFDocument } from "@cantoo/pdf-lib";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-vi.mock("pdf-lib", () => ({ PDFDocument: { create: vi.fn() } }));
+vi.mock("@cantoo/pdf-lib", () => ({ PDFDocument: { create: vi.fn() } }));
 
 import { ExportEngine } from "../export.engine.js";
 

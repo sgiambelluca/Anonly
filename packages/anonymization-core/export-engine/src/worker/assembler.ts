@@ -48,16 +48,20 @@ import {
   type ExportPagePayload,
   type ExportSavePayload,
 } from "@anonly/shared";
-import { PDFDocument, type PDFImage } from "pdf-lib";
+import { PDFDocument, type PDFImage } from "@cantoo/pdf-lib";
 
 import { ExportFailedError } from "../export.errors.js";
 
 import { EMPTY_ASSEMBLER_STATE, type AssemblerState } from "./assembler-state.js";
+import { GlyphlessFont } from "./glyphless-font.js";
 
 // ADR-099: viven en un módulo sin dependencias de runtime para que
 // `ExportEngine` pueda importarlos estático sin arrastrar `pdf-lib`. Se
 // re-exportan acá para no romper a quien ya los importaba de este módulo.
 export { EMPTY_ASSEMBLER_STATE, discardState, type AssemblerState } from "./assembler-state.js";
+
+/** La clave del recurso `/Font` de la fuente de la capa de texto en cada página (ADR-244 §6). */
+const TEXT_FONT_TAG = "GL";
 
 export interface AssemblerRunOptions {
   readonly abortSignal: AbortSignal;
@@ -96,7 +100,12 @@ async function raceAbort<T>(
 }
 
 async function freshStateFor(documentId: string): Promise<AssemblerState> {
-  return { documentId, pdfDoc: await PDFDocument.create(), appendedPages: new Set() };
+  return {
+    documentId,
+    pdfDoc: await PDFDocument.create(),
+    appendedPages: new Set(),
+    textFont: null,
+  };
 }
 
 /**
@@ -110,7 +119,8 @@ export async function appendPage(
   payload: ExportPagePayload,
   opts: AssemblerRunOptions,
 ): Promise<AssemblerState> {
-  const { documentId, pageIndex, pageImage, imageFormat, pageWidthPt, pageHeightPt } = payload;
+  const { documentId, pageIndex, pageImage, imageFormat, pageWidthPt, pageHeightPt, textLayer } =
+    payload;
 
   if (opts.abortSignal.aborted) throw new CancelledError(documentId);
 
@@ -138,6 +148,7 @@ export async function appendPage(
     );
   }
   const pageCountBeforeAttempt = pdfDoc.getPageCount();
+  let textFont = current.textFont;
 
   try {
     const embeddedImage: PDFImage = await raceAbort(
@@ -150,6 +161,16 @@ export async function appendPage(
 
     const pdfPage = pdfDoc.addPage([pageWidthPt, pageHeightPt]);
     pdfPage.drawImage(embeddedImage, { x: 0, y: 0, width: pageWidthPt, height: pageHeightPt });
+
+    // ADR-244 §6: la capa de texto invisible va encima de la imagen, en su propio
+    // flujo de contenido comprimido, con la fuente sin glifos del documento.
+    if (textLayer !== undefined && textLayer.length > 0) {
+      textFont ??= new GlyphlessFont(pdfDoc.context);
+      const fontKey = pdfPage.node.newFontDictionary(TEXT_FONT_TAG, textFont.fontRef);
+      const operators = textFont.buildPageOperators(textLayer, pageHeightPt, fontKey.decodeText());
+      const stream = pdfDoc.context.flateStream(operators);
+      pdfPage.node.addContentStream(pdfDoc.context.register(stream));
+    }
   } catch (err: unknown) {
     // Revierte cualquier página agregada a mitad de ESTE intento (p. ej.
     // addPage exitoso seguido de un drawImage que falla) antes de relanzar
@@ -166,7 +187,7 @@ export async function appendPage(
 
   const appendedPages = new Set(current.appendedPages);
   appendedPages.add(pageIndex);
-  return { documentId, pdfDoc, appendedPages };
+  return { documentId, pdfDoc, appendedPages, textFont };
 }
 
 /**
@@ -232,7 +253,14 @@ export async function savePdf(
   payload: ExportSavePayload,
   opts: AssemblerRunOptions,
 ): Promise<SavePdfResult> {
-  const { documentId, metadata, legendImages, legendPageWidthPt, legendPageHeightPt } = payload;
+  const {
+    documentId,
+    metadata,
+    legendImages,
+    legendPageWidthPt,
+    legendPageHeightPt,
+    pdfA: pdfAConformance,
+  } = payload;
 
   if (opts.abortSignal.aborted) throw new CancelledError(documentId);
 
@@ -271,6 +299,12 @@ export async function savePdf(
   applyMetadata(pdfDoc, metadata);
 
   try {
+    // ADR-244 §6: el ToUnicode es por documento, con todos los CID que usó alguna página.
+    state.textFont?.finalize();
+    // ADR-246 §3: `convertToPDFA` va después de los metadatos y antes de `save`,
+    // porque el fork regenera el XMP a partir del Info en cada guardado. Sin
+    // ninguna otra opción: va el perfil sRGB que trae el fork.
+    if (pdfAConformance !== undefined) pdfDoc.convertToPDFA({ conformance: pdfAConformance });
     const bytes = await raceAbort(
       pdfDoc.save({ useObjectStreams: true }),
       opts.abortSignal,

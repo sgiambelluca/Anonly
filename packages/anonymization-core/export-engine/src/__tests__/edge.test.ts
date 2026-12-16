@@ -10,12 +10,21 @@ import {
   InvalidInputError,
   ReplacementMode,
   type EngineContext,
+  type EntityGroup,
+  type ExportedPdfReader,
   type UserEntityTypeId,
+  type Word,
 } from "@anonly/shared";
-import { PDFDocument } from "pdf-lib";
+import type * as PdfLibModule from "@cantoo/pdf-lib";
+import { PDFDocument } from "@cantoo/pdf-lib";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-vi.mock("pdf-lib", () => ({ PDFDocument: { create: vi.fn() } }));
+vi.mock("@cantoo/pdf-lib", async (importOriginal) => {
+  // La librería real, salvo `PDFDocument.create`: los tests de PDF con texto y de PDF/A la
+  // activan con `useRealPdfLib`; el resto sigue con el doble estructural.
+  const actual = await importOriginal<typeof PdfLibModule>();
+  return { ...actual, PDFDocument: { create: vi.fn() } };
+});
 
 // Caso 30: un plan alterado en el test. Con `dropEdits`, `writeCleanDocx` recibe el plan sin
 // cambios ni valores, así que el Word sale con el valor adentro; el resto pasa al paquete real.
@@ -34,11 +43,18 @@ vi.mock("@anonly/ooxml", async (importOriginal) => {
 });
 
 import { ExportEngine } from "../export.engine.js";
-import { ExportDocxVerifyFailedError, ExportFailedError } from "../export.errors.js";
+import {
+  ExportDocxVerifyFailedError,
+  ExportFailedError,
+  ExportPdfTextVerifyFailedError,
+} from "../export.errors.js";
 
 import { buildCleanWord, documentText } from "./fixtures/docx-export.js";
+import { personGroup, textDocument } from "./fixtures/pdf-text-documents.js";
 import {
   asPdfDocument,
+  createCapturingExportPool,
+  createWord,
   createDocument,
   createPage,
   createDocumentWithPageCount,
@@ -508,33 +524,6 @@ describe("ExportEngine — edge cases", () => {
     );
     expect(result.buffer.byteLength).toBeGreaterThan(0);
   });
-
-  // Regla de transición de ADR-238 §5 (precisión del 2026-12-12). Cada caso se
-  // borra cuando su frente implementa la salida: pdf-text y pdfA, el frente 6.
-  it("an output not implemented yet throws InvalidInputError", async () => {
-    await engine.init(ctx);
-    const cases = [
-      {
-        document: createDocument({ sourceFormat: "pdf" }),
-        options: createExportOptions({ output: "pdf-text" }),
-      },
-      {
-        document: createDocument({ sourceFormat: "pdf" }),
-        options: createExportOptions({ output: "pdf-image", pdfA: true }),
-      },
-    ];
-
-    for (const { document, options } of cases) {
-      const provider = createMockRenderPageProvider();
-      await expect(
-        engine.export(
-          createExportEngineInput({ document, options, renderPageProvider: provider }),
-          ctx,
-        ),
-      ).rejects.toThrow(InvalidInputError);
-      expect(provider.renderFull).not.toHaveBeenCalled();
-    }
-  });
 });
 
 describe("ExportEngine — el Word limpio, casos de borde (ADR-243)", () => {
@@ -685,5 +674,177 @@ describe("ExportEngine — el Word limpio, casos de borde (ADR-243)", () => {
         ctx,
       ),
     ).rejects.toThrow(CancelledError);
+  });
+});
+
+// ─── ADR-244: el PDF con texto falla cerrado ───
+
+describe("ExportEngine — el PDF con texto falla cerrado (ADR-244 §3 y §7) — edge", () => {
+  let ctx: EngineContext;
+  let createObjectUrl: ReturnType<typeof vi.spyOn>;
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    ctx = createEngineContext();
+    createObjectUrl = vi.spyOn(URL, "createObjectURL");
+  });
+
+  async function run(options: {
+    readonly provider?: ReturnType<typeof createMockRenderPageProvider>;
+    readonly groups?: ReadonlyArray<EntityGroup>;
+    readonly alter?: (pageIndex: number, words: ReadonlyArray<Word>) => ReadonlyArray<Word>;
+    readonly reader?: ExportedPdfReader;
+  }): Promise<{
+    readonly outcome: Promise<unknown>;
+    readonly pool: ReturnType<typeof createCapturingExportPool>;
+    readonly provider: ReturnType<typeof createMockRenderPageProvider>;
+    readonly reader: ExportedPdfReader;
+  }> {
+    const pool = createCapturingExportPool();
+    const engine = new ExportEngine(pool);
+    await engine.init(ctx);
+    const provider = options.provider ?? createMockRenderPageProvider();
+    const reader = options.reader ?? pool.echoReader(options.alter);
+    const outcome = engine.export(
+      createExportEngineInput({
+        document: textDocument(),
+        groups: options.groups ?? [personGroup()],
+        renderPageProvider: provider,
+        options: createExportOptions({ output: "pdf-text" }),
+        exportedPdfReader: reader,
+      }),
+      ctx,
+    );
+    return { outcome, pool, provider, reader };
+  }
+
+  function failedEvents(): ReadonlyArray<unknown> {
+    return vi
+      .mocked(ctx.bus.emit)
+      .mock.calls.filter(([, event]) => event === EngineEvents.EXPORT_FAILED)
+      .map(([, , payload]) => payload);
+  }
+
+  it("an unavailable visibility test fails the export without a file", async () => {
+    const provider = createMockRenderPageProvider({
+      textVisibility: () => ({ status: "unavailable" }),
+    });
+    const { outcome, pool } = await run({ provider });
+
+    const error = await outcome.catch((err: unknown) => err);
+    expect(error).toBeInstanceOf(ExportPdfTextVerifyFailedError);
+    expect((error as ExportPdfTextVerifyFailedError).code).toBe(
+      EngineErrorCode.EXPORT_PDF_TEXT_VERIFY_FAILED,
+    );
+    expect((error as ExportPdfTextVerifyFailedError).details).toMatchObject({
+      check: "visibility",
+      pageIndex: 0,
+    });
+    // Sin reintento, sin archivo y sin blob URL.
+    expect(provider.renderFullWithText).toHaveBeenCalledTimes(1);
+    expect(pool.appendPayloads).toHaveLength(0);
+    expect(pool.savePayloads).toHaveLength(0);
+    expect(createObjectUrl).not.toHaveBeenCalled();
+    expect(failedEvents()).toHaveLength(1);
+  });
+
+  it("an original word under a cover in the reread fails the export", async () => {
+    // Lo releído trae «Perez» (del original) sobre la tapa: una fuga que el plan no tenía.
+    const leak = createWord("Perez", { x: 105, y: 20, width: 50, height: 12 });
+    const { outcome, pool } = await run({
+      alter: (_pageIndex, words) => [...words, leak],
+    });
+
+    const error = (await outcome.catch((err: unknown) => err)) as ExportPdfTextVerifyFailedError;
+    expect(error).toBeInstanceOf(ExportPdfTextVerifyFailedError);
+    expect(error.details).toMatchObject({ check: "covered", pageIndex: 0 });
+    // Sin el texto ni el valor.
+    const serialized = JSON.stringify(error.serialize());
+    expect(serialized).not.toContain("Perez");
+    expect(serialized).not.toContain("Juan");
+    // El archivo se escribió pero no se entrega.
+    expect(pool.savePayloads).toHaveLength(1);
+    expect(createObjectUrl).not.toHaveBeenCalled();
+  });
+
+  it("a reread text that is not the planned one fails the export", async () => {
+    // Una palabra de más, lejos de cualquier tapa.
+    const extra = createWord("extra", { x: 120, y: 70, width: 30, height: 12 });
+    const withExtra = await run({ alter: (_pageIndex, words) => [...words, extra] });
+    const error = (await withExtra.outcome.catch(
+      (err: unknown) => err,
+    )) as ExportPdfTextVerifyFailedError;
+    expect(error.details).toMatchObject({ check: "text", pageIndex: 0 });
+    expect(JSON.stringify(error.serialize())).not.toContain("extra");
+
+    // Una palabra de menos.
+    const withoutOne = await run({
+      alter: (_pageIndex, words) => words.filter((word) => word.text !== "mundo"),
+    });
+    const missing = (await withoutOne.outcome.catch(
+      (err: unknown) => err,
+    )) as ExportPdfTextVerifyFailedError;
+    expect(missing.details).toMatchObject({ check: "text" });
+  });
+
+  it("glued and reordered rereads with the same characters do not fail", async () => {
+    // pdfjs pega palabras (sin espacio de por medio) y reordena el texto bidireccional:
+    // los mismos caracteres, en otro orden y pegados, no son una falla.
+    const { outcome } = await run({
+      groups: [],
+      alter: (_pageIndex, words) => {
+        const [hola, juan, perez, mundo] = words;
+        if (
+          hola === undefined ||
+          juan === undefined ||
+          perez === undefined ||
+          mundo === undefined
+        ) {
+          return words;
+        }
+        return [
+          { ...mundo, text: "odnum" }, // reordenada
+          { ...hola, text: "HolaJuan".slice(0, 4) + "Juan" }, // pegada
+          perez,
+        ];
+      },
+    });
+    await expect(outcome).resolves.toMatchObject({ documentId: "doc-1" });
+  });
+
+  it("a failed reread fails the export without retry", async () => {
+    const reader: ExportedPdfReader = {
+      readText: vi.fn(() => Promise.reject(new Error("pdfjs no pudo leer el archivo"))),
+    };
+    const { outcome, pool } = await run({ reader });
+
+    const error = await outcome.catch((err: unknown) => err);
+    expect(error).toBeInstanceOf(ExportFailedError);
+    expect((error as ExportFailedError).code).toBe(EngineErrorCode.EXPORT_FAILED);
+    expect(reader.readText).toHaveBeenCalledTimes(1);
+    expect(pool.savePayloads).toHaveLength(1);
+    expect(createObjectUrl).not.toHaveBeenCalled();
+    expect(failedEvents()).toHaveLength(1);
+  });
+
+  it("pdf-text without an exported pdf reader is rejected", async () => {
+    const engine = new ExportEngine();
+    await engine.init(ctx);
+    const provider = createMockRenderPageProvider();
+
+    await expect(
+      engine.export(
+        createExportEngineInput({
+          document: textDocument(),
+          renderPageProvider: provider,
+          options: createExportOptions({ output: "pdf-text" }),
+        }),
+        ctx,
+      ),
+    ).rejects.toThrow(InvalidInputError);
+    // Antes de rasterizar ninguna página.
+    expect(provider.renderFull).not.toHaveBeenCalled();
+    expect(provider.renderFullWithText).not.toHaveBeenCalled();
+    await engine.dispose();
   });
 });

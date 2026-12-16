@@ -87,6 +87,23 @@ export class ExportDocxUnlocatedError extends EngineError {
   }
 }
 
+/**
+ * El PDF con texto no pasó la verificación de ADR-244 (§3 y §7): la prueba de
+ * visibilidad no se pudo correr (`visibility`), una palabra del original quedó
+ * bajo una tapa (`covered`), o el texto releído no es el planeado (`text`).
+ * `details` nunca lleva el texto ni el valor, solo cuál comprobación y en qué
+ * página del PDF exportado. No recuperable: la interfaz ofrece el PDF imagen y
+ * no se entrega ningún archivo.
+ */
+export class ExportPdfTextVerifyFailedError extends EngineError {
+  readonly code = EngineErrorCode.EXPORT_PDF_TEXT_VERIFY_FAILED;
+  readonly engineId = EngineId.Export;
+
+  constructor(documentId: string, check: "visibility" | "covered" | "text", pageIndex: number) {
+    super("El PDF con texto no pasó la verificación.", false, { documentId, check, pageIndex });
+  }
+}
+
 /** La verificación del Word limpio encontró algo (ADR-243 §6). `details` no lleva el valor. */
 export class ExportDocxVerifyFailedError extends EngineError {
   readonly code = EngineErrorCode.EXPORT_DOCX_VERIFY_FAILED;

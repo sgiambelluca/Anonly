@@ -10,18 +10,27 @@
  * borra al compilar), así que este módulo no tiene dependencias en tiempo de
  * ejecución y se puede importar estático sin costo.
  */
-import type { PDFDocument } from "pdf-lib";
+import type { PDFDocument } from "@cantoo/pdf-lib";
+
+import type { GlyphlessFont } from "./glyphless-font.js";
 
 export interface AssemblerState {
   readonly documentId: string | null;
   readonly pdfDoc: PDFDocument | null;
   readonly appendedPages: ReadonlySet<number>;
+  /**
+   * La fuente sin glifos de la capa de texto del documento (ADR-244 §6): nace con
+   * la primera página que lleva capa y `savePdf` escribe sus objetos. Es solo un
+   * tipo acá: `glyphless-font.ts` no se carga hasta que hay una capa.
+   */
+  readonly textFont: GlyphlessFont | null;
 }
 
 export const EMPTY_ASSEMBLER_STATE: AssemblerState = {
   documentId: null,
   pdfDoc: null,
   appendedPages: new Set(),
+  textFont: null,
 };
 
 /**
