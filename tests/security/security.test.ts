@@ -34,7 +34,7 @@ import {
   type EntityGroup,
   type ExportOptions,
 } from "@anonly/shared";
-import { PDFDict, PDFDocument, PDFName } from "pdf-lib";
+import { PDFDict, PDFDocument, PDFName, PDFRawStream } from "pdf-lib";
 import { beforeAll, describe, expect, it } from "vitest";
 
 // 1x1 PNG transparente, constante conocida — la única "imagen" que ve pdf-lib.
@@ -173,6 +173,10 @@ function createRealRenderPageProvider(): RenderPageProvider {
     // ADR-243 §9: este archivo no exporta un Word; si alguien lo pidiera, falla.
     coverImagePart(): Promise<never> {
       return Promise.reject(new Error("sin Word en este archivo"));
+    },
+    // ADR-244: el PDF con texto tiene su propio archivo (`pdf-text.test.ts`).
+    renderFullWithText(): Promise<never> {
+      return Promise.reject(new Error("sin PDF con texto en este archivo"));
     },
     // ADR-059 §5: misma imagen mínima conocida — el objetivo de este archivo
     // es probar que ningún valor original sobrevive en el ARTEFACTO final,
@@ -575,6 +579,7 @@ describe("export-engine — security (Word limpio con hoja de referencia, ADR-24
           renderFull: noImages,
           renderLegend: noImages,
           coverImagePart: noImages,
+          renderFullWithText: noImages,
         },
         userTypes: [],
         docx: { cleanPackage: word.cleanPackage, alignment: word.alignment },
@@ -605,5 +610,92 @@ describe("export-engine — security (Word limpio con hoja de referencia, ADR-24
       }
     }
     expect(decoded.some((part) => part.name.startsWith("docProps/"))).toBe(false);
+  });
+});
+
+// ADR-246 §6 — el XMP de PDF/A se escribe de cero: solo campos de la app.
+describe("export-engine — security (PDF/A, ADR-246)", () => {
+  // Cadenas centinela en todo lo que el `Document` de entrada podría filtrar.
+  const SENTINEL_TITLE = "CENTINELA-TITULO-7f3a";
+  const SENTINEL_PRODUCER = "CENTINELA-PRODUCTOR-9c1d";
+  const SENTINEL_NAME = "CENTINELA-NOMBRE-2b8e.pdf";
+
+  it("el XMP de PDF/A tiene solo campos de la app", async () => {
+    const document: Document = {
+      ...buildSensitiveDocument(),
+      name: SENTINEL_NAME,
+      metadata: {
+        title: SENTINEL_TITLE,
+        producer: SENTINEL_PRODUCER,
+        creationTool: SENTINEL_PRODUCER,
+        pdfVersion: "1.7",
+        encrypted: false,
+        hasForms: false,
+      },
+    };
+    const engine = new ExportEngine();
+    const ctx = createEngineContext();
+    await engine.init(ctx);
+    const result = await engine.export(
+      {
+        documentId: "doc-security-pdfa",
+        document,
+        groups: buildSensitiveGroups(),
+        rules: [],
+        options: {
+          imageFormat: "png",
+          jpegQuality: 0.85,
+          dpi: 150,
+          includeOriginalMetadata: false,
+          filename: "anonimizado.pdf",
+          includeMarkerLegend: false,
+          output: "pdf-image",
+          pdfA: true,
+        },
+        renderPageProvider: createRealRenderPageProvider(),
+        userTypes: [],
+      },
+      ctx,
+    );
+
+    const reloaded = await PDFDocument.load(result.buffer, { updateMetadata: false });
+    const metadata = reloaded.catalog.lookup(PDFName.of("Metadata"));
+    expect(metadata).toBeInstanceOf(PDFRawStream);
+    const xmp = new TextDecoder("utf-8").decode((metadata as PDFRawStream).contents);
+
+    // Solo los campos de ADR-246 §4: sin `dc:title` porque no llegó `options.title`.
+    const fields = new Set(
+      [...xmp.matchAll(/<((?:dc|xmp|pdf|pdfaid|xmpMM):[A-Za-z]+)[\s>]/g)].map((m) => m[1]),
+    );
+    const allowed = new Set([
+      "dc:format",
+      "xmp:CreatorTool",
+      "xmp:CreateDate",
+      "xmp:ModifyDate",
+      "xmp:MetadataDate",
+      "pdf:Producer",
+      "pdfaid:part",
+      "pdfaid:conformance",
+    ]);
+    for (const field of fields) expect(allowed.has(field ?? ""), String(field)).toBe(true);
+    expect(fields.has("dc:title")).toBe(false);
+    expect(xmp).toMatch(/pdfaid:part[^>]*>2</);
+    expect(xmp).toMatch(/pdfaid:conformance[^>]*>B</);
+    expect(xmp).toContain("Anonly");
+
+    // Ninguna centinela, ni el texto sensible, aparece en el archivo entero (ya descomprimido).
+    const uncompressed = Buffer.from(await reloaded.save({ useObjectStreams: false })).toString(
+      "latin1",
+    );
+    for (const forbidden of [
+      SENTINEL_TITLE,
+      SENTINEL_PRODUCER,
+      SENTINEL_NAME,
+      SENSITIVE_NAME,
+      SENSITIVE_DNI,
+    ]) {
+      expect(uncompressed).not.toContain(forbidden);
+      expect(xmp).not.toContain(forbidden);
+    }
   });
 });

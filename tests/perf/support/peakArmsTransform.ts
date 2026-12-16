@@ -56,13 +56,21 @@ export const C2_BLOCK =
   "      this.engines.ner.releaseIdleWorkers();\n" +
   "\n";
 
-/** C-4, `render-engine/src/worker/kernel.ts`, en `kernelRenderPage` (solo `mode: "full"`). */
+/**
+ * C-4, `render-engine/src/worker/kernel.ts`, en `kernelRenderPage` (solo `mode: "full"`). Desde
+ * ADR-244 §3 el cleanup espera al segundo dibujo cuando hay prueba de visibilidad, así que el
+ * bloque lleva también la captura del dibujo A.
+ */
 export const C4_RENDER_BLOCK =
-  '    // ADR-232: solo en `mode: "full"` (export, una vez por página). El preview\n' +
-  "    // conserva lo que dibujó para que un zoom o un cambio de vista no vuelva\n" +
-  "    // a decodificar la imagen. Después de este punto la función no vuelve a\n" +
-  "    // usar `pageProxy` (el viewport ya está calculado).\n" +
-  '    if (mode === "full") pageProxy.cleanup();\n';
+  "    if (probesVisibility) {\n" +
+  "      drawA = context2d.getImageData(0, 0, canvas.width, canvas.height);\n" +
+  '    } else if (mode === "full") {\n' +
+  '      // ADR-232: solo en `mode: "full"` (export, una vez por página). El preview\n' +
+  "      // conserva lo que dibujó para que un zoom o un cambio de vista no vuelva\n" +
+  "      // a decodificar la imagen. Después de este punto la función no vuelve a\n" +
+  "      // usar `pageProxy` (el viewport ya está calculado).\n" +
+  "      pageProxy.cleanup();\n" +
+  "    }\n";
 
 /** C-4, `render-engine/src/worker/kernel.ts`, en `kernelRasterizePage` (OCR). */
 export const C4_RASTER_BLOCK =

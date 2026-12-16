@@ -80,7 +80,7 @@ describe("peakArmsTransform", () => {
   it("the c4 arm keeps the cleanup only after rasterizing and after full renders", () => {
     const out = transformPeakSource(read("render-kernel"), "render-kernel", "c4");
     expect(out.split("pageProxy.cleanup()")).toHaveLength(3);
-    expect(out).toContain('if (mode === "full") pageProxy.cleanup();');
+    expect(out).toContain('} else if (mode === "full") {');
   });
 
   it("rejects a source where a block is missing or repeated", () => {
