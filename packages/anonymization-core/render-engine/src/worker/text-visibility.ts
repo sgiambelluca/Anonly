@@ -327,6 +327,19 @@ function scaledPixelThreshold(base: number, scale: number): number {
   return Math.ceil((base * scale * 72) / 150);
 }
 
+/**
+ * Comprobación 4 (ADR-244 §3): los píxeles del testigo, que solo existe en el dibujo B, no
+ * cuentan para ninguna palabra. Se borran de la máscara con un margen por el antialias.
+ */
+function clearSentinel(mask: Uint8Array, width: number, height: number, scale: number): void {
+  const reach =
+    Math.ceil(SENTINEL_SIDE_PT * scale) +
+    scaledPixelThreshold(TEXT_VISIBILITY_OWN_AREA_MARGIN_PX, scale);
+  for (let y = Math.max(0, height - reach); y < height; y++) {
+    mask.fill(0, y * width + Math.max(0, width - reach), (y + 1) * width);
+  }
+}
+
 function testWords(
   words: ReadonlyArray<Word>,
   drawA: DrawnPixels,
@@ -335,6 +348,7 @@ function testWords(
 ): number[] {
   const { width, height } = drawA;
   const mask = changedPixels(drawA, drawB);
+  clearSentinel(mask, width, height, scale);
   const minPixels = scaledPixelThreshold(TEXT_VISIBILITY_MIN_PIXELS, scale);
   const margin = scaledPixelThreshold(TEXT_VISIBILITY_OWN_AREA_MARGIN_PX, scale);
   const rects = words.map((word) => pixelRect(word.bbox, scale, width, height));
