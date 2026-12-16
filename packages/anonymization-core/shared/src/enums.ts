@@ -264,6 +264,11 @@ export enum EngineErrorCode {
   // un valor original en details.
   EXPORT_DOCX_UNLOCATED = "EXPORT_DOCX_UNLOCATED", // details: { replacements: ReadonlyArray<{ pageIndex: number; bbox: BoundingBox }> }
   EXPORT_DOCX_VERIFY_FAILED = "EXPORT_DOCX_VERIFY_FAILED", // details: { check: "value" | "part" | "structure" }
+  // ADR-244 §3 y §7, el PDF con texto, retryable false. La prueba de
+  // visibilidad no se pudo correr ("visibility"), una palabra del original
+  // quedó bajo una tapa ("covered") o el texto releído no es el planeado
+  // ("text"). Sin el valor ni el texto en details.
+  EXPORT_PDF_TEXT_VERIFY_FAILED = "EXPORT_PDF_TEXT_VERIFY_FAILED", // details: { check: "visibility" | "covered" | "text"; pageIndex: number }
   // Generic
   ENGINE_NOT_INITIALIZED = "ENGINE_NOT_INITIALIZED",
   ENGINE_DISPOSED = "ENGINE_DISPOSED",

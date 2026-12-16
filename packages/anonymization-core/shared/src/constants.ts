@@ -125,6 +125,39 @@ export const AVG_GLYPH_ADVANCE_RATIO = 0.6;
 export const DEGRADED_FONT_RATIO = 0.5;
 
 /**
+ * Prueba de visibilidad del PDF con texto (ADR-244 §3): un píxel cambia si su
+ * luma (Rec. 601, 0 a 255) difiere en **más** de este valor entre el dibujo
+ * con texto y el dibujo sin texto. Constante del kernel de Render, no config.
+ */
+export const TEXT_VISIBILITY_LUMA_DELTA = 6;
+
+/**
+ * Prueba de visibilidad (ADR-244 §3): mínimo de píxeles que cambian en el área
+ * que se mira, a 150 dpi. Constante del kernel de Render.
+ */
+export const TEXT_VISIBILITY_MIN_PIXELS = 2;
+
+/**
+ * Prueba de visibilidad (ADR-244 §3): mínimo de píxeles que cambian, como
+ * fracción del área que se mira. Se piden los dos mínimos. Constante del
+ * kernel de Render.
+ */
+export const TEXT_VISIBILITY_MIN_AREA_RATIO = 0.01;
+
+/**
+ * Prueba de visibilidad (ADR-244 §3): una palabra con la caja más baja que
+ * esto, en puntos, no entra. Constante del kernel de Render.
+ */
+export const TEXT_VISIBILITY_MIN_HEIGHT_PT = 2;
+
+/**
+ * Prueba de visibilidad, área propia (ADR-244 §3): cuánto se ensanchan por
+ * lado las cajas de las otras palabras, a 150 dpi, redondeando hacia afuera.
+ * Constante del kernel de Render.
+ */
+export const TEXT_VISIBILITY_OWN_AREA_MARGIN_PX = 2;
+
+/**
  * Escaneo con capa invisible (ADR-245 §2, condición 1): fracción de la página
  * que cubre una imagen. Constante del PDF Engine, no es un campo de config.
  */
