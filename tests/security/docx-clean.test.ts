@@ -149,6 +149,7 @@ describe("el Word limpio no deja ningún dato (ADR-243 §6)", () => {
           renderFull: () => Promise.reject(new Error("no")),
           renderLegend: () => Promise.reject(new Error("no")),
           coverImagePart: () => Promise.reject(new Error("no")),
+          renderFullWithText: () => Promise.reject(new Error("no")),
         },
         userTypes: [],
         docx: { cleanPackage: cleaned.package, alignment: encodeAlignment(aligned.alignment) },
