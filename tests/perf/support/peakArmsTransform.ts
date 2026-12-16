@@ -64,6 +64,7 @@ export const C2_BLOCK =
 export const C4_RENDER_BLOCK =
   "    if (probesVisibility) {\n" +
   "      drawA = context2d.getImageData(0, 0, canvas.width, canvas.height);\n" +
+  "      probeOpen = true;\n" +
   '    } else if (mode === "full") {\n' +
   '      // ADR-232: solo en `mode: "full"` (export, una vez por página). El preview\n' +
   "      // conserva lo que dibujó para que un zoom o un cambio de vista no vuelva\n" +
