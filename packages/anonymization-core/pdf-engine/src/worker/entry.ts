@@ -53,6 +53,7 @@ import {
   type ILogger,
   type LogLevel,
   type PdfParsePayload,
+  type ReadExportedTextPayload,
   type Serializable,
   type WorkerCapabilities,
 } from "@anonly/shared";
@@ -77,6 +78,10 @@ import type { PdfEngineInput } from "../pdf.types.js";
  * ver `worker/vite-worker-env.d.ts` para el ambient del tipo.
  */
 GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
+
+function isReadExportedTextPayload(payload: unknown): payload is ReadExportedTextPayload {
+  return typeof payload === "object" && payload !== null && "readExportedText" in payload;
+}
 
 const WORKER_CAPABILITIES: WorkerCapabilities = { maxPageBatchSize: 8 };
 
@@ -271,6 +276,18 @@ startWorkerEntry({
 
   async run(payload, ctx) {
     await engineInitialized;
+
+    // ADR-244 §7: la relectura del PDF con texto viaja bajo el mismo jobType
+    // "pdf-parse" y se distingue por forma (tiene `readExportedText`).
+    if (isReadExportedTextPayload(payload)) {
+      return engine.readExportedText(payload.buffer, {
+        bus: bridgeBus,
+        logger: bridgeLogger,
+        cache: localCache,
+        abortSignal: ctx.abortSignal,
+        config: engineConfig,
+      });
+    }
 
     // Cast de frontera de transporte (ADR-019): `RUN.payload` es `unknown` a
     // este nivel; el entry-point de cada motor lo afina a su propio tipo

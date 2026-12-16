@@ -2547,6 +2547,13 @@ interface ParsePageOptions {
   readonly collectImages: boolean;
   // ADR-245 §3: OcrConfig.readHiddenLayer de la config efectiva del documento.
   readonly readHiddenLayer: boolean;
+  /**
+   * ADR-244 §7: la relectura del PDF exportado (`readExportedText`) solo quiere las
+   * palabras que arma esta función. Con `true` devuelve la página apenas armada:
+   * sin la regla del escaneo con capa, sin las compuertas de OCR por región y sin
+   * imágenes dibujadas.
+   */
+  readonly wordsOnly?: boolean;
 }
 
 /*
@@ -2701,6 +2708,8 @@ async function parsePage(
     ...(ocrDpiCap !== undefined ? { ocrDpiCap } : {}),
     ...(options.origin !== undefined ? { origin: options.origin } : {}),
   };
+  // ADR-244 §7: la relectura del PDF exportado no aplica la regla del escaneo con capa.
+  if (options.wordsOnly === true) return { page: parsedPage };
   // ADR-245 §2-§3: un escaneo con capa invisible se arma como hasta la 1.1 y
   // lleva la marca; con la opción prendida, el mismo paso que
   // applyHiddenLayerOption la manda a OCR de página entera con la capa aparte.
@@ -3081,11 +3090,48 @@ export function decodePdfEngineOutput(value: unknown): PdfEngineOutput {
   );
 }
 
+function isExportedText(value: unknown): value is ReadonlyArray<ReadonlyArray<Word>> {
+  return Array.isArray(value) && value.every((page: unknown): boolean => Array.isArray(page));
+}
+
+/**
+ * Decodifica lo que cruzó la frontera del `PdfWorker` para `readExportedText`
+ * (ADR-055 §1, ADR-244 §7): un arreglo con una entrada por página, cada una un
+ * arreglo de palabras. Verificación superficial, como `decodePdfEngineOutput`:
+ * la forma de cada página, sin recorrer las palabras. Cualquier otra forma
+ * lanza; devolver un default en silencio (`[]`: "ninguna página tiene texto")
+ * es exactamente el modo de falla que la regla prohíbe.
+ */
+export function decodeExportedText(value: unknown): ReadonlyArray<ReadonlyArray<Word>> {
+  if (isExportedText(value)) return value;
+  throw new InvalidInputError(
+    "El resultado de readExportedText no tiene la forma esperada: un arreglo con un arreglo de " +
+      "palabras por página. Devolver un default en silencio está prohibido (ADR-055 §3).",
+    { engineId: EngineId.Pdf, receivedShape: describeDispatchResultShape(value) },
+  );
+}
+
 /*
  * `_pdfInfo` es una propiedad pública en la clase PDFDocumentProxy
  * (tipo `any`), usada para acceder a isEncrypted y pdfVersion que no
  * están en la interfaz pública de TypeScript.
  */
+/**
+ * Las opciones de `getDocument()` de la extracción de texto (ver el comentario de
+ * `process()`, ADR-053 §5): las comparten `process` y `readExportedText`.
+ */
+const PDFJS_TEXT_EXTRACTION_OPTIONS = {
+  useWorkerFetch: false,
+  cMapUrl: PDF_ENGINE_PDFJS_CMAP_URL,
+  cMapPacked: true,
+  standardFontDataUrl: PDF_ENGINE_PDFJS_STANDARD_FONT_DATA_URL,
+  CMapReaderFactory: PdfEngineCMapReaderFactory,
+  StandardFontDataFactory: PdfEngineStandardFontDataFactory,
+} as const;
+
+/** El `documentId` de los errores de `readExportedText`: el PDF exportado no es un documento del usuario. */
+const EXPORTED_PDF_DOCUMENT_ID = "exported-pdf";
+
 export class PdfEngine implements IEngine {
   readonly id = EngineId.Pdf;
 
@@ -3181,12 +3227,7 @@ export class PdfEngine implements IEngine {
       const loadingTask = getDocument({
         data: buffer,
         password,
-        useWorkerFetch: false,
-        cMapUrl: PDF_ENGINE_PDFJS_CMAP_URL,
-        cMapPacked: true,
-        standardFontDataUrl: PDF_ENGINE_PDFJS_STANDARD_FONT_DATA_URL,
-        CMapReaderFactory: PdfEngineCMapReaderFactory,
-        StandardFontDataFactory: PdfEngineStandardFontDataFactory,
+        ...PDFJS_TEXT_EXTRACTION_OPTIONS,
       });
       pdfDocument = await loadingTask.promise;
     } catch (err: unknown) {
@@ -3332,6 +3373,57 @@ export class PdfEngine implements IEngine {
     };
 
     return output;
+  }
+
+  /**
+   * ADR-244 §7: relee el PDF que armó el Export Engine, para su verificación. Una
+   * entrada por página, en orden, con las `Word` que arma `parsePage` de esa
+   * página, también el empalme de ítems de ADR-142: la verificación compara
+   * contra lo que pdfjs lee, no contra lo que se escribió. Sin eventos, sin las
+   * compuertas de OCR por región, sin la regla del escaneo con capa y sin
+   * anotaciones; no arma un `Document` y no retiene nada.
+   *
+   * El buffer llega **clonado** (el Export Engine todavía lo tiene que
+   * entregar). Se lee sin contraseña y el documento se destruye al terminar,
+   * también si falla. Un archivo que pdfjs no lee lanza `PdfCorruptedError`, sin
+   * emitir `PDF_INVALID`: no es el documento del usuario.
+   */
+  async readExportedText(
+    buffer: ArrayBuffer,
+    operationCtx: EngineContext,
+  ): Promise<ReadonlyArray<ReadonlyArray<Word>>> {
+    this.assertNotDisposed();
+    this.assertInitialized();
+    if (operationCtx.abortSignal.aborted) throw new CancelledError(EXPORTED_PDF_DOCUMENT_ID);
+
+    let pdfDocument: PDFDocumentProxy;
+    try {
+      pdfDocument = await getDocument({ data: buffer, ...PDFJS_TEXT_EXTRACTION_OPTIONS }).promise;
+    } catch (err: unknown) {
+      const message = err instanceof Error ? err.message : String(err);
+      throw new PdfCorruptedError(EXPORTED_PDF_DOCUMENT_ID, message);
+    }
+
+    try {
+      const timeoutMs =
+        operationCtx.config.workerPool.timeouts["pdf-parse"] ?? DEFAULT_TIMEOUT_MS_PER_PAGE;
+      const pages: Word[][] = [];
+      for (let pageIndex = 0; pageIndex < pdfDocument.numPages; pageIndex++) {
+        if (operationCtx.abortSignal.aborted) throw new CancelledError(EXPORTED_PDF_DOCUMENT_ID);
+        const { page } = await parsePage(
+          pdfDocument,
+          EXPORTED_PDF_DOCUMENT_ID,
+          pageIndex,
+          timeoutMs,
+          operationCtx.logger,
+          { finalIndex: pageIndex, collectImages: false, readHiddenLayer: false, wordsOnly: true },
+        );
+        pages.push([...page.words]);
+      }
+      return pages;
+    } finally {
+      void pdfDocument.destroy();
+    }
   }
 
   dispose(): Promise<void> {

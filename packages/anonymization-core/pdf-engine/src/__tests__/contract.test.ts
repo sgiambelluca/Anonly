@@ -72,6 +72,35 @@ describe("PdfEngine — contract tests", () => {
     await expect(engine.process(input, ctx)).rejects.toThrow(EngineDisposedError);
   });
 
+  it("readExportedText rereads every page without events (ADR-244)", async () => {
+    // Tres páginas: una con capa de texto, una sin texto y una con texto girado.
+    const pages = [
+      createMockPage(0, [{ str: "Hola", x: 50, y: 800, width: 40, height: 12 }]),
+      createMockPage(1, []),
+      createMockPage(2, [{ str: "giro", x: 50, y: 700, width: 30, height: 12 }]),
+    ];
+    const doc = createMockPdfDocument(3, (index) => pages[index] ?? createMockPage(index, []));
+    vi.mocked(getDocument).mockReturnValue(mockGetDocumentResult(doc));
+
+    await engine.init(ctx);
+    const busEmitSpy = vi.spyOn(ctx.bus, "emit");
+    const buffer = new TextEncoder().encode("%PDF-1.7 exportado").buffer;
+    const reread = await engine.readExportedText(buffer, ctx);
+
+    // Una entrada por página, en orden, con las palabras en su lugar.
+    expect(reread).toHaveLength(3);
+    expect(reread[0]?.map((word) => word.text)).toEqual(["Hola"]);
+    expect(reread[0]?.[0]?.pageIndex).toBe(0);
+    expect(reread[1]).toEqual([]);
+    expect(reread[2]?.map((word) => word.text)).toEqual(["giro"]);
+    expect(reread[2]?.[0]?.pageIndex).toBe(2);
+    // Sin eventos, y el documento se destruye.
+    expect(busEmitSpy).not.toHaveBeenCalled();
+    expect(doc["destroy"]).toHaveBeenCalledTimes(1);
+    // Sin contraseña y sin las opciones del documento del usuario.
+    expect(vi.mocked(getDocument).mock.calls[0]?.[0]).not.toHaveProperty("password");
+  });
+
   it("emits PAGE_PARSED for each page", async () => {
     const docId = "doc-parse-test";
     const pageCount = 3;
