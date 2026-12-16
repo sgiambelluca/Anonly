@@ -48,6 +48,11 @@ import {
   makeTransferable,
   MAX_EDIT_CHECKPOINTS,
   MAX_RENDER_SCALE,
+  TEXT_VISIBILITY_LUMA_DELTA,
+  TEXT_VISIBILITY_MIN_AREA_RATIO,
+  TEXT_VISIBILITY_MIN_HEIGHT_PT,
+  TEXT_VISIBILITY_MIN_PIXELS,
+  TEXT_VISIBILITY_OWN_AREA_MARGIN_PX,
   normalizeForComparison,
   PREVIEW_CACHE_MAX_BYTES,
   REPLACEMENT_FONT_HEIGHT_RATIO,
@@ -376,6 +381,7 @@ describe("@anonly/shared — Contracts", () => {
         "EXPORT_UNRESOLVED_CONFLICTS", // ADR-176 §1
         "EXPORT_DOCX_UNLOCATED", // ADR-243 §5
         "EXPORT_DOCX_VERIFY_FAILED", // ADR-243 §6
+        "EXPORT_PDF_TEXT_VERIFY_FAILED", // ADR-244 §3 y §7
         // Generic (5)
         "ENGINE_NOT_INITIALIZED",
         "ENGINE_DISPOSED",
@@ -1042,6 +1048,14 @@ describe("@anonly/shared — Contracts", () => {
       expect(HIDDEN_LAYER_MIN_IMAGE_COVERAGE).toBe(0.6);
       expect(HIDDEN_LAYER_COVERING_IMAGE_COVERAGE).toBe(0.5);
       expect(HIDDEN_LAYER_FUSION_MIN_OVERLAP).toBe(0.5);
+    });
+
+    it("las constantes de la prueba de visibilidad son las de ADR-244 §3 (Contracts.md §6)", () => {
+      expect(TEXT_VISIBILITY_LUMA_DELTA).toBe(6);
+      expect(TEXT_VISIBILITY_MIN_PIXELS).toBe(2);
+      expect(TEXT_VISIBILITY_MIN_AREA_RATIO).toBe(0.01);
+      expect(TEXT_VISIBILITY_MIN_HEIGHT_PT).toBe(2);
+      expect(TEXT_VISIBILITY_OWN_AREA_MARGIN_PX).toBe(2);
     });
 
     it("Page, Occurrence y el patch de reanalyze llevan los campos de ADR-245 (Contracts.md §5)", () => {

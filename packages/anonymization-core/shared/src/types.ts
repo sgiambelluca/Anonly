@@ -682,6 +682,10 @@ export interface RenderPagePayload {
   // normal y nunca es un error: sin ellas el kernel cae al shrink-to-fit de
   // ADR-058 §1. Incluye palabras de OCR (source: "ocr") igual que las de PDF.
   readonly lineWords?: ReadonlyArray<Word>;
+  // ADR-244 §3: solo kind "anonymized" + mode "full", con output "pdf-text".
+  // Las Page.words de la página; el kernel devuelve textVisibility en el
+  // resultado del mismo job (core/Render_Engine.md §6).
+  readonly visibilityWords?: ReadonlyArray<Word>;
 }
 
 // ADR-047 §3: forma completa (reemplaza la anterior, inejecutable sin
@@ -695,6 +699,11 @@ export interface ExportPagePayload {
   readonly imageFormat: "png" | "jpeg";
   readonly pageWidthPt: number; // document.pages[i].width
   readonly pageHeightPt: number; // document.pages[i].height
+  // ADR-244 §6: solo con output "pdf-text". La capa de texto invisible de la
+  // página, ya decidida por el Export Engine, en el orden de lectura. Ausente
+  // o vacía, la página sale sin capa. El worker la escribe con la fuente sin
+  // glifos y suma sus caracteres al ToUnicode del documento, que escribe save.
+  readonly textLayer?: ReadonlyArray<TextLayerWord>;
 }
 
 // Job final del ExportWorker bajo jobType "export-page" (ADR-047 §3/§4):
@@ -720,6 +729,10 @@ export interface ExportSavePayload {
   readonly legendImages?: ReadonlyArray<EncodedPageImage>;
   readonly legendPageWidthPt?: number;
   readonly legendPageHeightPt?: number;
+  // ADR-246 §3: la conformidad PDF/A, que el host elige según la salida
+  // ("2B" con pdf-image, "2U" con pdf-text). Ausente sin PDF/A. El ensamblador
+  // llama a convertToPDFA({ conformance }) antes de save, y no ve ExportOptions.
+  readonly pdfA?: "2B" | "2U";
 }
 
 // ─── Payloads del transporte real de RenderWorker (Hito 10, ADR-036 §4 /
@@ -920,6 +933,56 @@ export interface EncodedPageImage {
   readonly format: "png" | "jpeg";
   readonly widthPx: number;
   readonly heightPx: number;
+}
+
+// ─── Texto preservado (1.2, Contracts.md §5.4, ADR-244) ───
+
+// ADR-244 §3: lo que el Render Engine devuelve de la prueba de visibilidad, en
+// el mismo trabajo render-page que dibuja la imagen del export.
+export type TextVisibility =
+  | {
+      readonly status: "ok";
+      // Índices en RenderPageInput.visibilityWords de las palabras que pasan,
+      // ascendentes y sin repetir. Las de source "ocr" están siempre: salen
+      // de la tinta y no se prueban.
+      readonly visibleWordIndices: ReadonlyArray<number>;
+    }
+  // Falló una de las cuatro comprobaciones de ADR-244 §3, o falta la parte
+  // interna de pdfjs que usa la prueba. El export con texto falla cerrado.
+  | { readonly status: "unavailable" };
+
+// ADR-244 §3: la imagen del export y la prueba, del mismo trabajo.
+export interface RenderedPageWithText {
+  readonly image: EncodedPageImage;
+  readonly textVisibility: TextVisibility;
+}
+
+// ADR-244 §5 y §6: una palabra de la capa de texto, ya decidida. La arma el
+// Export Engine y la escribe el ExportWorker.
+export interface TextLayerWord {
+  readonly text: string; // NFC: una palabra del original, o un replacementValue
+  readonly bbox: BoundingBox; // en puntos de la página, recortada a la página, con su rotation
+}
+
+// ADR-244 §7: la relectura del PDF exportado. La implementa el Orchestrator
+// con PdfEngine.readExportedText; el Export Engine no tiene pdfjs.
+export interface ExportedPdfReader {
+  // Una entrada por página del PDF, en orden, con las palabras que arma el PDF
+  // Engine de esa página (marco de 03_Data_Model.md §6). Sin eventos. El
+  // buffer se clona: el Export Engine todavía lo tiene que entregar.
+  readText(
+    buffer: ArrayBuffer,
+    abortSignal: AbortSignal,
+  ): Promise<ReadonlyArray<ReadonlyArray<Word>>>;
+}
+
+// ADR-244 §7: la relectura del PDF con texto, bajo jobType "pdf-parse" y sin
+// WorkerJobType nuevo. El entry-point del PdfWorker la distingue de
+// PdfParsePayload por forma (tiene `readExportedText`). El buffer es una copia
+// del PDF exportado. Devuelve una entrada de Word por página, sin eventos.
+export interface ReadExportedTextPayload {
+  readonly readExportedText: true;
+  readonly buffer: ArrayBuffer;
 }
 
 // ─── Tipos propios, formatos y catálogos por país (1.1, Contracts.md §5.2) ───
