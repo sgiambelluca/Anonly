@@ -18,7 +18,12 @@ vi.mock("pdfjs-dist", async (importOriginal) => {
   return { ...actual, getDocument: vi.fn() };
 });
 
-import { PdfEngine, decodePdfEngineOutput, fuseOcrRegion } from "../pdf.engine.js";
+import {
+  PdfEngine,
+  decodeExportedText,
+  decodePdfEngineOutput,
+  fuseOcrRegion,
+} from "../pdf.engine.js";
 import { PdfCorruptedError, PdfInvalidError, PdfPasswordRequiredError } from "../pdf.errors.js";
 import type { PdfEngineInput } from "../pdf.types.js";
 
@@ -48,6 +53,33 @@ describe("PdfEngine — edge case tests", () => {
     if (!engine["disposed"]) {
       await engine.dispose();
     }
+  });
+
+  it("readExportedText on bytes that are not a PDF throws without PDF_INVALID (ADR-244)", async () => {
+    vi.mocked(getDocument).mockReturnValue(
+      mockGetDocumentFailure(new Error("Invalid PDF structure.")),
+    );
+    await engine.init(ctx);
+    const busEmitSpy = vi.spyOn(ctx.bus, "emit");
+
+    await expect(
+      engine.readExportedText(new TextEncoder().encode("esto no es un PDF").buffer, ctx),
+    ).rejects.toBeInstanceOf(PdfCorruptedError);
+    expect(busEmitSpy).not.toHaveBeenCalledWith(
+      EventChannel.Pdf,
+      EngineEvents.PDF_INVALID,
+      expect.anything(),
+    );
+
+    // Cancelada antes de empezar, y el decoder del resultado que cruza el worker.
+    const aborted = new AbortController();
+    aborted.abort();
+    await expect(
+      engine.readExportedText(new ArrayBuffer(8), { ...ctx, abortSignal: aborted.signal }),
+    ).rejects.toBeInstanceOf(CancelledError);
+    expect(decodeExportedText([[], []])).toEqual([[], []]);
+    expect(() => decodeExportedText({ pages: [] })).toThrow(InvalidInputError);
+    expect(() => decodeExportedText([1])).toThrow(InvalidInputError);
   });
 
   // No numerado en §13 (regla de §9 Restricciones: buffer.byteLength === 0).
