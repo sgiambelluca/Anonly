@@ -204,7 +204,15 @@ export default defineConfig({
       "tests/**/*.test.ts",
       "apps/**/src/__tests__/**/*.test.ts",
     ],
-    exclude: ["node_modules/**", "**/node_modules/**", "dist/**", "tests/e2e/**"],
+    // `tests/pdfa/` necesita veraPDF y Java: es un gate aparte (`pnpm test:pdfa`, ADR-246 §6),
+    // que prende ANONLY_PDFA_GATE. Con `pnpm test` no corre.
+    exclude: [
+      "node_modules/**",
+      "**/node_modules/**",
+      "dist/**",
+      "tests/e2e/**",
+      ...(process.env["ANONLY_PDFA_GATE"] === "1" ? [] : ["tests/pdfa/**"]),
+    ],
     globals: false,
     reporters: ["default"],
     deps: {

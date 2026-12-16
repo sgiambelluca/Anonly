@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<!--
+  Instalación sin ventanas de veraPDF 1.30.4, solo la CLI (ADR-246 §6). El job
+  `Security gates` de CI reemplaza __INSTALL_PATH__ por la carpeta de destino.
+  Los paquetes de interfaz, documentación y plugins quedan sin instalar.
+-->
+<AutomatedInstallation langpack="eng">
+  <com.izforge.izpack.panels.htmlhello.HTMLHelloPanel id="welcome"/>
+  <com.izforge.izpack.panels.target.TargetPanel id="install_dir">
+    <installpath>__INSTALL_PATH__</installpath>
+  </com.izforge.izpack.panels.target.TargetPanel>
+  <com.izforge.izpack.panels.packs.PacksPanel id="sdk_pack_select">
+    <pack index="0" name="veraPDF CLI" selected="true"/>
+    <pack index="1" name="veraPDF Documentation" selected="false"/>
+    <pack index="2" name="veraPDF GUI" selected="false"/>
+    <pack index="3" name="veraPDF Sample Plugins" selected="false"/>
+  </com.izforge.izpack.panels.packs.PacksPanel>
+  <com.izforge.izpack.panels.install.InstallPanel id="install"/>
+  <com.izforge.izpack.panels.finish.FinishPanel id="finish"/>
+</AutomatedInstallation>

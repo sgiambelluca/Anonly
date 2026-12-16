@@ -36,6 +36,7 @@
     "test:leak": "pnpm assets:mirror && cross-env VITE_E2E=1 pnpm --filter @anonly/react-client build && pnpm --filter @anonly/desktop-shell build && playwright test --config=playwright.leak.config.ts",
     "test:cancel": "vitest run tests/cancel",
     "test:security": "vitest run tests/security",
+    "test:pdfa": "cross-env ANONLY_PDFA_GATE=1 vitest run tests/pdfa",
     "audit:security": "tsx scripts/security-audit.ts",
     "test:integration": "vitest run tests/integration",
     "test:quality": "tsx --tsconfig tests/tsconfig.json tests/quality/main.ts",
