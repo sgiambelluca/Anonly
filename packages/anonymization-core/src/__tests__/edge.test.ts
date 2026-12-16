@@ -3144,3 +3144,72 @@ describe("Orchestrator — la opción de la capa invisible, casos límite (ADR-2
     ).rejects.toThrow(InvalidInputError);
   });
 });
+
+describe("Orchestrator — un PDF con texto que no se verifica (ADR-244 §7)", () => {
+  it("an unverified pdf-text export returns to the previous stage (ADR-244)", async () => {
+    const bus = createRealBus();
+    const engines = createMockEngines();
+    wireHappyPathSpies(engines, bus);
+    const orchestrator = new PipelineOrchestrator({
+      bus,
+      logger: createMockLogger(),
+      cache: new LruCache(),
+      config: createEngineConfig(),
+      engines,
+    });
+    await orchestrator.importDocument(createImportInput());
+    expect(orchestrator.getState("doc-1").stage).toBe(PipelineStage.Ready);
+
+    const failure = {
+      code: EngineErrorCode.EXPORT_PDF_TEXT_VERIFY_FAILED,
+      engineId: EngineId.Export,
+      message: "El PDF con texto no pasó la verificación.",
+      retryable: false,
+      details: { check: "covered", pageIndex: 0 },
+    };
+    vi.mocked(engines.export.export).mockImplementation(async (input: { documentId: string }) => {
+      bus.emit(EventChannel.Export, EngineEvents.EXPORT_FAILED, {
+        documentId: input.documentId,
+        error: failure,
+      });
+      // El motor lanza el error tipado, con su `code` (el Orchestrator discrimina por code).
+      throw Object.assign(new Error("verificación fallida"), { code: failure.code });
+    });
+    const failedSpy = vi.fn();
+    bus.on(EventChannel.Pipeline, EngineEvents.PIPELINE_FAILED, failedSpy);
+
+    const baseOptions = {
+      imageFormat: "jpeg" as const,
+      jpegQuality: 0.85,
+      dpi: 150,
+      includeOriginalMetadata: false as const,
+      includeMarkerLegend: false,
+      filename: "out.pdf",
+      pdfA: false,
+    };
+    bus.emit(EventChannel.UI, EngineEvents.EXPORT_REQUESTED, {
+      documentId: "doc-1",
+      options: { ...baseOptions, output: "pdf-text" as const },
+    });
+    await vi.waitFor(() => expect(engines.export.export).toHaveBeenCalledTimes(1));
+    await vi.waitFor(() => expect(orchestrator.getState("doc-1").stage).toBe(PipelineStage.Ready));
+    // Sin PIPELINE_FAILED: el documento sigue ahí.
+    expect(failedSpy).not.toHaveBeenCalled();
+
+    // Un export en PDF imagen después anda.
+    vi.mocked(engines.export.export).mockReset();
+    vi.mocked(engines.export.export).mockResolvedValue({
+      documentId: "doc-1",
+      buffer: new ArrayBuffer(4),
+      sizeBytes: 4,
+      durationMs: 1,
+    });
+    bus.emit(EventChannel.UI, EngineEvents.EXPORT_REQUESTED, {
+      documentId: "doc-1",
+      options: { ...baseOptions, output: "pdf-image" as const },
+    });
+    await vi.waitFor(() => expect(engines.export.export).toHaveBeenCalledTimes(1));
+    expect(failedSpy).not.toHaveBeenCalled();
+    await orchestrator.dispose();
+  });
+});

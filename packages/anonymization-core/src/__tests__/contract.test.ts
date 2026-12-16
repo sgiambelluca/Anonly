@@ -14,6 +14,7 @@ import {
   EntityType,
   EventChannel,
   PipelineStage,
+  ReplacementMode,
   type Document,
   type EngineContext,
   type FormatDefinition,
@@ -1910,5 +1911,126 @@ describe("Orchestrator — la opción de la capa invisible al importar (ADR-245 
       const ocrProcess = engines.ocr.processSession as ReturnType<typeof vi.fn>;
       expect(ocrProcess).toHaveBeenCalledTimes(readHiddenLayer ? 1 : 0);
     }
+  });
+});
+
+describe("Orchestrator — export con pdf-text (ADR-244)", () => {
+  it("a pdf-text export wires renderFullWithText and the exported pdf reader (ADR-244)", async () => {
+    const bus = createRealBus();
+    const engines = createMockEngines();
+    const neighborWord = createWord({
+      text: "vecino",
+      bbox: { x: 30, y: 0, width: 30, height: 12 },
+    });
+    const pageWords = [neighborWord];
+    const document = createDocument({ pages: [createPage({ index: 0, words: pageWords })] });
+    wireHappyPathSpies(engines, bus, { pdfOutput: createPdfEngineOutput({ document }) });
+    const group = createEntityGroup({
+      id: "group-line",
+      members: [
+        {
+          occurrenceId: "occ-line",
+          value: "valor",
+          pageIndex: 0,
+          bbox: { x: 0, y: 0, width: 20, height: 12 },
+          source: DetectionSource.Regex,
+        },
+      ],
+    });
+    vi.spyOn(engines.grouping, "getSnapshot").mockImplementation((docId) => ({
+      documentId: docId,
+      groups: [group],
+      conflicts: [],
+      rules: [],
+    }));
+    const orchestrator = new PipelineOrchestrator({
+      bus,
+      logger: createMockLogger(),
+      cache: new LruCache(),
+      config: createEngineConfig(),
+      engines,
+    });
+    await orchestrator.importDocument(createImportInput());
+    const encoded = {
+      bytes: new Uint8Array([1]).buffer,
+      format: "jpeg" as const,
+      widthPx: 1,
+      heightPx: 1,
+    };
+    const render = engines.render.renderPage as ReturnType<typeof vi.fn>;
+    render.mockReset();
+    render.mockResolvedValue({
+      documentId: "doc-1",
+      pageIndex: 0,
+      kind: "anonymized",
+      encoded,
+      durationMs: 1,
+      textVisibility: { status: "ok", visibleWordIndices: [0] },
+    });
+    const reread = [[createWord({ text: "vecino" })]];
+    const readExported = vi.spyOn(engines.pdf, "readExportedText").mockResolvedValue(reread);
+
+    const options = {
+      imageFormat: "jpeg" as const,
+      jpegQuality: 0.85,
+      dpi: 150,
+      includeOriginalMetadata: false as const,
+      includeMarkerLegend: false,
+      filename: "out.pdf",
+      output: "pdf-text" as const,
+      pdfA: false,
+    };
+    bus.emit(EventChannel.UI, EngineEvents.EXPORT_REQUESTED, { documentId: "doc-1", options });
+    await vi.waitFor(() => expect(engines.export.export).toHaveBeenCalled());
+
+    const input = (engines.export.export as ReturnType<typeof vi.fn>).mock.calls[0]?.[0] as {
+      renderPageProvider: RenderPageProvider;
+      exportedPdfReader?: {
+        readText(buffer: ArrayBuffer, signal: AbortSignal): Promise<unknown>;
+      };
+    };
+    const replacements = [
+      {
+        groupId: "group-line",
+        occurrenceId: "occ-line",
+        pageIndex: 0,
+        bbox: { x: 0, y: 0, width: 20, height: 12 },
+        originalValue: "valor",
+        replacementValue: "[DNI 01]",
+        mode: ReplacementMode.Placeholder,
+      },
+    ];
+    const rendered = await input.renderPageProvider.renderFullWithText(
+      0,
+      replacements,
+      pageWords,
+      new AbortController().signal,
+    );
+
+    // Un solo trabajo render-page: la imagen y la prueba, con `visibilityWords` y el mismo `lineWords`.
+    expect(render).toHaveBeenCalledTimes(1);
+    const sent = render.mock.calls[0]?.[0] as {
+      kind: string;
+      mode: string;
+      visibilityWords: unknown;
+      lineWords: unknown;
+    };
+    expect(sent).toMatchObject({ kind: "anonymized", mode: "full" });
+    expect(sent.visibilityWords).toEqual(pageWords);
+    expect(sent.lineWords).toEqual([neighborWord]);
+    expect(rendered).toEqual({
+      image: encoded,
+      textVisibility: { status: "ok", visibleWordIndices: [0] },
+    });
+
+    // La relectura llama a PdfEngine.readExportedText con una copia del buffer.
+    const original = new Uint8Array([9, 8, 7]).buffer;
+    const result = await input.exportedPdfReader?.readText(original, new AbortController().signal);
+    expect(result).toEqual(reread);
+    const received = readExported.mock.calls[0]?.[0] as ArrayBuffer;
+    expect(Array.from(new Uint8Array(received))).toEqual([9, 8, 7]);
+    expect(original.byteLength).toBe(3); // el original sigue entero
+    expect(received).not.toBe(original);
+    await orchestrator.dispose();
   });
 });

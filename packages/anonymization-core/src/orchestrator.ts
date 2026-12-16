@@ -35,6 +35,7 @@ import type { NerPageInput } from "@anonly/ner-engine";
 import type { OcrImageProducer, OcrPageRequest } from "@anonly/ocr-engine";
 import {
   applyHiddenLayerOption,
+  decodeExportedText,
   decodePdfEngineOutput,
   fuseOcrPage,
   fuseOcrRegion,
@@ -73,6 +74,8 @@ import {
   type EntityTypeId,
   type ExportFailed,
   type ExportFinished,
+  type EncodedPageImage,
+  type ExportedPdfReader,
   type ExportOptions,
   type ExportRequested,
   type GroupingFinished,
@@ -91,12 +94,15 @@ import {
   type PipelineState,
   type PreviewPageFailed,
   type PreviewUpdated,
+  type ReadExportedTextPayload,
   type ReanalyzeConfigPatch,
   type RegexFinished,
   type RenderFailed as RenderFailedPayload,
+  type RenderedPageWithText,
   type Replacement,
   type SourceFormat,
   type TextMatch,
+  type TextVisibility,
   type Unsubscribe,
   type UserEntityTypeDefinition,
   type UserEntityTypeId,
@@ -2223,6 +2229,10 @@ export class PipelineOrchestrator implements IPipelineOrchestrator {
         rules: snapshot.rules,
         options,
         renderPageProvider: provider,
+        // ADR-244 §7: solo con pdf-text, la relectura del PDF ya armado (PDF Engine).
+        ...(options.output === "pdf-text"
+          ? { exportedPdfReader: this.makeExportedPdfReader(ctx) }
+          : {}),
         // ADR-219 §6: los guardados y los del documento, en ese orden, para
         // nombrar sus filas de la hoja de referencia.
         userTypes: [
@@ -2253,45 +2263,106 @@ export class PipelineOrchestrator implements IPipelineOrchestrator {
     }
   }
 
+  /**
+   * ADR-244 §7: la relectura del PDF exportado, sobre `PdfEngine.readExportedText` por el
+   * PdfPool (el Export Engine no tiene pdfjs, P-1). El buffer se **clona** antes de
+   * mandarlo: el Export Engine todavía lo tiene que entregar, y pdfjs lo toma.
+   */
+  private makeExportedPdfReader(ctx: EngineContext): ExportedPdfReader {
+    return {
+      readText: async (buffer, abortSignal) => {
+        const readCtx: EngineContext = { ...ctx, abortSignal };
+        const payload: ReadExportedTextPayload = {
+          readExportedText: true,
+          buffer: buffer.slice(0),
+        };
+        // ADR-055: el resultado cruzó (o pudo cruzar) un postMessage; se decodifica con el guard del motor.
+        return decodeExportedText(
+          await this.pools.getPool("pdf").dispatch<unknown>({
+            run: () => this.engines.pdf.readExportedText(payload.buffer, readCtx),
+            signal: abortSignal,
+            priority: 100,
+            payload,
+            transferList: [payload.buffer],
+          }),
+        );
+      },
+    };
+  }
+
   private makeRenderPageProvider(
     documentId: string,
     options: ExportOptions,
     ctx: EngineContext,
   ): RenderPageProvider {
-    return {
+    // El render del export de una página: lo comparten `renderFull` y, con la prueba de
+    // visibilidad del PDF con texto (ADR-244 §3), `renderFullWithText`.
+    const renderExportPage = async (
+      pageIndex: number,
+      replacements: ReadonlyArray<Replacement>,
+      visibilityWords: ReadonlyArray<Word> | undefined,
+      abortSignal: AbortSignal,
+    ): Promise<{
+      readonly image: EncodedPageImage;
+      readonly textVisibility: TextVisibility | undefined;
+    }> => {
+      const pageCtx: EngineContext = { ...ctx, abortSignal };
       // ADR-043 §2: el Orchestrator deja de envolver `renderPage` en
       // `pool.dispatch({run})` — invoca el método del motor directo;
       // `RenderEngine` despacha internamente contra su propia `RenderPool`
       // con prioridad 1000 para `mode: "full"` (05_Worker_Architecture.md
       // §6.2, ver `render.engine.ts#renderPageInternal`).
+      // ADR-058 §5 / Orchestrator.md v1.7.1 ítem 22b: mismo cálculo que
+      // `renderMediatedPreview` (misma función pura, mismo criterio), pero
+      // repetido acá en vez de compartido — `RenderPageProvider` no gana un
+      // método nuevo para esto (`Export_Engine.md` §6 queda literal: Export
+      // no tiene por qué conocer `lineWords`, es un derivado host-side del
+      // `Document` retenido) y todo lo necesario ya está en este scope
+      // (`documentId` del closure, `pageIndex`/`replacements` propios). Es
+      // el punto que hace que el repintado de línea exista también en el
+      // PDF exportado, no solo en el preview.
+      const pageWords = this.documents.get(documentId)?.pages[pageIndex]?.words ?? [];
+      const lineWords = selectLineWords(pageWords, replacements);
+      const renderInput: RenderPageInput = {
+        documentId,
+        pageIndex,
+        kind: "anonymized",
+        mode: "full",
+        replacements,
+        imageFormat: options.imageFormat,
+        ...(lineWords !== undefined ? { lineWords } : {}),
+        ...(visibilityWords !== undefined ? { visibilityWords } : {}),
+      };
+      const output = await this.engines.render.renderPage(renderInput, pageCtx);
+      if (output.encoded === undefined) {
+        // No debería pasar: renderPage siempre produce `encoded` en mode "full" (ADR-034 §3).
+        throw new RenderFailedError(documentId, "renderPage en mode 'full' no produjo encoded.");
+      }
+      return { image: output.encoded, textVisibility: output.textVisibility };
+    };
+
+    return {
       renderFull: async (pageIndex, replacements, abortSignal) => {
-        const pageCtx: EngineContext = { ...ctx, abortSignal };
-        // ADR-058 §5 / Orchestrator.md v1.7.1 ítem 22b: mismo cálculo que
-        // `renderMediatedPreview` (misma función pura, mismo criterio), pero
-        // repetido acá en vez de compartido — `RenderPageProvider` no gana un
-        // método nuevo para esto (`Export_Engine.md` §6 queda literal: Export
-        // no tiene por qué conocer `lineWords`, es un derivado host-side del
-        // `Document` retenido) y todo lo necesario ya está en este scope
-        // (`documentId` del closure, `pageIndex`/`replacements` propios). Es
-        // el punto que hace que el repintado de línea exista también en el
-        // PDF exportado, no solo en el preview.
-        const pageWords = this.documents.get(documentId)?.pages[pageIndex]?.words ?? [];
-        const lineWords = selectLineWords(pageWords, replacements);
-        const renderInput: RenderPageInput = {
-          documentId,
+        const { image } = await renderExportPage(pageIndex, replacements, undefined, abortSignal);
+        return image;
+      },
+      // ADR-244 §3: la imagen del export y la prueba de visibilidad, del mismo trabajo
+      // render-page: `renderPage` con `visibilityWords`, el mismo `lineWords` que
+      // `renderFull` y la misma imagen.
+      renderFullWithText: async (pageIndex, replacements, words, abortSignal) => {
+        const { image, textVisibility } = await renderExportPage(
           pageIndex,
-          kind: "anonymized",
-          mode: "full",
           replacements,
-          imageFormat: options.imageFormat,
-          ...(lineWords !== undefined ? { lineWords } : {}),
-        };
-        const output = await this.engines.render.renderPage(renderInput, pageCtx);
-        if (output.encoded === undefined) {
-          // No debería pasar: renderPage siempre produce `encoded` en mode "full" (ADR-034 §3).
-          throw new RenderFailedError(documentId, "renderPage en mode 'full' no produjo encoded.");
+          words,
+          abortSignal,
+        );
+        if (textVisibility === undefined) {
+          throw new RenderFailedError(
+            documentId,
+            "renderPage en mode 'full' con visibilityWords no produjo textVisibility.",
+          );
         }
-        return output.encoded;
+        return { image, textVisibility } satisfies RenderedPageWithText;
       },
       // ADR-059 §5: mediación de la leyenda -- Export no puede importar
       // render-engine (P-1), así que este componente (que ya importa ambos)
@@ -2940,13 +3011,15 @@ export class PipelineOrchestrator implements IPipelineOrchestrator {
     this.setStage(payload.documentId, PipelineStage.Done);
   }
 
-  /** Los errores de export que devuelven el documento a su etapa en lugar de fallar el pipeline (ADR-243 §5). */
+  /** Los errores de export que devuelven el documento a su etapa en lugar de fallar el pipeline (ADR-243 §5, ADR-244 §7). */
   private isReturnableExportError(err: unknown): boolean {
     // Por `code`, no por `instanceof`: el error del payload de EXPORT_FAILED llega serializado (ADR-049).
     const code = typeof err === "object" && err !== null && "code" in err ? err.code : undefined;
     return (
       code === EngineErrorCode.EXPORT_DOCX_UNLOCATED ||
-      code === EngineErrorCode.EXPORT_DOCX_VERIFY_FAILED
+      code === EngineErrorCode.EXPORT_DOCX_VERIFY_FAILED ||
+      // ADR-244 §7: un PDF con texto que no se verificó vuelve a su etapa; el PDF imagen sigue ahí.
+      code === EngineErrorCode.EXPORT_PDF_TEXT_VERIFY_FAILED
     );
   }
 
