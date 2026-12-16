@@ -517,6 +517,31 @@ jobs:
       - name: Run security tests
         if: steps.check_security.outputs.has_tests == 'true'
         run: pnpm test:security
+      # ADR-246 §6: el gate de PDF/A valida con veraPDF 1.30 (solo la CLI, herramienta de
+      # desarrollo que no viaja con la app). Necesita Java 11 o más nuevo.
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: "21"
+      - name: Install veraPDF CLI
+        env:
+          VERAPDF_URL: https://software.verapdf.org/releases/1.30/verapdf-greenfield-1.30.4-installer.zip
+          VERAPDF_SHA256: 04415ef3f149526a3048b9889723e81320ddf013bd891bcc7f0f297f3eadcc23
+          VERAPDF_BYTES: "32971924"
+        run: |
+          set -euo pipefail
+          curl --fail --silent --show-error --location --output "$RUNNER_TEMP/verapdf.zip" "$VERAPDF_URL"
+          test "$(stat -c %s "$RUNNER_TEMP/verapdf.zip")" = "$VERAPDF_BYTES"
+          echo "$VERAPDF_SHA256  $RUNNER_TEMP/verapdf.zip" | sha256sum --check -
+          mkdir "$RUNNER_TEMP/verapdf-installer"
+          unzip -q "$RUNNER_TEMP/verapdf.zip" -d "$RUNNER_TEMP/verapdf-installer"
+          sed "s#__INSTALL_PATH__#$RUNNER_TEMP/verapdf#" tests/pdfa/auto-install.xml > "$RUNNER_TEMP/auto-install.xml"
+          installer="$(find "$RUNNER_TEMP/verapdf-installer" -name verapdf-izpack-installer-*.jar | head -n 1)"
+          java -jar "$installer" "$RUNNER_TEMP/auto-install.xml"
+          "$RUNNER_TEMP/verapdf/verapdf" --version
+          echo "ANONLY_VERAPDF=$RUNNER_TEMP/verapdf/verapdf" >> "$GITHUB_ENV"
+      - name: Run PDF/A gate
+        run: pnpm test:pdfa
 
   # Resumen: comentario automático en el PR con el estado de los gates.
   # Se activa cuando existe al menos un job opcional corriendo.
