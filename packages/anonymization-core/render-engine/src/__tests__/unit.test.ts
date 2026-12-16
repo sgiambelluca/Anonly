@@ -3469,7 +3469,7 @@ describe("RenderEngine — unit tests", () => {
       await pooledEngine.dispose();
     });
 
-    it("mode: 'full' bypasses the scheduler entirely — two simultaneous full renders of the same page produce two independent dispatches, not one coalesced (no regresión)", async () => {
+    it('mode: "full" bypasses the scheduler entirely — two simultaneous full renders of the same page produce two independent dispatches, not one coalesced', async () => {
       const docId = "doc-full-bypass";
       let dispatchCount = 0;
       const dispatchPriorities: Array<number | undefined> = [];

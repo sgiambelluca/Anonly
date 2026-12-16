@@ -55,6 +55,7 @@ import {
   type RenderLegendPayload,
   type RenderPagePayload,
   type Replacement,
+  type TextVisibility,
   type UnloadDocumentPayload,
   type Word,
 } from "@anonly/shared";
@@ -66,6 +67,12 @@ import {
 } from "pdfjs-dist";
 
 import { RenderFailedError, RenderPageFailedError, RenderTimeoutError } from "../render.errors.js";
+
+import {
+  measureTextVisibility,
+  releasePageAfterProbe,
+  type DrawnPixels,
+} from "./text-visibility.js";
 
 // §13 casos 3/4/5/6/7/8: colores/estilos de cada modo (Contracts.md no expone
 // `EntityType` en `Annotation`, así que el highlight usa un único color por
@@ -1494,6 +1501,11 @@ export interface KernelRenderResult {
   // `PREVIEW_UPDATED` en `mode: "preview"` sin re-codificar ni tocar
   // OffscreenCanvas fuera del kernel (ver `render.engine.ts#emitPreviewUpdated`).
   readonly encoded: EncodedPageImage;
+  /**
+   * ADR-244 §3: la prueba de visibilidad del mismo trabajo. Presente si y solo si
+   * el payload trajo `visibilityWords` (solo `anonymized` + `full`).
+   */
+  readonly textVisibility?: TextVisibility;
 }
 
 /**
@@ -1536,6 +1548,14 @@ export async function kernelRenderPage(
     });
   }
   const imageFormat = payload.imageFormat ?? (mode === "preview" ? "png" : "jpeg");
+  // ADR-244 §3: la prueba de visibilidad es solo del render del export con texto.
+  const visibilityWords = payload.visibilityWords;
+  if (visibilityWords !== undefined && (kind !== "anonymized" || mode !== "full")) {
+    throw new InvalidInputError(
+      'visibilityWords solo se admite con kind: "anonymized" y mode: "full" (ADR-244 §3).',
+      { documentId, pageIndex, kind, mode },
+    );
+  }
 
   if (opts.abortSignal.aborted) throw new CancelledError(documentId);
 
@@ -1552,6 +1572,13 @@ export async function kernelRenderPage(
   const canvas = createCanvas(documentId, pageIndex, viewport.width, viewport.height, opts.onWarn);
   const context2d = get2dContext(canvas, documentId, pageIndex);
 
+  // ADR-244 §3: con palabras nativas por probar, el dibujo A se guarda **antes** de
+  // pintar ningún reemplazo, y la limpieza de la página (ADR-232) espera al
+  // segundo dibujo: sacar el texto lo deja la página de pdfjs sin texto hasta
+  // el `cleanup()`.
+  const probesVisibility =
+    visibilityWords !== undefined && visibilityWords.some((word) => word.source === "pdf");
+  let drawA: DrawnPixels | undefined;
   try {
     await renderPageOntoContext(
       pageProxy,
@@ -1561,12 +1588,17 @@ export async function kernelRenderPage(
       pageIndex,
       opts.timeoutMs,
     );
-    // ADR-232: solo en `mode: "full"` (export, una vez por página). El preview
-    // conserva lo que dibujó para que un zoom o un cambio de vista no vuelva
-    // a decodificar la imagen. Después de este punto la función no vuelve a
-    // usar `pageProxy` (el viewport ya está calculado).
-    if (mode === "full") pageProxy.cleanup();
+    if (probesVisibility) {
+      drawA = context2d.getImageData(0, 0, canvas.width, canvas.height);
+    } else if (mode === "full") {
+      // ADR-232: solo en `mode: "full"` (export, una vez por página). El preview
+      // conserva lo que dibujó para que un zoom o un cambio de vista no vuelva
+      // a decodificar la imagen. Después de este punto la función no vuelve a
+      // usar `pageProxy` (el viewport ya está calculado).
+      pageProxy.cleanup();
+    }
   } catch (err: unknown) {
+    // Con el dibujo A hecho no se llega acá: `getImageData` falla antes de tocar la lista.
     throw toPageFailure(documentId, pageIndex, err);
   }
 
@@ -1631,6 +1663,49 @@ export async function kernelRenderPage(
     opts.onWarn,
   );
 
+  // ADR-244 §3: el segundo dibujo va **después** de codificar la imagen del export, y
+  // la limpieza de la página después de él, aunque falle (si no, un preview de la
+  // misma página saldría sin texto).
+  let textVisibility: TextVisibility | undefined;
+  if (visibilityWords !== undefined) {
+    if (drawA === undefined) {
+      textVisibility = { status: "ok", visibleWordIndices: visibilityWords.map((_word, i) => i) };
+    } else {
+      try {
+        textVisibility = await measureTextVisibility({
+          pageProxy,
+          viewport,
+          scale,
+          drawA,
+          words: visibilityWords,
+          drawB: async (): Promise<DrawnPixels> => {
+            const canvasB = createCanvas(
+              documentId,
+              pageIndex,
+              viewport.width,
+              viewport.height,
+              opts.onWarn,
+            );
+            const contextB = get2dContext(canvasB, documentId, pageIndex);
+            await renderPageOntoContext(
+              pageProxy,
+              contextB,
+              viewport,
+              documentId,
+              pageIndex,
+              opts.timeoutMs,
+            );
+            return contextB.getImageData(0, 0, canvasB.width, canvasB.height);
+          },
+        });
+      } catch (err: unknown) {
+        throw toPageFailure(documentId, pageIndex, err);
+      } finally {
+        releasePageAfterProbe(pageProxy);
+      }
+    }
+  }
+
   // ADR-156 §2: `imageData` solo cruza el postMessage en `mode: "full"` — es
   // exactamente el ahorro del ADR (no materializar en el host una copia que
   // nadie lee en preview). `getImageData()` de arriba ya corrió en los dos
@@ -1645,7 +1720,12 @@ export async function kernelRenderPage(
           coveredRegions: interaction.coveredRegions,
         };
   return mode === "full"
-    ? { imageData, encoded, degraded: degradedVerdict }
+    ? {
+        imageData,
+        encoded,
+        degraded: degradedVerdict,
+        ...(textVisibility !== undefined ? { textVisibility } : {}),
+      }
     : {
         encoded,
         degraded: degradedVerdict,
