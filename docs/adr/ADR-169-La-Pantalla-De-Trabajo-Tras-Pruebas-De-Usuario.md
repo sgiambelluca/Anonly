@@ -3,6 +3,8 @@
 # ADR-169 — La pantalla de trabajo tras las pruebas de usuario
 
 - **Estado**: Accepted
+- **Enmendado por ADR-250** (2026-12-17, interfaz sin ruido): §3 (los avisos van a la derecha de la columna del nombre, sin columna propia y sin animación), §5 («Todo el documento» en un renglón) y §7 (los tipos se eligen en tarjetas con ícono, por sección). Ver ADR-250 §3 y §5.
+- **Ampliado por ADR-251** (2026-12-17): §6 pasa a tener cinco modos con «Iniciales» («La primera letra de cada nombre y apellido»), segundo en el menú y solo en Personas.
 - **Fecha**: 2026-09-23
 - **Decidido por**: El humano, sobre las pruebas de usuario de la 0.9.2 y el lienzo de diseño
   "Anonly — Nueva pantalla inicial" (páginas *Pantalla de trabajo* y *Pantalla de trabajo ·

@@ -3,6 +3,7 @@
 # ADR-168 — Pantallas de carga y escaneo tras las pruebas de usuario
 
 - **Estado**: Accepted — **modificado por ADR-216** (§1: la versión del pie pasa a ser un botón que abre "Novedades") y **por ADR-227** (§1: las tres tarjetas pasan a ser una, «Detección automática», que abre los formatos; las garantías van debajo de la zona de carga). **Extendido por ADR-234** (§3: `AboutDialog` suma la sección «Quién lo hace», y la lista de URLs externas suma un `mailto:`)
+- **Enmendado por ADR-250** (2026-12-17, interfaz sin ruido): §1: sale la caja «Cómo funciona»; los tres pasos van en una línea con íconos debajo de la zona de carga, y la columna derecha es «Qué encuentra». Ver ADR-250 §2.
 - **Fecha**: 2026-09-23
 - **Decidido por**: El humano, sobre las pruebas de usuario de la 0.9.2 y el lienzo de diseño
   "Anonly — Nueva pantalla inicial" (páginas *Inicio y carga*).

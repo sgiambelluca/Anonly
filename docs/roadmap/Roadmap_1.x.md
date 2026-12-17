@@ -484,6 +484,11 @@ versión menor, por §1.
   siendo seleccionable y buscable, en lugar de una imagen.
 - **PDF/A**: la variante de PDF para archivo a largo plazo, que algunos
   organismos exigen.
+- **Interfaz sin ruido y el modo «Iniciales»** (mantenedor, 2026-12-17):
+  la interfaz saca el texto que no suma y el aspecto «hecho por IA»
+  (ADR-250, `ui/Interfaz_Sin_Ruido.md`), y las personas se pueden
+  reemplazar por sus iniciales, «M.F.» (ADR-251). Es el frente 7b de
+  `Plan_1.2.md` §9.
 
 **Para decidir al llegar**
 

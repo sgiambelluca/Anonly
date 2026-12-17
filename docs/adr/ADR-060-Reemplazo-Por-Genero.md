@@ -54,6 +54,8 @@ El modo sigue siendo `placeholder`. Lo que cambia es el **label resuelto** para 
 
 Un quinto valor en `ReplacementMode` obligaría a tocar el selector de modo de la UI, las `Rule` y su resolución por prioridad (`group > type > global > manual > default`), la tabla de formatos por modo de `Grouping_Engine.md` y los tests de los cuatro modos — todo para expresar algo que no es un modo de reemplazo distinto, sino el mismo modo con otro nombre de tipo. Y crearía combinaciones sin sentido que habría que prohibir a mano ("regla global: género" sobre un documento de patentes).
 
+> **Nota (ADR-251, 2026-12-17)**: «Iniciales» sí entra como quinto modo, y no contradice este punto. Las iniciales no son `placeholder` con otro label: son otro texto, que sale del nombre. Las combinaciones sin sentido se resuelven como ADR-219 §3: fuera de `Person`, una regla global se resuelve como `placeholder` y un pedido explícito se rechaza.
+
 ### 2. `EntityGroup.personGender`
 
 ```ts

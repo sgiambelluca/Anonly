@@ -45,6 +45,8 @@ sino para que los otros tres momentos dejen de robarle espacio.
 
 ### 2.1 ① Cargar
 
+> **1.2 (ADR-250 §2), interfaz sin ruido:** sin antetítulo y con otra bajada. Los chips de formato llevan el ícono de documento en su color. Sale la caja «Cómo funciona»: los tres pasos van en una línea con íconos debajo de la zona de carga. Salen también las garantías y la tarjeta de detección: la columna derecha es «Qué encuentra», con un renglón por tipo (ícono, nombre y ejemplo) y el enlace a «Formatos de detección». El pie no cambia. Lo que sigue de esta sección queda como historia donde choque.
+
 > **1.2 (ADR-247 §2):** la zona de carga acepta PDF, Word, Excel, PowerPoint e imágenes, y un archivo que no entra vuelve con su aviso. Ver §11c.
 
 > **1.1 (ADR-227 §1):** la fila de tres tarjetas pasa a ser una sola, «Detección automática», que abre «Formatos de detección», y las dos garantías van debajo de la zona de carga. Ver §11b y `Components.md` §13b.1.
@@ -64,10 +66,12 @@ Pantalla completa. Sin panel de entidades ni de reglas montados. **Organizada en
   | Error | archivo rechazado o fallo de importación (§7.5) | "No se pudo abrir el archivo", el motivo y "Elegir otro archivo" |
 
   El recuadro **no cambia de tamaño** entre estados (§1, diseño estable).
-- **Caja "Cómo funciona"**: animación en tres fases sincronizada con tres pasos (*Cargá el PDF ·
-  Revisá lo detectado · Exportá la copia*).
-- **Tres tarjetas** (todo local / detección automática / no se puede deshacer). Dicen **qué
-  garantiza** la herramienta; no repiten los pasos de "Cómo funciona", que dicen qué hace el usuario.
+- **Los tres pasos** (ADR-250 §2): una línea con íconos debajo de la zona de carga, *Lo abrís acá,
+  sin subirlo › Revisás qué se reemplaza › Exportás una copia limpia*. Reemplaza a la caja "Cómo
+  funciona" y a sus tres fases animadas.
+- **«Qué encuentra»** (ADR-250 §2): la columna derecha, un renglón por tipo del catálogo con su
+  ícono, su nombre y un ejemplo inventado; cierra con «Y los tipos que crees vos.» y «Ver y editar
+  los formatos». Reemplaza a las tres tarjetas, que la 1.1 ya había reducido a una.
 - **Pie de página**: el botón de versión, que abre **"Novedades"** (ADR-216), la licencia,
   "Acerca de…" (créditos y código fuente, ADR-168 §3) y "Reportar un problema". "Novedades" es un
   panel flotante con lo que trae cada versión publicada, etiquetado como Nuevo, Mejora o Arreglo.
@@ -141,6 +145,13 @@ ensanchar se vuelve sola al panel de trabajo, con el documento y las ediciones i
 
 ## 3. Árbol de entidades
 
+> **1.2 (ADR-250 §3), interfaz sin ruido:** el dibujo de abajo queda como historia donde choque.
+> - **«Todo el documento»** es una tarjeta de un renglón: ámbar con «N editadas» si hay entidades con modo propio.
+> - **Sale el encabezado de columnas**, y el orden dice «Número | A–Z».
+> - **La fila** es: casilla · N.º · nombre con sus avisos a la derecha · ×N · género · modo · ⋯.
+> - **El modo** se dibuja igual en los tres niveles.
+> - **«Agregar ▾»** reemplaza al botón «Agregar entidad» y a la banda «Nuevo tipo».
+
 > **1.1 (ADR-225, ADR-226, ADR-229):** banda «Nuevo tipo», tipos solo de este documento, subnivel por formato del usuario y filtros. Ver §11b.
 
 ```
@@ -167,9 +178,9 @@ ensanchar se vuelve sola al panel de trabajo, con el documento y las ediciones i
 
 ### 3.1 Elementos del árbol
 
-- **Encabezado de columnas**: **N.º · Entidad · Avisos · Apar. · Reemplazo**, fijo arriba del árbol.
-  Existe para que el N.º no se confunda con el contador de apariciones.
-- **Orden**: control segmentado **Aparición | A–Z** junto al filtro (ADR-169 §2). Aparición =
+- **Sin encabezado de columnas** (ADR-250 §3). Existía para que el N.º no se confundiera con el
+  contador de apariciones; el contador lleva «×» delante (`×3`) y ya no se confunden.
+- **Orden**: control segmentado **Número | A–Z** junto al filtro (ADR-169 §2, nombre de ADR-250 §3). Número =
   `indexInType` ascendente; A–Z = `canonicalValue` con `localeCompare(…, "es")`. **Solo
   presentación**: no cambia `indexInType` ni emite nada al Core.
 - **Franja de tipo**: `▾ <TIPO> (<n grupos>)`. Fondo gris con apenas el color del tipo (6 % en claro,
@@ -183,13 +194,15 @@ ensanchar se vuelve sola al panel de trabajo, con el documento y las ediciones i
   - **N.º**: `indexInType` con dos dígitos (`04`), en gris chico. Es el número del token
     (`[PERSONA 04]`), así que puede cambiar cuando el Core renumera (§5.4b); se muestra el vigente.
   - `<canonicalValue>`: el valor representativo del grupo; absorbe el encogido.
-  - **Avisos** (§3.3): columna de ancho fijo; dos avisos juntos entran sin correr nada.
-  - `<n>`: `members.length`, alineado a la derecha. No es editable.
+  - **Avisos** (§3.3): dentro de la celda del nombre, alineados a la derecha (ADR-250 §3).
+  - `×<n>`: `members.length`, alineado a la derecha, con el globo «Aparece N veces». No es editable.
   - **Género** (§3.3): ranura siempre reservada; el botón aparece solo donde ADR-071 lo dice.
   - `[modo ▾]`: selector de `ReplacementMode` (§3.4, §3.5). Cada opción muestra título, una descripción fija y la **vista previa exacta** del resultado (`EntityGroup.replacementPreviews`, ADR-170); elegir otra solo mueve el tilde (ADR-169 §6). **Presentación ghost** (ADR-087 §3.1): sin borde ni fondo hasta el hover, mostrando en gris el modo heredado del tipo. Gana borde **solo** cuando la fila fue puesta a mano — ahí el borde *es* la señal de excepción.
   - `[⋯]` (ADR-169 §10): **Ver apariciones · Editar reemplazo… · Cambiar tipo… · Fusionar con… · Dividir… · (separador) · Eliminar entidad** (en rojo, ADR-171). "Restaurar valor calculado" aparece solo si `replacementValueUserSet` (ADR-078). Toda acción confirmada muestra un toast con "Deshacer" (UX-11).
   - **El token de reemplazo (`[PERSONA 01]`) y el N.º no se muestran hasta `stage === Ready`** (ADR-087 §6.1): durante el escaneo cada entidad nueva renumera los índices, y el token sería el único lugar donde esa renumeración quedaría visible.
-- **Botón "Agregar entidad"**: primario, en la cabecera del panel (ADR-169 §2).
+- **«Agregar ▾»** (ADR-250 §3): primario, en la cabecera del panel. Abre «Tipo de entidad» y
+  «Entidad», en ese orden, cada una con su línea. Reemplaza al botón «Agregar entidad» de ADR-169 §2
+  y a la banda «Nuevo tipo».
 - **Nota al pie del panel**: *"¿Falta algo? Seleccioná el texto con clic y arrastre en el PDF
   original, o buscalo con la lupa"*, con **X** para cerrarla (persistido en `settings.store`).
 
@@ -205,7 +218,7 @@ ensanchar se vuelve sola al panel de trabajo, con el documento y las ediciones i
 
 - **Grupo habilitado**: checkbox marcado, texto normal.
 - **Grupo deshabilitado**: checkbox desmarcado, texto atenuado.
-- **Los avisos** (ADR-169 §3) van en la columna de avisos, de ancho fijo, cada uno con **forma y color propios** — antes había dos "!" que significaban cosas distintas:
+- **Los avisos** (ADR-169 §3; lugar de ADR-250 §3) van dentro de la celda del nombre, **alineados a la derecha**: el último termina siempre en el mismo borde y, si hay dos, el otro va a su izquierda; si falta lugar, se acorta el nombre. Cada uno tiene **forma y color propios** — antes había dos "!" que significaban cosas distintas:
 
   | Aviso | Forma | Color | Significado |
   |---|---|---|---|
@@ -214,7 +227,7 @@ ensanchar se vuelve sola al panel de trabajo, con el documento y las ediciones i
   | Espacio justo (ADR-062) | **`]↔[`**, flecha doble contra dos paredes | naranja (`--color-space`) | el reemplazo no entra y se achicó |
 
   Botones de 22 px con el fondo de su color al ~12 %; "espacio justo" mide **26×22** para que la
-  flecha se lea. Cada uno abre su `Tooltip` (título + frase) y, al hacer clic, su acción.
+  flecha se lea, y es un **signo fijo, sin animación** (ADR-250 §3). Cada uno abre su `Tooltip` (título en negrita + qué hacer), también con el foco, y al hacer clic, su acción.
   El de espacio justo abre un diálogo que muestra cómo quedó el reemplazo y cómo quedaría con cada
   salida, y aplica la que el usuario elige (ADR-215 §1, `Components.md` §3.3b).
 - **Grupo con conflicto**: el aviso de conflicto de la tabla. Click abre el conflicto.
@@ -240,11 +253,14 @@ ensanchar se vuelve sola al panel de trabajo, con el documento y las ediciones i
 `group > type > global`**; `priority` solo desempata dentro del mismo scope. La UI expone esos
 tres niveles **en el árbol**, en vez de esconderlos en un panel aparte:
 
-| Nivel | Dónde | Qué escribe | Tratamiento visual (ADR-087 §3.1) |
+| Nivel | Dónde | Qué escribe | Tratamiento visual (ADR-087 §3.1, ADR-250 §3) |
 |---|---|---|---|
-| **Documento** | Franja propia, arriba del árbol y **fuera** de él | `Rule` de scope `global` | Borde sólido + label explícito; **acento ámbar condicional** (§3.4d) |
-| **Tipo** | Cabecera del tipo | `Rule` de scope `type` | Chip relleno, acento del color de categoría |
-| **Fila** | La fila del grupo | `Rule` de scope **`group`** (§3.4a) | Ghost; gana borde cuando tiene decisión propia |
+| **Documento** | Tarjeta propia de un renglón, arriba del árbol y **fuera** de él | `Rule` de scope `global` | Caja con borde y fondo; la tarjeta se pone **ámbar** con «N editadas» (§3.4d) |
+| **Tipo** | Banda del tipo | `Rule` de scope `type` | Caja con borde y fondo; el color de categoría queda en la banda |
+| **Fila** | La fila del grupo | `Rule` de scope **`group`** (§3.4a) | Ghost en gris; con decisión propia, borde y fondo de acento y nombre en negrita |
+
+Desde ADR-250 §3 **el selector se dibuja igual en los tres niveles**: glifo del modo en una caja
+chica, nombre corto y flecha. Lo que separa los niveles es el lugar y el peso.
 
 **Los tres tratamientos tienen que ser distinguibles de un vistazo**, porque el error a evitar es
 cambiar el documento entero creyendo que se cambiaba una fila. El criterio es que **el peso visual
@@ -411,25 +427,30 @@ texto visible. Alcanza a los modos (abajo), al estado del pipeline (§7.1), a lo
 > encontrado un patrón, un modelo de nombres o el reconocimiento de texto no cambia ninguna decisión
 > suya, y las tres son la misma respuesta a "¿de dónde salió esto?".
 
-`ReplacementMode` **no cambia** (ADR-012 sigue vigente). Cambian las etiquetas, que pasan a nombrar
-**lo que se ve en el papel** y a traer un ejemplo:
+ADR-087 no cambió `ReplacementMode`: cambió las etiquetas, que pasan a nombrar **lo que se ve en el
+papel** y a traer un ejemplo. ADR-251 suma un quinto modo, «Iniciales», solo para personas:
 
-| `ReplacementMode` | Etiqueta (menú) | Forma corta (disparador) |
-|---|---|---|
-| `Placeholder` | **Etiquetar** | Etiquetar |
-| `Mask` | **Ocultar parcialmente** | Ocultar parcial |
-| `Synthetic` | **Reemplazar por dato falso** | Dato falso |
-| `Redact` | **Tapar con negro** | Tapar con negro |
+| `ReplacementMode` | Glifo (ADR-250 §3) | Etiqueta (menú) | Forma corta (disparador) | Descripción fija |
+|---|---|---|---|---|
+| `Placeholder` | `[#]` | **Etiquetar** | Etiquetar | Tipo y número, para seguir quién es quién |
+| `Initials` (ADR-251) | `A.B.` | **Iniciales** | Iniciales | La primera letra de cada nombre y apellido |
+| `Mask` | `X··` | **Ocultar parcialmente** | Ocultar parcial | Tapa cada letra y conserva la forma |
+| `Synthetic` | `Ab` | **Reemplazar por dato falso** | Dato falso | Un dato inventado del mismo tipo |
+| `Redact` | bloque negro | **Tapar con negro** | Tapar con negro | Un bloque negro sobre el texto |
 
-La tercera columna es la **forma corta del disparador**: el selector de la fila mide 11 rem y
-"Ocultar parcialmente" se cortaba en "Ocultar parcialme…". El **menú** —donde el usuario lee qué
-hace cada modo— y el **nombre accesible** usan siempre la forma larga.
+El menú los ordena como la tabla. «Iniciales» aparece solo en las filas de Personas y en el tipo
+Personas; «Todo el documento» no lo ofrece (ADR-251 §5).
+
+La cuarta columna es la **forma corta del disparador**: "Ocultar parcialmente" se cortaba en
+"Ocultar parcialme…". La ranura tiene ancho fijo y en ella entra "Tapar con negro" entero
+(ADR-250 §3, F-13 de `Interfaz_Sin_Ruido.md`). El **menú** —donde el usuario lee qué hace cada
+modo— y el **nombre accesible** usan siempre la forma larga.
 
 **El ejemplo se construye con el grupo real de esa fila**, no con un valor genérico: la pregunta
 que el usuario tiene es qué le va a pasar *a su dato*. En el selector de nivel tipo usa el primer
 grupo del tipo; en el de nivel documento es genérico.
 
-> **Los cuatro modos muestran su valor exacto** (ADR-170): vienen calculados por Grouping en
+> **Todos los modos muestran su valor exacto** (ADR-170; `initials` desde ADR-251): vienen calculados por Grouping en
 > `EntityGroup.replacementPreviews`, con la misma función que `replacementValue`. Hasta ADR-170 solo
 > el modo vigente era exacto y los otros tres se describían de forma esquemática, porque sus formatos
 > viven en un motor y la UI no puede importar motores (P-1) ni reimplementarlos (U-3): un ejemplo
@@ -560,11 +581,12 @@ Hay **tres vías**, y todas terminan en lo mismo — cambia de dónde sale el va
 
 **Cómo se ve cada vía** (ADR-169 §7):
 
-- **Botón "Agregar entidad"** (vía 1): primario, en la cabecera del panel. Abre un diálogo en dos
+- **«Agregar ▾» › «Entidad»** (vía 1; botón de ADR-250 §3): primario, en la cabecera del panel. Abre un diálogo en dos
   pasos: *¿Qué texto querés ocultar?* —mientras se escribe, una caja de **alto fijo** muestra dónde
   aparece (página + frase con el texto resaltado, vía `findText`) o *"No aparece en el documento"*
-  **antes** de confirmar— y *¿Qué es?* —el selector de tipos (`EntityTypePicker`: los 13 tipos en una
-  caja gris, con punto de color y botón de opción). El botón dice cuántas apariciones va a ocultar.
+  **antes** de confirmar— y *¿Qué es?* —el selector de tipos (`EntityTypePicker`; desde ADR-250 §5, cada tipo es una tarjeta con borde
+  y su ícono en su color, en grilla, con «Catálogo» y «Tus tipos» en secciones separadas y «Nuevo
+  tipo de entidad» abajo). El botón dice cuántas apariciones va a ocultar.
 - **Selección en el original** (vía 2): el recuadro se dibuja con **borde punteado de acento animado
   y no desaparece** hasta que se agrega, se cancela, se hace otra selección, se presiona Escape, se
   conmuta a Anonimizado o se cierra el documento. El globo "Agregar «X» como…" es flotante y usa el
@@ -1031,7 +1053,7 @@ Atajos de teclado:
 | **Solo en este documento** | «auxiliar», «temporal», «doc.» | El tipo propio creado con el PDF abierto |
 | **Tus formatos** | «formatos de usuario» | Los propios, las copias editadas y, cuando lleguen los demás países (ADR-237), los traídos de otro país |
 | **Formatos de detección** | «configuración de detección» | El diálogo del árbol |
-| **Nuevo formato** / **Nuevo tipo** | «Agregar», «+» solo | Las dos acciones de alta, siempre con su sustantivo |
+| **Agregar ▾** › **Tipo de entidad** / **Formato** / **Entidad** | «Nuevo formato», «Nuevo tipo», «+» suelto | Un solo botón de alta por pantalla; cada opción lleva su sustantivo y una línea (ADR-250 §3 y §6) |
 
 «Concreto» y «auxiliar» son nombres de la documentación (ADR-225, Contexto §3): **no aparecen
 en la interfaz**.
@@ -1044,16 +1066,17 @@ en la interfaz**.
 - El tooltip del visor muestra «Formato» solo si es del usuario.
 - **Excepción**: el panel de conflicto entre dos formatos nombra los dos y de dónde sale cada uno.
 
-### 11b.3 Dar de alta: punteado
+### 11b.3 Dar de alta: un solo «Agregar ▾» (ADR-250 §3, §5 y §6)
 
-- **Todo lo que crea un tipo es punteado**: la banda «Nuevo tipo» del panel de entidades, la banda
-  «Nuevo tipo» de «Tus tipos» en «Formatos de detección» y la celda «Nuevo tipo» del selector de
-  tipo. El punteado no se usa para otra cosa en estas pantallas, salvo la parte opcional del
+- **Un solo botón de alta por pantalla**, «Agregar ▾», que va de lo más grande a lo más chico:
+  en el panel de entidades, «Tipo de entidad» y «Entidad»; en «Formatos de detección», «Tipo de
+  entidad» y «Formato». Cada opción dice en una línea qué crea.
+- **No hay bandas ni celdas punteadas de alta.** El punteado queda solo para la parte opcional del
   generador.
-- **Crear un formato es un botón**, «Nuevo formato», en la banda del tipo. Pesa más que «Editar»:
-  uno lleva borde y texto de acento, el otro va sin borde.
-- **En un selector, «Nuevo tipo» es una opción más**: se convierte en un campo de nombre en el
-  mismo lugar, sin abrir un diálogo encima, y pide solo el nombre (ADR-229 §2).
+- **El formato de un tipo propio** también se suma desde el ⋯ de ese tipo.
+- **En el selector de tipo de «Agregar entidad»**, «Nuevo tipo de entidad» va abajo y abre un
+  cuadro flotante sobre el botón, sin mover el resto: nombre, «Se reemplaza por» y la caja de
+  guardar. Reemplaza al campo en línea de ADR-229 §2.
 
 ### 11b.4 Prender y apagar: casilla
 
@@ -1075,7 +1098,8 @@ panel. La aplicación **no usa interruptores deslizantes** (decisión del manten
 - Las piezas del generador se reordenan arrastrando, y se meten y se sacan de una parte opcional
   de la misma forma (ADR-228 §3).
 - **Nunca es el único camino**: la pieza elegida tiene botones «Mover a la izquierda» y «Mover a
-  la derecha».
+  la derecha», que también la meten y la sacan de la parte opcional, de a un paso. No hay botón
+  «Sacar de la parte opcional» (ADR-250 §7).
 - Mientras se arrastra, una marca muestra dónde va a quedar la pieza.
 - Cuando una fila de piezas pasa a un segundo renglón, una flecha al final de un renglón y otra al
   principio del siguiente dicen por dónde sigue.
@@ -1086,17 +1110,24 @@ panel. La aplicación **no usa interruptores deslizantes** (decisión del manten
   pedido, no empujan nada (UX-10) y se cierran con su botón o con `Esc`.
 - El panel de prueba además **se mueve**, arrastrándolo de su encabezado, y arranca cerrado.
 
-### 11b.8 El estado se dice en una caja fija
+### 11b.8 El estado se dice en una línea fija (ADR-250 §7)
 
-El generador dice si el formato se puede crear en una caja al final del panel, arriba de los
-botones. Mide siempre lo mismo y está siempre: verde suave si está listo, amarilla si hay un aviso
-que deja crear, roja si hay un error. Con un error, el botón principal se apaga (ADR-228 §7).
+El generador dice si el formato se puede crear en **una línea con ícono**, al pie, junto a los
+botones: «Listo: detecta textos como AB-1234» en verde, o el problema en rojo. Está siempre y ocupa
+siempre el mismo lugar. Con un error, el botón principal se apaga (ADR-228 §7). Reemplaza a la caja
+fija de tres renglones.
 
 ### 11b.9 Lo que se escribe y queda guardado se avisa donde se escribe
 
 El texto fijo de un formato y sus palabras de contexto quedan guardados en el equipo, en claro
-(ADR-223 §3). El aviso «no escribas datos de un caso» va **junto a cada uno de esos campos**, no
-en el pie del diálogo. El texto de prueba dice, en su panel, que no se guarda.
+(ADR-223 §3). El aviso va **junto a cada uno de esos campos**, no en el pie del diálogo, y **dice
+qué conviene escribir, no lo que podría salir mal** (ADR-250 §7, T-11 de `Interfaz_Sin_Ruido.md`):
+
+- la palabra de contexto: «La palabra no se tapa. Usá palabras generales, como «expediente» o
+  «exp.».»;
+- el texto fijo de una pieza: «Usá un texto general, como «HC-» o «LEG».»
+
+El texto de prueba dice, en su panel, que no se guarda.
 
 ### 11b.10 Borrar un tipo del documento destapa datos, y se dice
 
@@ -1153,12 +1184,14 @@ atajos de la tabla de §9, que es la misma que los declara (ADR-224 §5, ADR-229
 
 | Estado | UI |
 |---|---|
-| «Formatos de detección» sin tipos propios | «Tus tipos» muestra solo la banda punteada «Nuevo tipo», con su aclaración |
+| «Formatos de detección» sin tipos propios | «Tus tipos» dice «Todavía no creaste ninguno. Sirven para datos que el catálogo no conoce, como un legajo.»; se crean desde «Agregar ▾» (ADR-250 §6) |
 | Tipo propio sin formatos | «Todavía no tiene formatos: no detecta nada solo. Igual podés usarlo al agregar una entidad a mano.» |
 | Búsqueda del árbol sin resultados | «Ningún tipo ni formato coincide con «…».» y «Borrar la búsqueda» |
-| Documento sin entidades ni tipos del documento | La banda punteada «Nuevo tipo» arriba, en su ranura, y debajo el estado vacío del panel. Decisión del mantenedor, 2026-11-21 |
+| Documento sin entidades ni tipos del documento | El estado vacío del panel; los tipos y las entidades se crean desde «Agregar ▾» (ADR-250 §3, que reemplaza la banda punteada de la decisión del 2026-11-21) |
 | Tipo del documento sin entidades | La banda, con «Todavía no tiene entidades. Seleccioná el texto en el PDF o agregalo desde acá.» y «Agregar entidad» |
 | Filtros sin resultados | «Ninguna entidad cumple los filtros» y «Quitar filtros» |
+| Generador sin piezas (ADR-250 §7) | «Sumá una pieza con «+ Pieza». Cada pieza es un tramo del dato.» |
+| Parte opcional vacía (ADR-250 §7) | «Sumale piezas con el «+» de adentro de la caja, o arrastralas hasta ella.» |
 | Generador sin pieza elegida | «Elegí una pieza para ajustarla, o sumá una con «Pieza». Arrastralas para cambiarles el orden; con clic derecho, las movés o las borrás.» |
 
 ### 11b.16 Cada falla dice por qué y qué hacer
@@ -1266,11 +1299,12 @@ muestra para cada tipo, para que la lista no quede vieja.
 
 Vale para toda la aplicación, no solo para la detección a medida.
 
-- **El error de un campo va en su línea de ayuda.** Debajo de cada campo que puede dar un error hay
-  una sola línea chica (12 px, alto fijo de una línea) que **siempre** dice algo útil: el contador
-  (`6/40`), una pista o cómo va a quedar (`Así se ve: [LEGAJO 01]`). Cuando hay un error, esa
-  misma línea pasa a rojo con el texto del error y el campo se marca con borde rojo. **No hay hueco
-  vacío reservado** bajo un campo, y nada se mueve al aparecer o irse el error.
+- **Una línea bajo el campo solo si suma** (ADR-250 §4, que reemplaza la regla de 2026-11-21 de
+  una línea que siempre dice algo). El contador (`32/40`) aparece cerca del límite, y el error,
+  recién después de que el usuario escribió algo que no va (un campo vacío recién abierto no es un
+  error). La línea (12 px) usa el espacio que ya hay entre ese bloque y el siguiente, así que
+  **nada se mueve** al aparecer o irse. Con un error, la línea va en rojo y el campo se marca con
+  borde rojo.
   - Si el error no entra en una línea, **usa un segundo renglón** que ocupa el espacio que ya hay
     entre ese bloque y el siguiente (16 px o más), así que tampoco mueve nada. Sin eso, el «qué
     hacer» del error, que va al final (§11b.16), quedaba cortado. Si no entra en dos renglones, se

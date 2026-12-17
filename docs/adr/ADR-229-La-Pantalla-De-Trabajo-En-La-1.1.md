@@ -4,6 +4,7 @@
 
 - **Estado**: Aceptado por el mantenedor el 2026-11-16. ADR de interfaz de la pantalla de
   trabajo, como ADR-224 pide para cada pantalla.
+- **Enmendado por ADR-250** (2026-12-17, interfaz sin ruido): §1 («Agregar ▾» con «Tipo de entidad» y «Entidad»), §2 (tarjetas por sección y «Nuevo tipo de entidad» en un cuadro flotante) y §5 (íconos en lugar de puntos y de muestras en los filtros). Ver ADR-250 §3 y §5.
 - **Fecha**: 2026-11-16.
 - **Precisión del 2026-11-21** (mantenedor): el panel de filtros suma la
   sección «Tipos», con los tipos de base y los propios (§5).
