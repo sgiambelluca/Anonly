@@ -19,10 +19,12 @@ export type { EventBusOptions } from "@anonly/event-system";
 // Tipos públicos del façade (Contracts.md §3.5, ADR-034 §7: se comparten con la UI).
 export type {
   AnonymizationCoreEngines,
+  DocumentOverview,
   IAnonymizationCore,
   ImportDocumentInput,
   IPipelineOrchestrator,
   ManualEntityResult,
+  PageOverview,
 } from "./types.js";
 
 // Composition root (Hito 9).

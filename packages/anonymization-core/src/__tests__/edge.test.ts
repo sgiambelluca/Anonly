@@ -2345,6 +2345,16 @@ describe("Orchestrator — edge cases", () => {
     expect(orchestrator.getPageSize("doc-1", 0)).toEqual({ width: 595, height: 842 });
   });
 
+  it("getDocumentOverview on an unknown documentId throws InvalidInputError", async () => {
+    const { orchestrator } = makeOrchestrator();
+    await orchestrator.importDocument(createImportInput());
+    expect(() => orchestrator.getDocumentOverview("doc-unknown")).toThrow(InvalidInputError);
+    // Camino feliz: el documento abierto sí tiene resumen.
+    expect(orchestrator.getDocumentOverview("doc-1").pageCount).toBe(1);
+    await orchestrator.closeDocument("doc-1");
+    expect(() => orchestrator.getDocumentOverview("doc-1")).toThrow(InvalidInputError);
+  });
+
   it("interaction revision follows group changes and removed pages", async () => {
     const document = createDocument({
       pageCount: 2,

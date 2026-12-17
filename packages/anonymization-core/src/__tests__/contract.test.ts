@@ -2034,3 +2034,53 @@ describe("Orchestrator — export con pdf-text (ADR-244)", () => {
     await orchestrator.dispose();
   });
 });
+
+describe("Orchestrator — el resumen del documento para la interfaz (ADR-249)", () => {
+  it("getDocumentOverview mirrors the Document without words", async () => {
+    const orchestrator = new PipelineOrchestrator({
+      bus: createRealBus(),
+      logger: createMockLogger(),
+      cache: new LruCache(),
+      config: createEngineConfig(),
+      engines: createMockEngines(),
+    });
+    const document = createDocument({
+      sourceFormat: "docx",
+      pageCount: 3,
+      docxUnavailable: "align-failed",
+      figureText: true,
+      pages: [
+        createPage({ index: 0, width: 612, height: 792, text: "Ana", hiddenLayerInWords: true }),
+        createPage({ index: 1, width: 842, height: 595 }),
+        createPage({ index: 2, width: 595, height: 842, origin: "unseen-text" }),
+      ],
+    });
+    orchestrator["documents"].set("doc-1", document);
+
+    const overview = orchestrator.getDocumentOverview("doc-1");
+
+    expect(overview).toEqual({
+      pageCount: 3,
+      docxUnavailable: "align-failed",
+      figureText: true,
+      pages: [
+        { width: 612, height: 792, hiddenLayerInWords: true },
+        { width: 842, height: 595 },
+        { width: 595, height: 842, origin: "unseen-text" },
+      ],
+    });
+    // Sin las palabras ni el texto: solo lo que la interfaz necesita.
+    for (const page of overview.pages) {
+      expect(Object.keys(page)).not.toContain("words");
+      expect(Object.keys(page)).not.toContain("text");
+      expect(Object.keys(page)).not.toContain("hiddenLayer");
+    }
+    // Un documento sin los campos opcionales no los inventa.
+    orchestrator["documents"].set("doc-2", createDocument({ id: "doc-2" }));
+    const plain = orchestrator.getDocumentOverview("doc-2");
+    expect(plain).toEqual({ pageCount: 1, pages: [{ width: 595, height: 842 }] });
+    expect("docxUnavailable" in plain).toBe(false);
+    expect("figureText" in plain).toBe(false);
+    await orchestrator.dispose();
+  });
+});
