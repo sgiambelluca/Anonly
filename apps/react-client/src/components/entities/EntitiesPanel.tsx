@@ -540,7 +540,7 @@ export function EntitiesPanel() {
           <MousePointerClickIcon className="mt-0.5 h-4 w-4 shrink-0 text-accent" aria-hidden />
           <p className="flex-1 text-sm leading-snug text-text-primary">
             <b className="font-semibold">¿Falta algo?</b> Seleccioná el texto con clic y arrastre en
-            el PDF original, o buscalo con la lupa de arriba del documento.
+            el documento original, o buscalo con la lupa de arriba del documento.
           </p>
           <button
             type="button"
