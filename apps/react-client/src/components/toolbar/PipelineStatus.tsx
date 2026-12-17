@@ -37,14 +37,22 @@ import { PipelineStage } from "@anonly/anonymization-core";
 import { CircleCheckIcon } from "lucide-react";
 
 import { actions } from "../../core-adapter/actions.js";
+import { useDocumentStore } from "../../store/document.store.js";
 import { usePipelineStore } from "../../store/pipeline.store.js";
 import { Banner } from "../common/Banner.js";
 import { Button } from "../common/Button.js";
+import { scannerTextPages } from "../viewer/pageLabels.js";
 
+import {
+  ANALYSIS_COMPLETE_LABEL,
+  buildHeaderNotices,
+  type HeaderNotice,
+} from "./headerNoticeList.js";
+import { HeaderNotices } from "./HeaderNotices.js";
 import { getIncompleteAnalysisNotice } from "./incompleteAnalysisNotice.js";
 import { getPipelineErrorPresentation } from "./pipelineErrorPresentation.js";
 import { getPipelineStageLabel } from "./pipelineStageLabel.js";
-import { SkippedFormatsNotice, useSkippedFormatsNotice } from "./SkippedFormatsNotice.js";
+import { useSkippedFormatsNotice } from "./SkippedFormatsNotice.js";
 
 /** Stages en los que el pipeline ya no reporta progreso (ADR-087 §7.1). */
 const TERMINAL_STAGES: ReadonlySet<PipelineStage> = new Set([
@@ -63,6 +71,7 @@ export function PipelineStatus() {
   const error = usePipelineStore((state) => state.error);
   const failedJobs = usePipelineStore((state) => state.failedJobs);
   const skippedNotice = useSkippedFormatsNotice();
+  const overview = useDocumentStore((state) => state.overview);
 
   const errorPresentation = getPipelineErrorPresentation(stage, error);
 
@@ -90,29 +99,36 @@ export function PipelineStatus() {
    * Ver `incompleteAnalysisNotice.ts` para el caso que lo motivó.
    */
   const incomplete = getIncompleteAnalysisNotice(stage, failedJobs);
-  if (incomplete) {
-    return (
-      <Banner
-        variant="warning"
-        actions={
-          <Button variant="secondary" size="sm" onClick={() => window.location.reload()}>
-            Recargar
-          </Button>
-        }
-      >
-        {incomplete.message}
-      </Banner>
-    );
-  }
-
   /*
    * ADR-229 §7: un formato del usuario que no se aplicó en alguna página usa la
    * misma ranura. Va después del análisis incompleto, que es el riesgo mayor
    * (puede faltar la detección entera); el diálogo de exportar lo repite.
+   * Entre esos dos de la 1.1 se muestra uno solo, como antes.
    */
-  if (skippedNotice) return <SkippedFormatsNotice notice={skippedNotice} />;
+  const legacy: HeaderNotice | null = incomplete
+    ? { id: "incomplete", message: incomplete.message, action: { kind: "reload" } }
+    : skippedNotice
+      ? {
+          id: "skipped-formats",
+          message: skippedNotice.message,
+          action:
+            skippedNotice.goToPage !== null
+              ? { kind: "page", pageIndex: skippedNotice.goToPage }
+              : null,
+        }
+      : null;
+  // ADR-247 §3: la 1.2 suma las páginas leídas con el texto del escáner y la
+  // marca de agua o el WordArt. Salen del resumen, que solo existe desde Ready.
+  const settled = stage === PipelineStage.Ready || stage === PipelineStage.Done;
+  const notices = buildHeaderNotices({
+    legacy,
+    scannerTextPages: settled ? scannerTextPages(overview) : [],
+    figureText: settled && overview?.figureText === true,
+  });
+  if (notices.length > 0) return <HeaderNotices notices={notices} />;
 
-  const label = getPipelineStageLabel({
+  // ADR-247 §3: sin avisos, la ranura dice «Análisis completo».
+  const stageLabel = getPipelineStageLabel({
     stage,
     progress,
     current,
@@ -120,6 +136,7 @@ export function PipelineStatus() {
     modelLoading,
     exportProgress,
   });
+  const label = stage === PipelineStage.Ready ? ANALYSIS_COMPLETE_LABEL : stageLabel;
   const percent = Math.round(Math.min(1, Math.max(0, progress)) * 100);
   // ADR-087, Contexto §1 hallazgo 4: hasta acá la barra se renderizaba en todo
   // stage no-`Idle`, así que en `Ready` quedaba en `width: 0%` con el texto

@@ -52,6 +52,7 @@ import { isPersonGenderToggleVisible } from "./personGenderVisibility.js";
 import { RemoveEntityDialog } from "./RemoveEntityDialog.js";
 import { ReplacementModeSelect } from "./ReplacementModeSelect.js";
 import { SplitDialog } from "./SplitDialog.js";
+import { UnseenOnlyTag } from "./UnseenOnlyTag.js";
 import { useUserTypes } from "./useUserTypes.js";
 
 /** Cuánto dura el resaltado de "Ver en la lista". */
@@ -144,6 +145,8 @@ function EntityGroupItemImpl({ group, nodeId, activeNodeId }: EntityGroupItemPro
             className="h-2 w-2 shrink-0 rounded-full bg-accent"
           />
         ) : null}
+        {/* ADR-247 §3: el valor se acorta antes que la etiqueta. */}
+        <UnseenOnlyTag group={group} />
       </span>
       {/* Avisos: columna de 52 px; dos juntos entran sin correr nada (UX-10). */}
       <span className="flex min-w-0 items-center gap-1">
