@@ -51,6 +51,13 @@ export interface ScanProgressInput {
   readonly modelLoadingProgress: number | null;
   /** `pipeline.store.lastOcrPageIndex` — el `pageIndex` del último `OCR_PAGE_FINISHED`, o `null` si ninguno llegó todavía. */
   readonly lastOcrPageIndex: number | null;
+  /**
+   * ADR-247 §2: una imagen o un TIFF cuenta «página N de M» mientras se arman
+   * sus páginas (`CONVERSION_PAGE_FINISHED` → `PIPELINE_PROGRESS` en
+   * `Importing`, ADR-239 §2). Un Office no: su progreso en `Importing` es
+   * 0 de 1 y 1 de 1, sin páginas. Ausente = `false`.
+   */
+  readonly countsOpeningPages?: boolean;
 }
 
 export type ScanProgress =
@@ -94,6 +101,17 @@ export function resolveScanProgress(input: ScanProgressInput): ScanProgress {
         ? { current: clampCount(lastOcrPageIndex + 1, pageCount), total: pageCount }
         : null;
     return { kind: "determinate", percent, counter };
+  }
+
+  if (input.countsOpeningPages === true && stage === PipelineStage.Importing && total > 0) {
+    // El total es el de la conversión: el documento todavía no tiene
+    // `pageCount` (llega con `DOCUMENT_PARSED`), y son las mismas páginas.
+    const built = clampCount(current, total);
+    return {
+      kind: "determinate",
+      percent: clampPercent((built / total) * 100),
+      counter: { current: Math.max(1, built), total },
+    };
   }
 
   if (stage === PipelineStage.Detecting && pageCount > 0) {

@@ -46,7 +46,7 @@ export function newTypeToastNote(saved: boolean): string {
 }
 
 export const EMPTY_TYPE_TEXT =
-  "Todavía no tiene entidades. Seleccioná el texto en el PDF o agregalo desde acá.";
+  "Todavía no tiene entidades. Seleccioná el texto en el documento o agregalo desde acá.";
 export const EMPTY_TYPE_ACTION = "Agregar entidad";
 
 export const NEW_TYPE_BAND_LABEL = "Nuevo tipo";
@@ -134,11 +134,11 @@ export function savedTypeToast(name: string): string {
 
 /** El subtítulo del aviso de crear un tipo del documento. */
 export const CREATED_TYPE_HINT =
-  "Ahora seleccioná en el PDF lo que es de este tipo, o usá «Agregar entidad».";
+  "Ahora seleccioná en el documento lo que es de este tipo, o usá «Agregar entidad».";
 
 /** El detalle del aviso de creado cuando también se guardó (ADR-225 §5, precisión del 2026-11-21). */
 export const CREATED_AND_SAVED_TYPE_HINT =
-  "También quedó guardado para los próximos documentos. Ahora seleccioná en el PDF lo que es de este tipo.";
+  "También quedó guardado para los próximos documentos. Ahora seleccioná en el documento lo que es de este tipo.";
 
 /** El subtítulo del aviso de guardar un tipo del documento. */
 export const SAVED_TYPE_HINT =

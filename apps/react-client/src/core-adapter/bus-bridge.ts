@@ -559,3 +559,17 @@ export function subscribePasswordRequired(
     handler(payload.documentId);
   });
 }
+
+/**
+ * ADR-242 §3 y ADR-247 §2: un Office cifrado pide su contraseña con el mismo
+ * diálogo. A diferencia del PDF, el evento dice si la que llegó era la
+ * equivocada (`incorrect`), y el documento espera en `Importing`.
+ */
+export function subscribeOfficePasswordRequired(
+  bus: IEventBus,
+  handler: (documentId: string, incorrect: boolean) => void,
+): Unsubscribe {
+  return bus.on(EventChannel.Convert, EngineEvents.OFFICE_PASSWORD_REQUIRED, (payload) => {
+    handler(payload.documentId, payload.incorrect);
+  });
+}

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { diffReanalyzeChange, planReanalyzePatches } from "../components/toolbar/reanalyzePlan.js";
+import { readHiddenLayerHint } from "../components/toolbar/settingsCopy.js";
 
 describe("planReanalyzePatches", () => {
   it("returns an empty plan when nothing changed", () => {
@@ -58,5 +59,47 @@ describe("diffReanalyzeChange", () => {
       ner: { enabled: false },
       ocr: { languages: ["eng"] },
     });
+  });
+});
+
+describe("la casilla de los escaneos que ya traen texto (ADR-245 §5, ADR-247 §6)", () => {
+  it("cambiarla sola manda un patch de ocr con los idiomas vigentes", () => {
+    const change = diffReanalyzeChange(
+      { nerEnabled: true, ocrLanguages: ["spa"], readHiddenLayer: false },
+      { nerEnabled: true, ocrLanguages: ["spa"], readHiddenLayer: true },
+    );
+    expect(change).toEqual({ ocr: { languages: ["spa"], readHiddenLayer: true } });
+    expect(planReanalyzePatches(change)).toEqual([
+      { ocr: { languages: ["spa"], readHiddenLayer: true } },
+    ]);
+  });
+
+  it("sin cambiarla el patch de idiomas no la lleva", () => {
+    const change = diffReanalyzeChange(
+      { nerEnabled: true, ocrLanguages: ["spa"], readHiddenLayer: true },
+      { nerEnabled: true, ocrLanguages: ["spa", "eng"], readHiddenLayer: true },
+    );
+    expect(change).toEqual({ ocr: { languages: ["spa", "eng"] } });
+  });
+
+  it("la nota avisa el re-análisis solo con un documento abierto y la casilla cambiada", () => {
+    expect(readHiddenLayerHint({ checked: true, saved: false, documentOpen: true })).toBe(
+      "Al guardar se vuelve a analizar el documento abierto. Tus ediciones se conservan.",
+    );
+    expect(readHiddenLayerHint({ checked: true, saved: false, documentOpen: false })).toContain(
+      "Solo cambia los escaneos que traen texto",
+    );
+    expect(readHiddenLayerHint({ checked: false, saved: false, documentOpen: true })).toContain(
+      "Viene apagada",
+    );
+  });
+
+  it("ningún texto de la casilla dice OCR ni capa (UX §11c.6)", () => {
+    for (const checked of [true, false]) {
+      for (const saved of [true, false]) {
+        const text = readHiddenLayerHint({ checked, saved, documentOpen: true });
+        expect(text).not.toMatch(/OCR|capa/i);
+      }
+    }
   });
 });

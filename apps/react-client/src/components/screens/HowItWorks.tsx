@@ -3,7 +3,7 @@
  * `UX_Guidelines.md` §2.1).
  *
  * Una animación en tres fases sincronizada con tres pasos escritos: entra el
- * documento (*Cargá el PDF*), la lupa marca los datos por tipo (*Revisá lo
+ * documento (*Cargá el documento*), la lupa marca los datos por tipo (*Revisá lo
  * detectado*), los datos se tapan y aparece un check (*Exportá la copia*).
  * Resuelve lo que reportaron las pruebas de usuario: la pantalla no explicaba
  * que después de detectar se puede revisar, ni que el PDF final se reconstruye.
@@ -26,14 +26,17 @@ import { EntityType } from "@anonly/anonymization-core";
 import { ENTITY_TYPE_COLOR } from "../entities/entityTypeColors.js";
 
 const STEPS: ReadonlyArray<{ readonly title: string; readonly description: string }> = [
-  { title: "Cargá el PDF", description: "Se abre en tu computadora; no se sube a ningún lado." },
+  {
+    title: "Cargá el documento",
+    description: "PDF, Word, Excel, PowerPoint o una imagen. Se abre en tu computadora.",
+  },
   {
     title: "Revisá lo detectado",
     description: "Nombres, DNI, CUIT, direcciones y más. Vos decidís qué se reemplaza.",
   },
   {
     title: "Exportá la copia",
-    description: "Un PDF nuevo, reconstruido desde cero y sin texto oculto.",
+    description: "Un PDF armado desde cero o, si cargaste un Word, el mismo Word limpio.",
   },
 ];
 

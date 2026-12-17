@@ -179,7 +179,7 @@ export function AddEntityDialog({ open, onClose, initialType }: AddEntityDialogP
                   ? choice.state.newType?.save === true
                     ? NEW_TYPE_SAVED_FOOTNOTE
                     : NEW_TYPE_ADD_FOOTNOTE
-                  : "También podés seleccionarlo en el PDF original."}
+                  : "También podés seleccionarlo en el documento original."}
               </span>
             </span>
           )}

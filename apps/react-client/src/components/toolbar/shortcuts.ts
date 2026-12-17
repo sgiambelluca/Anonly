@@ -80,7 +80,7 @@ export const SHORTCUTS: ReadonlyArray<ShortcutDefinition> = [
   {
     id: "open",
     group: "document",
-    label: "Abrir un PDF",
+    label: "Abrir un documento",
     combos: [["Mod", "O"]],
     matches: modPlus("o"),
   },

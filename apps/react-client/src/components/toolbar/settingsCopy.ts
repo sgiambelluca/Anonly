@@ -159,6 +159,25 @@ export function resolveOcrLanguagesSlot(params: {
   return changed && params.documentOpen ? "reanalyze" : "idle";
 }
 
+/**
+ * ADR-247 §6: la ranura fija debajo de la casilla de los escaneos que ya
+ * traen texto. Con un documento abierto y la casilla cambiada, avisa que al
+ * guardar se vuelve a analizar; si no, explica qué hace en cada estado
+ * (textos del lienzo de la 1.2).
+ */
+export function readHiddenLayerHint(params: {
+  readonly checked: boolean;
+  readonly saved: boolean;
+  readonly documentOpen: boolean;
+}): string {
+  if (params.checked !== params.saved && params.documentOpen) {
+    return "Al guardar se vuelve a analizar el documento abierto. Tus ediciones se conservan.";
+  }
+  return params.checked
+    ? "Solo cambia los escaneos que traen texto. Los PDF digitales y los escaneos sin texto se leen igual que siempre."
+    : "Viene apagada. Si un escaneo trae texto, Anonly avisa en la revisión y al exportar qué páginas se leyeron así.";
+}
+
 export const OCR_LANGUAGES_SLOT_TEXT: Readonly<Record<OcrLanguagesSlot, string>> = {
   idle: "Si cambiás los idiomas con un documento abierto, al guardar se vuelve a analizar. Tus ediciones se conservan.",
   empty: "Elegí al menos un idioma para poder guardar.",

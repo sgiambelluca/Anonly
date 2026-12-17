@@ -26,7 +26,10 @@
 
 import { PipelineStage, type SerializedEngineError } from "@anonly/anonymization-core";
 
-import { getPipelineErrorPresentation } from "../toolbar/pipelineErrorPresentation.js";
+import {
+  DEFAULT_LOAD_ERROR_TITLE,
+  getLoadErrorCopy,
+} from "../toolbar/pipelineErrorPresentation.js";
 
 import { shouldAdvanceFromScan, type ScanAdvanceParams } from "./scanAdvance.js";
 
@@ -79,27 +82,27 @@ export function resolveScanExit(
 export interface DropZoneError {
   /** Nombre del archivo que no se pudo abrir, o `null` si no se conoce. */
   readonly fileName: string | null;
+  /** El título corto de arriba (ADR-247 §2). */
+  readonly title: string;
   /** El motivo, en lenguaje del usuario (ADR-087 §4). */
   readonly message: string;
 }
-
-/** Mensaje para un archivo que ni siquiera parece un PDF (rechazo local, sin pipeline). */
-export const NOT_A_PDF_MESSAGE = "No es un archivo PDF. Elegí un documento .pdf.";
 
 /** Mensaje de respaldo si el `PIPELINE_FAILED` llegó sin error serializado. */
 const FALLBACK_MESSAGE = "El archivo no se pudo abrir. Probá con otro documento.";
 
 /**
- * El error de un fallo de importación, con el motivo que ya arma
- * `pipelineErrorPresentation.ts` (el mismo texto que antes mostraba el banner
- * de ②b).
+ * El error de un fallo de importación, con el título y el texto que arma
+ * `pipelineErrorPresentation.ts` (ADR-247 §2).
  */
 export function describeImportFailure(
   fileName: string | null,
   error: SerializedEngineError | null,
 ): DropZoneError {
-  const presentation = getPipelineErrorPresentation(PipelineStage.Failed, error);
-  return { fileName, message: presentation?.message ?? FALLBACK_MESSAGE };
+  if (error === null) {
+    return { fileName, title: DEFAULT_LOAD_ERROR_TITLE, message: FALLBACK_MESSAGE };
+  }
+  return { fileName, ...getLoadErrorCopy(error, fileName) };
 }
 
 let pending: DropZoneError | null = null;
