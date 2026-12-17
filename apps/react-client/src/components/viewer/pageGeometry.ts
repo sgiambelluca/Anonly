@@ -85,7 +85,7 @@ export function pageShapeLabel(
   }
   if (width > height) {
     if (sourceFormat === "xlsx") return "hoja apaisada";
-    if (sourceFormat === "docx") return "sección apaisada";
+    if (sourceFormat === "docx") return "sección apaisada del mismo Word";
     return "apaisada";
   }
   // Vertical: se nombra el tamaño si no es A4 (carta, oficio).

@@ -81,7 +81,9 @@ describe("cada página con su proporción (pageGeometry)", () => {
     expect(pageShapeLabel({ width: 960, height: 540 }, "pptx")).toBe("diapositiva 16:9");
     expect(pageShapeLabel({ width: 720, height: 540 }, "pptx")).toBe("diapositiva 4:3");
     expect(pageShapeLabel({ width: 842, height: 595 }, "xlsx")).toBe("hoja apaisada");
-    expect(pageShapeLabel({ width: 792, height: 612 }, "docx")).toBe("sección apaisada");
+    expect(pageShapeLabel({ width: 792, height: 612 }, "docx")).toBe(
+      "sección apaisada del mismo Word",
+    );
     expect(pageShapeLabel({ width: 792, height: 612 }, "pdf")).toBe("apaisada");
     expect(pageShapeLabel({ width: 612, height: 792 }, "docx")).toBe("carta");
     expect(pageShapeLabel({ width: 612, height: 1008 }, "pdf")).toBe("oficio");
@@ -104,7 +106,7 @@ describe("las etiquetas de página (pageLabels)", () => {
       scannerText: false,
     });
     expect(describePage(1, WORD_WITH_UNSEEN, 3, "docx").text).toBe(
-      "Página 2 de 2 · sección apaisada",
+      "Página 2 de 2 · sección apaisada del mismo Word",
     );
   });
 

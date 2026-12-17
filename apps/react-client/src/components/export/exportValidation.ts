@@ -15,8 +15,8 @@
  * documentan que los valores fijos de abajo caen adentro.
  */
 
-import { defaultExportOutput } from "@anonly/anonymization-core";
-import type { ExportOptions, SourceFormat } from "@anonly/anonymization-core";
+import { exportExtension } from "@anonly/anonymization-core";
+import type { ExportOptions, ExportOutput } from "@anonly/anonymization-core";
 
 export const MIN_EXPORT_DPI = 1;
 export const MAX_EXPORT_DPI = 600;
@@ -42,17 +42,32 @@ export const EXPORT_JPEG_QUALITY = 0.92;
 /** Default de `ExportConfig`. */
 export const EXPORT_DPI = 150;
 
-export const DEFAULT_EXPORT_FILENAME = "anonimizado.pdf";
+/** El nombre sin extensión cuando no hay archivo de origen del que sacarlo. */
+export const DEFAULT_EXPORT_BASENAME = "anonimizado";
 
-const PDF_EXTENSION = ".pdf";
+/** Las extensiones que el usuario puede haber escrito y que se sacan (ADR-247 §5). */
+const EXPORT_EXTENSIONS: ReadonlyArray<string> = [".pdf", ".docx"];
+
+/**
+ * ADR-247 §5: el campo trae solo el nombre, por defecto
+ * «<nombre del archivo>-anonimizado», sin la extensión del original.
+ */
+export function defaultExportBasename(documentName: string | null): string {
+  const name = (documentName ?? "").trim();
+  if (name === "") return DEFAULT_EXPORT_BASENAME;
+  const dot = name.lastIndexOf(".");
+  const stem = dot > 0 ? name.slice(0, dot) : name;
+  return `${stem}-anonimizado`;
+}
 
 export interface ExportFormState {
   /**
-   * ADR-238 §5: el formato del archivo que entró (`DocumentParsed.sourceFormat`).
-   * De acá sale la salida por defecto (`defaultExportOutput`). La elección de
-   * otra salida es del diálogo nuevo (frente 7 de `Plan_1.2.md` §9).
+   * ADR-247 §5: la salida elegida en el diálogo. Arranca en la del formato que
+   * entró (`exportOutputCopy.initialExportOutput`) y no se recuerda.
    */
-  readonly sourceFormat: SourceFormat;
+  readonly output: ExportOutput;
+  /** El nombre por defecto, sin extensión (`defaultExportBasename`). */
+  readonly defaultBasename?: string;
   /**
    * Nombre con el que se descarga. **Vuelve al formulario** tras la primera
    * versión de ADR-087 §5, que lo había fijado junto con los campos técnicos.
@@ -80,14 +95,21 @@ export interface ExportFormState {
  * poblado, así que vaciarlo es "no me importa el nombre", no un error que
  * merezca frenar el export con un mensaje.
  *
- * La extensión se agrega si falta. Escribir "pericia" y recibir un archivo sin
- * extensión que el sistema no sabe abrir es peor que corregirlo en silencio, y
- * el export siempre es un PDF: no hay ambigüedad sobre cuál poner.
+ * ADR-247 §5: la extensión la pone la salida (`exportExtension`). Si el
+ * usuario escribió una (.pdf o .docx), se saca antes, para que «informe.pdf»
+ * con el Word limpio no salga «informe.pdf.docx».
  */
-export function normalizeExportFilename(filename: string): string {
-  const trimmed = filename.trim();
-  if (trimmed === "") return DEFAULT_EXPORT_FILENAME;
-  return trimmed.toLowerCase().endsWith(PDF_EXTENSION) ? trimmed : `${trimmed}${PDF_EXTENSION}`;
+export function normalizeExportFilename(
+  filename: string,
+  output: ExportOutput,
+  defaultBasename: string = DEFAULT_EXPORT_BASENAME,
+): string {
+  let base = filename.trim();
+  const lower = base.toLowerCase();
+  const typed = EXPORT_EXTENSIONS.find((extension) => lower.endsWith(extension));
+  if (typed !== undefined) base = base.slice(0, base.length - typed.length).trimEnd();
+  if (base === "") base = defaultBasename;
+  return `${base}${exportExtension(output)}`;
 }
 
 export function buildExportOptions(form: ExportFormState): ExportOptions {
@@ -99,13 +121,12 @@ export function buildExportOptions(form: ExportFormState): ExportOptions {
     // (`Export_Engine.md` §9). Por eso el campo "Título" del formulario
     // anterior tampoco se echa de menos — lo que protegía ya estaba protegido.
     includeOriginalMetadata: false,
-    filename: normalizeExportFilename(form.filename),
+    filename: normalizeExportFilename(form.filename, form.output, form.defaultBasename),
     includeMarkerLegend: form.includeMarkerLegend,
-    output: defaultExportOutput(form.sourceFormat),
-    // ADR-247 §5: la regla final es `true` con las salidas PDF y `false` con docx.
-    // El Export Engine ya exporta PDF/A (ADR-246), pero la interfaz de la 1.2
-    // sigue mandando `false` hasta el frente 7, que es el de la UI.
-    pdfA: false,
+    output: form.output,
+    // ADR-247 §5 (enmienda de ADR-246 §2): PDF/A con las dos salidas PDF y
+    // nunca con el Word limpio. No se ve ni se elige.
+    pdfA: form.output !== "docx",
     // `exactOptionalPropertyTypes`: no se puede pasar `coveredPages` en
     // `undefined` explícito a un campo opcional — se omite del todo cuando no
     // hay páginas a tapar, que es exactamente "deja el export sin cambios"
