@@ -26,6 +26,8 @@
 
 > **1.2 / enmiendas del 2026-12-11 (ADR-243 §10, ADR-245 §1 y ADR-246 §2), al cerrar la interfaz (ADR-247)**: `Document.figureText?: true` (`03_Data_Model.md` §2): un Word con una marca de agua o un WordArt, para que la revisión lo avise. `includeMarkerLegend` deja de ignorarse con `output: "docx"`: la hoja va como una tabla al final del Word limpio. `OcrConfig.readHiddenLayer` pasa a tener default `false` (§6). `ExportOptions.pdfA` no cambia: el cliente manda siempre `true` con `pdf-image` y `pdf-text`. Sin eventos ni códigos de error nuevos.
 
+> **1.2 / ADR-249, aceptado el 2026-12-17**: §3.5 gana `getDocumentOverview(documentId)`, con `DocumentOverview` y `PageOverview`: lo que la interfaz necesita del `Document` (páginas del texto que no se ve, `docxUnavailable`, `figureText`, tamaño de cada página y `hiddenLayerInWords`), sin las palabras. Sin eventos ni códigos de error nuevos. Se implementa en el PR 4 de la 1.2 (frente 7).
+
 > Define **todos** los tipos, interfaces, enums, error codes y contratos compartidos entre motores. Es el único paquete del que un motor puede importar tipos. Un implementador debe leer este archivo **completo** antes de tocar cualquier motor.
 
 **Paquete**: `@anonly/shared`
@@ -400,10 +402,30 @@ export interface IPipelineOrchestrator {
   /** ADR-061 §4: habilitan el hit-test de selección sobre el canvas del original. */
   getPageWords(documentId: string, pageIndex: number): ReadonlyArray<Word>;
   getPageSize(documentId: string, pageIndex: number): { readonly width: number; readonly height: number };
+  /** ADR-249: lo que la interfaz necesita del Document, sin las palabras. Síncrono; documentId desconocido → InvalidInputError. */
+  getDocumentOverview(documentId: string): DocumentOverview;
   cancel(documentId: string, jobId?: string): Promise<void>;
   closeDocument(documentId: string): Promise<void>;
   getState(documentId: string): PipelineState;
   dispose(): Promise<void>;
+}
+
+// ─── Resumen del documento para la interfaz (ADR-249) ───
+// Copia del estado de ese momento. Los opcionales siguen la regla de sus
+// pares en Document y Page: ausentes cuando no aplican. El cliente lo lee con
+// cada PIPELINE_STAGE_CHANGED a Ready (ADR-249 §2).
+export interface DocumentOverview {
+  readonly pageCount: number;                       // Document.pageCount, con las páginas del texto que no se ve
+  readonly docxUnavailable?: DocxUnavailableReason; // Document.docxUnavailable
+  readonly figureText?: true;                       // Document.figureText
+  readonly pages: ReadonlyArray<PageOverview>;      // una por página, en el orden de Document.pages
+}
+
+export interface PageOverview {
+  readonly width: number;               // Page.width
+  readonly height: number;              // Page.height
+  readonly origin?: "unseen-text";      // Page.origin
+  readonly hiddenLayerInWords?: true;   // Page.hiddenLayerInWords
 }
 
 // ─── Vistas previas de edición (ADR-170 §2) ───

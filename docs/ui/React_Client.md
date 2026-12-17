@@ -350,10 +350,15 @@ interface DocumentSlice {
   readonly name: string | null;
   readonly pageCount: number;
   readonly sourceKind: "text" | "scanned" | "mixed" | null;
+  readonly sourceFormat: SourceFormat | null;      // ADR-238 §3, de DOCUMENT_PARSED
+  // ADR-249: de orchestrator.getDocumentOverview, leído con cada PIPELINE_STAGE_CHANGED a Ready.
+  readonly overview: DocumentOverview | null;      // null hasta el primer Ready
   setPage(id: string, name: string, pageCount: number, sourceKind: ...): void;
   reset(): void;
 }
 ```
+
+> **1.2 (ADR-249 §2):** al llegar a `Ready`, el bridge lee `getDocumentOverview` y lo guarda en `overview`; `pageCount` pasa a ser `overview.pageCount`, que cuenta las páginas del texto que no se ve. Un re-análisis vuelve a leerlo al volver a `Ready`.
 
 ### 3.2 `entities.store.ts`
 
