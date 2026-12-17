@@ -9,7 +9,11 @@
  * implementa (ver docs/roadmap/MVP.md, Hito 10, orden de PRs).
  */
 
-import type { DocumentSourceKind, SourceFormat } from "@anonly/anonymization-core";
+import type {
+  DocumentOverview,
+  DocumentSourceKind,
+  SourceFormat,
+} from "@anonly/anonymization-core";
 import { create } from "zustand";
 
 export interface DocumentSlice {
@@ -19,13 +23,19 @@ export interface DocumentSlice {
   readonly sourceKind: DocumentSourceKind | null;
   // ADR-238 §3: lo trae DOCUMENT_PARSED; null hasta que el documento se parsea.
   readonly sourceFormat: SourceFormat | null;
+  /**
+   * ADR-249: `orchestrator.getDocumentOverview`, leído con cada
+   * `PIPELINE_STAGE_CHANGED` a `Ready`. `null` hasta el primer `Ready`.
+   * Con él, `pageCount` cuenta también las páginas del texto que no se ve.
+   */
+  readonly overview: DocumentOverview | null;
   setPage(id: string, name: string, pageCount: number, sourceKind: DocumentSourceKind): void;
   reset(): void;
 }
 
 type DocumentData = Pick<
   DocumentSlice,
-  "id" | "name" | "pageCount" | "sourceKind" | "sourceFormat"
+  "id" | "name" | "pageCount" | "sourceKind" | "sourceFormat" | "overview"
 >;
 
 const initialState: DocumentData = {
@@ -34,12 +44,13 @@ const initialState: DocumentData = {
   pageCount: 0,
   sourceKind: null,
   sourceFormat: null,
+  overview: null,
 };
 
 export const useDocumentStore = create<DocumentSlice>((set) => ({
   ...initialState,
   setPage(id, name, pageCount, sourceKind) {
-    set({ id, name, pageCount, sourceKind, sourceFormat: null });
+    set({ id, name, pageCount, sourceKind, sourceFormat: null, overview: null });
   },
   reset() {
     set(initialState);

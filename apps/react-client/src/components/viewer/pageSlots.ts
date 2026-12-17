@@ -44,16 +44,23 @@ export interface ComputePageSlotsParams {
   readonly baseHeight: number;
   /** Páginas con franja reservada: las marcadas `unreadableInk`. */
   readonly stripPages: ReadonlySet<number>;
+  /**
+   * ADR-247 §3: el alto propio de cada fila sin franja, cuando las páginas no
+   * miden todas lo mismo (cada una con su proporción, más el separador del
+   * texto que no se ve). La fila sin valor usa `baseHeight`.
+   */
+  readonly rowHeights?: ReadonlyArray<number>;
 }
 
 export function computePageSlots(params: ComputePageSlotsParams): PageSlots {
-  const { pageCount, baseHeight, stripPages } = params;
+  const { pageCount, baseHeight, stripPages, rowHeights } = params;
   const count = Math.max(0, Math.floor(pageCount));
   const offsets: number[] = [];
   const heights: number[] = [];
   let total = 0;
   for (let index = 0; index < count; index += 1) {
-    const height = baseHeight + (stripPages.has(index) ? UNREADABLE_STRIP_PX : 0);
+    const height =
+      (rowHeights?.[index] ?? baseHeight) + (stripPages.has(index) ? UNREADABLE_STRIP_PX : 0);
     offsets.push(total);
     heights.push(height);
     total += height;

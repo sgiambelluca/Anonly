@@ -63,6 +63,8 @@ import { projectMatchBoxes } from "./interactionProjection.js";
 import { shouldRenderOnKindChange } from "./kindChangeRender.js";
 import { KIND_SWITCH_HOLD_MS, selectPageImage } from "./kindSwitchHold.js";
 import { PageCanvas } from "./PageCanvas.js";
+import { columnWidth, pageDisplaySize } from "./pageGeometry.js";
+import { describePage, firstUnseenPageIndex, type PageLabel } from "./pageLabels.js";
 import { computePageHeight, computePageWidth } from "./pageLayout.js";
 import { computePageSlots } from "./pageSlots.js";
 import { PageVirtualizer } from "./PageVirtualizer.js";
@@ -70,12 +72,8 @@ import { PREVIEW_RETRY_INTERVAL_MS, pagesMissingPreview } from "./previewRetry.j
 import { shouldTriggerReadyRender } from "./readyRenderTrigger.js";
 import { createScrollRequestMerger } from "./scrollRequestMerge.js";
 import { UnreadablePageStrip } from "./UnreadablePageStrip.js";
-import {
-  describePageSeparator,
-  PAGE_SEPARATOR_PX,
-  pageStride,
-  zoomFromWheel,
-} from "./viewerGestures.js";
+import { UnseenTextSeparator, UNSEEN_SEPARATOR_PX } from "./UnseenTextSeparator.js";
+import { PAGE_SEPARATOR_PX, pageStride, zoomFromWheel } from "./viewerGestures.js";
 import { computeMountRange, rangeToPageIndices, type VisibleRange } from "./visibleRange.js";
 import { WordSelectionOverlay, type PageSelection } from "./WordSelectionOverlay.js";
 import { kindsToRenderOnZoom } from "./zoomRenderKinds.js";
@@ -106,6 +104,9 @@ export function PdfViewer({ activeMatch, scrollNonce }: PdfViewerProps) {
   const kind = useViewerStore((state) => state.mode);
   const documentId = useDocumentStore((state) => state.id);
   const pageCount = useDocumentStore((state) => state.pageCount);
+  // ADR-249: el tamaño, el origen y la marca del escáner de cada página.
+  const overview = useDocumentStore((state) => state.overview);
+  const sourceFormat = useDocumentStore((state) => state.sourceFormat);
   const pipelineStage = usePipelineStore((state) => state.stage);
   const zoom = useViewerStore((state) => state.zoom);
   const visibleRange = useViewerStore((state) => state.visibleRange);
@@ -147,8 +148,21 @@ export function PdfViewer({ activeMatch, scrollNonce }: PdfViewerProps) {
   // que cambia con un `reanalyze` de OCR o un documento nuevo.
   const unreadablePages = useUnreadableInkStore((state) => state.pages);
 
+  // Alto y ancho de referencia (A4 vertical): la página sin resumen, y la
+  // firma del zoom en `slots.baseHeight`.
   const pageHeight = computePageHeight(zoom);
-  const pageWidth = computePageWidth(pageHeight);
+  // ADR-247 §3: cada página con su proporción real y una sola escala
+  // (`pageGeometry.ts`). La columna mide lo que la página más ancha.
+  const pageSizes = useMemo(
+    () =>
+      Array.from({ length: Math.max(0, pageCount) }, (_, index) =>
+        pageDisplaySize(overview?.pages[index], zoom),
+      ),
+    [overview, pageCount, zoom],
+  );
+  const pageWidth = columnWidth(pageSizes, computePageWidth(pageHeight));
+  // El aviso del texto que no se ve va antes de su primera página (ADR-247 §3).
+  const unseenStart = firstUnseenPageIndex(overview);
   const slots = useMemo(
     () =>
       computePageSlots({
@@ -156,8 +170,12 @@ export function PdfViewer({ activeMatch, scrollNonce }: PdfViewerProps) {
         // El paso incluye el separador de arriba de cada página (ADR-169 §9).
         baseHeight: pageStride(pageHeight),
         stripPages: unreadablePages,
+        rowHeights: pageSizes.map(
+          (size, index) =>
+            pageStride(size.height) + (index === unseenStart ? UNSEEN_SEPARATOR_PX : 0),
+        ),
       }),
-    [pageCount, pageHeight, unreadablePages],
+    [pageCount, pageHeight, unreadablePages, pageSizes, unseenStart],
   );
 
   const mountRange = useMemo(
@@ -428,16 +446,21 @@ export function PdfViewer({ activeMatch, scrollNonce }: PdfViewerProps) {
                         interactionGeometry,
                       )
                   : [activeMatch.bbox];
+            const size = pageSizes[pageIndex] ?? { width: pageWidth, height: pageHeight };
+            const pageLabel = describePage(pageIndex, overview, pageCount, sourceFormat);
             return (
               <div className="flex shrink-0 flex-col items-center" style={{ width: pageWidth }}>
-                <PageSeparator pageIndex={pageIndex} pageCount={pageCount} />
+                {pageIndex === unseenStart ? (
+                  <UnseenTextSeparator width={Math.min(680, Math.max(pageWidth, 520))} />
+                ) : null}
+                <PageSeparator label={pageLabel} />
                 {/*
                   ADR-190 §4: franja fija justo arriba de la imagen, fuera de
                   ella, en toda página `unreadableInk` (su alto ya está en
                   `slots`). El texto aparece y desaparece dentro de la franja.
                 */}
                 {unreadablePages.has(pageIndex) ? (
-                  <UnreadablePageStrip pageIndex={pageIndex} width={pageWidth} />
+                  <UnreadablePageStrip pageIndex={pageIndex} width={size.width} />
                 ) : null}
                 {/*
                   Ancho/alto explícitos y `shrink-0`: `WordSelectionOverlay` y
@@ -447,22 +470,26 @@ export function PdfViewer({ activeMatch, scrollNonce }: PdfViewerProps) {
                   (Hito 10.7, ADR-061).
                 */}
                 <div
-                  className="relative shrink-0 bg-bg-tertiary"
-                  style={{ width: pageWidth, height: pageHeight }}
+                  className={`relative shrink-0 bg-bg-tertiary ${
+                    pageLabel.unseen
+                      ? "outline-dashed outline-2 outline-offset-[6px] outline-accent/40"
+                      : ""
+                  }`}
+                  style={{ width: size.width, height: size.height }}
                 >
                   <PageCanvas
                     pageIndex={pageIndex}
                     kind={kind}
                     imageKind={holding ? otherKind : kind}
                     {...(blobUrl !== undefined ? { blobUrl } : {})}
-                    width={pageWidth}
-                    height={pageHeight}
+                    width={size.width}
+                    height={size.height}
                     failed={failedPages.has(pageIndex)}
                   />
                   <WordSelectionOverlay
                     pageIndex={pageIndex}
-                    displayWidth={pageWidth}
-                    displayHeight={pageHeight}
+                    displayWidth={size.width}
+                    displayHeight={size.height}
                     activeMatchBboxes={activeMatchBboxes}
                     kind={kind}
                     inert={holding}
@@ -484,24 +511,37 @@ export function PdfViewer({ activeMatch, scrollNonce }: PdfViewerProps) {
 /**
  * ADR-169 §9: el paso de una página a otra se nota — un espacio con una línea
  * punteada y *"Página N de M"* centrada. Va arriba de cada página.
+ *
+ * 1.2 (ADR-247 §3): la etiqueta nombra la forma de la página, y suma la marca
+ * «No va en el PDF» en el texto que no se ve y «Leída con el texto del
+ * escáner» en esas páginas (`pageLabels.ts`).
  */
-function PageSeparator({
-  pageIndex,
-  pageCount,
-}: {
-  readonly pageIndex: number;
-  readonly pageCount: number;
-}) {
-  const label = describePageSeparator(pageIndex, pageCount);
+function PageSeparator({ label }: { readonly label: PageLabel }) {
+  const marks = [
+    ...(label.unseen ? ["No va en el PDF"] : []),
+    ...(label.scannerText ? ["Leída con el texto del escáner"] : []),
+  ];
   return (
     <div
       role="separator"
-      aria-label={label}
+      aria-label={[label.text, ...marks].join(" · ")}
       className="flex w-full shrink-0 items-center gap-3 text-sm font-semibold text-text-secondary"
       style={{ height: PAGE_SEPARATOR_PX }}
     >
       <i aria-hidden className="h-0 flex-1 border-t-2 border-dashed border-border" />
-      <span className="rounded-full border border-border bg-bg-primary px-2.5 py-0.5">{label}</span>
+      <span className="inline-flex shrink-0 items-center gap-2 rounded-full border border-border bg-bg-primary py-0.5 pl-2.5 pr-1">
+        <span className="pr-1.5">{label.text}</span>
+        {label.unseen ? (
+          <span className="rounded-full border border-border bg-bg-secondary px-2 py-px text-xs font-semibold text-text-primary">
+            No va en el PDF
+          </span>
+        ) : null}
+        {label.scannerText ? (
+          <span className="rounded-full bg-warning/15 px-2 py-px text-xs font-semibold text-warning-strong">
+            Leída con el texto del escáner
+          </span>
+        ) : null}
+      </span>
       <i aria-hidden className="h-0 flex-1 border-t-2 border-dashed border-border" />
     </div>
   );

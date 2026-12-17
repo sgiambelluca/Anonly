@@ -76,6 +76,15 @@ const stores: Stores = {
   unreadableInk: useUnreadableInkStore,
   getPreviewInteractionRevision: (documentId, pageIndex) =>
     core?.orchestrator.getPreviewInteractionRevision(documentId, pageIndex) ?? null,
+  // ADR-249: un documento que el Core ya cerró lanza InvalidInputError; para la
+  // UI es lo mismo que no tener resumen.
+  getDocumentOverview: (documentId) => {
+    try {
+      return core?.orchestrator.getDocumentOverview(documentId) ?? null;
+    } catch {
+      return null;
+    }
+  },
 };
 
 let core: IAnonymizationCore | undefined;
