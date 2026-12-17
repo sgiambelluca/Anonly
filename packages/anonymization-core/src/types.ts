@@ -15,6 +15,7 @@ import type { PdfEngine } from "@anonly/pdf-engine";
 import type { RegexEngine } from "@anonly/regex-engine";
 import type { RenderEngine } from "@anonly/render-engine";
 import type {
+  DocxUnavailableReason,
   EditPreview,
   EditPreviewRequest,
   IEventBus,
@@ -26,6 +27,27 @@ import type {
   UserEntityTypeId,
   Word,
 } from "@anonly/shared";
+
+/**
+ * ADR-249 §1: lo que la interfaz necesita del `Document`, sin las palabras.
+ * Copia del estado de ese momento; los opcionales siguen la regla de sus
+ * pares en `Document` y `Page`.
+ */
+export interface DocumentOverview {
+  /** `Document.pageCount`, con las páginas del texto que no se ve. */
+  readonly pageCount: number;
+  readonly docxUnavailable?: DocxUnavailableReason;
+  readonly figureText?: true;
+  /** Una por página, en el orden de `Document.pages`. */
+  readonly pages: ReadonlyArray<PageOverview>;
+}
+
+export interface PageOverview {
+  readonly width: number;
+  readonly height: number;
+  readonly origin?: "unseen-text";
+  readonly hiddenLayerInWords?: true;
+}
 
 export interface AnonymizationCoreEngines {
   readonly pdf: PdfEngine;
@@ -162,6 +184,8 @@ export interface IPipelineOrchestrator {
     documentId: string,
     pageIndex: number,
   ): { readonly width: number; readonly height: number };
+  /** ADR-249: síncrono, no emite; `documentId` desconocido → `InvalidInputError`. */
+  getDocumentOverview(documentId: string): DocumentOverview;
   cancel(documentId: string, jobId?: string): Promise<void>;
   closeDocument(documentId: string): Promise<void>;
   getState(documentId: string): PipelineState;

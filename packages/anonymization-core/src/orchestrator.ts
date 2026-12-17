@@ -127,9 +127,11 @@ import { PipelineStateStore } from "./pipeline-state.js";
 import { detectSourceFormat } from "./source-format.js";
 import type {
   AnonymizationCoreEngines,
+  DocumentOverview,
   ImportDocumentInput,
   IPipelineOrchestrator,
   ManualEntityResult,
+  PageOverview,
 } from "./types.js";
 import { WorkerPoolManager, type ManagedPoolKey } from "./worker-pool.js";
 
@@ -1291,6 +1293,33 @@ export class PipelineOrchestrator implements IPipelineOrchestrator {
   ): { readonly width: number; readonly height: number } {
     const page = this.getPageOrThrow(documentId, pageIndex);
     return { width: page.width, height: page.height };
+  }
+
+  /**
+   * ADR-249 §1: el resumen que lee la interfaz al llegar a `Ready`. Copia
+   * campo por campo, para no exponer `words`, `text` ni `hiddenLayer`.
+   */
+  getDocumentOverview(documentId: string): DocumentOverview {
+    const document = this.documents.get(documentId);
+    if (document === undefined) {
+      throw new InvalidInputError(`Documento ${documentId} no disponible.`, { documentId });
+    }
+    const pages = document.pages.map(
+      (page): PageOverview => ({
+        width: page.width,
+        height: page.height,
+        ...(page.origin !== undefined ? { origin: page.origin } : {}),
+        ...(page.hiddenLayerInWords === true ? { hiddenLayerInWords: true as const } : {}),
+      }),
+    );
+    return {
+      pageCount: document.pageCount,
+      ...(document.docxUnavailable !== undefined
+        ? { docxUnavailable: document.docxUnavailable }
+        : {}),
+      ...(document.figureText === true ? { figureText: true as const } : {}),
+      pages,
+    };
   }
 
   getPreviewInteractionRevision(documentId: string, pageIndex: number): number | null {
