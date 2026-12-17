@@ -135,6 +135,8 @@ export enum ReplacementMode {
   Synthetic = "synthetic",
   Placeholder = "placeholder",
   Redact = "redact",
+  // ADR-251: solo `Person`. "Martina Ferreyra" → "M.F."; dos iguales → "M.F. 1", "M.F. 2".
+  Initials = "initials",
 }
 
 export enum DetectionSource {

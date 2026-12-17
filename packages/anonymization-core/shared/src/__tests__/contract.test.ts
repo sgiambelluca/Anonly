@@ -228,12 +228,13 @@ describe("@anonly/shared — Contracts", () => {
   });
 
   describe("ReplacementMode", () => {
-    it("tiene los 4 modos de ADR-012", () => {
+    it("tiene los 4 modos de ADR-012 y el de ADR-251", () => {
       expect(ReplacementMode.Mask).toBe("mask");
       expect(ReplacementMode.Synthetic).toBe("synthetic");
       expect(ReplacementMode.Placeholder).toBe("placeholder");
       expect(ReplacementMode.Redact).toBe("redact");
-      expect(Object.values(ReplacementMode)).toHaveLength(4);
+      expect(ReplacementMode.Initials).toBe("initials");
+      expect(Object.values(ReplacementMode)).toHaveLength(5);
     });
   });
 
@@ -513,6 +514,7 @@ describe("@anonly/shared — Contracts", () => {
           placeholder: "[DNI 01]",
           mask: "[DNI 01]",
           synthetic: "[DNI 01]",
+          initials: "",
           placeholderLadder: ["[DNI 01]"],
         },
         needsReview: false,
@@ -596,6 +598,7 @@ describe("@anonly/shared — Contracts", () => {
         placeholder: "[PERSONA 01]",
         mask: "[PERSONA 01]",
         synthetic: "[PERSONA 01]",
+        initials: "",
         placeholderLadder: ["[PERSONA 01]"],
       },
       needsReview: false,
@@ -652,6 +655,7 @@ describe("@anonly/shared — Contracts", () => {
       placeholder: "[PERSONA 01]",
       mask: "XX.XXX.XXX",
       synthetic: "María Gómez",
+      initials: "J.P.",
       placeholderLadder: ["[PERSONA 01]", "[PERS 01]", "[PRS-01]"],
     };
 
@@ -693,10 +697,11 @@ describe("@anonly/shared — Contracts", () => {
       void missingPreviews;
     });
 
-    it("tipa placeholder/mask/synthetic/placeholderLadder", () => {
+    it("tipa placeholder/mask/synthetic/initials/placeholderLadder", () => {
       expect(baseGroup.replacementPreviews.placeholder).toBe("[PERSONA 01]");
       expect(baseGroup.replacementPreviews.mask).toBe("XX.XXX.XXX");
       expect(baseGroup.replacementPreviews.synthetic).toBe("María Gómez");
+      expect(baseGroup.replacementPreviews.initials).toBe("J.P.");
       expect(baseGroup.replacementPreviews.placeholderLadder).toEqual([
         "[PERSONA 01]",
         "[PERS 01]",
@@ -704,8 +709,9 @@ describe("@anonly/shared — Contracts", () => {
       ]);
     });
 
-    it("no tiene entrada para redact: solo placeholder/mask/synthetic/placeholderLadder", () => {
+    it("no tiene entrada para redact: solo placeholder/mask/synthetic/initials/placeholderLadder", () => {
       expect(Object.keys(baseGroup.replacementPreviews).sort()).toEqual([
+        "initials",
         "mask",
         "placeholder",
         "placeholderLadder",
@@ -906,6 +912,7 @@ describe("@anonly/shared — Contracts", () => {
           placeholder: "[PERSONA 01]",
           mask: "[PERSONA 01]",
           synthetic: "[PERSONA 01]",
+          initials: "",
           placeholderLadder: ["[PERSONA 01]"],
         },
         needsReview: false,
@@ -2290,6 +2297,7 @@ describe("@anonly/shared — Contracts", () => {
             placeholder: "[T 01]",
             mask: "XXXX-XXXX XX",
             synthetic: "",
+            initials: "",
             placeholderLadder: ["[T 01]"],
           },
           formatId: "fmt:1",

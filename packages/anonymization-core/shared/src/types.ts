@@ -335,6 +335,8 @@ export interface ReplacementPreviews {
   readonly placeholder: string;
   readonly mask: string;
   readonly synthetic: string;
+  /** ADR-251: las iniciales del grupo; `""` si el grupo no es `Person`. */
+  readonly initials: string;
   /** Niveles distintos de la escalera de ADR-057, del más largo al más corto; incluye `placeholder`. */
   readonly placeholderLadder: ReadonlyArray<string>;
 }
