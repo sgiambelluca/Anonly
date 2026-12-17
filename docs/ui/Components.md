@@ -1749,6 +1749,11 @@ apps/react-client/src/components/
   `reason`, `IMAGE_TOO_LARGE` (por su `reason`: megapíxeles, lado o páginas), `IMAGE_DECODE_FAILED`,
   `OFFICE_CONVERT_FAILED` (nombra el formato) y `CONVERT_TIMEOUT` (Office o imagen) a título y
   texto, con la tabla de ADR-247 §2. Test: cada código y cada `reason` tiene su texto.
+  - `OFFICE_CONVERT_FAILED` falla antes de `DOCUMENT_PARSED`, así que el cliente no tiene el
+    `sourceFormat`: nombra el formato por la extensión del archivo elegido (.docx Word, .xlsx
+    Excel, .pptx PowerPoint), y sin una de esas dice «este documento de Office».
+  - `CONVERT_TIMEOUT` con `details.pageIndex` es de una imagen; sin él, de un Office
+    (`Contracts.md` §4).
 - **`PasswordDialog`** se abre también por la contraseña de un Office (ADR-242), con el título «El
   documento tiene contraseña» y el nombre del archivo. La acción y la seguridad no cambian.
 
@@ -1773,8 +1778,9 @@ apps/react-client/src/components/
   etiqueta «Solo en texto que no se ve», con su explicación en el tooltip.
 - **`HeaderNotices`**: la ranura de ancho fijo que en la 1.1 tenía el análisis incompleto y los
   formatos que no se aplicaron (`SkippedFormatsNotice`, §13b.8). Suma:
-  - las páginas leídas con el texto del escáner, de `Page.hiddenLayer` con
-    `ocr.readHiddenLayer: false` (ADR-245 §7), con «Ir a la página N»;
+  - las páginas leídas con el texto del escáner, de `Page.hiddenLayerInWords` (ADR-245 §7;
+    errata de ADR-249 §3: decía `Page.hiddenLayer`, que con la opción apagada no está), con
+    «Ir a la página N»;
   - la marca de agua o el WordArt, de `Document.figureText` (ADR-243 §10.2), con «Qué hacer» y su
     globo.
   - Con dos avisos o más, dice «N avisos» con «Ver avisos», que abre un globo flotante con cada uno.
@@ -1821,9 +1827,9 @@ apps/react-client/src/components/
 | `DropZone` | Abrir | `orchestrator.importDocument` (el formato lo reconoce el Core) |
 | Avisos de carga | — | `PIPELINE_FAILED.error.code` y `details.reason` |
 | `ScanSteps` | Descripción de «Abriendo» | `Document.sourceFormat` |
-| `UnseenTextSeparator` | — | `Page.origin === "unseen-text"` |
-| `HeaderNotices` | Escáner / marca de agua | `Page.hiddenLayer` / `Document.figureText` |
-| `ExportOutputSelect` | Salidas | `exportOutputsFor`, `defaultExportOutput`, `exportExtension`, `Document.docxUnavailable` |
+| `UnseenTextSeparator` | — | `PageOverview.origin === "unseen-text"` (ADR-249) |
+| `HeaderNotices` | Escáner / marca de agua | `PageOverview.hiddenLayerInWords` / `DocumentOverview.figureText` (ADR-249) |
+| `ExportOutputSelect` | Salidas | `exportOutputsFor`, `defaultExportOutput`, `exportExtension`, `DocumentOverview.docxUnavailable` (ADR-249) |
 | `ExportDialog` | Exportar | `requestExport({ output, pdfA, includeMarkerLegend, … })` |
 | `ExportDocxError` | — | `EXPORT_DOCX_UNLOCATED`, `EXPORT_DOCX_VERIFY_FAILED`, `EXPORT_PDF_TEXT_VERIFY_FAILED` |
 | `SettingsDialog` | Escaneos que ya traen texto | `OcrConfig.readHiddenLayer`, `reanalyze` |

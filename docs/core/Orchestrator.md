@@ -6,8 +6,10 @@
 
 **Componente**: Orchestrator + façade `@anonly/anonymization-core` (no es un motor: **no tiene `EngineId`** y no implementa `IEngine`; este spec adapta la plantilla de 15 secciones de `ai/Module_Specification_Template.md` a un componente host)
 **Ubicación**: `packages/anonymization-core/src/`
-**Versión del spec**: 1.20.0
-**Última actualización**: 2026-12-11
+**Versión del spec**: 1.21.0
+**Última actualización**: 2026-12-17
+
+> **Nota (v1.21.0, ADR-249, 2026-12-17 — el resumen del documento para la interfaz)**: `IPipelineOrchestrator` gana `getDocumentOverview(documentId)`, que devuelve lo que la UI necesita del `Document` retenido sin las palabras. Ver §6, §14 y el ítem 48 de §15.
 
 > **Nota (v1.20.0, ADR-243 §10.2 y ADR-245 §1, 2026-12-11 — enmiendas al cerrar la interfaz)**: con un Word, `convert-office` devuelve además `docxFigureText`, y el Orchestrator pone `Document.figureText: true` cuando es `true` (caso 62). `OcrConfig.readHiddenLayer` pasa a tener default `false` en `mergeConfig`; los casos 56 a 60 no cambian, porque ya cubren las dos posiciones.
 
@@ -223,6 +225,7 @@ export interface IPipelineOrchestrator {
   reanalyze(documentId: string, patch: ReanalyzeConfigPatch): Promise<void>;
   getPreviewInteractionRevision(documentId: string, pageIndex: number): number | null; // ADR-204
   // addManualEntity / findText / getPageWords / getPageSize: ver Contracts.md §3.5 (ADR-061).
+  // getDocumentOverview: ver Contracts.md §3.5 (ADR-249). Lee el Document retenido; no muta ni emite.
   defineDocumentEntityType(documentId: string, definition: UserEntityTypeDefinition): void;   // ADR-219 §5
   getDocumentEntityTypes(documentId: string): ReadonlyArray<UserEntityTypeDefinition>;
   updateDocumentEntityType(documentId: string, definition: UserEntityTypeDefinition): Promise<void>;   // ADR-225 §3
@@ -505,6 +508,8 @@ la nueva clave. Fakes remotos resuelven el sobre real, no ejecutan run().
 | **`manual literals are re-applied after a reanalyze that drops their pages`** | `unit.test.ts` | unit | ADR-061 §5 — **el test del modo de falla silencioso**: sin él, el dato desaparece del árbol sin aviso y se exporta sin anonimizar |
 | `manual literal list is discarded on closeDocument` | `unit.test.ts` | unit | ADR-061 §5 |
 | `getPageWords/getPageSize on unknown documentId or pageIndex throw InvalidInputError` | `edge.test.ts` | edge | ADR-061 §4 |
+| `getDocumentOverview mirrors the Document without words` | `contract.test.ts` | contract | ADR-249 §1: `pageCount`, `docxUnavailable`, `figureText` y, por página, tamaño, `origin` y `hiddenLayerInWords`; sin `words`, `text` ni `hiddenLayer` |
+| `getDocumentOverview on an unknown documentId throws InvalidInputError` | `edge.test.ts` | edge | ADR-249 §1 |
 | `findText returns the same matches as regex.searchText over the retained document, including OCR pages` | `unit.test.ts` | unit | ADR-061 §8 |
 | `findText on an unknown documentId throws InvalidInputError, same as getPageWords/getPageSize` | `unit.test.ts` | unit | ADR-061 §8 errata |
 | **`findText does not alter the grouping snapshot`** | `contract.test.ts` | contract | ADR-061 §8 errata — **el test de que buscar no anonimiza**: sin él, la regresión que la errata describe vuelve sin que nada la note |
@@ -689,6 +694,7 @@ Los tests de contract/unit/edge mockean los motores (interfaces de `Contracts.md
 - [x] 45. (1.2, frente 2 — **ADR-239**) Una imagen suelta pasa por `convert-image` en el pool `convert` antes de la etapa 1, y el PDF armado alimenta al PDF Engine y al Render Engine. Caso 4ter y sus filas de §14.
 - [x] 46. (1.2, frentes 3 y 5 — **ADR-240 y ADR-242**) Un Office pasa por `convert-office`, y uno cifrado antes por `decrypt-office` con `OFFICE_PASSWORD_REQUIRED` y `retryWithPassword`. Casos 4quater y 4quinquies y sus filas de §14.
 - [x] 47. (1.2, frente 4 — **ADR-243 §7 y §9**) El Word: `align-docx` con el techo `docxMaxChars`, las páginas extra con `pageIndexOffset` y `pageOrigin`, `docxUnavailable`, y `coverImagePart` en el `RenderPageProvider` del export. Caso 4sexies y sus filas de §14.
+- [ ] 48. (1.2, frente 7 — **ADR-249**) `getDocumentOverview(documentId)`: copia de `Document.pageCount`, `docxUnavailable`, `figureText` y, por página, `width`, `height`, `origin` y `hiddenLayerInWords`. Síncrono, sin emitir; `documentId` desconocido → `InvalidInputError`.
 
 ---
 

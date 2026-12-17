@@ -57,6 +57,10 @@ relevamiento del código y una investigación de librerías (§4 y §5).
 - **ADR-248**, zetajs como puente con LibreOffice: aceptado por el
   mantenedor el 2026-12-13, cuando el frente 3 encontró que ningún doc lo
   nombraba.
+- **ADR-249**, el resumen del documento para la interfaz: aceptado por el
+  mantenedor el 2026-12-17, cuando el frente 7 encontró que el cliente no
+  tenía cómo leer `docxUnavailable`, `figureText`, las páginas del texto
+  que no se ve ni las leídas con el texto del escáner.
 - Todos los ADR de §10 están escritos y aceptados.
 - **El mantenedor pidió cerrar todos los puntos de la 1.2 en los docs**
   (mediciones, ADR y specs) antes de abrir el PR de docs a develop y de
