@@ -75,7 +75,7 @@ test("Escenario 3: cargar PDF protegido → UI pide password → reintenta → s
   // normal — nunca tuvo el bug). Con el bug de ADR-049 vivo, este `expect`
   // podía ganarle la carrera al cierre espurio; las aserciones de abajo
   // (fill/click sobre un diálogo ya cerrado) son la guarda real.
-  const passwordDialog = page.getByRole("dialog", { name: "El documento requiere contraseña" });
+  const passwordDialog = page.getByRole("dialog", { name: "El documento tiene contraseña" });
   await expect(passwordDialog).toBeVisible({ timeout: 30_000 });
 
   // Núcleo de la regresión (ADR-049): nunca debe aparecer el banner
@@ -90,14 +90,14 @@ test("Escenario 3: cargar PDF protegido → UI pide password → reintenta → s
   // aserción decía algo distinto de lo que quería decir. Mismo patrón que
   // `scenario-6-corrupt-pdf.spec.ts`. El filtro es por contenido y no solo
   // por `role="alert"` porque el propio `PasswordDialog` usa ese rol para su
-  // mensaje de "Contraseña incorrecta.".
+  // mensaje de "La contraseña no es correcta.".
   const pipelineErrorBanner = page
     .getByRole("alert")
     .filter({ has: page.getByRole("button", { name: "Cerrar documento" }) });
   await expect(pipelineErrorBanner).toHaveCount(0);
 
   const passwordInput = passwordDialog.locator("#pdf-password");
-  const continueButton = passwordDialog.getByRole("button", { name: "Continuar" });
+  const continueButton = passwordDialog.getByRole("button", { name: "Abrir" });
 
   // Contraseña incorrecta primero: el diálogo debe seguir abierto y pedirla
   // de nuevo, nunca fallar el pipeline (`core/Orchestrator.md` §13 caso 3).
@@ -105,7 +105,9 @@ test("Escenario 3: cargar PDF protegido → UI pide password → reintenta → s
   await continueButton.click();
 
   await expect(
-    passwordDialog.getByRole("alert").filter({ hasText: "Contraseña incorrecta." }),
+    passwordDialog
+      .getByRole("alert")
+      .filter({ hasText: "La contraseña no es correcta. Probá de nuevo." }),
   ).toBeVisible();
   await expect(passwordDialog).toBeVisible();
   await expect(pipelineErrorBanner).toHaveCount(0);
