@@ -35,11 +35,7 @@
  * cambiar el modo **destruye ese texto sin vuelta**.
  */
 
-import {
-  isUserEntityType,
-  type EntityGroup,
-  type ReplacementMode,
-} from "@anonly/anonymization-core";
+import type { EntityGroup, ReplacementMode } from "@anonly/anonymization-core";
 import { ChevronDownIcon } from "lucide-react";
 
 import { useRulesStore } from "../../store/rules.store.js";
@@ -87,10 +83,10 @@ export function ReplacementModeSelect({ group, onOpenChange }: ReplacementModeSe
   return (
     <ModeSelectMenu
       current={current}
-      // ADR-170 §1: las cuatro vistas previas exactas de esta entidad.
+      // ADR-170 §1: las vistas previas exactas de esta entidad.
       previews={group.replacementPreviews}
       onSelect={handleSelect}
-      modes={modesForType(isUserEntityType(group.type))}
+      modes={modesForType(group.type)}
       subject={group.canonicalValue}
       {...(onOpenChange !== undefined ? { onOpenChange } : {})}
       align="right"

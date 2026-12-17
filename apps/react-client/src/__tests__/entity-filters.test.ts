@@ -236,14 +236,17 @@ describe("opciones del popover", () => {
       makeGroup({ id: "a" }),
       makeGroup({ id: "b", replacementMode: ReplacementMode.Mask }),
       makeGroup({ id: "c", replacementMode: ReplacementMode.Mask }),
+      makeGroup({ id: "d", replacementMode: ReplacementMode.Initials }),
     ]);
     expect(counts).toEqual({
       [ReplacementMode.Placeholder]: 1,
+      [ReplacementMode.Initials]: 1,
       [ReplacementMode.Mask]: 2,
       [ReplacementMode.Synthetic]: 0,
       [ReplacementMode.Redact]: 0,
     });
-    expect(MODE_FILTER_ORDER).toHaveLength(4);
+    // El filtro lista los cinco modos, «Iniciales» incluido (ADR-251 §5).
+    expect(MODE_FILTER_ORDER).toHaveLength(5);
   });
 
   it("«Para revisar» ofrece las tres opciones, cada una con su línea", () => {

@@ -23,7 +23,7 @@ import {
   typePlural,
   typeSingular,
 } from "../components/entities/entityTypeLabels.js";
-import { modesForType } from "../components/entities/replacementModeOptions.js";
+import { DOCUMENT_MODES, modesForType } from "../components/entities/replacementModeOptions.js";
 import {
   findUserType,
   mergeUserTypes,
@@ -141,13 +141,32 @@ describe("color y punto de un tipo", () => {
 });
 
 describe("modos que ofrece un tipo", () => {
-  it("un tipo base ofrece los cuatro", () => {
-    expect(modesForType(false)).toHaveLength(4);
-    expect(modesForType(false)).toContain(ReplacementMode.Synthetic);
+  it("Personas ofrece los cinco, con «Iniciales» segundo (ADR-251 §5)", () => {
+    expect(modesForType(EntityType.Person)).toEqual([
+      ReplacementMode.Placeholder,
+      ReplacementMode.Initials,
+      ReplacementMode.Mask,
+      ReplacementMode.Synthetic,
+      ReplacementMode.Redact,
+    ]);
   });
 
-  it("un tipo propio no ofrece «Dato falso» (ADR-229 §4)", () => {
-    expect(modesForType(true)).toEqual([
+  it("un tipo base que no es Personas ofrece los cuatro, sin «Iniciales»", () => {
+    expect(modesForType(EntityType.DNI)).toEqual([
+      ReplacementMode.Placeholder,
+      ReplacementMode.Mask,
+      ReplacementMode.Synthetic,
+      ReplacementMode.Redact,
+    ]);
+  });
+
+  it("«Todo el documento» no ofrece «Iniciales» (ADR-251 §5)", () => {
+    expect(DOCUMENT_MODES).not.toContain(ReplacementMode.Initials);
+    expect(DOCUMENT_MODES).toHaveLength(4);
+  });
+
+  it("un tipo propio no ofrece «Dato falso» (ADR-229 §4) ni «Iniciales»", () => {
+    expect(modesForType(historia.id)).toEqual([
       ReplacementMode.Placeholder,
       ReplacementMode.Mask,
       ReplacementMode.Redact,

@@ -6,21 +6,28 @@
  * **Las etiquetas nombran lo que se ve en el papel, no el mecanismo.**
  * "Placeholder", "Máscara", "Sintético" y "Redactar" eran jerga de dominio: un
  * perito o un abogado no tiene forma de saber que "Sintético" le va a inventar
- * un nombre falso plausible. `ReplacementMode` **no cambia** (ADR-012 sigue
- * vigente, los cuatro valores del enum son los mismos): cambia solo cómo se
- * los llama.
+ * un nombre falso plausible. ADR-087 no cambió `ReplacementMode`: cambió solo
+ * cómo se lo llama. ADR-251 le suma un quinto valor, «Iniciales», que existe
+ * solo para personas (`modesForType`).
  *
  * La **vista previa** de cada opción es la del grupo real de la fila
  * (`resolveModePreview`, ADR-170): la pregunta que el usuario tiene es qué le
  * pasa *a su dato*.
  */
 
-import { ReplacementMode, type ReplacementPreviews } from "@anonly/anonymization-core";
+import {
+  EntityType,
+  isUserEntityType,
+  ReplacementMode,
+  type EntityTypeId,
+  type ReplacementPreviews,
+} from "@anonly/anonymization-core";
 
 import type { SelectOption } from "../common/Select.js";
 
 export const REPLACEMENT_MODE_LABEL: Readonly<Record<ReplacementMode, string>> = {
   [ReplacementMode.Placeholder]: "Etiquetar",
+  [ReplacementMode.Initials]: "Iniciales",
   [ReplacementMode.Mask]: "Ocultar parcialmente",
   [ReplacementMode.Synthetic]: "Reemplazar por dato falso",
   [ReplacementMode.Redact]: "Tapar con negro",
@@ -37,28 +44,44 @@ export const REPLACEMENT_MODE_LABEL: Readonly<Record<ReplacementMode, string>> =
  */
 export const REPLACEMENT_MODE_SHORT_LABEL: Readonly<Record<ReplacementMode, string>> = {
   [ReplacementMode.Placeholder]: "Etiquetar",
+  [ReplacementMode.Initials]: "Iniciales",
   [ReplacementMode.Mask]: "Ocultar parcial",
   [ReplacementMode.Synthetic]: "Dato falso",
   [ReplacementMode.Redact]: "Tapar con negro",
 };
 
+/** El orden del menú y del filtro (`UX_Guidelines.md` §3.5): «Iniciales» va segundo (ADR-251 §5). */
 export const REPLACEMENT_MODE_ORDER: ReadonlyArray<ReplacementMode> = [
   ReplacementMode.Placeholder,
+  ReplacementMode.Initials,
   ReplacementMode.Mask,
   ReplacementMode.Synthetic,
   ReplacementMode.Redact,
 ];
 
 /**
- * Los modos que se ofrecen para un tipo (ADR-229 §4): un tipo propio **no ofrece
- * «Dato falso»** (no hay un sintetizador para un dato que el catálogo no conoce,
- * ADR-219 §3). Etiquetar, ocultar parcialmente y tapar con negro quedan.
+ * Los modos que se ofrecen para un tipo, en la fila y en la banda del tipo:
+ *
+ * - **«Iniciales» solo en Personas** (ADR-251 §5): salen del nombre y apellido.
+ * - **Un tipo propio no ofrece «Dato falso»** (ADR-229 §4): no hay un
+ *   sintetizador para un dato que el catálogo no conoce (ADR-219 §3).
  */
-export function modesForType(isUserType: boolean): ReadonlyArray<ReplacementMode> {
-  return isUserType
-    ? REPLACEMENT_MODE_ORDER.filter((mode) => mode !== ReplacementMode.Synthetic)
-    : REPLACEMENT_MODE_ORDER;
+export function modesForType(type: EntityTypeId): ReadonlyArray<ReplacementMode> {
+  const userType = isUserEntityType(type);
+  return REPLACEMENT_MODE_ORDER.filter(
+    (mode) =>
+      (mode !== ReplacementMode.Initials || type === EntityType.Person) &&
+      (mode !== ReplacementMode.Synthetic || !userType),
+  );
 }
+
+/**
+ * Los modos de «Todo el documento»: todos salvo «Iniciales», que en los tipos
+ * que no son personas caería en «Etiquetar» sin avisar (ADR-251 §5).
+ */
+export const DOCUMENT_MODES: ReadonlyArray<ReplacementMode> = REPLACEMENT_MODE_ORDER.filter(
+  (mode) => mode !== ReplacementMode.Initials,
+);
 
 /** La nota al pie del menú de modo de un tipo propio (ADR-229 §4). */
 export const NO_SYNTHETIC_NOTE = "«Dato falso» no está disponible para tipos propios.";
@@ -73,6 +96,7 @@ export const REPLACEMENT_MODE_OPTIONS: ReadonlyArray<SelectOption<ReplacementMod
  */
 export const REPLACEMENT_MODE_DESCRIPTION: Readonly<Record<ReplacementMode, string>> = {
   [ReplacementMode.Placeholder]: "Tipo y número, para seguir quién es quién",
+  [ReplacementMode.Initials]: "La primera letra de cada nombre y apellido",
   [ReplacementMode.Mask]: "Tapa cada letra y conserva la forma",
   [ReplacementMode.Synthetic]: "Un dato inventado del mismo tipo",
   [ReplacementMode.Redact]: "Un bloque negro sobre el texto",
@@ -110,5 +134,7 @@ export function resolveModePreview(
       return { kind: "text", value: previews.mask };
     case ReplacementMode.Synthetic:
       return { kind: "text", value: previews.synthetic };
+    case ReplacementMode.Initials:
+      return { kind: "text", value: previews.initials };
   }
 }
