@@ -95,6 +95,7 @@ describe("el Word limpio no deja ningún dato (ADR-243 §6)", () => {
         placeholder: replacementValue,
         mask: replacementValue,
         synthetic: replacementValue,
+        initials: "",
         placeholderLadder: [replacementValue],
       },
       members: [

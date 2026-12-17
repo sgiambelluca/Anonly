@@ -144,6 +144,7 @@ export async function exportThroughRealEngines(
               readonly placeholder: string;
               readonly mask: string;
               readonly synthetic: string;
+              readonly initials: string;
               readonly placeholderLadder: ReadonlyArray<string>;
             };
             readonly createdAt: number;
@@ -276,6 +277,7 @@ export async function exportThroughRealEngines(
           placeholder: `[DNI ${String(index + 1).padStart(2, "0")}]`,
           mask: "XX.XXX.XXX",
           synthetic: index === 0 ? "79.406.215" : "85.170.269",
+          initials: "",
           placeholderLadder: [`[DNI ${String(index + 1).padStart(2, "0")}]`],
         },
         createdAt: Date.now(),

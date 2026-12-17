@@ -32,6 +32,7 @@ const group = (updatedAt: number, replacementMode: string): EntityGroup => ({
     placeholder: "replacement",
     mask: "**",
     synthetic: "replacement",
+    initials: "",
     placeholderLadder: ["replacement"],
   },
   createdAt: 1,
