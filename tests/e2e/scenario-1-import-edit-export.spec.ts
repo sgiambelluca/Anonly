@@ -72,7 +72,7 @@ test("cargar PDF con texto, ver grupos, editar modo, exportar y descargar", asyn
   await expect(replacementModeSelect).toHaveAccessibleName(/Ocultar parcialmente/);
 
   // "exportar": abre `ExportDialog` y confirma con los valores default del
-  // form (nombre "anonimizado.pdf", JPEG 150 DPI) — válidos sin tocar nada
+  // form (nombre "text-10p-anonimizado", PDF de imagen, ADR-247 §5) — válidos sin tocar nada
   // (`exportValidation.ts`). Con `enabledGroups > 0` (grupos habilitados por
   // default, `grouping.engine.ts`) no aparece el pre-flight de "sin grupos
   // habilitados".
@@ -99,5 +99,6 @@ test("cargar PDF con texto, ver grupos, editar modo, exportar y descargar", asyn
   const filename = await expectDownloadFilename(electronApp, async () => {
     await downloadLink.click();
   });
-  expect(filename).toBe("anonimizado.pdf");
+  // ADR-247 §5: el nombre por defecto es el del archivo, sin su extensión, más «-anonimizado».
+  expect(filename).toBe("text-10p-anonimizado.pdf");
 });
