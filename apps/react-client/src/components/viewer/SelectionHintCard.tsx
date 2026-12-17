@@ -53,7 +53,7 @@ export function SelectionHintCard() {
           Agregá entidades desde el documento
         </span>
         <span className="text-sm leading-snug text-text-secondary">
-          Hacé clic y arrastrá sobre el texto del PDF original para marcarlo y elegir qué es.
+          Hacé clic y arrastrá sobre el texto del documento original para marcarlo y elegir qué es.
         </span>
       </span>
       <button
