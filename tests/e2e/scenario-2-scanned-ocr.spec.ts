@@ -126,5 +126,6 @@ test("Escenario 2: cargar PDF escaneado → ver progreso OCR → ver grupos → 
   const filename = await expectDownloadFilename(electronApp, async () => {
     await downloadLink.click();
   });
-  expect(filename).toBe("anonimizado.pdf");
+  // ADR-247 §5: el nombre por defecto es el del archivo, sin su extensión, más «-anonimizado».
+  expect(filename).toBe("scanned-10p-anonimizado.pdf");
 });
