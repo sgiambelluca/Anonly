@@ -39,7 +39,7 @@ import {
   resolveDocumentMode,
 } from "./modeLevels.js";
 import { ModeSelectMenu } from "./ModeSelectMenu.js";
-import { REPLACEMENT_MODE_LABEL } from "./replacementModeOptions.js";
+import { DOCUMENT_MODES, REPLACEMENT_MODE_LABEL } from "./replacementModeOptions.js";
 
 export function DocumentModeSelect() {
   const rules = useRulesStore((state) => state.rules);
@@ -88,6 +88,7 @@ export function DocumentModeSelect() {
             current={current}
             previews={null}
             onSelect={handleSelect}
+            modes={DOCUMENT_MODES}
             subject="todo el documento"
             align="right"
           >

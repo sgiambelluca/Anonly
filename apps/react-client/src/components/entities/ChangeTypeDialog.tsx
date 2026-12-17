@@ -32,6 +32,7 @@ import { applyTypeChange } from "./applyEdits.js";
 import { NEW_TYPE_CHANGE_FOOTNOTE } from "./documentTypeCopy.js";
 import {
   BECOMES_LABEL_NOTE,
+  INITIALS_BECOME_LABEL_NOTE,
   KEEPS_SYNTHETIC_NOTE,
   summarizeTypeChange,
   typePreviewRequest,
@@ -159,7 +160,11 @@ export function ChangeTypeDialog({ group, open, onClose }: ChangeTypeDialogProps
                     : "Escribí el nombre del tipo nuevo.")}
               </span>
               <span className="h-5 text-text-secondary">
-                {group.replacementMode === ReplacementMode.Synthetic ? BECOMES_LABEL_NOTE : ""}
+                {group.replacementMode === ReplacementMode.Synthetic
+                  ? BECOMES_LABEL_NOTE
+                  : group.replacementMode === ReplacementMode.Initials
+                    ? INITIALS_BECOME_LABEL_NOTE
+                    : ""}
               </span>
             </>
           ) : summary !== null ? (
@@ -180,9 +185,11 @@ export function ChangeTypeDialog({ group, open, onClose }: ChangeTypeDialogProps
               <span className="h-5 text-text-secondary">
                 {summary.becomesLabel
                   ? BECOMES_LABEL_NOTE
-                  : summary.keepsSynthetic
-                    ? KEEPS_SYNTHETIC_NOTE
-                    : ""}
+                  : summary.initialsBecomeLabel
+                    ? INITIALS_BECOME_LABEL_NOTE
+                    : summary.keepsSynthetic
+                      ? KEEPS_SYNTHETIC_NOTE
+                      : ""}
               </span>
             </>
           ) : (

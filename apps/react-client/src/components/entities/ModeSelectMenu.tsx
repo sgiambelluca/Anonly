@@ -2,9 +2,10 @@
  * `ModeSelectMenu` — el menú de modos que comparten los tres niveles
  * (ADR-087 §3/§4; opciones exactas por ADR-169 §6 y ADR-170).
  *
- * Los tres niveles ofrecen **las mismas cuatro opciones**; lo que cambia entre
- * ellos es el tratamiento visual del disparador (§3.1) y qué barren al aplicar
- * (§3.1b), no el contenido del menú.
+ * Los tres niveles comparten el menú; lo que cambia entre ellos es el
+ * tratamiento visual del disparador (§3.1), qué barren al aplicar (§3.1b) y qué
+ * modos ofrecen (`modesForType`: «Iniciales» solo en Personas, ADR-251 §5;
+ * «Dato falso» no en los tipos propios, ADR-229 §4).
  *
  * Cada opción es **título + descripción fija + vista previa exacta** del
  * resultado para esa entidad (`[HOMBRE 04]`, `XXXXX XXXXX`, el dato falso
@@ -36,7 +37,7 @@ import {
   NO_SYNTHETIC_NOTE,
   REPLACEMENT_MODE_DESCRIPTION,
   REPLACEMENT_MODE_LABEL,
-  REPLACEMENT_MODE_ORDER,
+  DOCUMENT_MODES,
   resolveModePreview,
 } from "./replacementModeOptions.js";
 
@@ -59,7 +60,10 @@ export interface ModeSelectMenuProps {
   readonly align?: "left" | "right";
   /** Clases del contenedor, para que el nivel decida si puede encoger. */
   readonly className?: string;
-  /** Los modos que se ofrecen; ausente = los cuatro. Un tipo propio no ofrece «Dato falso» (ADR-229 §4). */
+  /**
+   * Los modos que se ofrecen (`modesForType`); ausente = los de «Todo el documento», sin
+   * «Iniciales» (ADR-251 §5). Un tipo propio no ofrece «Dato falso» (ADR-229 §4).
+   */
   readonly modes?: ReadonlyArray<ReplacementMode>;
 }
 
@@ -72,7 +76,7 @@ export function ModeSelectMenu({
   onOpenChange,
   align = "left",
   className = "",
-  modes = REPLACEMENT_MODE_ORDER,
+  modes = DOCUMENT_MODES,
 }: ModeSelectMenuProps) {
   const [open, setOpenState] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);

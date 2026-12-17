@@ -24,6 +24,7 @@ function makeGroup(overrides: Partial<EntityGroup> = {}): EntityGroup {
       placeholder: "[PERSONA 01]",
       mask: "[PERSONA 01]",
       synthetic: "[PERSONA 01]",
+      initials: "",
       placeholderLadder: ["[PERSONA 01]"],
     },
     needsReview: false,
@@ -35,16 +36,16 @@ function makeGroup(overrides: Partial<EntityGroup> = {}): EntityGroup {
 
 // `ui/Components.md` §3.4b (ADR-071 §1): "type === EntityType.Person Y
 // replacementMode ∈ { placeholder, synthetic }". La matriz completa —13 tipos
-// × 4 modos— porque la condición tiene dos ejes y el test viejo solo cubría
+// × 5 modos, «Iniciales» de ADR-251 incluido— porque la condición tiene dos ejes y el test viejo solo cubría
 // uno: miraba el tipo y daba `true` en los cuatro modos, que es exactamente
 // el defecto de UX que ADR-071 corrige.
 describe("isPersonGenderToggleVisible", () => {
   const ALL_TYPES = Object.values(EntityType);
   const ALL_MODES = Object.values(ReplacementMode);
 
-  it("cubre los 13 tipos y los 4 modos", () => {
+  it("cubre los 13 tipos y los 5 modos", () => {
     expect(ALL_TYPES).toHaveLength(13);
-    expect(ALL_MODES).toHaveLength(4);
+    expect(ALL_MODES).toHaveLength(5);
   });
 
   it.each(ALL_TYPES.flatMap((type) => ALL_MODES.map((mode) => [type, mode] as const)))(
@@ -71,7 +72,8 @@ describe("isPersonGenderToggleVisible", () => {
     },
   );
 
-  it.each([ReplacementMode.Mask, ReplacementMode.Redact] as const)(
+  // ADR-251 §5: las iniciales no usan el género, así que tampoco lo muestran.
+  it.each([ReplacementMode.Mask, ReplacementMode.Redact, ReplacementMode.Initials] as const)(
     "oculto sobre Person en modo %s aunque tenga género resuelto",
     (replacementMode) => {
       expect(isPersonGenderToggleVisible(makeGroup({ replacementMode, personGender: "f" }))).toBe(

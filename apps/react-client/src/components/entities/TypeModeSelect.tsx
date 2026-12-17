@@ -17,12 +17,7 @@
  * todos".
  */
 
-import {
-  isUserEntityType,
-  type EntityGroup,
-  type EntityTypeId,
-  type ReplacementMode,
-} from "@anonly/anonymization-core";
+import type { EntityGroup, EntityTypeId, ReplacementMode } from "@anonly/anonymization-core";
 import { ChevronDownIcon } from "lucide-react";
 import { useState } from "react";
 
@@ -98,7 +93,7 @@ export function TypeModeSelect({ type, groups, onOpenChange }: TypeModeSelectPro
         current={current}
         previews={sampleGroup?.replacementPreviews ?? null}
         onSelect={handleSelect}
-        modes={modesForType(isUserEntityType(type))}
+        modes={modesForType(type)}
         subject={typeName}
         {...(onOpenChange !== undefined ? { onOpenChange } : {})}
         align="right"

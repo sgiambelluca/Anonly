@@ -185,6 +185,7 @@ export function modeCounts(
 ): Readonly<Record<ReplacementMode, number>> {
   const counts: Record<ReplacementMode, number> = {
     [ReplacementMode.Placeholder]: 0,
+    [ReplacementMode.Initials]: 0,
     [ReplacementMode.Mask]: 0,
     [ReplacementMode.Synthetic]: 0,
     [ReplacementMode.Redact]: 0,
@@ -196,6 +197,7 @@ export function modeCounts(
 /** La muestra de cómo queda cada modo (ADR-229 §5); `"bar"` se dibuja como un bloque negro. */
 export const MODE_FILTER_SAMPLE: Readonly<Record<ReplacementMode, string>> = {
   [ReplacementMode.Placeholder]: "[TIPO 01]",
+  [ReplacementMode.Initials]: "M.F.",
   [ReplacementMode.Mask]: "XX.XXX.XXX",
   [ReplacementMode.Synthetic]: "Marta Quiroga",
   [ReplacementMode.Redact]: "bar",

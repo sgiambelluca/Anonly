@@ -23,6 +23,7 @@ function makeGroup(overrides: Partial<EntityGroup> = {}): EntityGroup {
       placeholder: "[PERSONA 01]",
       mask: "[PERSONA 01]",
       synthetic: "[PERSONA 01]",
+      initials: "",
       placeholderLadder: ["[PERSONA 01]"],
     },
     needsReview: false,
