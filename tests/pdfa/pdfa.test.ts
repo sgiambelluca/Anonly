@@ -135,6 +135,7 @@ function group(value: string, bbox: Word["bbox"], replacement: string): EntityGr
       placeholder: replacement,
       mask: replacement,
       synthetic: replacement,
+      initials: "",
       placeholderLadder: [replacement],
     },
     needsReview: false,

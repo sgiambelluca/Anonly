@@ -130,6 +130,7 @@ describe("export-engine — security (PDF con texto, ADR-244 §8)", () => {
         placeholder: "[PERSONA 01]",
         mask: "[PERSONA 01]",
         synthetic: "[PERSONA 01]",
+        initials: "",
         placeholderLadder: ["[PERSONA 01]"],
       },
       needsReview: false,
