@@ -395,6 +395,7 @@ describe("@anonly/event-system — EventBus contracts", () => {
             placeholder: "[DNI 01]",
             mask: "[DNI 01]",
             synthetic: "[DNI 01]",
+            initials: "",
             placeholderLadder: ["[DNI 01]"],
           },
           needsReview: false,
