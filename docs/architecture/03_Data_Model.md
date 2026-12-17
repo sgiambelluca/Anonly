@@ -345,7 +345,7 @@ export type PersonGender = "f" | "m";
 | `aliases` | Variantes de valor unificadas (ej. `"J. Pérez"` y `"Juan Pérez"` en el mismo grupo). |
 | `replacementValueUserSet` | `true` si el `replacementValue` lo escribió el usuario. Es lo que hace visible en la UI (`ui/UX_Guidelines.md` §3.3) una edición manual que, de otro modo, es indistinguible de un valor calculado — el caso que **no** aplica a `personGender`, cuyo valor sí delata su procedencia, y por eso `personGenderUserSet` sigue siendo interno (ADR-078 §2). |
 | `personGender` | Solo `type === Person` (ADR-060 §2). `"f"`/`"m"` cambian el label resuelto del `placeholder` (`MUJER`/`HOMBRE` en vez de `PERSONA`); ausente = sin determinar → label neutro y marca en el árbol de entidades. Inferido de un léxico first-party (ADR-069 §6: al asignar/cambiar `canonicalValue` y en `finishSession`) o puesto por el usuario, que gana siempre. **La ausencia tiene dos orígenes que el dato público no distingue** —nunca se infirió, o el usuario eligió `"neutral"` (ADR-069 §4)— y el motor los separa con bookkeeping interno (`personGenderUserSet`, `Grouping_Engine.md` §13 caso 34) para que una re-inferencia no pise la elección. Ese flag **no** es parte de `EntityGroup` ni de ningún evento. |
-| `replacementPreviews` | ADR-170 §1: lo que valdría `replacementValue` en `placeholder`, `mask` y `synthetic` (y los niveles de la escalera de ADR-057), calculado por Grouping con la misma función e ignorando `replacementValueUserSet`. Existe para que la UI muestre valores exactos sin reimplementar la lógica del motor (P-1, U-3). No lo leen Render ni Export. |
+| `replacementPreviews` | ADR-170 §1: lo que valdría `replacementValue` en `placeholder`, `mask`, `synthetic` e `initials` (ADR-251; `""` fuera de `Person`) (y los niveles de la escalera de ADR-057), calculado por Grouping con la misma función e ignorando `replacementValueUserSet`. Existe para que la UI muestre valores exactos sin reimplementar la lógica del motor (P-1, U-3). No lo leen Render ni Export. |
 | `formatId` | ADR-224 §2: el `formatId` del primer miembro, en orden documental (ADR-028), que salió de un formato **del tipo actual del grupo**. Ausente si ningún miembro cumple: grupos del modelo, agregados a mano, o reclasificados a un tipo distinto del de su formato. Lo calcula Grouping; la UI no lo deriva (U-3). |
 | `createdAt`, `updatedAt` | Epoch ms. Para UX y merge de ediciones. |
 
@@ -359,7 +359,8 @@ export type PersonGender = "f" | "m";
 - `personGender` solo puede estar presente si `type === EntityType.Person` (ADR-060 §2).
 - Si `type` es un tipo propio: `replacementMode !== synthetic` y `replacementPreviews.synthetic === ""` (ADR-219 §3).
 - Si `formatId` está presente, algún miembro tiene ese `formatId` y el formato pertenece a `type` (ADR-224 §2).
-- Si `replacementMode ∈ {placeholder, mask, synthetic}` y `replacementValueUserSet === false`, entonces `replacementPreviews[replacementMode] === replacementValue` (ADR-170 §1).
+- Si `type` no es `Person`: `replacementMode !== initials` y `replacementPreviews.initials === ""` (ADR-251 §1).
+- Si `replacementMode ∈ {placeholder, mask, synthetic, initials}` y `replacementValueUserSet === false`, entonces `replacementPreviews[replacementMode] === replacementValue` (ADR-170 §1, ADR-251 §1).
 - `replacementPreviews.placeholderLadder` contiene a `replacementPreviews.placeholder` y no tiene repetidos.
 
 ---
@@ -407,6 +408,7 @@ export enum ReplacementMode {
   Synthetic = "synthetic",    // valor aleatorio válido, determinista por seed
   Placeholder = "placeholder",// "[DNI 01]"
   Redact = "redact",          // bloque negro sólido sobre bbox (render)
+  Initials = "initials",      // ADR-251, solo Person: "M.F."
 }
 ```
 
@@ -418,10 +420,13 @@ export enum ReplacementMode {
 | `synthetic` | valor sintético válido que preserva formato (`39.123.456`) | texto sintético sobre bbox |
 | `placeholder` | `[<LABEL> <NN>]` en uno de **tres niveles** de abreviatura (ADR-057 §1): `[PERSONA 01]` / `[PERS 01]` / `[PRS-01]` | texto placeholder sobre bbox |
 | `redact` | `""` (cadena vacía) | bloque negro sólido sobre bbox |
+| `initials` | las iniciales de `canonicalValue`: `M.F.`; con dos personas iguales, `M.F. 1` y `M.F. 2` (ADR-251 §2 y §3) | texto sobre bbox |
 
 Default: `placeholder`. Justificación en `adr/ADR-012-Replacement-Modes.md`.
 
 **Tipos propios** (ADR-219 §3): tienen `placeholder`, `mask` y `redact`, y **no** tienen `synthetic`. Su `placeholder` es `[<ETIQUETA> <NN>]`, con la etiqueta de `userTypeLabel(name)` y sus versiones cortas. Su `mask` es `maskByCharacters(canonicalValue)`, que conserva espacios y separadores. Un `synthetic` que llega por el modo por defecto, por una regla global o por reclasificar se resuelve como `placeholder`; pedido por patch o por regla de tipo, se rechaza (`GROUPING_INVALID_PATCH`).
+
+**`initials` solo existe en `Person`** (ADR-251 §4), con la misma forma: en otro tipo, un `initials` que llega por una regla global o por reclasificar se resuelve como `placeholder`, y pedido por patch o por regla de tipo se rechaza (`GROUPING_INVALID_PATCH`).
 
 **Nivel de abreviatura del `placeholder` (ADR-057)**. El nivel se elige **por grupo**, no por ocurrencia: se toma el primer nivel cuyo token entra —estimado— en **todos** los `members` del grupo, y se aplica a todos. La estimación usa `estimateTokenWidth` (`core/Contracts.md` §6) sobre `bbox.width`/`bbox.height`, magnitudes cuya razón es invariante a la escala, así que el nivel no depende del zoom al que se renderice después. Es una **optimización**: la garantía de que el texto no se derrama vive en el render (ADR-058 §1), no acá. `<NN>` nunca se abrevia. Un `replacementValue` editado a mano por el usuario gana siempre y la escalera no lo toca (ADR-057 §7).
 

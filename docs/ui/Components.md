@@ -199,6 +199,8 @@ apps/react-client/src/components/
 
 ### 2.9 `LoadScreen` (ADR-087 §1, momento ①)
 
+> **1.2, interfaz sin ruido (ADR-250):** ver §13d.1: sin antetítulo, sin `HowItWorks` ni `LoadGuarantees`; los tres pasos en una línea y «Qué encuentra» en la columna derecha.
+
 > **1.2 (ADR-247 §2):** la `DropZone` acepta todos los formatos y muestra los avisos de un archivo que no entra. Ver §13c.1.
 
 > **1.1 (ADR-227 §1):** las tres tarjetas de rasgos se reemplazan por `DetectionCard` y por las garantías debajo de la `DropZone`. Ver §13b.1. Donde esta sección dice «tres features» o «tres tarjetas de rasgos», vale §13b.1.
@@ -325,6 +327,8 @@ apps/react-client/src/components/
 
 ### 3.1 `EntitiesPanel`
 
+> **1.2, interfaz sin ruido (ADR-250):** ver §13d.2: «Agregar ▾», orden «Número | A–Z», sin encabezado de columnas y «Todo el documento» en un renglón.
+
 > **1.1 (ADR-225, ADR-226, ADR-229):** banda «Nuevo tipo», tipos del documento, subnivel por formato del usuario y filtros. Ver §13b.6.
 
 - **Stores**: `entities`, `pipeline`.
@@ -352,6 +356,8 @@ apps/react-client/src/components/
 - **ARIA**: `role="treeitem"` con `aria-expanded`.
 
 ### 3.3 `EntityGroupItem`
+
+> **1.2, interfaz sin ruido (ADR-250):** ver §13d.2: los avisos van a la derecha de la celda del nombre, sin columna propia; espacio justo sin animación; `×N`.
 
 - **Props**: `group: EntityGroup`.
 - **Render** (ADR-169 §2): grilla de **columnas de ancho fijo** —checkbox · N.º (`indexInType` con dos
@@ -426,6 +432,8 @@ apps/react-client/src/components/
   original, un texto (achicado si no entra), el bloque negro o el original resaltado.
 
 ### 3.4 `ReplacementModeSelect`
+
+> **1.2, interfaz sin ruido (ADR-250):** ver §13d.2: glifo + forma corta en una ranura fija; «Iniciales» (ADR-251) en Personas; sin el pie «Volver al modo de…».
 
 > **1.1 (ADR-229 §4):** para un tipo propio no ofrece «Dato falso». Ver §13b.6.
 
@@ -681,6 +689,8 @@ Marca los grupos que **el detector sugirió sin estar seguro**: nacen con `enabl
 
 ### 3.9 `DocumentModeSelect` (ADR-087 §3, nivel documento)
 
+> **1.2, interfaz sin ruido (ADR-250):** ver §13d.2 (`DocumentModeCard`): una tarjeta de un renglón, ámbar con «N editadas»; sin «Iniciales».
+
 - **Stores**: `rules` (la `Rule` de scope `global` vigente, y el conteo de reglas de `type`/`group`
   para el estado de precaución).
 - **Ubicación**: franja propia **arriba del árbol y fuera** de él, no como fila del árbol.
@@ -705,6 +715,8 @@ Marca los grupos que **el detector sugirió sin estar seguro**: nacen con `enabl
 - **Undo** (§3.11): toast de 5 s, **con snapshot** de las reglas borradas.
 
 ### 3.10 `TypeModeSelect` (ADR-087 §3, nivel tipo)
+
+> **1.2, interfaz sin ruido (ADR-250):** ver §13d.2: el mismo dibujo que el de la fila, con borde y fondo; el color queda en la banda.
 
 - **Props**: `type`, `groups` (los del tipo, para computar el estado mixto).
 - **Stores**: `rules` (la `Rule` de scope `type` vigente para ese `EntityType`, y las de scope
@@ -1121,6 +1133,8 @@ hay nada que sincronizar: se retira junto con `SideBySideViewer` y `scrollSyncCo
 
 ### 8.10 `EntityTypePicker` (ADR-169 §7)
 
+> **1.2, interfaz sin ruido (ADR-250):** ver §13d.4: tarjetas con borde e ícono, por sección, y «Nuevo tipo de entidad» flotante.
+
 > **1.1 (ADR-229 §2):** la lista pasa a doce tipos del catálogo más «Tus tipos», y suma «Nuevo tipo» en línea. Donde esta sección dice «los 13 tipos», vale §13b.7.
 
 - **Qué es**: el selector de `EntityType` único de la app. Reemplaza al `Select` de tipo y a los chips
@@ -1444,6 +1458,8 @@ apps/react-client/src/components/
 
 ### 13b.1 `LoadScreen`: la tarjeta de detección y las garantías (ADR-227 §1)
 
+> **1.2, interfaz sin ruido (ADR-250):** ver §13d.1: `DetectionCard` y `LoadGuarantees` salen; los reemplaza «Qué encuentra».
+
 - **`DetectionCard`** reemplaza a las tres tarjetas de rasgos de §2.9. Es **un solo enlace-botón**
   a lo ancho: ícono, «Detección automática», una línea y, a la derecha, «Ver y editar los
   formatos» con una flecha. Abre `DetectionFormatsDialog`.
@@ -1458,6 +1474,8 @@ apps/react-client/src/components/
   que abras».
 
 ### 13b.2 `DetectionFormatsDialog` (ADR-227 §2 y §3)
+
+> **1.2, interfaz sin ruido (ADR-250):** ver §13d.5: un solo «Agregar ▾»; Importar y Exportar en un ⋯; sin «Nuevo formato» por banda ni banda «Nuevo tipo».
 
 - **Qué es**: el árbol tipo → formatos. Trabaja sobre un **borrador** de `detection.store`
   (`React_Client.md` §3.8): nada llega a `anonly:detection` hasta «Guardar».
@@ -1495,6 +1513,8 @@ apps/react-client/src/components/
   (ADR-125 §2, con el diálogo todavía abierto, ADR-125 §3) → cierra → aviso en `LoadScreen`.
 
 ### 13b.3 `UserTypeDialog` y `DeleteUserTypeDialog` (ADR-227 §4, ADR-229 §1)
+
+> **1.2, interfaz sin ruido (ADR-250):** ver §13d.3: sin bajada, contador y error a pedido, versiones cortas plegadas y caja de guardar con su consecuencia.
 
 - **`UserTypeDialog`**: un solo formulario para cuatro casos, según `scope` (`"saved"` |
   `"document"`) y `mode` (`"create"` | `"edit"`).
@@ -1541,6 +1561,8 @@ apps/react-client/src/components/
 - Lo importado entra al **borrador** del árbol, prendido: también se guarda con «Guardar».
 
 ### 13b.5 `FormatBuilderDialog`: el generador (ADR-228)
+
+> **1.2, interfaz sin ruido (ADR-250):** ver §13d.6: «+ Pieza» junto a la última pieza, parte opcional más visible, mover y borrar con íconos, «+» pegado al campo de contexto, avisos reescritos y estado en una línea.
 
 - **Estado**: local al diálogo (el formato en edición, la variante y la pieza elegidas). Se vuelca
   al borrador de `detection.store` al confirmar.
@@ -1614,6 +1636,8 @@ apps/react-client/src/components/
 
 ### 13b.6 Panel de entidades (ADR-225, ADR-226, ADR-229)
 
+> **1.2, interfaz sin ruido (ADR-250):** ver §13d.2: sin `NewTypeBand`; los tipos se crean desde «Agregar ▾».
+
 - **`NewTypeBand`**: banda punteada arriba de la lista. Abre `UserTypeDialog` con
   `scope: "document"`, `mode: "create"`.
   - **También con el panel vacío** (un documento sin entidades ni tipos del documento): la banda va
@@ -1648,6 +1672,8 @@ apps/react-client/src/components/
 - **`ReplacementModeSelect`** de un tipo propio: sin «Dato falso» (ADR-229 §4).
 
 ### 13b.7 `EntityTypePicker` en la 1.1 (ADR-229 §2)
+
+> **1.2, interfaz sin ruido (ADR-250):** ver §13d.4: la celda punteada con campo en línea pasa a `NewTypePopover`.
 
 - **Lista**: «Tipos del catálogo», con **doce** tipos —`Custom` ya no se ofrece—, y «Tus tipos»,
   con los guardados y los del documento. El del documento lleva el punto punteado y un `title`.
@@ -1740,6 +1766,8 @@ apps/react-client/src/components/
 ```
 
 ### 13c.1 Entrada: `DropZone`, avisos de carga y `PasswordDialog`
+
+> **1.2, interfaz sin ruido (ADR-250):** ver §13d.1: los chips llevan el ícono de documento en su color, y sale la línea de formatos.
 
 - **`DropZone`** dice «documento» y lista los formatos con un chip cada uno (ADR-247 §2). El
   `accept` del input de archivo no filtra: el formato lo reconoce el Core por el contenido
@@ -1841,6 +1869,167 @@ apps/react-client/src/components/
 | `ExportDialog` | Exportar | `requestExport({ output, pdfA, includeMarkerLegend, … })` |
 | `ExportDocxError` | — | `EXPORT_DOCX_UNLOCATED`, `EXPORT_DOCX_VERIFY_FAILED`, `EXPORT_PDF_TEXT_VERIFY_FAILED` |
 | `SettingsDialog` | Escaneos que ya traen texto | `OcrConfig.readHiddenLayer`, `reanalyze` |
+
+---
+
+## 13d. Interfaz sin ruido (ADR-250, ADR-251)
+
+> Fuente visual: el lienzo «Anonly — Interfaz sin ruido», en claro y en oscuro, cerrado por el
+> mantenedor el 2026-12-17. Las reglas están en `Interfaz_Sin_Ruido.md`, y los textos exactos, en
+> ADR-250. Acá va qué hace cada pieza y de dónde saca los datos. Las secciones anteriores que esta
+> cambia llevan una nota que apunta acá; donde choquen, gana esta.
+
+**Archivos nuevos o que cambian de papel:**
+
+```
+apps/react-client/src/components/
+├── common/
+│   ├── AddMenu.tsx                // «Agregar ▾»: opciones con título y una línea
+│   ├── EntityTypeIcon.tsx         // reemplaza a TypeDot: ícono del tipo en su color
+│   └── ModeGlyph.tsx              // el glifo de cada modo en su caja chica
+├── screens/
+│   ├── HowItWorksSteps.tsx        // reemplaza a HowItWorks: la línea de tres pasos
+│   ├── WhatItFinds.tsx            // «Qué encuentra», reemplaza a DetectionCard
+│   └── whatItFindsExamples.ts     // los ejemplos inventados de cada tipo (datos)
+└── entities/
+    ├── DocumentModeCard.tsx       // «Todo el documento» en un renglón
+    └── NewTypePopover.tsx         // «Nuevo tipo de entidad» flotante en «Agregar entidad»
+```
+
+Salen `HowItWorks`, `LoadGuarantees`, `DetectionCard`, `NewTypeBand` y `EmptyPanelNewType`, con
+sus tests.
+
+### 13d.1 Inicio (`LoadScreen`)
+
+- **Caja principal**: sin antetítulo; título y bajada de ADR-250 §2; `DropZone`; debajo,
+  `HowItWorksSteps`.
+- **`DropZone`**: los chips de `formatChips.ts` llevan un ícono de documento (de imagen, en
+  «Imágenes») en el color de su formato, en lugar del punto. Sale la línea de formatos de ADR-247
+  §2. Los cuatro estados (ADR-168 §2) y su recuadro fijo no cambian.
+- **`HowItWorksSteps`**: un `<ol aria-label="Cómo funciona">` con los tres pasos y sus íconos;
+  las flechas van con `aria-hidden`. Sin animación.
+- **`WhatItFinds`**: un renglón por `EntityType` salvo `Custom`, en el orden del catálogo, con
+  `EntityTypeIcon`, el nombre en plural y un ejemplo en monoespaciada. Los ejemplos son textos
+  fijos inventados (`whatItFindsExamples.ts`), nunca datos de un documento. Cierra con «Y los tipos
+  que crees vos.» y el enlace «Ver y editar los formatos», que abre `DetectionFormatsDialog` como
+  hoy lo abre la tarjeta.
+- **Pie**: sin cambios (§2.9, §2.9b).
+
+### 13d.2 Panel de entidades
+
+- **Cabecera** (`EntitiesPanel`): el resumen («10 entidades en 4 tipos»), `AddMenu` primario con
+  «Tipo de entidad» (abre `UserTypeDialog`, `scope: "document"`, `mode: "create"`) y «Entidad»
+  (abre `AddEntityDialog`), el buscador, el orden **Número | A–Z**, «Filtros», y «Expandir todo» y
+  «Plegar todo» como hoy. **Sin encabezado de columnas.**
+- **`DocumentModeCard`** (reemplaza a la caja de `DocumentModeSelect`, §3.9): una tarjeta de un
+  renglón con «Todo el documento» y el selector de modo. Con grupos que tienen una regla de grupo
+  —el mismo dato que hoy enciende el ámbar (ADR-169 §5)— la tarjeta va en ámbar con un triángulo
+  y «1 editada» o «N editadas», con el globo de ADR-250 §3. Su menú **no ofrece «Iniciales»**
+  (ADR-251 §5).
+- **`EntityTypeGroup`**: la banda con `EntityTypeIcon`, el nombre en mayúscula, el contador y el
+  selector de modo del tipo, con el mismo dibujo que el de la fila. «Iniciales» solo en Personas.
+- **`EntityGroupItem`**: grilla de columnas fijas salvo el nombre: casilla · N.º · nombre ·
+  `×N` · género · modo · ⋯.
+  - El N.º, como en §3.3: `indexInType` con dos dígitos, desde `Ready`.
+  - **La celda del nombre** lleva el nombre (con «…» y el nombre entero en `title`), el punto azul
+    del valor editado (ADR-078) y la marca «Solo en texto que no se ve» (ADR-247 §3) a su derecha,
+    y **los avisos alineados al borde derecho de la celda**, en un grupo con `margin-left: auto` y
+    4 px entre ellos. El nombre es lo que se encoge.
+  - **Los avisos** (`warningSymbols.tsx`) conservan forma, color y tamaño (22 px; espacio justo,
+    26×22). El de espacio justo pierde `anonly-squeeze`. El globo (título en negrita y texto de
+    ADR-250 §3) abre con hover y con foco, y queda por encima de las filas siguientes: el hover del
+    aviso no usa `filter`.
+  - `×N` lleva `title` «Aparece N veces» o «Aparece 1 vez».
+- **`ReplacementModeSelect`**: el disparador es `ModeGlyph` + forma corta + flecha, en una ranura
+  de ancho fijo donde entra «Tapar con negro» (el lienzo: 164 px a 12,5 px). Hereda: sin borde y en
+  gris. Con modo propio: borde y fondo de acento, y negrita. El menú lista, por modo, el glifo, el
+  nombre largo, la descripción fija y el valor exacto de `replacementPreviews` (para `initials`,
+  `replacementPreviews.initials`). **Sale el pie «Volver al modo de <tipo>».**
+  - **Qué modos ofrece**: «Iniciales» va segundo, solo si `group.type === EntityType.Person`
+    (ADR-251 §5). Un tipo propio sigue sin «Dato falso» (ADR-229 §4).
+- **`EntityFiltersPopover`**: «Tipos» con `EntityTypeIcon`; «Tus formatos» como está; «Modo de
+  reemplazo» con `ModeGlyph` y la cantidad, el modo sin entidades más claro; «Para revisar» con sus
+  tres opciones y su línea. Pie «Quitar filtros» y «Listo».
+- **`ChangeTypeDialog`**: una persona en «Iniciales» que pasa a otro tipo muestra en «Cómo queda»
+  que pasa a «Etiquetar», como «Dato falso» hacia un tipo propio (ADR-251 §5).
+- **Estados vacíos**: sin `NewTypeBand`. Un tipo del documento sin entidades sigue mostrando su
+  banda y «Todavía no tiene entidades…».
+
+### 13d.3 `UserTypeDialog`
+
+- Sin bajada. El campo «Nombre» lleva el contador `N/40` desde los 32 caracteres y el error
+  («Solo letras, números, espacios y guiones.», o el nombre repetido) recién después de escribir.
+  Los dos usan el espacio que ya hay bajo el campo.
+- «Se reemplaza por» muestra `[ETIQUETA 01]` armado con el nombre. «Versiones cortas» es un
+  `<details>` plegado con «Corta» y «Mínima».
+- **Caja «Usarlo también en próximos documentos»**: casilla con su línea de un renglón. Sin
+  marcar: «Si no lo marcás, el tipo se borra al cerrar este documento.»; marcada: «Se guarda en
+  Formatos de detección.», con borde y fondo de acento. La caja no cambia de alto.
+- Pie: «Cancelar» y «Crear tipo».
+
+### 13d.4 `AddEntityDialog` y `EntityTypePicker`
+
+- Paso 1 sin cambios. Entre las apariciones va una línea, y después de la última no.
+- **`EntityTypePicker`**: grilla de tarjetas (`role="radio"`) con borde, `EntityTypeIcon` y el
+  nombre, que se levantan con el hover. «Catálogo» y «Tus tipos» son dos secciones. Un tipo propio
+  lleva el ícono de etiqueta y un borde entero (guardado) o punteado (solo de este documento), con
+  su globo.
+- **«Nuevo tipo de entidad»**, abajo, abre `NewTypePopover`, flotante sobre el botón: nombre, «Se
+  reemplaza por», la caja de guardar de §13d.3, «Cancelar» y «Crear tipo». Crea con
+  `defineDocumentEntityType` (y guarda si se marcó, como `UserTypeDialog`), suma el tipo a «Tus
+  tipos» y lo deja elegido. Reemplaza a la celda punteada con campo en línea de §13b.7.
+- El mismo selector va en el globo «Agregar «X» como…» y en `ChangeTypeDialog`.
+
+### 13d.5 `DetectionFormatsDialog`
+
+- Encabezado: título, `AddMenu` («Tipo de entidad» abre `UserTypeDialog`, `scope: "saved"`;
+  «Formato» abre `FormatBuilderDialog` con «Es un…» por elegir), el ⋯ con «Importar…» y
+  «Exportar…» con sus íconos, y cerrar.
+- Cada banda de tipo lleva `EntityTypeIcon` y «Editar» con el lápiz. Sale el «Nuevo formato» de
+  cada banda; el formato de un tipo propio se suma desde el ⋯ de su banda.
+- «Tus tipos» vacío: el texto de ADR-250 §6. Sale la banda punteada «Nuevo tipo».
+- El pie con el escudo no cambia.
+
+### 13d.6 `FormatBuilderDialog`
+
+- **`PieceStrip`**:
+  - «+ Pieza» va inmediatamente después de la última pieza, dentro del mismo grupo que se parte en
+    renglones, así que baja con ellas.
+  - La parte opcional: borde punteado de 1,5 px en `--opt-line` (`#9ca3af`, más oscuro en el
+    hover), fondo `--opt-bg`, y el rótulo «( ) Parte opcional» como etiqueta de 16 px de alto
+    apoyada sobre el borde. Elegida, borde y rótulo en acento.
+  - El arrastre, la marca de inserción y el menú contextual quedan como en §13b.5.
+- **`PieceInspector`**: una flechita lo une con la pieza elegida. «Mover a la izquierda» y «Mover a
+  la derecha» son botones de ícono (‹ ›) con su `aria-label`, y borrar es el tacho, con
+  `aria-label` «Borrar pieza», sin texto. El aviso del texto fijo dice «Usá un texto general, como
+  «HC-» o «LEG».» (`SAVED_TEXT_NOTICE`).
+- **`ContextWords`**: el campo y un botón «+» pegado, en un solo control de 28 px de alto con un
+  solo anillo de foco. `aria-label` «Agregar la palabra». `Enter` en el campo agrega (con
+  `preventDefault`, para no enviar el diálogo). El aviso: «La palabra no se tapa. Usá palabras
+  generales, como «expediente» o «exp.».»
+- **`FormatStatusBox`** pasa a ser una línea con ícono, al pie, a la izquierda de los botones:
+  verde, ámbar o rojo, con los mismos textos; si no entra, «…» y el texto entero en `title`.
+
+### 13d.7 Hover y foco en toda la app
+
+- Toda superficie que se toca lleva una transición de 120 ms en fondo, borde, color, sombra y
+  `filter`.
+- El hover genérico de un botón habilitado: `brightness(.96)` en claro y `brightness(1.15)` en
+  oscuro. El botón principal: `.9` y `1.1`. Los enlaces se subrayan. `:focus-visible` muestra lo
+  mismo.
+- Un elemento que abre un globo no usa `filter` en su hover: el `filter` crea un contexto de
+  apilamiento y el globo quedaría debajo de lo que sigue.
+- La regla general de los botones no fija `font`: el tamaño lo pone cada componente.
+
+### 13d.8 Mapeo al Core
+
+| Pieza | Dato |
+|---|---|
+| `ReplacementModeSelect`, opción «Iniciales» | `EntityGroup.replacementPreviews.initials` (ADR-251 §1) |
+| Pedido de «Iniciales» | el mismo `GROUP_UPDATE_REQUESTED` o `RULE_CREATED` de cualquier modo, con `ReplacementMode.Initials` |
+| «N editadas» | el mismo dato que hoy (ADR-169 §5) |
+| `WhatItFinds` | `EntityType` y los nombres en plural del cliente; los ejemplos son fijos |
+| `NewTypePopover` | `defineDocumentEntityType`, como `UserTypeDialog` |
 
 ---
 

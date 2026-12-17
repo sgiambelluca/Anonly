@@ -61,6 +61,10 @@ relevamiento del código y una investigación de librerías (§4 y §5).
   mantenedor el 2026-12-17, cuando el frente 7 encontró que el cliente no
   tenía cómo leer `docxUnavailable`, `figureText`, las páginas del texto
   que no se ve ni las leídas con el texto del escáner.
+- **ADR-250**, la interfaz sin ruido, y **ADR-251**, el modo «Iniciales»:
+  aceptados por el mantenedor el 2026-12-17, al cerrar el lienzo «Anonly —
+  Interfaz sin ruido». Entran en la 1.2 como frente 7b (§9), antes del
+  revisor de la 1.2. ADR-251 cambia el contrato (`ReplacementMode`).
 - Todos los ADR de §10 están escritos y aceptados.
 - **El mantenedor pidió cerrar todos los puntos de la 1.2 en los docs**
   (mediciones, ADR y specs) antes de abrir el PR de docs a develop y de
@@ -153,6 +157,8 @@ trabajo, no entregas.
 | **La hoja de referencia de marcadores también va en el Word limpio**, como una tabla al final: ayuda a quien lee el documento, sea cual sea el archivo. Enmienda a ADR-243 (§10.1) | 12-11 |
 | **La revisión de un Word avisa si trae una marca de agua o un WordArt**, para que el usuario tape a mano un dato escrito ahí. Enmienda a ADR-243 (§10.2) | 12-11 |
 | **Al exportar el Word limpio, el diálogo pide revisar las páginas del texto que no se ve**, solo si el documento las tiene (ADR-247 §5) | 12-11 |
+| **La interfaz sin ruido entra en la 1.2**, como frente 7b, con el lienzo «Anonly — Interfaz sin ruido» aprobado en claro y en oscuro. Lo formaliza ADR-250 | 12-17 |
+| **«Iniciales» es un modo nuevo, solo para personas**: «M.F.», con número solo si dos personas chocan («M.F. 1», «M.F. 2»); se saltean «de», «del», «de la», «de los» e «y». Lo formaliza ADR-251 | 12-17 |
 | **La salida elegida no se recuerda entre exportaciones**: cada vez viene la del formato que entró. Si el Word limpio no sale por datos sin ubicar, el botón principal exporta el PDF de imagen y «Elegir otra salida» vuelve al diálogo (ADR-247 §5) | 12-11 |
 | **El techo del Word limpio es provisorio: 4 millones de caracteres, y el conversor se cierra siempre antes de alinear.** Si la medición de memoria muestra que no entra en los 3,0 GB, baja a 3 millones. El techo se cuenta en caracteres, sin equivalencia en páginas, porque los caracteres por página cambian mucho entre documentos. ADR-243 §11 | 12-12 |
 | El acceso directo de Google tiene su propio aviso, que explica cómo descargarlo (§3.1) | 11-23 |
@@ -1328,6 +1334,12 @@ fork (§3), y lo usa ADR-246.
    - El escaneo con capa invisible (ADR-245) va antes, en sus propios commits: cambia la importación y la detección (PDF Engine, Regex, NER, Grouping, Orchestrator y la preferencia del cliente), no el export.
 7. **Interfaz**: la zona de carga, los textos que hoy dicen «PDF», el
    diálogo de exportar con la salida, y el visor con páginas que no son A4.
+   - **7b. Interfaz sin ruido** (ADR-250) y **el modo «Iniciales»**
+     (ADR-251), sumados el 2026-12-17. «Iniciales» va primero, porque
+     cambia el contrato: `shared`, después `grouping-engine` y, si un
+     `switch` exhaustivo lo pide, `render-engine` y `export-engine`, cada
+     uno en su commit. Después, el cliente, un commit por pantalla, con
+     las capturas en claro y en oscuro antes del revisor.
 8. **Cierre**: E2E por formato, suite pesada y memoria con documentos
    convertidos.
 
@@ -1340,7 +1352,7 @@ sigue valiendo un commit por módulo (ADR-124).
 | 1 | 1 y 2: contrato e imágenes sueltas | Las imágenes prueban de punta a punta el formato de origen que crea el contrato |
 | 2 | 3, 4 y 5: Word, Word limpio, Excel y PowerPoint | Los tres entran por el mismo conversor de LibreOffice |
 | 3 | 6: ADR-245, PDF con texto y PDF/A | Son las salidas y la importación de escaneos; ADR-245 va primero, en sus propios commits |
-| 4 | 7 y 8: interfaz y cierre | El cierre mide y prueba la app con la interfaz ya hecha |
+| 4 | 7, 7b y 8: interfaz, interfaz sin ruido con «Iniciales», y cierre | El cierre mide y prueba la app con la interfaz ya hecha |
 
 ## 10. Mapa de ADR, tentativo
 
@@ -1358,6 +1370,8 @@ Se numeran al escribirse.
 | PDF/A con el fork de pdf-lib, que reemplaza a ADR-241: **ADR-246**, aceptado y pasado a los specs (2026-12-03) | ADR-009, ADR-196 (con el criterio de su §2quinquies), ADR-241, ADR-244 §6, `Contracts.md`, `03_Data_Model.md`, `Export_Engine.md`, `Convert_Engine.md`, `08_Security_Model.md`, `07_Performance_Strategy.md` §11.4 |
 | Seguir con pdf-lib o pasar al fork: **ADR-241**, reabierto el 2026-12-03. El mantenedor eligió el fork, y lo formaliza ADR-246 | — |
 | La interfaz de carga y de exportar en la 1.2: **ADR-247**, aceptado (2026-12-11), con las enmiendas del mismo día a ADR-243 (§10), ADR-245 §1 y ADR-246 §2 | `Components.md`, `UX_Guidelines.md`, `ui/React_Client.md`, `Contracts.md`, `03_Data_Model.md`, `OOXML.md`, `Convert_Engine.md`, `Export_Engine.md`, `Orchestrator.md` |
+| La interfaz sin ruido: **ADR-250**, aceptado (2026-12-17) | ADR-087, 168, 169, 227, 228, 229 y 247, `ui/Interfaz_Sin_Ruido.md` (pasa a regla), `UX_Guidelines.md`, `Components.md` §13d |
+| El modo «Iniciales», solo para personas: **ADR-251**, aceptado (2026-12-17) | ADR-012, ADR-060 §1, `Contracts.md`, `03_Data_Model.md`, `Grouping_Engine.md`, `Render_Engine.md`, `Export_Engine.md`, `UX_Guidelines.md` §3.5, `Components.md` §13d |
 
 Cada dependencia nueva lleva su ADR (R-12).
 

@@ -4,6 +4,7 @@
 
 - **Estado**: Aceptado por el mantenedor el 2026-11-16. ADR de interfaz de la pantalla de
   inicio y de «Formatos de detección», como ADR-224 pide para cada pantalla.
+- **Enmendado por ADR-250** (2026-12-17, interfaz sin ruido): §1 (inicio: sin «Cómo funciona», con «Qué encuentra» en lugar de la tarjeta de detección) y §2 (un solo «Agregar ▾»; Importar y Exportar en un ⋯). Ver ADR-250 §2 y §6.
 - **Fecha**: 2026-11-16.
 - **Decidido por**: el mantenedor, sobre el lienzo «Anonly 1.1 — UI final»,
   página *Inicio y formatos* (2026-11-15 y 2026-11-16).

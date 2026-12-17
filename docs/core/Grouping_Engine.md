@@ -1,11 +1,13 @@
-<!-- CONTEXT: scope=grouping-engine | dependencias=adr/ADR-225-Un-Tipo-Del-Documento-Se-Edita-Se-Borra-Y-Se-Guarda.md,adr/ADR-219-Un-Tipo-De-Entidad-Puede-Ser-Del-Usuario.md,adr/ADR-221-Los-Formatos-Base-Salen-De-Un-Catalogo-Por-Pais.md,adr/ADR-222-Dos-Formatos-Que-Se-Pisan-Van-Al-Panel-De-Conflicto.md,adr/ADR-224-Lo-Que-La-1.1-Cambia-En-El-Panel-De-Entidades-Y-El-Visor.md,adr/ADR-193-Dos-Escrituras-Que-Solo-Difieren-En-Mayusculas-No-Son-Un-Empate.md,adr/ADR-214-La-Que-Pierde-Un-Conflicto-No-Se-Descarta-Si-Cubre-Mas-Texto.md,adr/ADR-191-Lo-Que-Muestra-La-Vista-Previa-Es-Lo-Que-Se-Exporta.md,core/Contracts.md,architecture/03_Data_Model.md,architecture/04_Event_System.md,adr/ADR-011-Grouping-First.md,adr/ADR-012-Replacement-Modes.md,adr/ADR-038-Reanalisis-Parcial-Preservando-Ediciones.md,adr/ADR-073-Difuso-Solo-Para-Tipos-De-Texto-Libre.md,adr/ADR-074-Una-Entidad-Partida-En-Varias-Lineas.md,adr/ADR-076-La-Edicion-Manual-Del-Valor-De-Reemplazo-Gana.md,adr/ADR-094-Lo-Que-El-Detector-Duda-No-Se-Tira-En-Silencio.md,adr/ADR-116-Un-Valor-Que-El-Documento-Ya-Confirmo-No-Se-Descarta.md,adr/ADR-117-Una-Ocurrencia-Contenida-No-Aporta-Tinta.md,adr/ADR-170-Las-Vistas-Previas-De-Edicion-Las-Calcula-El-Core.md,adr/ADR-171-El-Usuario-Puede-Eliminar-Una-Entidad.md,adr/ADR-172-Deshacer-Y-Rehacer-Exactos.md,adr/ADR-173-El-Motor-Rechaza-Fusiones-Y-Divisiones-Invalidas.md,adr/ADR-174-Un-Agregado-Manual-Que-Choca-Se-Resuelve-En-El-Momento.md,adr/ADR-175-Un-Choque-Manual-No-Queda-Colgado.md,adr/ADR-176-Un-Choque-Pendiente-Bloquea-El-Export.md,adr/ADR-177-Una-Entidad-Eliminada-No-Ocupa-Lugar.md,adr/ADR-178-Lo-Contenido-Se-Oculta-Solo-Si-Su-Contenedor-Se-Elimina.md,adr/ADR-182-Distancia-Acotada-Para-Grouping.md,adr/ADR-183-Recortar-Afijos-Comunes-En-Distancia-Acotada.md,adr/ADR-184-Indice-Exacto-De-Candidatos-Para-Grouping.md | audiencia=IA-implementador | fase=1.1 (1.1, frente F3: §13 casos 78-91 y §15 15af-15aj, ADR-219, ADR-221, ADR-222, ADR-224 y ADR-225; 1.0.x: §15 15ae, ADR-214; Hito 12.5: §13 casos 46-69 y §15 15r-15z; Hito 11: §13 casos 70-73 y §15 15aa-15ad) -->
+<!-- CONTEXT: scope=grouping-engine | dependencias=adr/ADR-251-Iniciales-Es-Un-Modo-De-Reemplazo-Solo-Para-Personas.md,adr/ADR-225-Un-Tipo-Del-Documento-Se-Edita-Se-Borra-Y-Se-Guarda.md,adr/ADR-219-Un-Tipo-De-Entidad-Puede-Ser-Del-Usuario.md,adr/ADR-221-Los-Formatos-Base-Salen-De-Un-Catalogo-Por-Pais.md,adr/ADR-222-Dos-Formatos-Que-Se-Pisan-Van-Al-Panel-De-Conflicto.md,adr/ADR-224-Lo-Que-La-1.1-Cambia-En-El-Panel-De-Entidades-Y-El-Visor.md,adr/ADR-193-Dos-Escrituras-Que-Solo-Difieren-En-Mayusculas-No-Son-Un-Empate.md,adr/ADR-214-La-Que-Pierde-Un-Conflicto-No-Se-Descarta-Si-Cubre-Mas-Texto.md,adr/ADR-191-Lo-Que-Muestra-La-Vista-Previa-Es-Lo-Que-Se-Exporta.md,core/Contracts.md,architecture/03_Data_Model.md,architecture/04_Event_System.md,adr/ADR-011-Grouping-First.md,adr/ADR-012-Replacement-Modes.md,adr/ADR-038-Reanalisis-Parcial-Preservando-Ediciones.md,adr/ADR-073-Difuso-Solo-Para-Tipos-De-Texto-Libre.md,adr/ADR-074-Una-Entidad-Partida-En-Varias-Lineas.md,adr/ADR-076-La-Edicion-Manual-Del-Valor-De-Reemplazo-Gana.md,adr/ADR-094-Lo-Que-El-Detector-Duda-No-Se-Tira-En-Silencio.md,adr/ADR-116-Un-Valor-Que-El-Documento-Ya-Confirmo-No-Se-Descarta.md,adr/ADR-117-Una-Ocurrencia-Contenida-No-Aporta-Tinta.md,adr/ADR-170-Las-Vistas-Previas-De-Edicion-Las-Calcula-El-Core.md,adr/ADR-171-El-Usuario-Puede-Eliminar-Una-Entidad.md,adr/ADR-172-Deshacer-Y-Rehacer-Exactos.md,adr/ADR-173-El-Motor-Rechaza-Fusiones-Y-Divisiones-Invalidas.md,adr/ADR-174-Un-Agregado-Manual-Que-Choca-Se-Resuelve-En-El-Momento.md,adr/ADR-175-Un-Choque-Manual-No-Queda-Colgado.md,adr/ADR-176-Un-Choque-Pendiente-Bloquea-El-Export.md,adr/ADR-177-Una-Entidad-Eliminada-No-Ocupa-Lugar.md,adr/ADR-178-Lo-Contenido-Se-Oculta-Solo-Si-Su-Contenedor-Se-Elimina.md,adr/ADR-182-Distancia-Acotada-Para-Grouping.md,adr/ADR-183-Recortar-Afijos-Comunes-En-Distancia-Acotada.md,adr/ADR-184-Indice-Exacto-De-Candidatos-Para-Grouping.md | audiencia=IA-implementador | fase=1.1 (1.1, frente F3: §13 casos 78-91 y §15 15af-15aj, ADR-219, ADR-221, ADR-222, ADR-224 y ADR-225; 1.0.x: §15 15ae, ADR-214; Hito 12.5: §13 casos 46-69 y §15 15r-15z; Hito 11: §13 casos 70-73 y §15 15aa-15ad) -->
 # Grouping Engine — Spec de Motor
 
 > Agrupa las `Occurrence` emitidas por Regex y NER en `EntityGroup` por tipo y valor canónico. Detecta conflictos. Expone grupos a la UI (la unidad de operación). Resuelve reemplazos según `ReplacementMode` y `Rule`.
 
 **EngineId**: `grouping`
-**Versión del spec**: 1.20.0
-**Última actualización**: 2026-12-03
+**Versión del spec**: 1.21.0
+**Última actualización**: 2026-12-17
+
+> **Nota (v1.21.0, ADR-251, 2026-12-17 — «Iniciales» es un modo solo para personas)**: `ReplacementMode.Initials` arma el reemplazo con las iniciales de `canonicalValue` («Martina Ferreyra» → «M.F.»), con número si dos personas chocan («M.F. 1», «M.F. 2»). Ver «Resolución de modo», «`replacementValue` por modo», «Iniciales (ADR-251)», «Vistas previas», la escalera, §13 casos 98 a 105 y §14. `replacementPreviews.initials` es `""` fuera de `Person`.
 
 > **Nota (v1.20.0, ADR-245 §4, 2026-12-03 — las dos fuentes de un escaneo con capa invisible se funden)**: una ocurrencia con `fromHiddenLayer` (encontrada en la capa invisible de un escaneo que pasó por OCR) no se procesa al llegar: espera a `finishSession`. Ahí, antes de renumerar, se descarta si una ocurrencia que no es de la capa, de la misma página y del mismo tipo, la pisa en al menos el 50 % del área de la caja más chica: queda la del OCR, con su valor. Las que no se pisan con ninguna siguen el camino de siempre. Una de la capa que ya estaba registrada de una pasada anterior sale de su grupo si ahora la pisa una del OCR. Dos de distinto tipo siguen siendo un conflicto. Ver §2, §6, §13 casos 92 a 97, §14 y §15 ítem 15ak.
 
@@ -565,6 +567,14 @@ Casos de tipos propios, país, desempate entre formatos y formato del grupo (v1.
 95. **Pisadas al 49 %**: se quedan las dos y siguen el camino de siempre (contención, dedup o agrupación).
 96. **Distinto tipo sobre el mismo texto**: una `Person` del OCR y una `Organization` de la capa siguen dando un conflicto `overlap`.
 97. **Una de la capa registrada antes de un `reopenSession`**: si la pasada nueva trae una del OCR que la pisa, al `finishSession` la de la capa sale de su grupo con los eventos de `dropOccurrences`; si el grupo queda vacío, se elimina.
+98. **Iniciales** (ADR-251 §2): un grupo `Person` con `canonicalValue` «Martina Ferreyra» en `initials` vale `M.F.`.
+99. **Partículas, tildes y guiones**: «María de los Ángeles Pérez» → `M.Á.P.`; «Ana Pérez-Gómez» → `A.P.G.`; «Del Valle» → `V.`; «MARTINA FERREYRA» → `M.F.`.
+100. **Una palabra o ninguna letra**: «Ferreyra» → `F.`; un `canonicalValue` sin letras («123») da el valor de `placeholder`.
+101. **Choque** (ADR-251 §3): «Martina Ferreyra» (`indexInType` 1, en `initials`) y «Mariano Fernández» (`indexInType` 3, en `placeholder`) dan `M.F. 1` y `M.F. 2` en `replacementPreviews.initials`; el primero vale `M.F. 1` aunque el otro no esté en `initials`.
+102. **Una persona nueva que choca**: agregar a mano «Marcos Funes» cuando «Martina Ferreyra» está sola en `initials` pasa su valor de `M.F.` a `M.F. 1` y emite `GROUP_REPLACEMENT_CHANGED`; con `replacementValueUserSet`, el valor no cambia.
+103. **Pedido sobre otro tipo** (ADR-251 §4): un patch con `initials` sobre un grupo `DNI`, o una regla de tipo con `initials` sobre `Organization`, se rechazan con `GROUPING_INVALID_PATCH` sin mutar nada.
+104. **Llegada indirecta a otro tipo**: una regla global `initials` deja los grupos `Person` en `initials` y los demás en `placeholder`; reclasificar a `Organization` un grupo `Person` en `initials` lo deja en `placeholder`.
+105. **Vistas previas**: `replacementPreviews.initials` es `""` en todo grupo que no es `Person`, y en un grupo `Person` en `initials` sin valor manual es igual a `replacementValue`.
 
 ---
 
@@ -781,6 +791,14 @@ Casos de tipos propios, país, desempate entre formatos y formato del grupo (v1.
 | `hidden layer fusion needs half of the smaller box` | `edge.test.ts` | edge | caso 95: 49 % y 50 % |
 | `a different type across the two sources is still a conflict` | `edge.test.ts` | edge | caso 96 |
 | `a hidden layer member from a previous pass leaves its group when the ocr one arrives` | `edge.test.ts` | edge | caso 97 |
+| `initials are built from canonicalValue: "Martina Ferreyra" gives "M.F."` | `unit.test.ts` | unit | caso 98 (ADR-251 §2) |
+| `initials skip de, del, la, las, los and y, keep accents and split on hyphens` | `unit.test.ts` | unit | caso 99 |
+| `a one-word name gives one initial and a value without letters falls back to placeholder` | `edge.test.ts` | edge | caso 100 |
+| `persons with the same initials get " 1" and " 2" by indexInType, whatever their mode` | `unit.test.ts` | unit | caso 101 (ADR-251 §3) |
+| `a new person with the same initials renumbers the other group and emits GROUP_REPLACEMENT_CHANGED` | `unit.test.ts` | unit | caso 102 |
+| `initials on a non-person group by patch or type rule is rejected with GROUPING_INVALID_PATCH` | `edge.test.ts` | edge | caso 103 (ADR-251 §4) |
+| `initials reaching a non-person group by global rule or retype resolves to placeholder` | `edge.test.ts` | edge | caso 104 |
+| `replacementPreviews.initials is "" outside Person and equals replacementValue in initials mode` | `contract.test.ts` | contract | caso 105 (ADR-251 §1) |
 
 Fixtures: `tests/fixtures/text-10p.pdf` con entidades conocidas que generan grupos predecibles.
 
@@ -856,6 +874,7 @@ Fixtures: `tests/fixtures/text-10p.pdf` con entidades conocidas que generan grup
     - Las definiciones de la sesión dentro de la copia de `createCheckpoint` y de la restauración de `restoreCheckpoint`.
     - Casos 89 a 91.
 - [x] 15ak. (1.2 — **ADR-245 §4**) Fusión de las dos fuentes en `finishSession` (§6), con `HIDDEN_LAYER_FUSION_MIN_OVERLAP` de `@anonly/shared`; las guardadas en la sesión entran a `dropOccurrences` y a los puntos de restauración como el resto de la sesión. Casos 92-97 y sus filas de §14.
+- [ ] 15al. (1.2 — **ADR-251**) `ReplacementMode.Initials`: `buildInitials`, el número por choque entre todos los grupos `Person`, el recálculo en cada mutación que cambia el conjunto de personas, `replacementPreviews.initials`, la resolución a `placeholder` fuera de `Person` y el rechazo con `GROUPING_INVALID_PATCH`. Casos 98 a 105.
 - [ ] 16. Escribir `contract.test.ts` con todos los tests contractuales.
 - [ ] 17. Escribir `unit.test.ts` con cobertura ≥ 85%.
 - [ ] 18. Escribir `edge.test.ts` con todos los casos límite.
@@ -982,9 +1001,13 @@ function resolveMode(group, rules):
 
 // ADR-219 §3, después de resolver:
 if isUserEntityType(group.type) && modo == Synthetic: modo = Placeholder
+// ADR-251 §4, después de resolver:
+if group.type != Person && modo == Initials: modo = Placeholder
 ```
 
 **Tipos propios** (ADR-219 §3): un `synthetic` llega a un tipo propio por una regla `global` o por el modo heredado al reclasificar, y se resuelve como `placeholder`. Una regla de `scope: type` con `synthetic` sobre un tipo propio no se acepta, y un patch con ese modo tampoco: los dos se rechazan con `GROUPING_INVALID_PATCH`.
+
+**Iniciales fuera de `Person`** (ADR-251 §4), con la misma forma: un `initials` que llega a otro tipo por una regla `global` o por el modo heredado al reclasificar se resuelve como `placeholder`. Un patch con `initials` sobre un grupo que no es `Person`, o una regla de `scope: type` con `initials` sobre otro tipo, se rechazan con `GROUPING_INVALID_PATCH`.
 
 ### `replacementValue` por modo
 
@@ -994,6 +1017,7 @@ if isUserEntityType(group.type) && modo == Synthetic: modo = Placeholder
 | `mask` | resolución por grupo (ADR-029): si algún member lleva `Occurrence.maskFormat`, el más frecuente entre los que lo llevan (empate → el del member con primera aparición documental, mismo orden que ADR-028); si ninguno, fallback `MASK_FORMAT_BY_TYPE[type]` (ADR-012; `Plate` → `XX XXX XX` Mercosur). Para un tipo propio, `maskByCharacters(canonicalValue)`, sin mirar `maskFormat` (ADR-219 §3) |
 | `synthetic` | `synthesize({ type, groupId, seed, indexInType, personGender })` — determinista por **la identidad del grupo**, no por su número (ADR-072 §1); sobre `Person` con género resuelto, el pool de nombres de pila se filtra por ese género (ADR-071 §5). Con `country: detection.country` (ADR-221 §4). Un tipo propio nunca llega acá; su `replacementPreviews.synthetic` es `""` |
 | `redact` | `""` |
+| `initials` | `buildInitials(canonicalValue)`, con el número de §«Iniciales (ADR-251)» si otra persona da las mismas. Solo `Person`; en otro tipo nunca llega acá (§«Resolución de modo») y su `replacementPreviews.initials` es `""` |
 
 El sintetizador está en `shared/synthesizer.ts`, exportado desde `@anonly/shared` y declarado en `Contracts.md` §5-§6. **Su único caller es este motor** (`computeReplacementValue`): la versión previa de esta línea decía "delegado a `shared` **o** `export-engine`", y `export-engine` nunca lo usó — corregido por ADR-072 §2.
 
@@ -1007,10 +1031,32 @@ El sintetizador está en `shared/synthesizer.ts`, exportado desde `@anonly/share
 
 **El género no entra a la semilla** (ADR-071 §5): solo elige el array del que sortea `pick`. Por eso un grupo sin género resuelto produce **el mismo valor** que produciría sin el campo, y ningún tipo distinto de `Person` se entera.
 
+### Iniciales (ADR-251)
+
+**`buildInitials(canonicalValue)`** es una función pura del motor (ADR-251 §2):
+
+1. El valor en NFC se parte en palabras; separan el espacio y el guion.
+2. Una palabra sin ninguna letra se descarta.
+3. Se saltean `de`, `del`, `la`, `las`, `los` e `y`, sin distinguir mayúsculas. Si no queda ninguna palabra, se usan todas.
+4. Cada palabra da su primera letra con `toLocaleUpperCase("es")`, con su tilde, y un punto. Sin espacios: `M.F.`.
+5. Si no queda ninguna letra, devuelve `""`, y el valor del grupo es el de `placeholder`.
+
+**El choque** (ADR-251 §3): si dos o más grupos `Person` dan las mismas iniciales, cada uno suma `" "` y su posición entre ellos, de 1 en adelante, en orden de `indexInType`: `M.F. 1`, `M.F. 2`. Cuentan **todos** los grupos `Person` de la sesión, habilitados o no y en cualquier modo, para que el valor de un grupo no dependa del modo de otro.
+
+**Cuándo se recalcula**: en cada mutación que cambia el conjunto de grupos `Person`, o el `canonicalValue` o el `indexInType` de alguno:
+
+- crear, eliminar, fusionar, dividir o reclasificar un grupo;
+- cambiar un `canonicalValue`;
+- la renumeración de `finishSession` (ADR-028).
+
+`restoreCheckpoint` devuelve los valores guardados, que ya cumplen esta regla.
+
+Se recalcula `replacementPreviews.initials` de todos los grupos `Person`. Los que están en `initials` y tienen `replacementValueUserSet === false` toman el valor nuevo y lo emiten con `ENTITY_GROUP_UPDATED` y `GROUP_REPLACEMENT_CHANGED`, como en la renumeración de `placeholder`. Un valor escrito a mano no se toca (ADR-076).
+
 ### Vistas previas (ADR-170)
 
 **`replacementPreviews`** (ADR-170 §1) se calcula con la **misma** `computeReplacementValue` de la tabla
-de arriba, una vez por modo (`placeholder`, `mask`, `synthetic`), sobre el estado actual del grupo
+de arriba, una vez por modo (`placeholder`, `mask`, `synthetic`, `initials`; ADR-251), sobre el estado actual del grupo
 e **ignorando `replacementValueUserSet`** —cambiar el modo recalcula y apaga el flag (ADR-076 §3), así
 que el valor calculado es lo que el usuario vería—. `placeholderLadder` son los tokens de los tres
 niveles de la escalera para ese grupo, sin repetidos, del más largo al más corto. Se recalcula antes de
@@ -1090,7 +1136,7 @@ Reglas que la gobiernan:
 - **Invariante a la escala**: el criterio compara dos magnitudes del mismo bbox, así que el nivel elegido no depende del zoom al que se renderice después.
 - **Se recalcula donde ya se recalculaba `replacementValue`**, incluida la renumeración canónica de `finishSession` (ADR-028), **y además cuando una ocurrencia entra a un grupo existente** (ADR-191 §1, enmienda de ADR-057): por detección, reanálisis o agregado manual, si el grupo está en `placeholder` y `replacementValueUserSet === false`. Una caja angosta que entra baja el nivel de todo el grupo en ese momento, y el cambio sale por `GROUP_REPLACEMENT_CHANGED` como cualquier otro. Sin esto, `replacementPreviews.placeholder` (que siempre mira todos los miembros) y el valor vigente divergen, contra el caso 46. Fusión, división y `dropOccurrences` ya recalculaban.
 - **La edición manual gana siempre**: un `replacementValue` escrito por el usuario (caso 17) no lo toca la escalera, ni en ese momento ni en un `finishSession` posterior — **ni siquiera si el `indexInType` del grupo cambia en la renumeración**. Eso lo garantiza `replacementValueUserSet` desde ADR-076; hasta entonces la promesa estaba escrita acá y en ADR-057 §7 y el motor la cumplía **por accidente**, gracias a una guarda de ADR-028 que existe para otra cosa. La precedencia completa —qué la respeta, qué la reemplaza y cómo se vuelve al valor automático— está en los casos 41-42.
-- **`mask`, `synthetic` y `redact` no participan** (ADR-057 §6): el formato de `mask` *es* la información que transmite, un `synthetic` abreviado deja de ser plausible y `redact` no tiene texto.
+- **`mask`, `synthetic`, `redact` e `initials` no participan** (ADR-057 §6, ADR-251 §7): el formato de `mask` *es* la información que transmite, un `synthetic` abreviado deja de ser plausible, `redact` no tiene texto y las iniciales ya son cortas.
 
 **La resolución del label es por grupo, no por tipo** (ADR-057 §3). El acceso directo a `TYPE_LABEL_ES` se reemplaza por `resolveLabelSet(group)`, que hoy es un lookup por `group.type` y desde ADR-060 considera además `personGender`. La indirección existe para eso: sin ella, el género obligaría a reescribir la escalera entera.
 
