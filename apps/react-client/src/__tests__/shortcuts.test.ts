@@ -159,7 +159,7 @@ describe("shortcutGroups (la ayuda)", () => {
         group.rows.map((row) => [row.label, row.combos] as const),
       ),
     );
-    expect(rows["Abrir un PDF"]).toEqual([["Ctrl", "O"]]);
+    expect(rows["Abrir un documento"]).toEqual([["Ctrl", "O"]]);
     expect(rows["Cancelar el análisis"]).toEqual([["Ctrl", "."]]);
     expect(rows["Cambiar entre Original y Anonimizado"]).toEqual([["Ctrl", "D"]]);
     expect(rows["Rehacer"]).toEqual([

@@ -174,7 +174,7 @@ describe("avisos de las acciones y estado vacío", () => {
 
   it("el estado vacío dice lo de UX_Guidelines.md §11b.15", () => {
     expect(EMPTY_TYPE_TEXT).toBe(
-      "Todavía no tiene entidades. Seleccioná el texto en el PDF o agregalo desde acá.",
+      "Todavía no tiene entidades. Seleccioná el texto en el documento o agregalo desde acá.",
     );
     expect(EMPTY_TYPE_ACTION).toBe("Agregar entidad");
   });

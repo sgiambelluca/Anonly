@@ -9,7 +9,7 @@
  *
  * **Los cuatro pasos están siempre**, aunque no haya OCR: si el pipeline llega
  * a `Detecting` sin haber pasado por `OCRing`, el paso "Leer" se muestra
- * terminado con *"El PDF ya tenía texto"*. Una UI que agrega o quita pasos
+ * terminado con *"El documento ya tenía texto"*. Una UI que agrega o quita pasos
  * según el documento cambia de forma mientras el usuario la mira (UX-10), y
  * ADR-168 §5 descarta explícitamente mostrar tres.
  *
@@ -49,7 +49,7 @@ const STEPS: ReadonlyArray<StepDefinition> = [
 ];
 
 /** Aclaración del paso "Leer" cuando no hubo OCR (ADR-168 §5). */
-export const READ_SKIPPED_DESCRIPTION = "El PDF ya tenía texto";
+export const READ_SKIPPED_DESCRIPTION = "El documento ya tenía texto";
 
 /** Índice del paso en curso por etapa. `4` = todos terminados. */
 const STEP_INDEX_BY_STAGE: Readonly<Partial<Record<PipelineStage, number>>> = {
@@ -81,9 +81,14 @@ function currentStepIndex(stage: PipelineStage, visited: ReadonlySet<PipelineSta
   return highest;
 }
 
+/**
+ * `openDescription`: la descripción de «Abriendo» según el formato (ADR-247
+ * §2, `openingCopy.ts`). Sin ella, la de un PDF.
+ */
 export function resolveScanSteps(
   stage: PipelineStage,
   visitedStages: ReadonlySet<PipelineStage>,
+  openDescription?: string,
 ): ReadonlyArray<ScanStep> {
   const active = currentStepIndex(stage, visitedStages);
   const readSkipped = active > 1 && !visitedStages.has(PipelineStage.OCRing);
@@ -92,7 +97,11 @@ export function resolveScanSteps(
     const status: ScanStepStatus =
       index < active ? "done" : index === active ? "active" : "pending";
     const description =
-      step.id === "read" && readSkipped ? READ_SKIPPED_DESCRIPTION : step.description;
+      step.id === "read" && readSkipped
+        ? READ_SKIPPED_DESCRIPTION
+        : step.id === "open" && openDescription !== undefined
+          ? openDescription
+          : step.description;
     return {
       id: step.id,
       status,

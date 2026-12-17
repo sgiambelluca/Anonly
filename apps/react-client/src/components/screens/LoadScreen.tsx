@@ -22,7 +22,7 @@
  * —`actions.importDocument` hace `await file.arrayBuffer()` antes de llamar al
  * Orchestrator, y en un PDF grande esa lectura se nota—.
  *
- * **Estado "Error"**: un archivo que no parece PDF se rechaza acá mismo; un
+ * **Estado "Error"**: el formato lo reconoce el Core (ADR-238 §1), así que un
  * fallo de importación (ADR-168 §4) llega desde `ScanScreen`, que cerró el
  * documento y dejó el error en `importFailure.ts` para que esta pantalla lo
  * tome al montarse.
@@ -49,15 +49,9 @@ import { SettingsButton } from "../toolbar/SettingsButton.js";
 
 import { AboutDialog } from "./AboutDialog.js";
 import { DropZone } from "./DropZone.js";
-import { looksLikePdf } from "./dropZoneState.js";
 import { PRODUCT_LICENSE, REPORT_ISSUE_URL } from "./externalLinks.js";
 import { HowItWorks } from "./HowItWorks.js";
-import {
-  clearImportFailure,
-  NOT_A_PDF_MESSAGE,
-  peekImportFailure,
-  type DropZoneError,
-} from "./importFailure.js";
+import { clearImportFailure, peekImportFailure, type DropZoneError } from "./importFailure.js";
 import { ReleaseNotesMenu } from "./ReleaseNotesMenu.js";
 
 export function LoadScreen() {
@@ -75,10 +69,6 @@ export function LoadScreen() {
   }, []);
 
   function accept(file: File): void {
-    if (!looksLikePdf(file)) {
-      setError({ fileName: file.name, message: NOT_A_PDF_MESSAGE });
-      return;
-    }
     setError(null);
     setOpeningFileName(file.name);
     void actions.importDocument(file).catch(() => {
@@ -104,7 +94,7 @@ export function LoadScreen() {
           </div>
           {/*
             ADR-125 §1: Configuración desde la pantalla de carga, que es cuando
-            se elige con qué analizar el PDF.
+            se elige con qué analizar el documento.
           */}
           <SettingsButton />
         </header>
@@ -122,7 +112,7 @@ export function LoadScreen() {
                 id="load-title"
                 className="text-2xl font-semibold leading-tight tracking-tight text-text-primary"
               >
-                Anonimizá PDFs sin que salgan de tu computadora
+                Anonimizá documentos sin que salgan de tu computadora
               </h1>
               <p className="text-sm leading-relaxed text-text-secondary">
                 Elegí un documento y Anonly detecta los datos sensibles para que revises qué se

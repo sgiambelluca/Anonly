@@ -134,6 +134,7 @@ describe("describeImportFailure", () => {
   it("usa el mensaje de pipelineErrorPresentation y conserva el nombre del archivo", () => {
     expect(describeImportFailure("informe.pdf", pdfInvalid())).toEqual({
       fileName: "informe.pdf",
+      title: "No se pudo abrir el archivo",
       message: "El archivo no es un PDF válido. Probá con otro documento.",
     });
   });
@@ -141,15 +142,16 @@ describe("describeImportFailure", () => {
   it("sin error serializado da un motivo genérico, nunca vacío", () => {
     const failure = describeImportFailure(null, null);
     expect(failure.fileName).toBeNull();
+    expect(failure.title.length).toBeGreaterThan(0);
     expect(failure.message.length).toBeGreaterThan(0);
   });
 });
 
 describe("buzón del error para la DropZone", () => {
   it("leer no consume (StrictMode invoca dos veces el inicializador); vaciar sí", () => {
-    recordImportFailure({ fileName: "a.pdf", message: "m" });
-    expect(peekImportFailure()).toEqual({ fileName: "a.pdf", message: "m" });
-    expect(peekImportFailure()).toEqual({ fileName: "a.pdf", message: "m" });
+    recordImportFailure({ fileName: "a.pdf", title: "t", message: "m" });
+    expect(peekImportFailure()).toEqual({ fileName: "a.pdf", title: "t", message: "m" });
+    expect(peekImportFailure()).toEqual({ fileName: "a.pdf", title: "t", message: "m" });
     clearImportFailure();
     expect(peekImportFailure()).toBeNull();
   });
