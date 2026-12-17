@@ -1761,6 +1761,9 @@ apps/react-client/src/components/
 
 - Cuatro pasos fijos, como en la 1.1. La descripción de «Abriendo», el texto de la barra y la nota
   debajo salen de `document.store.sourceFormat` (ADR-247 §2), en una función pura con test.
+  `sourceFormat` llega con `DOCUMENT_PARSED`, después de la conversión: mientras se abre, el
+  formato sale de la extensión del archivo (`openingCopy.openingKindFor`), y sin extensión
+  conocida se trata como un PDF.
 - **Barra**: indeterminada con un Office; con una imagen o un TIFF, «página N de M» del progreso
   de `convert-image` (ADR-239 §2).
 - «Leyendo» terminado sin OCR dice «El documento ya tenía texto» (`READ_SKIPPED_DESCRIPTION`).
@@ -1770,6 +1773,10 @@ apps/react-client/src/components/
 - **`PageCanvas`** usa la proporción de cada página (`Page.width` y `Page.height`), sin forzar A4.
   La etiqueta nombra la forma de la página cuando no es vertical («hoja apaisada», «diapositiva
   16:9»).
+  - Una sola escala por documento: la que lleva un A4 vertical al alto de referencia del visor.
+    Así una sección apaisada mide lo mismo que sus páginas verticales, girada. Ningún lado pasa de
+    1,5 veces ese alto: una imagen enorme se achica entera (`pageGeometry.ts`).
+  - Sin resumen (antes del primer `Ready`) la página es A4 vertical, como en la 1.1.
 - **Encabezado**: nombre del archivo, formato y páginas; con páginas del texto que no se ve, «9
   páginas y 1 de texto que no se ve». El botón dice «Exportar».
 - **`UnseenTextSeparator`**: antes de la primera página con `origin: "unseen-text"`. Esas páginas
@@ -1784,7 +1791,8 @@ apps/react-client/src/components/
   - la marca de agua o el WordArt, de `Document.figureText` (ADR-243 §10.2), con «Qué hacer» y su
     globo.
   - Con dos avisos o más, dice «N avisos» con «Ver avisos», que abre un globo flotante con cada uno.
-  - Sin avisos, «Análisis completo».
+    Entre los dos avisos de la 1.1 sigue mandando su orden: se cuenta uno solo.
+  - Sin avisos, «Análisis completo» (en `Ready`; reemplaza al «Listo» de la 1.1).
 - La página leída con el texto del escáner lleva en su etiqueta «Leída con el texto del escáner».
 
 ### 13c.4 `ExportDialog` en la 1.2
