@@ -1154,7 +1154,11 @@ espera que el usuario elija), la confirmación suma un aviso, antes de la lista:
 
 - Crear, editar y borrar un tipo del documento son ediciones: entran a la pila de §3.3b y su aviso
   trae «Deshacer» con la pista `Ctrl+Z`.
-- «Crear y agregar» y «Crear y cambiar» son **una sola** entrada.
+- **Crear un tipo desde «Agregar entidad» o «Cambiar tipo» es su propia entrada** (ADR-250 §5,
+  desde el 2026-12-18). El tipo se crea al tocar «Crear tipo» en el cuadro flotante, antes de
+  agregar o de cambiar, y queda elegido. Agregar la entidad o cambiarle el tipo es otra entrada:
+  el primer deshacer quita la entidad o le devuelve su tipo, y el segundo quita el tipo. Hasta
+  entonces, con la celda «Crear y agregar» de ADR-229 §2, eran una sola entrada.
 - **«Guardar para los próximos documentos» no es una edición del documento**: su aviso tiene
   «Deshacer», sin la pista `Ctrl+Z`, y `Ctrl+Z` no lo alcanza (ADR-225 §5).
 - Dentro de «Formatos de detección», las acciones de un menú ⋯ se deshacen desde su aviso hasta

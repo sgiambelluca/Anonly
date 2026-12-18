@@ -746,12 +746,14 @@ refreshDocumentTypes(): void;
 | `saveDocumentType(id)` | busca la definición de `id` en `documentTypes`, `detection.saveDocumentType(def)` y suma el id a `savedDuringDocument`. **Sin** `history.record`: no es una edición del documento |
 | `unsaveDocumentType(id)` | lo inverso; es el «Deshacer» del aviso de guardar |
 
-- **El `history.record` lo hace quien llama**, antes de la acción, y no la acción por dentro: así
-  «Crear y agregar» y «Crear y cambiar» son una sola entrada (ver abajo). Si la acción falla, quien
-  llama retira esa entrada. Crear, editar y borrar un tipo desde el panel registran su entrada de
+- **El `history.record` lo hace quien llama**, antes de la acción, y no la acción por dentro. Si
+  la acción falla, quien llama retira esa entrada. Crear, editar y borrar un tipo desde el panel registran su entrada de
   la misma forma.
-- **«Crear y agregar» y «Crear y cambiar»** (`EntityTypePicker`, ADR-229 §2): **un solo**
-  `history.record`, después `defineDocumentEntityType`, después el agregado o el cambio de tipo.
+- **Crear el tipo desde el cuadro flotante** (`NewTypePopover`, ADR-250 §5, desde el 2026-12-18):
+  `applyCreateDocumentType` registra su entrada y define el tipo; el agregado o el cambio de tipo
+  que sigue registra la suya. Son dos entradas, porque el tipo se crea al tocar «Crear tipo», antes
+  de agregar. Hasta entonces, con la celda «Crear y agregar» de ADR-229 §2, era un solo
+  `history.record`.
 - **El Core se recrea al cerrar el documento si hace falta.** `closeDocument()` compara
   `detectionToEngineConfig(detection.saved)` con el override con que se creó el Core vigente. Si
   difieren —el usuario guardó un tipo durante el documento—, recrea el Core **antes** de aceptar el
