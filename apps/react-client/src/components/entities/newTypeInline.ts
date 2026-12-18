@@ -1,7 +1,7 @@
 /**
- * `newTypeInline.ts` — el «Nuevo tipo» en línea del `EntityTypePicker`
- * (`Components.md` §13b.7, ADR-229 §2): valida el nombre mientras se escribe y
- * arma la definición al confirmar.
+ * `newTypeInline.ts` — la lógica de «Nuevo tipo de entidad», el cuadro
+ * flotante del `EntityTypePicker` (`Components.md` §13d.4, ADR-250 §5): valida
+ * el nombre mientras se escribe y arma la definición al confirmar.
  *
  * **Pide solo el nombre**: las versiones cortas se arman solas (ADR-219 §2) y se
  * cambian después desde el menú ⋯ del tipo. La validación es la de siempre
@@ -20,17 +20,9 @@ import {
 
 import { buildUserTypeDefinition, evaluateTypeForm } from "../formats/userTypeForm.js";
 
-/** El `id` de la línea de ayuda del contenedor, a la que apunta el campo (§11b.17). */
-export const NEW_TYPE_HINT_ID = "new-type-hint";
-
-/** El estado del campo en línea; `null` en el picker es «sin campo» (la celda punteada). */
+/** Lo escrito en el cuadro. */
 export interface NewTypeDraft {
   readonly name: string;
-  /**
-   * «Guardarlo», tildada: al confirmar, el tipo también se guarda para los
-   * próximos documentos (ADR-225 §5, precisión del 2026-11-21).
-   */
-  readonly save?: boolean;
 }
 
 /**
@@ -46,9 +38,9 @@ export function previewOfNewType(draft: NewTypeDraft): string {
 }
 
 export interface NewTypeEvaluation {
-  /** El texto de la línea de pie del contenedor; `null` si no hay error que mostrar. */
+  /** El error que va debajo del nombre; `null` si no hay error que mostrar. */
   readonly error: string | null;
-  /** El botón principal se puede apretar: nombre válido. */
+  /** «Crear tipo» se puede apretar: nombre válido. */
   readonly canSubmit: boolean;
   /** Cómo va a reemplazarse: `[NUMERO DE AFILIADO 01]`; vacío sin nombre. */
   readonly preview: string;
@@ -72,7 +64,7 @@ export function evaluateNewType(
   };
 }
 
-/** La definición con un id nuevo, para confirmar «Crear y agregar» / «Crear y cambiar». */
+/** La definición con un id nuevo, para «Crear tipo». */
 export function createNewTypeDefinition(
   draft: NewTypeDraft,
   newId: () => string = () => crypto.randomUUID(),
@@ -82,13 +74,4 @@ export function createNewTypeDefinition(
     level1: "",
     level2: "",
   });
-}
-
-/** El texto del botón principal del contenedor (`Components.md` §13b.7). */
-export function confirmLabel(
-  base: string,
-  creating: boolean,
-  createVerb: "agregar" | "cambiar",
-): string {
-  return creating ? `Crear y ${createVerb}` : base;
 }

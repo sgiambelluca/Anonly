@@ -17,40 +17,20 @@ import {
 export const DOCUMENT_ONLY_CAPTION = "solo en este documento";
 /** La leyenda de la banda de un tipo del documento que el usuario guardó (ADR-225 §5). */
 export const SAVED_CAPTION = "guardado";
-/** El `title` del punto punteado del selector (ADR-229 §2). */
-export const DOCUMENT_ONLY_TOOLTIP = "Solo en este documento: no se guarda";
-/** El `title` del punto de un tipo guardado en el selector. */
-export const SAVED_TYPE_TOOLTIP = "Guardado en este equipo";
+/** El globo de la tarjeta punteada de un tipo del documento en el selector (ADR-250 §5). */
+export const DOCUMENT_ONLY_TOOLTIP = "Solo en este documento: no se guarda.";
+/** El globo de la tarjeta de un tipo guardado en el selector (ADR-250 §5). */
+export const SAVED_TYPE_TOOLTIP = "Guardado en este equipo: aparece en todos los documentos.";
+/** La segunda línea de la tarjeta de un tipo propio en el selector (lienzo de ADR-250 §5). */
+export const PICKER_SAVED_CAPTION = "Guardado";
+export const PICKER_DOCUMENT_ONLY_CAPTION = "Solo este documento";
 /** El `title` de la leyenda «guardado» de la banda de un tipo. */
 export const SAVED_CAPTION_TOOLTIP =
   "Tipo guardado en este equipo: aparece en los próximos documentos";
 
-/** El pie del selector con «Nuevo tipo» elegido y sin error (Cambiar tipo). */
-export const NEW_TYPE_CHANGE_FOOTNOTE = "Después lo editás o lo guardás desde ⋯ en el panel.";
-/** Un tipo recién creado que no se guardó: el pie de «Agregar entidad» y el aviso de «Crear y cambiar». */
-export const NEW_TYPE_DOCUMENT_ONLY_NOTE = "Tipo nuevo, solo de este documento.";
-/** El pie de «Agregar entidad» con «Nuevo tipo» elegido y sin error. */
-export const NEW_TYPE_ADD_FOOTNOTE = `${NEW_TYPE_DOCUMENT_ONLY_NOTE} ${NEW_TYPE_CHANGE_FOOTNOTE}`;
-/** El mismo pie con «Guardarlo» tildada (ADR-225 §5, precisión del 2026-11-21). */
-export const NEW_TYPE_SAVED_FOOTNOTE = "Tipo nuevo: queda guardado para los próximos documentos.";
-/** El texto de la casilla del campo «Nuevo tipo», y su `title`. */
-export const NEW_TYPE_SAVE_LABEL = "Guardarlo";
-export const NEW_TYPE_SAVE_TITLE = "Guardarlo también para los próximos documentos";
-
-/**
- * El detalle del aviso de «Crear y cambiar» (`Components.md` §3.8): dice lo
- * mismo que el pie del selector, según si «Guardarlo» estaba tildada.
- */
-export function newTypeToastNote(saved: boolean): string {
-  return saved ? NEW_TYPE_SAVED_FOOTNOTE : NEW_TYPE_DOCUMENT_ONLY_NOTE;
-}
-
 export const EMPTY_TYPE_TEXT =
   "Todavía no tiene entidades. Seleccioná el texto en el documento o agregalo desde acá.";
 export const EMPTY_TYPE_ACTION = "Agregar entidad";
-
-export const NEW_TYPE_BAND_LABEL = "Nuevo tipo";
-export const NEW_TYPE_BAND_HINT = "Un tipo solo de este documento";
 
 export const MENU_EDIT_LABEL = "Editar nombre y abreviaturas…";
 export const MENU_SAVE_LABEL = "Guardar para los próximos documentos";

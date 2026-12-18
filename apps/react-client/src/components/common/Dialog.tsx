@@ -132,6 +132,16 @@ export function Dialog({
   descriptionInline = false,
 }: DialogProps) {
   const [selectOpen, setSelectOpen] = useState(false);
+  // Un flotante de adentro que se cierra con su propio Escape (`data-escape-local`,
+  // p. ej. «Nuevo tipo de entidad», ADR-250 §5) no cierra el diálogo: Radix escucha
+  // Escape en el documento, en captura, antes que el flotante.
+  const handleEscapeKeyDown = (event: KeyboardEvent): void => {
+    if (event.target instanceof Element && event.target.closest("[data-escape-local]") !== null) {
+      event.preventDefault();
+      return;
+    }
+    onEscapeKeyDown?.(event);
+  };
   const zIndex = dialogZIndex(useDialogLayer(open));
   const handleSelectOpenChange = useCallback((next: boolean) => setSelectOpen(next), []);
 
@@ -176,7 +186,7 @@ export function Dialog({
               them only over this Dialog while its own Select is open. */}
           <RadixDialog.Content
             {...(role !== undefined ? { role } : {})}
-            {...(onEscapeKeyDown !== undefined ? { onEscapeKeyDown } : {})}
+            onEscapeKeyDown={handleEscapeKeyDown}
             style={{
               zIndex: zIndex.content,
               ...(selectOpen ? { pointerEvents: "auto" as const } : {}),

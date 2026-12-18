@@ -1,26 +1,18 @@
 /**
- * «Nuevo tipo» en línea del `EntityTypePicker` (`Components.md` §13b.7, ADR-229 §2):
- * la validación del nombre, la vista previa de la etiqueta y las transiciones de la
- * elección que comparten los cuatro contenedores.
+ * «Nuevo tipo de entidad» del `EntityTypePicker` (`Components.md` §13d.4,
+ * ADR-250 §5): la validación del nombre, la vista previa de la etiqueta, la
+ * definición que crea y las flechas del selector.
  */
 
 import { EntityType } from "@anonly/anonymization-core";
 import { describe, expect, it } from "vitest";
 
 import {
-  confirmLabel,
   createNewTypeDefinition,
   evaluateNewType,
   previewOfNewType,
 } from "../components/entities/newTypeInline.js";
-import {
-  chooseType,
-  editNewType,
-  evaluateChoice,
-  initialChoice,
-  resolveChoice,
-  typeByArrow,
-} from "../components/entities/typeChoice.js";
+import { typeByArrow } from "../components/entities/typeChoice.js";
 
 import { userType, uuid } from "./helpers/detectionFixtures.js";
 
@@ -73,14 +65,6 @@ describe("createNewTypeDefinition", () => {
   });
 });
 
-describe("confirmLabel", () => {
-  it("el contenedor decide el botón", () => {
-    expect(confirmLabel("Agregar", false, "agregar")).toBe("Agregar");
-    expect(confirmLabel("Agregar", true, "agregar")).toBe("Crear y agregar");
-    expect(confirmLabel("Cambiar tipo", true, "cambiar")).toBe("Crear y cambiar");
-  });
-});
-
 describe("las flechas del selector de tipo", () => {
   const list = [EntityType.Person, EntityType.Organization, EntityType.Address];
 
@@ -91,87 +75,12 @@ describe("las flechas del selector de tipo", () => {
     expect(typeByArrow(list, EntityType.Person, -1)).toBe(EntityType.Address);
   });
 
-  it("con «Nuevo tipo» abierto, → va al primero y ← al último", () => {
-    expect(typeByArrow(list, "new", 1)).toBe(EntityType.Person);
-    expect(typeByArrow(list, "new", -1)).toBe(EntityType.Address);
+  it("sin un elegido de la lista, → va al primero y ← al último", () => {
+    expect(typeByArrow(list, EntityType.Email, 1)).toBe(EntityType.Person);
+    expect(typeByArrow(list, EntityType.Email, -1)).toBe(EntityType.Address);
   });
 
   it("sin tipos elegibles no llevan a ninguno", () => {
-    expect(typeByArrow([], "new", 1)).toBeUndefined();
-  });
-});
-
-describe("la elección de tipo", () => {
-  it("arranca en el tipo dado y sin campo de tipo nuevo", () => {
-    expect(initialChoice(EntityType.Person)).toEqual({ value: EntityType.Person, newType: null });
-  });
-
-  it("elegir un tipo existente cierra el campo de «Nuevo tipo»", () => {
-    const editing = editNewType(
-      initialChoice(EntityType.Person),
-      { name: "Leg" },
-      EntityType.Person,
-    );
-    expect(editing).toEqual({ value: "new", newType: { name: "Leg" } });
-    expect(chooseType(editing, EntityType.Address)).toEqual({
-      value: EntityType.Address,
-      newType: null,
-    });
-  });
-
-  it("descartar el tipo nuevo vuelve al tipo con el que se abrió", () => {
-    const editing = editNewType(initialChoice(EntityType.DNI), { name: "x" }, EntityType.DNI);
-    expect(editNewType(editing, null, EntityType.DNI)).toEqual({
-      value: EntityType.DNI,
-      newType: null,
-    });
-  });
-
-  it("descartar sin haber elegido «Nuevo tipo» conserva la elección", () => {
-    const state = chooseType(initialChoice(EntityType.Person), EntityType.Email);
-    expect(editNewType(state, null, EntityType.Person)).toEqual({
-      value: EntityType.Email,
-      newType: null,
-    });
-  });
-
-  it("resolveChoice con un tipo existente no crea nada", () => {
-    expect(resolveChoice(initialChoice(EntityType.Email), [], "AR")).toEqual({
-      entityType: EntityType.Email,
-    });
-  });
-
-  it("resolveChoice con «Nuevo tipo» válido trae la definición y su id como tipo", () => {
-    const state = editNewType(
-      initialChoice(EntityType.Person),
-      { name: "Legajo interno" },
-      EntityType.Person,
-    );
-    const resolved = resolveChoice(state, [], "AR", () => uuid(7));
-    expect(resolved?.newType).toEqual({ id: `user:${uuid(7)}`, name: "Legajo interno" });
-    expect(resolved?.entityType).toBe(`user:${uuid(7)}`);
-  });
-
-  it("resolveChoice con un nombre inválido o vacío no resuelve", () => {
-    const empty = editNewType(initialChoice(EntityType.Person), { name: "" }, EntityType.Person);
-    expect(resolveChoice(empty, [], "AR")).toBeNull();
-    const repeated = editNewType(
-      initialChoice(EntityType.Person),
-      { name: "Legajo" },
-      EntityType.Person,
-    );
-    expect(resolveChoice(repeated, [legajo], "AR")).toBeNull();
-    // «new» sin campo (estado inconsistente): tampoco.
-    expect(resolveChoice({ value: "new", newType: null }, [], "AR")).toBeNull();
-  });
-
-  it("evaluateChoice solo evalúa cuando hay un campo de tipo nuevo", () => {
-    expect(evaluateChoice(initialChoice(EntityType.Person), [], "AR")).toBeNull();
-    const editing = editNewType(
-      initialChoice(EntityType.Person),
-      { name: "Legajo" },
-      EntityType.Person,
-    );
-    expect(evaluateChoice(editing, [legajo], "AR")?.canSubmit).toBe(false);
+    expect(typeByArrow([], EntityType.Person, 1)).toBeUndefined();
   });
 });
