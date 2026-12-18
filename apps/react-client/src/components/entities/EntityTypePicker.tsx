@@ -122,7 +122,7 @@ export function EntityTypePicker({
         onClick={() => {
           if (!isCurrent) onChange(type);
         }}
-        className={`flex ${own === undefined ? "h-9" : "h-11"} min-w-0 items-center gap-[9px] rounded-lg border px-2.5 text-left text-[13px] transition-[transform,box-shadow,border-color] duration-[120ms] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
+        className={`flex ${own === undefined ? "h-9" : "h-11"} min-w-0 items-center gap-[9px] rounded-lg border px-2.5 text-left text-[13px] transition-[transform,box-shadow,border-color,background-color,filter] duration-[120ms] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
           own?.documentOnly === true ? "border-dashed" : ""
         } ${
           checked

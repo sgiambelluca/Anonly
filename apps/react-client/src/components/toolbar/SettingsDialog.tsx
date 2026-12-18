@@ -601,7 +601,7 @@ export function SettingsDialog({ open, onClose }: SettingsDialogProps) {
                   role="radio"
                   aria-checked={theme === option}
                   onClick={() => setTheme(option)}
-                  className={`flex flex-col gap-2 rounded-lg border p-2 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
+                  className={`flex flex-col gap-2 rounded-lg border p-2 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
                     theme === option
                       ? "border-accent ring-2 ring-accent/20"
                       : "border-border hover:border-text-secondary"

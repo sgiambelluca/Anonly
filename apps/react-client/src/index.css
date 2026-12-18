@@ -183,12 +183,87 @@
   }
 }
 
+/*
+ * Hover y foco en toda la app (ADR-250 §8, `Components.md` §13d.7).
+ *
+ * - Todo lo que se toca responde al mouse con una transición de 120 ms. Un
+ *   componente que pone su propio `transition-*` (una utilidad) la pisa.
+ * - Un botón habilitado se oscurece en claro (`brightness(.96)`) y se aclara en
+ *   oscuro (`1.15`); el principal usa `.9` y `1.1`. Los enlaces se subrayan. El
+ *   foco del teclado muestra lo mismo.
+ * - Sin `filter` en el disparador de un `Tooltip` (`data-tip-trigger`): el
+ *   `filter` crea un contexto de apilamiento y el globo quedaría debajo.
+ * - No fija `font`: el tamaño del texto lo pone cada componente.
+ * - El principal se reconoce por `[class~=…]` y no por `.bg-accent`: un
+ *   `@apply bg-accent` copiaría esta regla en cada clase que lo usa.
+ * - Especificidad: el selector va en `:where()` y solo cuenta el
+ *   `:is(:hover, :focus-visible)`, así el principal (que va después) gana al
+ *   genérico y el oscuro (con `:root` delante) gana al claro.
+ */
+@layer base {
+  button,
+  [role="button"],
+  [role="tab"],
+  a {
+    transition-property: background-color, border-color, color, box-shadow, filter;
+    transition-duration: 120ms;
+    transition-timing-function: ease;
+  }
+
+  :where(button, [role="button"], [role="tab"]):not(
+      :where(:disabled, [aria-disabled="true"], [data-tip-trigger])
+    ):is(:hover, :focus-visible) {
+    filter: brightness(0.96);
+  }
+
+  :where(button[class~="bg-accent"], [class~="anonly-button-primary"]):not(
+      :where(:disabled, [aria-disabled="true"], [data-tip-trigger])
+    ):is(:hover, :focus-visible) {
+    filter: brightness(0.9);
+  }
+
+  a:is(:hover, :focus-visible) {
+    text-decoration-line: underline;
+    text-underline-offset: 3px;
+  }
+
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"])
+      :where(button, [role="button"], [role="tab"]):not(
+        :where(:disabled, [aria-disabled="true"], [data-tip-trigger])
+      ):is(:hover, :focus-visible) {
+      filter: brightness(1.15);
+    }
+
+    :root:not([data-theme="light"])
+      :where(button[class~="bg-accent"], [class~="anonly-button-primary"]):not(
+        :where(:disabled, [aria-disabled="true"], [data-tip-trigger])
+      ):is(:hover, :focus-visible) {
+      filter: brightness(1.1);
+    }
+  }
+
+  :root[data-theme="dark"]
+    :where(button, [role="button"], [role="tab"]):not(
+      :where(:disabled, [aria-disabled="true"], [data-tip-trigger])
+    ):is(:hover, :focus-visible) {
+    filter: brightness(1.15);
+  }
+
+  :root[data-theme="dark"]
+    :where(button[class~="bg-accent"], [class~="anonly-button-primary"]):not(
+      :where(:disabled, [aria-disabled="true"], [data-tip-trigger])
+    ):is(:hover, :focus-visible) {
+    filter: brightness(1.1);
+  }
+}
+
 @layer components {
   .anonly-button {
-    @apply inline-flex items-center justify-center gap-2 rounded-md px-3 py-1.5 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-50;
+    @apply inline-flex items-center justify-center gap-2 rounded-md px-3 py-1.5 text-sm font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-50;
   }
   .anonly-button-primary {
-    @apply anonly-button bg-accent text-accent-foreground hover:opacity-90;
+    @apply anonly-button bg-accent text-accent-foreground;
   }
   .anonly-button-secondary {
     @apply anonly-button bg-bg-tertiary text-text-primary hover:bg-border;
@@ -197,7 +272,7 @@
     @apply anonly-button bg-transparent text-text-secondary hover:bg-bg-tertiary;
   }
   .anonly-button-danger {
-    @apply anonly-button bg-error text-error-foreground hover:opacity-90;
+    @apply anonly-button bg-error text-error-foreground;
   }
 }
 

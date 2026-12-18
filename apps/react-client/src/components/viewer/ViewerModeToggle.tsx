@@ -98,7 +98,7 @@ function ModeTab({
       // es justamente lo único que el usuario puede hacer al respecto.
       aria-label={disabled ? `${LABEL[kind]} — ${DISABLED_HINT}` : undefined}
       onClick={() => useViewerStore.getState().setMode(kind)}
-      className={`rounded px-3 py-1 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
+      className={`rounded px-3 py-1 text-sm font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
         active
           ? "bg-bg-primary text-text-primary shadow-sm"
           : "text-text-secondary hover:text-text-primary"
