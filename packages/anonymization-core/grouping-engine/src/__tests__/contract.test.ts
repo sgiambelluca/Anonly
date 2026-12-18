@@ -1194,3 +1194,42 @@ describe("GroupingEngine — la capa invisible de un escaneo (ADR-245 §4)", () 
     }
   });
 });
+
+describe("GroupingEngine — contract tests, Iniciales (ADR-251)", () => {
+  // Caso 105 (§13)
+  it('replacementPreviews.initials is "" outside Person and equals replacementValue in initials mode', async () => {
+    const engine = new GroupingEngine();
+    const ctx = createEngineContext();
+    await engine.init(ctx);
+    engine.startSession("doc-1");
+    const emit = (entityType: EntityType, value: string, y: number): void => {
+      ctx.bus.emit(EventChannel.Regex, EngineEvents.ENTITY_FOUND, {
+        documentId: "doc-1",
+        occurrence: makeOccurrence({
+          entityType,
+          value,
+          normalizedValue: value.toLowerCase(),
+          bbox: makeBBox(10, y, 600, 12),
+        }),
+      });
+    };
+    emit(EntityType.DNI, "11111111", 10);
+    emit(EntityType.Person, "Martina Ferreyra", 40);
+
+    const groups = engine.getSnapshot("doc-1").groups;
+    const dni = groups.find((g) => g.type === EntityType.DNI);
+    const person = groups.find((g) => g.type === EntityType.Person);
+    if (!dni || !person) throw new Error("faltan grupos");
+    expect(dni.replacementPreviews.initials).toBe("");
+    expect(person.replacementPreviews.initials).toBe("M.F.");
+
+    const updated = await engine.applyGroupUpdate({
+      documentId: "doc-1",
+      groupId: person.id,
+      patch: { replacementMode: ReplacementMode.Initials },
+    });
+    expect(updated.replacementMode).toBe(ReplacementMode.Initials);
+    expect(updated.replacementValue).toBe(updated.replacementPreviews.initials);
+    await engine.dispose();
+  });
+});
