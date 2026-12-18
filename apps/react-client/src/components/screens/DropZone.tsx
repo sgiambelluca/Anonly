@@ -17,7 +17,7 @@
  * archivo que no entra vuelve con su aviso.
  */
 
-import { FileIcon, RefreshCwIcon, TriangleAlertIcon, UploadIcon } from "lucide-react";
+import { FileIcon, ImageIcon, RefreshCwIcon, TriangleAlertIcon, UploadIcon } from "lucide-react";
 import { useRef, useState, type DragEvent } from "react";
 
 import { FORMAT_CHIPS } from "../load/formatChips.js";
@@ -142,13 +142,21 @@ export function DropZone({ openingFileName, error, onFile }: DropZoneProps) {
               {FORMAT_CHIPS.map((chip) => (
                 <li
                   key={chip.label}
-                  className="inline-flex h-[26px] items-center gap-1.5 rounded-full border border-border bg-bg-primary px-[9px] text-[12.5px] font-semibold text-text-primary"
+                  className="inline-flex h-[26px] items-center gap-[5px] rounded-full border border-border bg-bg-primary pl-2 pr-2.5 text-[12.5px] font-semibold text-text-primary"
                 >
-                  <i
-                    aria-hidden
-                    className="block h-2 w-2 rounded-[2px]"
-                    style={{ background: chip.color }}
-                  />
+                  {chip.icon === "image" ? (
+                    <ImageIcon
+                      aria-hidden
+                      className="h-3.5 w-3.5 shrink-0"
+                      style={{ color: chip.color }}
+                    />
+                  ) : (
+                    <FileIcon
+                      aria-hidden
+                      className="h-3.5 w-3.5 shrink-0"
+                      style={{ color: chip.color }}
+                    />
+                  )}
                   {chip.label}
                 </li>
               ))}

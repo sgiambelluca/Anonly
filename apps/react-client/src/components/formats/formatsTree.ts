@@ -278,17 +278,3 @@ export function formatsOfType(
 ): ReadonlyArray<FormatDefinition> {
   return state.userFormats.filter((format) => format.entityType === typeId);
 }
-
-const COUNTRY_NAME: Readonly<Record<DetectionState["country"], string>> = { AR: "Argentina" };
-
-/**
- * El texto de la tarjeta de detección de `LoadScreen` (`Components.md` §13b.1).
- * N cuenta formatos propios, copias editadas y referencias (ADR-226 §1).
- */
-export function describeDetectionCard(saved: DetectionState): string {
-  const own = saved.userFormats.length + saved.catalogRefs.length;
-  const country = COUNTRY_NAME[saved.country];
-  return own > 0
-    ? `Formatos de ${country}, ${pluralize(own, "tuyo", "tuyos")} y un modelo que reconoce nombres.`
-    : `Formatos de ${country} para DNI y CUIT, y un modelo que reconoce nombres.`;
-}
