@@ -35,7 +35,11 @@ function failed(recorded: boolean): false {
   return false;
 }
 
-/** «Nuevo tipo» de la banda. Devuelve si el tipo quedó creado. */
+/**
+ * Crear un tipo del documento, con su propia entrada del deshacer. Lo llaman
+ * «Agregar ▾» del panel, el encabezado sin entidades y `NewTypePopover`.
+ * Devuelve si el tipo quedó creado.
+ */
 export function applyCreateDocumentType(
   definition: UserEntityTypeDefinition,
   save = false,
