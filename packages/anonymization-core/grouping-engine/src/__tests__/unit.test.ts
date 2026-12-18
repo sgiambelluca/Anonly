@@ -3557,7 +3557,8 @@ describe("GroupingEngine — Iniciales (ADR-251)", () => {
     updates.length = 0;
     replacementChanges.length = 0;
 
-    const marcos = person("Marcos Funes", 40);
+    // A mano: la ocurrencia entra con `source: Manual`, como la que agrega el usuario.
+    const marcos = person("Marcos Funes", 40, { source: DetectionSource.Manual });
     found(marcos);
 
     expect(groupOf(martina).replacementValue).toBe("M.F. 1");
