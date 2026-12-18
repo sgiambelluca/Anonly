@@ -753,7 +753,7 @@ Marca los grupos que **el detector sugirió sin estar seguro**: nacen con `enabl
 |---|---|---|---|
 | `ReplacementModeSelect` (§3.4) | nunca | solo si `replacementValueUserSet === true` | sí |
 | `TypeModeSelect` (§3.10) | solo si el tipo tiene reglas de grupo | siempre | sí |
-| `DocumentModeSelect` (§3.9) | solo si hay reglas de tipo o de grupo | siempre | sí |
+| `DocumentModeSelect` (§3.9) | solo si una regla de tipo o de grupo toca alguna fila (ADR-250 §3) | siempre | sí |
 | Menú ⋯ (§3.5) y agregados (§3.4c, §5.4b, §5.4c) | solo "Eliminar entidad" | siempre | sí |
 
 - **Un solo mecanismo** (ADR-172): `history.store` (`React_Client.md` §3.6c). Toda acción de edición
@@ -1562,7 +1562,7 @@ apps/react-client/src/components/
 
 ### 13b.5 `FormatBuilderDialog`: el generador (ADR-228)
 
-> **1.2, interfaz sin ruido (ADR-250):** ver §13d.6: «+ Pieza» junto a la última pieza, parte opcional más visible, mover y borrar con íconos, «+» pegado al campo de contexto, avisos reescritos y estado en una línea.
+> **1.2, interfaz sin ruido (ADR-250):** ver §13d.6: «+ Pieza» junto a la última pieza, parte opcional más visible, mover y borrar con íconos, «+» pegado al campo de contexto, avisos reescritos y estado al pie en hasta dos renglones.
 
 - **Estado**: local al diálogo (el formato en edición, la variante y la pieza elegidas). Se vuelca
   al borrador de `detection.store` al confirmar.
@@ -1922,10 +1922,12 @@ sus tests.
   (abre `AddEntityDialog`), el buscador, el orden **Número | A–Z**, «Filtros», y «Expandir todo» y
   «Plegar todo» como hoy. **Sin encabezado de columnas.**
 - **`DocumentModeCard`** (reemplaza a la caja de `DocumentModeSelect`, §3.9): una tarjeta de un
-  renglón con «Todo el documento» y el selector de modo. Con grupos que tienen una regla de grupo
-  —el mismo dato que hoy enciende el ámbar (ADR-169 §5)— la tarjeta va en ámbar con un triángulo
-  y «1 editada» o «N editadas», con el globo de ADR-250 §3. Su menú **no ofrece «Iniciales»**
-  (ADR-251 §5).
+  renglón con «Todo el documento» y el selector de modo. Con filas de modo propio —las de un tipo
+  con regla de tipo más las que tienen regla de grupo, el N de ADR-169 §5— la tarjeta va en ámbar
+  con un triángulo y «1 editada» o «N editadas», con el globo de ADR-250 §3. Con N = 0 no se
+  enciende ni confirma, aunque quede una regla que no toca ninguna fila (la de un tipo sin
+  entidades): el barrido la borra igual y el toast la devuelve. La confirmación cuenta solo las
+  reglas que tocan filas. Su menú **no ofrece «Iniciales»** (ADR-251 §5).
 - **`EntityTypeGroup`**: la banda con `EntityTypeIcon`, el nombre en mayúscula, el contador y el
   selector de modo del tipo, con el mismo dibujo que el de la fila. «Iniciales» solo en Personas.
 - **`EntityGroupItem`**: grilla de columnas fijas salvo el nombre: casilla · N.º · nombre ·
@@ -2007,8 +2009,10 @@ sus tests.
   solo anillo de foco. `aria-label` «Agregar la palabra». `Enter` en el campo agrega (con
   `preventDefault`, para no enviar el diálogo). El aviso: «La palabra no se tapa. Usá palabras
   generales, como «expediente» o «exp.».»
-- **`FormatStatusBox`** pasa a ser una línea con ícono, al pie, a la izquierda de los botones:
-  verde, ámbar o rojo, con los mismos textos; si no entra, «…» y el texto entero en `title`.
+- **`FormatStatusBox`** pasa a ser un estado con ícono, al pie, a la izquierda de los botones:
+  verde, ámbar o rojo, con los textos de UX §11b.16. Ocupa hasta dos renglones (`line-clamp-2`),
+  con el alto de los dos siempre reservado (39 px), y el texto de un renglón va centrado. Si un
+  texto no entra ni en dos, termina en «…» y se lee entero en `title`.
 
 ### 13d.7 Hover y foco en toda la app
 

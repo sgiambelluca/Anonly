@@ -334,7 +334,7 @@ una señal"*).
 |---|---|---|
 | **Fila** | nunca | **solo si el grupo tenía el valor escrito a mano** |
 | **Tipo** | solo si ese tipo tiene filas con decisión propia | siempre |
-| **Documento** | solo si hay alguna decisión de tipo o de fila | siempre |
+| **Documento** | solo si alguna fila va a cambiar: una decisión de tipo o de fila que toca una fila (ADR-250 §3) | siempre |
 
 **La fila normalmente no lleva toast** porque es la acción más frecuente de la app y es
 **autoevidente y autorreversible**: el valor nuevo se ve en el mismo control con el que se vuelve
@@ -1110,12 +1110,15 @@ panel. La aplicación **no usa interruptores deslizantes** (decisión del manten
   pedido, no empujan nada (UX-10) y se cierran con su botón o con `Esc`.
 - El panel de prueba además **se mueve**, arrastrándolo de su encabezado, y arranca cerrado.
 
-### 11b.8 El estado se dice en una línea fija (ADR-250 §7)
+### 11b.8 El estado se dice en un lugar fijo (ADR-250 §7)
 
-El generador dice si el formato se puede crear en **una línea con ícono**, al pie, junto a los
-botones: «Listo: detecta textos como AB-1234» en verde, o el problema en rojo. Está siempre y ocupa
-siempre el mismo lugar. Con un error, el botón principal se apaga (ADR-228 §7). Reemplaza a la caja
-fija de tres renglones.
+El generador dice si el formato se puede crear **con un ícono y un texto**, al pie, junto a los
+botones: «Listo: detecta textos como AB-1234» en verde, o el problema en ámbar o en rojo. Está
+siempre y ocupa siempre el mismo lugar: **hasta dos renglones**, con el alto de los dos reservado.
+Los textos de §11b.16 entran casi todos en uno; los que no se pueden acortar sin perder la
+explicación usan el segundo (ajuste del mantenedor, 2026-12-18: una buena explicación vale más que
+un texto corto). Con un error, el botón principal se apaga (ADR-228 §7). Reemplaza a la caja fija
+de tres renglones.
 
 ### 11b.9 Lo que se escribe y queda guardado se avisa donde se escribe
 
@@ -1208,7 +1211,8 @@ usuario tiene que entender por qué algo no se puede.
 - **Los textos salen de una tabla de textos de la aplicación**, como los ejemplos de los formatos
   con control (ADR-227 §6).
 
-Textos aprobados por el mantenedor (`label_taken` y los demás el 2026-11-20). `{…}` es un dato que
+Textos aprobados por el mantenedor (`label_taken` y los demás el 2026-11-20; los de formatos, más
+cortos, el 2026-12-18). `{…}` es un dato que
 completa la interfaz; los números son los límites de `Contracts.md` §6 y salen de sus constantes,
 no se escriben a mano.
 
@@ -1242,33 +1246,48 @@ su nombre entre comillas: «La variante «Con guiones» no tiene piezas.». En
 
 | Código | Texto |
 |---|---|
-| `name_empty` | «El formato necesita un nombre. Escribí uno que te ayude a reconocerlo en la lista.» |
+| `name_empty` | «Falta el nombre. Escribí uno que te ayude a reconocerlo en la lista.» |
 | `name_too_long` | «El nombre tiene {N} caracteres y el máximo es 40. Acortalo.» |
-| `name_taken` | «Ya tenés un formato llamado «{NOMBRE}». Elegí otro nombre para distinguirlos en la lista.» |
+| `name_taken` | «Ya tenés un formato llamado «{NOMBRE}». Elegí otro nombre para distinguirlos.» |
 | `no_variants` | «El formato no tiene ninguna variante. Sumá una con «+ Variante».» |
-| `too_many_variants` | «Un formato admite hasta 8 variantes y este tiene {N}. Borrá alguna o creá otro formato.» |
+| `too_many_variants` | «El formato tiene {N} variantes y el máximo es 8. Borrá alguna o creá otro.» |
 | `variant_name_too_long` | «El nombre de la variante {N} tiene {L} caracteres y el máximo es 40. Acortalo.» |
-| `variant_names_mismatch` | «Los nombres de las variantes de este formato quedaron dañados. Crealo de nuevo.» |
-| `variant_empty` | «La variante {N} no tiene piezas. Sumá una con «+ Pieza» o borrá la variante.» |
-| `variant_without_chars` | «La variante {N} tiene solo textos fijos y separadores, y así no reconoce ningún dato. Sumale un bloque de letras o números.» |
-| `too_many_pieces` | «La variante {N} tiene {M} piezas y el máximo es 16, contando las de las partes opcionales. Juntá bloques o borrá alguna.» |
-| `chars_range_invalid` | «En la pieza {P} de la variante {N}, «Cuántos» va de {MIN} a {MAX}: el mínimo tiene que ser 1 o más y no pasar del máximo. Corregí los números.» |
-| `chars_repeat_too_large` | «En la pieza {P} de la variante {N}, el máximo es {MAX} y un bloque admite hasta 64. Bajalo o partí el dato en dos bloques.» |
-| `text_empty` | «El texto fijo de la pieza {P} (variante {N}) está vacío. Escribilo o borrá la pieza.» |
+| `variant_names_mismatch` | «Los nombres de las variantes quedaron dañados. Creá el formato de nuevo.» |
+| `variant_empty` | «La variante {N} no tiene piezas. Sumá una con «+ Pieza» o borrala.» |
+| `variant_without_chars` | «La variante {N} no reconoce ningún dato. Sumale un bloque de letras o números.» |
+| `too_many_pieces` | «La variante {N} tiene {M} piezas contando las opcionales, y el máximo es 16. Juntá bloques o borrá alguna.» |
+| `chars_range_invalid` | «En la pieza {P} (variante {N}), «Cuántos» va de {MIN} a {MAX}: el mínimo tiene que ser 1 o más y no pasar del máximo. Corregí los números.» |
+| `chars_repeat_too_large` | «En la pieza {P} (variante {N}), «Cuántos» llega a {MAX} y un bloque admite hasta 64. Bajalo o partilo en dos bloques.» |
+| `text_empty` | «El texto fijo de la pieza {P} (variante {N}) está vacío. Escribilo o borralo.» |
 | `text_too_long` | «El texto fijo de la pieza {P} (variante {N}) tiene {L} caracteres y el máximo es 40. Acortalo.» |
-| `separator_empty` | «El separador de la pieza {P} (variante {N}) no tiene ningún carácter elegido. Elegí al menos uno o borrá la pieza.» |
+| `separator_empty` | «El separador de la pieza {P} (variante {N}) está vacío. Elegí al menos un carácter o borralo.» |
 | `optional_empty` | «Hay una parte opcional vacía en la variante {N}. Arrastrale una pieza o borrala.» |
-| `optional_nested` | «Una parte opcional no puede ir dentro de otra (variante {N}). Sacala afuera.» |
+| `optional_nested` | «Una parte opcional no va dentro de otra (variante {N}). Sacala afuera.» |
 | `context_empty` | «Hay una palabra de contexto vacía. Escribila o sacala.» |
 | `context_too_long` | «La palabra de contexto «{PALABRA}» tiene {L} caracteres y el máximo es 40. Acortala.» |
-| `too_many_context_words` | «Un formato admite hasta 5 palabras de contexto y este tiene {N}. Sacá alguna.» |
-| `too_many_states` | «El formato es demasiado complejo para revisarlo rápido en cada página. Achicá los rangos de «Cuántos», sacá partes opcionales o partilo en dos formatos.» |
+| `too_many_context_words` | «Hay {N} palabras de contexto y el máximo es 5. Sacá alguna.» |
+| `too_many_states` | «El formato es demasiado complejo para revisarlo rápido. Achicá los rangos de «Cuántos», sacá partes opcionales o partilo en dos.» |
 | `type_unknown` | «El tipo «{TIPO}» ya no existe. Elegí otro en «Es un…».» |
-| `type_not_admitted` | «A «{TIPO}» no se le pueden sumar formatos propios. En «Es un…» elegí {TIPOS ADMITIDOS} o uno de tus tipos.» |
+| `type_not_admitted` | ««{TIPO}» no admite formatos propios. En «Es un…» elegí {TIPOS ADMITIDOS} o un tipo tuyo.» |
 | `id_invalid` | «Este formato quedó dañado y no se puede guardar. Crealo de nuevo.» |
 
 **{TIPOS ADMITIDOS}** se arma de `FORMAT_ADMITTING_BASE_TYPES`, con el nombre que la interfaz ya
 muestra para cada tipo, para que la lista no quede vieja.
+
+**Los textos de formatos se acortaron el 2026-12-18** (ADR-250 §7) para que la mayoría entre en un
+renglón de la línea de estado (§11b.8). Se sacó lo que repetía la oración («en la lista», «la
+variante», «la pieza») y se mantuvo siempre el porqué, con su dato, y el qué hacer. Los que no se
+pueden acortar sin perder explicación usan el segundo renglón.
+
+**Comparación con otros formatos** (`compareFormat`, la misma línea de estado). El titular va en
+negrita; {NOMBRE} es el del otro formato y {EJEMPLO}, un texto que los dos reconocen:
+
+| Caso | Texto |
+|---|---|
+| Igual a otro (rojo, no deja crear) | «**Ya existe un formato igual:** «{NOMBRE}», del catálogo. Para cambiarlo, editá ese.» Si el otro es propio, «tuyo» en lugar de «del catálogo». |
+| Comparte textos con uno (ámbar, deja crear) | «**Comparte textos con «{NOMBRE}»,** como {EJEMPLO}. Si se pisan en un documento, elegís en el panel de conflicto.» |
+| Comparte textos con varios | «**Comparte textos con «A» y «B»,** como {EJEMPLO} con «A». Si se pisan en un documento, elegís en el panel de conflicto.» Desde cuatro: «A», «B» y 2 más. |
+| Comparte textos, sin ejemplo | «**Comparte textos con «{NOMBRE}».** Si se pisan en un documento, elegís en el panel de conflicto.» |
 
 **Importar un archivo** (`FormatsFileIssueCode`, diálogo «No se importó nada», `Components.md`
 §13b.4):

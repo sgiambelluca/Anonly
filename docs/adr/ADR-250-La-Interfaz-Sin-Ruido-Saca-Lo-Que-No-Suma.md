@@ -32,6 +32,14 @@
 - **Origen**: el pedido del mantenedor del 2026-12-17 de sacar de la
   interfaz el texto que no suma y el aspecto «hecho por IA».
   `ui/Interfaz_Sin_Ruido.md` junta las reglas, y el lienzo las aplica.
+- **Ajustes del 2026-12-18**: el mantenedor vio las capturas de la app y
+  decidió dos cosas, que este texto ya incluye:
+  - «Todo el documento» avisa y confirma solo si alguna fila va a cambiar
+    (§3);
+  - los mensajes del generador se acortan sin perder la explicación, y su
+    línea de estado admite un segundo renglón (§7).
+
+  Lo demás quedó aprobado como se implementó.
 
 ## Contexto
 
@@ -167,6 +175,11 @@ Los modos, con su glifo y sus textos:
 - el globo explica: «N entidades tienen modo propio: cambiar este modo las
   pisa.» (en singular: «1 entidad tiene modo propio: cambiar este modo la
   pisa.»);
+- avisa y pide confirmación solo si alguna fila va a cambiar. Un ajuste que
+  no toca ninguna fila no la enciende: por ejemplo, el de un tipo que se
+  quedó sin entidades. Cambiar el modo del documento lo borra igual, y el
+  aviso con «Deshacer» lo devuelve (ajuste del 2026-12-18). La confirmación
+  nombra solo los ajustes que tocan filas;
 - sale la segunda línea, «Se aplica a todas las entidades.».
 
 **«Agregar ▾»** es un solo botón, con dos opciones en este orden (F-7, F-8),
@@ -288,12 +301,19 @@ En el diálogo `FormatBuilderDialog`:
   «LEG».»;
 - sale «Queda guardado en este equipo: no escribas datos de un caso».
 
-**El estado** va al pie, en una línea con ícono:
+**El estado** va al pie, con ícono, a la izquierda de los botones:
 - verde: «Listo: detecta textos como AB-1234»;
 - ámbar, si hay un aviso que deja crear, y rojo, si hay un error que lo
-  impide: el problema, con los mismos textos de hoy;
-- un texto que no entra en la línea termina en «…» y se lee entero en su
-  globo.
+  impide: el problema, con los textos de `UX_Guidelines.md` §11b.16;
+- ocupa **hasta dos renglones**, con el lugar de los dos siempre reservado,
+  así nada se mueve cuando cambia el mensaje (ajuste del 2026-12-18). Mide
+  39 px, y los botones, 32: el pie crece 7 px;
+- los textos se acortaron para que la mayoría entre en un renglón sin
+  perder el porqué ni el qué hacer. Los que no se pueden acortar sin perder
+  explicación usan el segundo renglón. El mantenedor prefiere una buena
+  explicación a un texto corto;
+- un texto que no entra ni en dos renglones termina en «…» y se lee entero
+  en su globo. Con los textos de hoy no pasa.
 
 Reemplaza a la caja fija de tres renglones (ADR-228 §7).
 
@@ -329,7 +349,9 @@ Reemplaza a la caja fija de tres renglones (ADR-228 §7).
 | `UX_Guidelines.md` §5.4b | «Nuevo tipo» como celda del selector | Tarjetas por sección y «Nuevo tipo de entidad» en un cuadro flotante (§5) |
 | `UX_Guidelines.md` §11b.1 | «Nuevo formato» y «Nuevo tipo» como vocabulario de crear | «Agregar ▾», con «Tipo de entidad», «Formato» y «Entidad» |
 | `UX_Guidelines.md` §11b.3 | Lo que crea un tipo es punteado; «Nuevo formato» en cada banda | Un «Agregar ▾» por pantalla; sin bandas ni celdas punteadas |
-| `UX_Guidelines.md` §11b.8 | Caja de estado fija de tres renglones, roja si hay error | Una línea al pie, con ícono |
+| `UX_Guidelines.md` §3.4d | El documento confirma si hay alguna decisión de tipo o de fila | Solo si alguna fila va a cambiar |
+| `UX_Guidelines.md` §11b.8 | Caja de estado fija de tres renglones, roja si hay error | Al pie, con ícono, en hasta dos renglones de lugar fijo |
+| `UX_Guidelines.md` §11b.16 | Textos de cada falla del formato | Más cortos, con el mismo porqué y el mismo qué hacer; suma los de la comparación con otros formatos |
 | `UX_Guidelines.md` §11b.9 | «No escribas datos de un caso» junto a cada campo que se guarda | El aviso dice qué conviene escribir (T-11) |
 | `UX_Guidelines.md` §11b.17 | Debajo de cada campo, siempre una línea que dice algo | Línea solo si suma; el error, después de que el usuario hizo algo |
 | ADR-169 §3 | Avisos en una columna fija de 52 px | A la derecha de la columna del nombre |
