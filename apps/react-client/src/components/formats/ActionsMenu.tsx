@@ -48,6 +48,8 @@ export interface ActionsMenuProps {
   readonly compact?: boolean;
   /** Un ⋯ que no es el de lo elegido se ve más tenue hasta pasarle el mouse. */
   readonly muted?: boolean;
+  /** Con borde y 32 px, al lado de «Agregar ▾» en un encabezado (`Components.md` §13d.5). */
+  readonly framed?: boolean;
 }
 
 export function ActionsMenu({
@@ -57,6 +59,7 @@ export function ActionsMenu({
   align = "end",
   compact = false,
   muted = false,
+  framed = false,
 }: ActionsMenuProps) {
   const [open, setOpenState] = useState(false);
   const onOpenChangeRef = useRef(onOpenChange);
@@ -110,7 +113,7 @@ export function ActionsMenu({
         aria-label={label}
         aria-expanded={open}
         onClick={() => setOpen(!open)}
-        className={`flex ${compact ? "h-6 w-6" : "h-7 w-7"} items-center justify-center rounded-md text-text-secondary hover:bg-bg-tertiary hover:text-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
+        className={`flex ${compact ? "h-6 w-6" : framed ? "h-8 w-8 border border-border" : "h-7 w-7"} items-center justify-center rounded-md text-text-secondary hover:bg-bg-tertiary hover:text-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
           open ? "bg-bg-tertiary text-text-primary" : muted ? "opacity-60 hover:opacity-100" : ""
         }`}
       >

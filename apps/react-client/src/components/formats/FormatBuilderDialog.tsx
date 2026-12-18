@@ -73,7 +73,7 @@ import {
   type PiecePath,
   type Pieces,
 } from "./formatBuilderModel.js";
-import { evaluateBuilder } from "./formatBuilderStatus.js";
+import { evaluateBuilder, statusWithType } from "./formatBuilderStatus.js";
 import { FormatStatusBox } from "./FormatStatusBox.js";
 import { FormatTestPanel } from "./FormatTestPanel.js";
 import { countPieces } from "./formatTexts.js";
@@ -81,8 +81,11 @@ import { PieceInspector } from "./PieceInspector.js";
 import { PieceStrip } from "./PieceStrip.js";
 
 export type FormatBuilderRequest =
-  /** «Nuevo formato» en la banda de un tipo. */
-  | { readonly kind: "create"; readonly entityType: EntityTypeId }
+  /**
+   * Un formato nuevo: desde el ⋯ de un tipo propio, en ese tipo; desde
+   * «Agregar ▾ › Formato», con «Es un…» por elegir (`null`, `Components.md` §13d.5).
+   */
+  | { readonly kind: "create"; readonly entityType: EntityTypeId | null }
   /** «Editar» un formato propio o una copia editada, por su id. */
   | { readonly kind: "edit"; readonly formatId: string }
   /** «Editar» un formato base `structure`: se edita como copia, por el id del catálogo. */
@@ -102,6 +105,7 @@ export const BUILDER_TEXTS = {
   nameHelp: "Así lo vas a ver en tu lista de formatos",
   namePlaceholder: "Por ejemplo, «Legajo»: así lo vas a ver en tu lista",
   typeLabel: "Es un…",
+  typePlaceholder: "Elegí qué dato es",
   addVariant: "Variante",
   addVariantHint: "Otra forma de escribir el mismo dato",
   variantActions: (n: number) => `Acciones de la variante ${n}`,
@@ -185,12 +189,14 @@ function BuilderForm({ setup, state, onSubmit, onClose }: FormProps) {
   // La pestaña que se está renombrando (ADR-233): se vuelve un campo.
   const [renaming, setRenaming] = useState<number | null>(null);
   const [confirmClose, setConfirmClose] = useState(false);
+  // «Es un…» por elegir: el borrador lleva un tipo de relleno hasta que se elige uno.
+  const [typeChosen, setTypeChosen] = useState(!setup.typePending);
 
   const definition = useMemo(() => buildDefinition(draft, setup), [draft, setup]);
-  const evaluation = useMemo(
-    () => evaluateBuilder(definition, state, setup.mode),
-    [definition, state, setup.mode],
-  );
+  const evaluation = useMemo(() => {
+    const result = evaluateBuilder(definition, state, setup.mode);
+    return { ...result, status: statusWithType(result.status, typeChosen) };
+  }, [definition, state, setup.mode, typeChosen]);
   const options = useMemo(
     () => typeOptions(state.userTypes, draft.entityType),
     [state.userTypes, draft.entityType],
@@ -358,12 +364,19 @@ function BuilderForm({ setup, state, onSubmit, onClose }: FormProps) {
               </span>
               <Select
                 aria-label={BUILDER_TEXTS.typeLabel}
-                value={options.find((option) => option.type === draft.entityType)?.value ?? ""}
+                value={
+                  typeChosen
+                    ? (options.find((option) => option.type === draft.entityType)?.value ?? "")
+                    : ""
+                }
+                placeholder={BUILDER_TEXTS.typePlaceholder}
                 disabled={setup.typeLocked}
                 options={options.map(({ value, label }) => ({ value, label }))}
                 onChange={(value) => {
                   const chosen = options.find((option) => option.value === value);
-                  if (chosen !== undefined) setDraft({ ...draft, entityType: chosen.type });
+                  if (chosen === undefined) return;
+                  setDraft({ ...draft, entityType: chosen.type });
+                  setTypeChosen(true);
                 }}
               />
             </div>

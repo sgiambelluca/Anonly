@@ -14,6 +14,7 @@ import {
   identicalParts,
   initialPanelOffset,
   runFormatTest,
+  statusWithType,
   TEST_PANEL_SIZE,
 } from "../components/formats/formatBuilderStatus.js";
 import { describeOverlapWarning } from "../components/formats/formatsImport.js";
@@ -156,6 +157,20 @@ describe("evaluateBuilder", () => {
       "create",
     );
     expect(result.status.text).toContain("ya no existe");
+  });
+});
+
+describe("«Es un…» por elegir (Components.md §13d.5)", () => {
+  it("sin tipo elegido no deja crear y lo pide, salvo que haya otro error antes", () => {
+    const ready = evaluateBuilder(format(), DEFAULT_DETECTION_STATE, "create").status;
+    expect(statusWithType(ready, false)).toEqual({
+      tone: "error",
+      text: "Elegí en «Es un…» qué dato es.",
+      canSubmit: false,
+    });
+    expect(statusWithType(ready, true)).toBe(ready);
+    const noName = evaluateBuilder(format({ name: "" }), DEFAULT_DETECTION_STATE, "create").status;
+    expect(statusWithType(noName, false)).toBe(noName);
   });
 });
 

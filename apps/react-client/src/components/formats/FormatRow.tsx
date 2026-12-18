@@ -67,7 +67,7 @@ export function FormatRow({ row, onToggle, onEdit, menuItems }: FormatRowProps) 
       </span>
       <div className="w-20 shrink-0">
         {row.canEdit ? (
-          // «Editar» va sin borde: «Nuevo formato» pesa más (`UX_Guidelines.md` §11b.3).
+          // «Editar» va sin borde, con el lápiz (ADR-250 §6).
           <button
             type="button"
             onClick={onEdit}

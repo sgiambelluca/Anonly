@@ -49,6 +49,15 @@ export interface BuilderEvaluation {
 }
 
 /**
+ * Con «Es un…» por elegir no se puede crear: si no hay otro error antes, la
+ * caja de estado lo pide (`Components.md` §13d.5).
+ */
+export function statusWithType(status: BuilderStatus, typeChosen: boolean): BuilderStatus {
+  if (typeChosen || status.tone === "error") return status;
+  return { tone: "error", text: BUILDER_COPY.typeMissing, canSubmit: false };
+}
+
+/**
  * Los formatos contra los que se compara: los propios sin el que se edita, y
  * los base de pura forma **salvo el que este formato reemplaza**. Un formato
  * base que se está editando corre hasta que la copia exista, y compararlo
