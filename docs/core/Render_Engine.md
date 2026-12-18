@@ -93,7 +93,7 @@ Recibir requests de renderizado por página (`RENDER_REQUESTED` o invocación di
   - `placeholder` → texto `[<LABEL> <NN>]` sobre bbox (el label puede venir abreviado por ADR-057; este motor no lo decide, solo lo dibuja).
   - `synthetic` → texto sintético sobre bbox.
   - `mask` → texto censurado (`XX.XXX.XXX`) sobre bbox.
-  - `initials` → las iniciales (`M.F.`) sobre bbox, como el texto de `placeholder` (ADR-251 §6).
+  - `initials` → las iniciales (`M.F.`) sobre bbox: un modo con texto, como `placeholder` y `synthetic`, con el ajuste al ancho de ADR-058 §1 (ADR-251 §6).
   - `redact` → fill opaco negro sobre bbox (sin texto).
 - **Garantizar que ningún texto de reemplazo se salga de su ancho disponible** (ADR-058 §1): medir con `measureText` y ajustar el tamaño de fuente hasta que entre, **con el piso de fuente mínima escalado por la escala de render** (ADR-086 §2(b); era un piso absoluto de 8px hasta entonces, lo que aplicaba dos umbrales visuales distintos a la misma decisión según el zoom). Aplica a todos los modos con texto, siempre (`initials` incluido, ADR-251 §6). Es la única garantía dura de ADR-058; el resto de sus piezas son calidad.
 - Cuando el token **no** entra y las condiciones de ADR-058 §6 se cumplen, **repintar la línea**: tapar de la entidad al fin de línea, dibujar el token y **mover los píxeles** de las palabras siguientes de `lineWords` a su propia x desplazada por el delta, con los colores muestreados del canvas (ADR-210; antes se volvían a escribir con una tipografía calibrada). Si el token entra, no se repinta nada.
