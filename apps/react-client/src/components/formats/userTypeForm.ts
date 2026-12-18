@@ -1,8 +1,8 @@
 /**
  * `userTypeForm.ts` — la lógica del formulario de `UserTypeDialog`
- * (`Components.md` §13b.3, ADR-227 §4): armar la definición desde los campos,
- * validarla en vivo con `validateUserEntityType` y decidir qué muestra la ranura
- * de alto fijo.
+ * (`Components.md` §13b.3 y §13d.3, ADR-227 §4, ADR-250 §4): armar la
+ * definición desde los campos, validarla en vivo con `validateUserEntityType` y
+ * decidir qué muestra la ranura de alto fijo bajo el nombre.
  *
  * Puro: el componente solo dibuja. El texto de cada falla sale de la tabla de
  * `formatTexts.ts` (`UX_Guidelines.md` §11b.16).
@@ -10,7 +10,6 @@
 
 import {
   USER_TYPE_NAME_MAX,
-  USER_TYPE_SHORT_LABEL_MAX,
   userTypeLabel,
   validateUserEntityType,
   type CountryCode,
@@ -18,7 +17,7 @@ import {
   type UserEntityTypeId,
 } from "@anonly/anonymization-core";
 
-import { joinHelp, lengthCounter } from "../common/fieldHintText.js";
+import { lengthCounter } from "../common/fieldHintText.js";
 
 import { userTypeIssueText } from "./formatTexts.js";
 
@@ -77,8 +76,8 @@ export interface ReplacementLadder {
 }
 
 /**
- * La caja «Cómo se reemplaza»: los tres largos de la escalera de ADR-057 para
- * el nombre y las versiones cortas escritas. Sin nombre, vacía.
+ * Los tres largos de la escalera de ADR-057 para el nombre y las versiones
+ * cortas escritas: «Se reemplaza por» y «Versiones cortas». Sin nombre, vacía.
  */
 export function replacementLadder(fields: UserTypeFields): ReplacementLadder {
   const level0 = userTypeLabel(fields.name);
@@ -99,18 +98,18 @@ export function replacementTokens(ladder: ReplacementLadder): readonly [string, 
   return [token(ladder.level0, " "), token(ladder.level1, " "), token(ladder.level2, "-")];
 }
 
-/** La ayuda bajo el nombre: el contador y cómo queda (§11b.17), p. ej. `6/40 · Así se ve: [LEGAJO 01]`. */
-export function typeNameHelp(fields: UserTypeFields): string {
-  // Cómo queda ya lo muestra «Cómo se reemplaza», justo abajo (§11b.17): la
-  // línea dice lo que no está a la vista, qué caracteres se admiten.
-  return joinHelp(lengthCounter(fields.name, USER_TYPE_NAME_MAX), TYPE_NAME_CHARS_HINT);
+/** Desde cuántos caracteres aparece el contador del nombre (ADR-250 §4). */
+export const NAME_COUNTER_FROM = 32;
+
+/**
+ * El contador `N/40` del nombre (ADR-250 §4): recién desde los 32 caracteres;
+ * antes, `null`. Sin ayuda fija bajo el nombre.
+ */
+export function typeNameCounter(name: string): string | null {
+  return Array.from(name.trim()).length >= NAME_COUNTER_FROM
+    ? lengthCounter(name, USER_TYPE_NAME_MAX)
+    : null;
 }
-
-/** Lo que admite el nombre de un tipo: lo mismo que pide `name_invalid_chars` (§11b.16). */
-export const TYPE_NAME_CHARS_HINT = "Letras, números, espacios y guiones";
-
-/** La ayuda bajo cada versión corta (§11b.17). */
-export const SHORT_LABEL_HELP = `Hasta ${USER_TYPE_SHORT_LABEL_MAX} letras o números; vacías, se arman solas`;
 
 /** Lo que muestra la ranura de alto fijo (`Components.md` §13b.3). */
 export type TypeFormSlot =
@@ -161,56 +160,39 @@ export const TYPE_FORM_COPY = {
   editTitle: "Editar tipo",
   createButton: "Crear tipo",
   editButton: "Guardar",
-  nameLabel: "Nombre del tipo",
-  ladderTitle: "Cómo se reemplaza",
+  nameLabel: "Nombre",
+  namePlaceholder: "Por ejemplo, Legajo",
+  replacedBy: "Se reemplaza por",
   shortLabelsTitle: "Versiones cortas",
-  optional: "(opcional)",
   shortLevel1Label: "Corta",
   shortLevel2Label: "Mínima",
-  shortLabelsHint: "Si las dejás vacías, se arman solas con las primeras letras.",
-  ladderCaptions: ["Completa", "Si no entra", "Si entra menos"],
-  replacementInfo:
-    "Se puede etiquetar, ocultar parcialmente o tapar con negro. Los tipos propios no tienen dato falso.",
+  /** La caja de guardar al crear un tipo del documento (ADR-250 §4). */
+  saveTitle: "Usarlo también en próximos documentos",
+  saveOff: "Si no lo marcás, el tipo se borra al cerrar este documento.",
+  saveOn: "Se guarda en Formatos de detección.",
   noteSaved: "Se guarda en este equipo y se aplica a los próximos documentos que abras.",
   noteSavedEdit:
     "El cambio se aplica al próximo documento que abras. Lo que ya exportaste queda como estaba.",
-  noteDocument:
-    "Es solo de este documento: se pierde al cerrarlo. Si lo vas a volver a usar, guardalo también para los próximos documentos.",
-  /** La nota con «Guardarlo también…» tildada (ADR-225 §5, precisión del 2026-11-21). */
-  noteDocumentSaved:
-    "Se guarda en este equipo y queda en «Tus tipos», en la pantalla de inicio. Para que se detecte solo, sumale un formato desde ahí.",
-  saveForLater: "Guardarlo también para los próximos documentos",
   noteDocumentEdit:
     "Sigue siendo solo de este documento. Los tipos guardados solo se editan desde «Formatos de detección», en la pantalla de inicio.",
 } as const;
 
-/** La línea bajo el título del formulario, según el alcance y si se crea o se edita. */
-export function typeFormLead(
-  scope: UserTypeScope,
-  mode: UserTypeMode,
-  formatCount: number,
-): string {
-  if (scope === "document") {
-    return mode === "edit"
-      ? "Cambia cómo se reemplazan todas las entidades de este tipo."
-      : "Para un dato que el análisis no conoce. Numera y se reemplaza por separado.";
-  }
-  if (mode === "create")
-    return "Un dato que el catálogo no conoce, con nombre y numeración propios.";
-  return `Cambiá cómo se llama y cómo se abrevia. ${
-    formatCount === 1 ? "Su formato no cambia." : `Sus ${formatCount} formatos no cambian.`
-  }`;
+/**
+ * La línea de la caja de guardar (ADR-250 §4): qué pasa en cada estado, en un
+ * renglón.
+ */
+export function saveBoxLine(save: boolean): string {
+  return save ? TYPE_FORM_COPY.saveOn : TYPE_FORM_COPY.saveOff;
 }
 
-/** La nota al pie del cuerpo según el alcance (`Components.md` §13b.3). */
-export function typeFormNote(
-  scope: UserTypeScope,
-  mode: UserTypeMode = "create",
-  save = false,
-): string {
+/**
+ * La nota al pie de los casos sin caja de guardar (`Components.md` §13b.3):
+ * crear o editar un tipo guardado, y editar uno del documento. Crear uno del
+ * documento lleva la caja, no esta nota: `null`.
+ */
+export function typeFormNote(scope: UserTypeScope, mode: UserTypeMode): string | null {
   if (scope === "saved") {
     return mode === "edit" ? TYPE_FORM_COPY.noteSavedEdit : TYPE_FORM_COPY.noteSaved;
   }
-  if (mode === "edit") return TYPE_FORM_COPY.noteDocumentEdit;
-  return save ? TYPE_FORM_COPY.noteDocumentSaved : TYPE_FORM_COPY.noteDocument;
+  return mode === "edit" ? TYPE_FORM_COPY.noteDocumentEdit : null;
 }

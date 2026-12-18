@@ -95,6 +95,12 @@ export interface DialogProps {
   readonly onEscapeKeyDown?: (event: KeyboardEvent) => void;
   /** Usa hasta el 92 % del alto de la ventana en vez del 85 % (el generador de formatos). */
   readonly tall?: boolean;
+  /**
+   * `"visible"`: el cuerpo no scrollea ni recorta, para que un panel flotante de
+   * adentro (las «Versiones cortas» de `UserTypeDialog`, ADR-250 §4) no quede
+   * cortado. Solo para cuerpos cortos que entran siempre. Por defecto, `"auto"`.
+   */
+  readonly bodyOverflow?: "auto" | "visible";
   /** La descripción va en la columna del título, sin un renglón propio debajo (el generador). */
   readonly descriptionInline?: boolean;
 }
@@ -122,6 +128,7 @@ export function Dialog({
   headerActions,
   onEscapeKeyDown,
   tall = false,
+  bodyOverflow = "auto",
   descriptionInline = false,
 }: DialogProps) {
   const [selectOpen, setSelectOpen] = useState(false);
@@ -232,7 +239,11 @@ export function Dialog({
             que scrollea para que la barra quede pegada al borde del diálogo y
             no flotando en el medio del padding.
           */}
-            <div className="-mx-5 min-h-0 flex-1 overflow-y-auto px-5">{children}</div>
+            <div
+              className={`-mx-5 min-h-0 flex-1 px-5 ${bodyOverflow === "auto" ? "overflow-y-auto" : "overflow-visible"}`}
+            >
+              {children}
+            </div>
             {footer ? <div className="mt-4 shrink-0">{footer}</div> : null}
           </RadixDialog.Content>
         </RadixDialog.Portal>
