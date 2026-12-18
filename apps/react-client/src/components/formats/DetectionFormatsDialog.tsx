@@ -619,7 +619,6 @@ export function DetectionFormatsDialog({ open, onClose, onSaved }: DetectionForm
         {...(editingType !== undefined ? { initial: editingType } : {})}
         existing={state.userTypes.filter((type) => type.id !== editingType?.id)}
         country={state.country}
-        formatCount={editingType === undefined ? 0 : formatsOfType(state, editingType.id).length}
         onSubmit={(definition) => {
           apply(
             typeDialog?.mode === "edit"
