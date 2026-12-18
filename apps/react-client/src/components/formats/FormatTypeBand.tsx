@@ -12,7 +12,7 @@
 import { ChevronDownIcon, ChevronRightIcon } from "lucide-react";
 import type { ReactNode } from "react";
 
-import { TypeDot } from "../entities/TypeDot.js";
+import { EntityTypeIcon } from "../common/EntityTypeIcon.js";
 
 import { ActionsMenu, type ActionsMenuItem } from "./ActionsMenu.js";
 import type { TypeBandModel } from "./formatsTree.js";
@@ -60,8 +60,8 @@ export function FormatTypeBand({
           ) : (
             <ChevronDownIcon className="h-4 w-4 shrink-0 text-text-secondary" aria-hidden />
           )}
-          {/* Punto hueco para un tipo propio (`Components.md` §9). */}
-          <TypeDot type={band.entityType} />
+          {/* ADR-250 §8: el ícono del tipo en su color; los propios llevan la etiqueta. */}
+          <EntityTypeIcon type={band.entityType} />
           <span className="truncate text-sm font-semibold text-text-primary">{band.name}</span>
           <span className="shrink-0 text-sm text-text-secondary">{band.summary}</span>
         </button>

@@ -27,9 +27,9 @@ import { useDetectionStore } from "../../store/detection.store.js";
 import { useEntitiesStore } from "../../store/entities.store.js";
 import { Button } from "../common/Button.js";
 import { Dialog } from "../common/Dialog.js";
+import { EntityTypeIcon } from "../common/EntityTypeIcon.js";
 import { applyConflictResolution } from "../entities/applyEdits.js";
 import { typeSingular } from "../entities/entityTypeLabels.js";
-import { TypeDot } from "../entities/TypeDot.js";
 import { useUserTypes } from "../entities/useUserTypes.js";
 import { ConflictSymbol } from "../entities/warningSymbols.js";
 
@@ -370,7 +370,7 @@ function ChoiceOption({
         onChange={onSelect}
         className="sr-only"
       />
-      {dotType !== undefined ? <TypeDot type={dotType} /> : null}
+      {dotType !== undefined ? <EntityTypeIcon type={dotType} /> : null}
       <span className="flex min-w-0 flex-1 flex-col gap-0.5">
         <span className="break-words">{children}</span>
         {detail !== undefined ? (

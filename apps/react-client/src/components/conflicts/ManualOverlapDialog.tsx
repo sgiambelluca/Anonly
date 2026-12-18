@@ -36,9 +36,9 @@ import { useShallow } from "zustand/react/shallow";
 import { useEntitiesStore } from "../../store/entities.store.js";
 import { Button } from "../common/Button.js";
 import { Dialog } from "../common/Dialog.js";
+import { EntityTypeIcon } from "../common/EntityTypeIcon.js";
 import { applyManualOverlapResolution } from "../entities/applyEdits.js";
 import { typeSingular } from "../entities/entityTypeLabels.js";
-import { TypeDot } from "../entities/TypeDot.js";
 import { useUserTypes } from "../entities/useUserTypes.js";
 
 import { conflictsByIds, manualOverlapCandidates } from "./conflictResolution.js";
@@ -153,7 +153,7 @@ function CandidateCard({
       <p className="font-semibold text-text-secondary">{label}</p>
       <p className="break-words font-semibold text-text-primary">«{value}»</p>
       <p className="flex items-center gap-2 text-text-secondary">
-        <TypeDot type={type} />
+        <EntityTypeIcon type={type} />
         {typeSingular(type, userTypes)}
       </p>
     </div>

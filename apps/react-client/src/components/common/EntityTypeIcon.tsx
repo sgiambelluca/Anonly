@@ -29,7 +29,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 
-import { typeColor } from "../entities/entityTypeColors.js";
+import { typeColor, USER_TYPE_COLOR } from "../entities/entityTypeColors.js";
 
 export const ENTITY_TYPE_ICON: Readonly<Record<EntityType, LucideIcon>> = {
   [EntityType.Person]: UserIcon,
@@ -62,5 +62,12 @@ export function EntityTypeIcon({ type, className = "h-4 w-4" }: EntityTypeIconPr
   const Icon = entityTypeIcon(type);
   return (
     <Icon aria-hidden className={`shrink-0 ${className}`} style={{ color: typeColor(type) }} />
+  );
+}
+
+/** La etiqueta de un tipo propio cuando no se conoce el tipo (p. ej. los formatos salteados). */
+export function UserTypeIcon({ className = "h-4 w-4" }: { readonly className?: string }) {
+  return (
+    <TagIcon aria-hidden className={`shrink-0 ${className}`} style={{ color: USER_TYPE_COLOR }} />
   );
 }

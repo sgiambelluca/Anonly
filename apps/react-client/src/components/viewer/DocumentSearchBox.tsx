@@ -36,13 +36,13 @@ import { actions } from "../../core-adapter/actions.js";
 import { useEntitiesStore } from "../../store/entities.store.js";
 import { useViewerStore } from "../../store/viewer.store.js";
 import { Button } from "../common/Button.js";
+import { EntityTypeIcon } from "../common/EntityTypeIcon.js";
 import { FieldHint } from "../common/FieldHint.js";
 import { addManualEntityWithFeedback } from "../entities/addManualEntity.js";
 import { describeEntityNumber } from "../entities/entityTypeLabels.js";
 import { EntityTypePicker } from "../entities/EntityTypePicker.js";
 import { observeMenuLayout, type MenuLayout } from "../entities/menuPlacement.js";
 import { NEW_TYPE_HINT_ID } from "../entities/newTypeInline.js";
-import { TypeDot } from "../entities/TypeDot.js";
 import { useTypeChoice } from "../entities/useTypeChoice.js";
 import { useUserTypes } from "../entities/useUserTypes.js";
 
@@ -345,7 +345,7 @@ function ResultItem({
           <span className="flex-1" />
           {status.kind === "hidden" ? (
             <span className="inline-flex items-center gap-1.5 rounded-md bg-bg-tertiary px-2 py-0.5 text-sm font-medium text-text-primary">
-              <TypeDot type={status.type} />
+              <EntityTypeIcon type={status.type} className="h-3.5 w-3.5" />
               Oculto como {describeEntityNumber(status.type, status.indexInType, userTypes)}
             </span>
           ) : (
