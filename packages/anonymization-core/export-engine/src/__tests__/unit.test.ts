@@ -896,6 +896,17 @@ describe("ExportEngine — unit", () => {
       expect(entries).toEqual([]);
     });
 
+    it("initials groups produce no legend rows", () => {
+      const initialsGroup = createEntityGroup({
+        id: "g-initials",
+        type: EntityType.Person,
+        replacementMode: ReplacementMode.Initials,
+        replacementValue: "M.F.",
+      });
+
+      expect(buildMarkerLegendEntries([initialsGroup], [])).toEqual([]);
+    });
+
     it("rows reaching renderLegend are composed strings, never EntityType or EntityGroup", async () => {
       vi.mocked(PDFDocument.create).mockResolvedValue(asPdfDocument(createMockPdfLibDocument()));
       await engine.init(ctx);
