@@ -372,7 +372,7 @@ describe("importar un archivo", () => {
     const bad = userFormat(6, "Raro", EntityType.Email);
     const plan = planFormatsImport(content({ formats: [bad] }), DEFAULT_DETECTION_STATE, ids());
     expect(plan.change).toBeNull();
-    expect(plan.summary.skipped[0]?.reason.startsWith("A «Email»")).toBe(true);
+    expect(plan.summary.skipped[0]?.reason.startsWith("«Email» no admite")).toBe(true);
   });
 
   it("dos formatos del archivo con el mismo nombre: el segundo es un conflicto contra el primero", () => {

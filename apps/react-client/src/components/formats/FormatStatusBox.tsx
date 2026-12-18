@@ -1,10 +1,12 @@
 /**
- * `FormatStatusBox` — el estado del generador en **una línea con ícono**
- * (`Components.md` §13d.6, ADR-250 §7, `UX_Guidelines.md` §11b.8). Va al pie, a
- * la izquierda de los botones, y ocupa siempre el mismo lugar: verde («Listo:
- * detecta textos como AB-1234.»), ámbar con un aviso que deja crear, rojo con un
- * error que lo impide. Un texto que no entra termina en «…» y se lee entero en
- * su `title`. Reemplaza a la caja fija de tres renglones (ADR-228 §7).
+ * `FormatStatusBox` — el estado del generador **con ícono, en hasta dos
+ * renglones** (`Components.md` §13d.6, ADR-250 §7, `UX_Guidelines.md` §11b.8).
+ * Va al pie, a la izquierda de los botones, y ocupa siempre el mismo lugar: el
+ * alto de los dos renglones queda reservado, así nada se mueve cuando cambia el
+ * mensaje. Verde («Listo: detecta textos como AB-1234.»), ámbar con un aviso que
+ * deja crear, rojo con un error que lo impide. Un texto que no entra ni en dos
+ * renglones termina en «…» y se lee entero en su `title`. Reemplaza a la caja
+ * fija de tres renglones (ADR-228 §7).
  */
 
 import { CircleCheckIcon, TriangleAlertIcon, XCircleIcon } from "lucide-react";
@@ -33,12 +35,13 @@ export function FormatStatusBox({ status }: FormatStatusBoxProps) {
       role={status.tone === "error" ? "alert" : "status"}
       data-status-tone={status.tone}
       title={status.text}
-      className={`flex h-8 min-w-0 flex-1 items-center gap-2 text-[13px] ${TONE_CLASS[status.tone]}`}
+      // 39 px = dos renglones de 19,5 px: el lugar de los dos, siempre.
+      className={`flex h-[39px] min-w-0 flex-1 items-center gap-2 text-[13px] leading-[19.5px] ${TONE_CLASS[status.tone]}`}
     >
       <span className="shrink-0">
         <ToneIcon tone={status.tone} />
       </span>
-      <span className="min-w-0 truncate">
+      <span className="min-w-0 line-clamp-2">
         {status.headline === undefined ? (
           status.text
         ) : (
