@@ -220,6 +220,7 @@ import type {
   GroupingEngineSnapshot,
   ReopenSessionOptions,
 } from "./grouping.types.js";
+import { assignInitialsValues, buildInitials } from "./initials.js";
 import {
   buildPlaceholderLadder,
   buildPlaceholderValue,
@@ -355,6 +356,13 @@ interface InternalGroup {
    * recalcula `refreshFormatId` donde cambian los miembros o el tipo.
    */
   formatId?: string;
+  /**
+   * ADR-251 §3: el último `replacementPreviews.initials` que salió en un
+   * `ENTITY_GROUP_CREATED`/`ENTITY_GROUP_UPDATED` de este grupo. `syncInitials`
+   * lo compara contra el valor actual para avisar a los grupos `Person` cuyo
+   * número de choque cambió sin que nadie los tocara. Nunca sale de este motor.
+   */
+  initialsPreview: string;
 }
 
 /**
@@ -364,6 +372,25 @@ interface InternalGroup {
  */
 interface GroupEnv extends LabelContext {
   readonly seed: string;
+  /**
+   * ADR-251 §3: las iniciales de una persona con el número de choque (`M.F. 2`)
+   * calculado entre TODOS los grupos `Person` de la sesión; `""` si no tiene
+   * ninguna letra; `undefined` si el grupo no es de la sesión.
+   */
+  readonly initialsOf: (groupId: string) => string | undefined;
+}
+
+/**
+ * ADR-251 §3: los valores de iniciales de la sesión, con lo que hace falta para
+ * saber si siguen valiendo. Se valida contra los grupos `Person` al leerlos
+ * (mismo orden, mismo `canonicalValue`, mismo `indexInType`), así un cambio que
+ * ningún call site avisó nunca da un valor viejo.
+ */
+interface InitialsCache {
+  readonly ids: ReadonlyArray<string>;
+  readonly canonicalValues: ReadonlyArray<string>;
+  readonly indexes: ReadonlyArray<number>;
+  readonly values: ReadonlyMap<string, string>;
 }
 
 /** Copia liviana de los campos de `Occurrence` necesarios para matching/conflictos, indexada por sesión. */
@@ -434,6 +461,10 @@ interface Session {
   readonly groups: Map<string, InternalGroup>;
   /** ADR-184: derived candidate index; omitted from snapshots and checkpoints. */
   candidateIndex: GroupCandidateIndex | undefined;
+  /** ADR-251 §3: derivado como `candidateIndex`; no sale en el snapshot ni viaja en una copia. */
+  initialsCache: InitialsCache | undefined;
+  /** ADR-251 §3: se recalculó el caché desde el último `syncInitials`. */
+  initialsDirty: boolean;
   readonly nextIndexByType: Map<EntityTypeId, number>;
   rules: Rule[];
   readonly conflicts: Map<string, Conflict>;
@@ -774,6 +805,9 @@ function cloneSession(session: Session): Session {
     documentId: session.documentId,
     groups,
     candidateIndex: undefined,
+    // ADR-251 §3: derivado, se rearma al primer uso de la copia.
+    initialsCache: undefined,
+    initialsDirty: false,
     nextIndexByType: new Map(session.nextIndexByType),
     rules: [...session.rules],
     conflicts: new Map(session.conflicts),
@@ -844,8 +878,26 @@ function computeReplacementPreviews(
           country: env.country,
           ...(group.personGender !== undefined ? { personGender: group.personGender } : {}),
         }),
+    // ADR-251 §1: "" fuera de `Person`.
+    initials: initialsPreviewFor(group, env),
     placeholderLadder: buildPlaceholderLadder(group, env),
   };
+}
+
+/**
+ * ADR-251: lo que valdría `replacementValue` en modo `initials`. `""` si el grupo
+ * no es `Person`. Una persona sin ninguna letra no tiene de dónde sacar
+ * iniciales y vale lo que `placeholder` (§2 paso 5), así el invariante de
+ * ADR-170 §1 (`initials === replacementValue` en modo `initials`) se cumple
+ * también ahí.
+ */
+function initialsPreviewFor(
+  group: PlaceholderValueInput & Pick<EntityGroup, "id" | "canonicalValue">,
+  env: GroupEnv,
+): string {
+  if (group.type !== EntityType.Person) return "";
+  const initials = env.initialsOf(group.id) ?? buildInitials(group.canonicalValue);
+  return initials !== "" ? initials : buildPlaceholderValue(group, env);
 }
 
 /**
@@ -1184,6 +1236,10 @@ function resolveMode(
   if (isUserEntityType(group.type) && mode === ReplacementMode.Synthetic) {
     return ReplacementMode.Placeholder;
   }
+  // ADR-251 §4, después de resolver: las iniciales son solo de `Person`.
+  if (group.type !== EntityType.Person && mode === ReplacementMode.Initials) {
+    return ReplacementMode.Placeholder;
+  }
   return mode;
 }
 
@@ -1260,6 +1316,12 @@ function computeReplacementValue(
       });
     case ReplacementMode.Placeholder:
       return buildPlaceholderValue(group, env);
+    case ReplacementMode.Initials:
+      // ADR-251 §4: fuera de `Person` nunca llega acá (`resolveMode`); por las
+      // dudas, `placeholder`.
+      return group.type === EntityType.Person
+        ? initialsPreviewFor(group, env)
+        : buildPlaceholderValue(group, env);
     case ReplacementMode.Redact:
       return "";
     default:
@@ -1444,6 +1506,8 @@ export class GroupingEngine implements IEngine {
       documentId,
       groups: new Map(),
       candidateIndex: undefined,
+      initialsCache: undefined,
+      initialsDirty: false,
       nextIndexByType: new Map(),
       rules: [],
       conflicts: new Map(),
@@ -1503,6 +1567,8 @@ export class GroupingEngine implements IEngine {
     // criterio que el "no parpadeo" de ADR-028).
     this.inferGendersOnFinish(session);
     this.renumberGroupsCanonically(session);
+    // ADR-251 §3: la renumeración mueve el orden de los números de choque.
+    this.syncInitials(session);
 
     const durationMs = Date.now() - session.startedAt;
     const groupCount = session.groups.size;
@@ -1754,6 +1820,8 @@ export class GroupingEngine implements IEngine {
     // ADR-178 §2: al final, para que el re-proceso vea la sesión ya
     // consistente (registros recortados, grupos y conflictos resueltos).
     this.reconcileContainedOccurrencesForDrop(session, filter, droppedIds);
+    // ADR-251 §3: grupos eliminados o con otro `canonicalValue`.
+    this.syncInitials(session);
   }
 
   /**
@@ -1906,6 +1974,16 @@ export class GroupingEngine implements IEngine {
       else groupsByType.set(group.type, [group]);
     }
 
+    // ADR-251 §3: primero se asignan TODOS los índices nuevos y recién después se
+    // recalculan los valores y se emite: el número de choque de las iniciales
+    // depende del `indexInType` de otras personas, y ninguna emisión puede salir
+    // con los índices a medio renumerar. El resultado por grupo y el orden de
+    // los eventos son los de siempre.
+    const renumbered: Array<{
+      readonly group: InternalGroup;
+      readonly beforeReplacement: Pick<InternalGroup, "replacementMode" | "replacementValue">;
+    }> = [];
+
     for (const [type, groups] of groupsByType) {
       const ordered = groups
         .map((group) => ({ group, pos: this.firstDocumentPosition(session, group) }))
@@ -1915,42 +1993,47 @@ export class GroupingEngine implements IEngine {
         const newIndex = i + 1;
         if (newIndex === group.indexInType) return;
 
-        const beforeReplacement = {
-          replacementMode: group.replacementMode,
-          replacementValue: group.replacementValue,
-        };
+        renumbered.push({
+          group,
+          beforeReplacement: {
+            replacementMode: group.replacementMode,
+            replacementValue: group.replacementValue,
+          },
+        });
         group.indexInType = newIndex;
-        // ADR-076 §4 fila 2 (el defecto que reporta este ADR): renumerar no
-        // es una decisión sobre el valor. Antes de este ADR, la guarda de
-        // arriba (`newIndex === group.indexInType`) era el único mecanismo
-        // que hacía sobrevivir una edición manual, y solo por accidente —
-        // acá se hace explícito.
-        if (
-          group.replacementMode === ReplacementMode.Placeholder &&
-          !group.replacementValueUserSet
-        ) {
-          // ADR-057: la escalera usa group.members (sin cambios acá) contra
-          // el indexInType YA actualizado arriba.
-          group.replacementValue = computeReplacementValue(
-            group,
-            this.env(session),
-            // maskFormat no aplica: esta rama solo corre en modo placeholder.
-            maskFormatFallback(group.type),
-          );
-        }
-        group.updatedAt = Date.now();
-
-        const changed: (keyof EntityGroup)[] = [
-          "indexInType",
-          ...this.emitReplacementChangeIfNeeded(session, group, beforeReplacement),
-          "updatedAt",
-        ];
-        this.emitGroupUpdated(session, group, changed);
       });
 
       // Tras la renumeración los índices del tipo son 1..N contiguos: el
       // contador de nextIndex() continúa en N (no en el máximo provisional).
       session.nextIndexByType.set(type, ordered.length);
+    }
+
+    for (const { group, beforeReplacement } of renumbered) {
+      // ADR-076 §4 fila 2 (el defecto que reporta este ADR): renumerar no
+      // es una decisión sobre el valor. Antes de este ADR, la guarda de
+      // arriba (`newIndex === group.indexInType`) era el único mecanismo
+      // que hacía sobrevivir una edición manual, y solo por accidente —
+      // acá se hace explícito.
+      if (group.replacementMode === ReplacementMode.Placeholder && !group.replacementValueUserSet) {
+        // ADR-057: la escalera usa group.members (sin cambios acá) contra
+        // el indexInType YA actualizado arriba.
+        group.replacementValue = computeReplacementValue(
+          group,
+          this.env(session),
+          // maskFormat no aplica: esta rama solo corre en modo placeholder.
+          maskFormatFallback(group.type),
+        );
+      }
+      // ADR-251 §3: el `indexInType` ordena el número de choque.
+      this.refreshInitialsValue(session, group);
+      group.updatedAt = Date.now();
+
+      const changed: (keyof EntityGroup)[] = [
+        "indexInType",
+        ...this.emitReplacementChangeIfNeeded(session, group, beforeReplacement),
+        "updatedAt",
+      ];
+      this.emitGroupUpdated(session, group, changed);
     }
   }
 
@@ -1991,7 +2074,102 @@ export class GroupingEngine implements IEngine {
       seed: session.seed,
       country: this.ctx?.config.detection.country ?? "AR",
       findUserType: (id) => this.findUserType(session, id),
+      initialsOf: (groupId) => this.initialsValues(session).get(groupId),
     };
+  }
+
+  /**
+   * ADR-251 §3: las iniciales de cada grupo `Person` de la sesión, con el número
+   * de choque. Se valida contra los grupos `Person` actuales en cada lectura
+   * (O(grupos), sin asignar) y se recalcula si cambió el conjunto, algún
+   * `canonicalValue` o algún `indexInType`; al recalcular marca `initialsDirty`
+   * para que `syncInitials` avise a quienes les cambió.
+   */
+  private initialsValues(session: Session): ReadonlyMap<string, string> {
+    const cache = session.initialsCache;
+    if (cache !== undefined) {
+      let position = 0;
+      let valid = true;
+      for (const group of session.groups.values()) {
+        if (group.type !== EntityType.Person) continue;
+        if (
+          cache.ids[position] !== group.id ||
+          cache.canonicalValues[position] !== group.canonicalValue ||
+          cache.indexes[position] !== group.indexInType
+        ) {
+          valid = false;
+          break;
+        }
+        position += 1;
+      }
+      if (valid && position === cache.ids.length) return cache.values;
+    }
+    const persons = [...session.groups.values()].filter(
+      (group) => group.type === EntityType.Person,
+    );
+    const next: InitialsCache = {
+      ids: persons.map((group) => group.id),
+      canonicalValues: persons.map((group) => group.canonicalValue),
+      indexes: persons.map((group) => group.indexInType),
+      values: assignInitialsValues(persons),
+    };
+    session.initialsCache = next;
+    session.initialsDirty = true;
+    return next.values;
+  }
+
+  /**
+   * ADR-251 §3: si el grupo está en `initials` y el valor no lo escribió el
+   * usuario, lo deja con el valor de iniciales actual. No emite: lo hace quien
+   * llama, con su `emitReplacementChangeIfNeeded` o el `ENTITY_GROUP_*` que ya
+   * iba a emitir.
+   */
+  private refreshInitialsValue(
+    session: Session,
+    group: InternalGroup,
+    env: GroupEnv = this.env(session),
+  ): void {
+    if (group.replacementMode !== ReplacementMode.Initials || group.replacementValueUserSet) return;
+    group.replacementValue = computeReplacementValue(group, env, "");
+  }
+
+  /**
+   * ADR-251 §3: después de una mutación que cambió el conjunto de grupos
+   * `Person`, el `canonicalValue` o el `indexInType` de alguno, los demás
+   * grupos `Person` pueden haber cambiado su número de choque. Los que están en
+   * `initials` sin valor escrito a mano toman el valor nuevo y lo emiten con
+   * `GROUP_REPLACEMENT_CHANGED`, como la renumeración de `placeholder`; todos los
+   * que cambiaron sus vistas previas salen en un `ENTITY_GROUP_UPDATED` con
+   * `"replacementPreviews"` en `changes`. Un valor escrito a mano no se toca
+   * (ADR-076). Sin cambio en las iniciales, no hace nada.
+   */
+  private syncInitials(session: Session): void {
+    const values = this.initialsValues(session);
+    if (!session.initialsDirty) return;
+    session.initialsDirty = false;
+    // Un solo caché para todo el recorrido: `this.env` lo revalida en cada lectura.
+    const env: GroupEnv = { ...this.env(session), initialsOf: (groupId) => values.get(groupId) };
+    for (const group of [...session.groups.values()]) {
+      if (group.type !== EntityType.Person) continue;
+      const beforeReplacement = {
+        replacementMode: group.replacementMode,
+        replacementValue: group.replacementValue,
+      };
+      this.refreshInitialsValue(session, group, env);
+      const replacementChanged = this.emitReplacementChangeIfNeeded(
+        session,
+        group,
+        beforeReplacement,
+      );
+      if (
+        replacementChanged.length === 0 &&
+        initialsPreviewFor(group, env) === group.initialsPreview
+      ) {
+        continue;
+      }
+      group.updatedAt = Date.now();
+      this.emitGroupUpdated(session, group, [...replacementChanged, "updatedAt"]);
+    }
   }
 
   /** ADR-219 §2: ¿es un tipo base, o un tipo propio guardado o de la sesión? */
@@ -2085,6 +2263,18 @@ export class GroupingEngine implements IEngine {
           "replacementMode synthetic no se acepta sobre un tipo propio.",
           { documentId: req.documentId, groupId: group.id, type: type ?? group.type },
         );
+      }
+      // ADR-251 §4: `initials` solo sobre `Person` (el destino, si el patch
+      // también reclasifica). Mismo rechazo previo a mutar que el de arriba.
+      if (
+        replacementMode === ReplacementMode.Initials &&
+        (type ?? group.type) !== EntityType.Person
+      ) {
+        throw new GroupingInvalidPatchError("replacementMode initials solo aplica a Person.", {
+          documentId: req.documentId,
+          groupId: group.id,
+          type: type ?? group.type,
+        });
       }
       const changed = new Set<keyof EntityGroup>();
       const beforeReplacement = {
@@ -2205,6 +2395,9 @@ export class GroupingEngine implements IEngine {
           this.env(session),
           this.resolveMaskFormat(session, group),
         );
+      } else if (canonicalValue !== undefined) {
+        // ADR-251 §3: las iniciales siguen al valor canónico (no-op en otro modo).
+        this.refreshInitialsValue(session, group);
       }
 
       for (const key of this.emitReplacementChangeIfNeeded(session, group, beforeReplacement)) {
@@ -2226,6 +2419,9 @@ export class GroupingEngine implements IEngine {
           enabled: group.enabled,
         });
       }
+      // ADR-251 §3: un `canonicalValue`, un tipo o un modo nuevos pueden cambiar
+      // el número de choque de las demás personas.
+      this.syncInitials(session);
 
       return toPublicGroup(group, this.env(session), this.resolveMaskFormat(session, group));
     }
@@ -2350,6 +2546,8 @@ export class GroupingEngine implements IEngine {
       target.updatedAt = Date.now();
 
       session.groups.delete(sourceGroupId);
+      // ADR-251 §3: `source` ya no es una persona que pueda chocar con `target`.
+      this.refreshInitialsValue(session, target);
 
       const changed: (keyof EntityGroup)[] = ["members", "aliases", "updatedAt", "indexInType"];
       if (target.canonicalValue !== beforeCanonical) changed.push("canonicalValue");
@@ -2363,6 +2561,7 @@ export class GroupingEngine implements IEngine {
         documentId,
         groupId: sourceGroupId,
       });
+      this.syncInitials(session);
 
       return toPublicGroup(target, this.env(session), this.resolveMaskFormat(session, target));
     }
@@ -2453,6 +2652,7 @@ export class GroupingEngine implements IEngine {
       // ADR-076 §4 fila 1/7: un grupo recién creado no tiene edición que
       // preservar.
       replacementValueUserSet: false,
+      initialsPreview: "",
       // ADR-085 §7: copia, no la misma referencia — es la misma
       // clasificación partida en dos, pero cada mitad evoluciona sola.
       absorbedTypes: new Set(group.absorbedTypes),
@@ -2515,6 +2715,10 @@ export class GroupingEngine implements IEngine {
     // los records reasignados.
     const formatIdChanged = this.refreshFormatId(session, group);
     this.refreshFormatId(session, created);
+    // ADR-251 §3: las dos mitades ya tienen su valor canónico final y están en
+    // la sesión; el número de choque se calcula sobre eso.
+    this.refreshInitialsValue(session, created);
+    this.refreshInitialsValue(session, group);
 
     // ADR-176 §2: un conflicto `heldManual` SIN RESOLVER del grupo dividido
     // pasa al grupo -- original o nuevo -- que se queda con el member que se
@@ -2553,6 +2757,7 @@ export class GroupingEngine implements IEngine {
     ];
     this.emitGroupUpdated(session, group, changed);
     this.emitGroupCreated(session, created);
+    this.syncInitials(session);
 
     return {
       merged: toPublicGroup(group, this.env(session), remainingMaskFormat),
@@ -2659,6 +2864,8 @@ export class GroupingEngine implements IEngine {
           this.processOccurrenceNow(session, occurrence);
         }
       }
+      // ADR-251 §3: una persona menos puede soltar el número de otra.
+      this.syncInitials(session);
 
       return Promise.resolve();
     } catch (err: unknown) {
@@ -2906,6 +3113,8 @@ export class GroupingEngine implements IEngine {
           "updatedAt",
         ];
         this.emitGroupUpdated(session, group, changed);
+        // ADR-251 §3: reclasificar cambia el conjunto de personas.
+        this.syncInitials(session);
       }
 
       this.ctx?.bus.emit(EventChannel.Grouping, EngineEvents.CONFLICT_RESOLVED, {
@@ -3144,6 +3353,15 @@ export class GroupingEngine implements IEngine {
 
       const after = cloneSession(target);
       this.sessions.set(documentId, after);
+      // ADR-251 §3: `restoreCheckpoint` devuelve valores guardados, que ya
+      // cumplen la regla de las iniciales, así que `syncInitials` no corre. La
+      // diferencia contra `before` se emite abajo con `diffEntityGroup`, que
+      // ya compara `replacementPreviews.initials`; el "último valor emitido" de
+      // cada persona queda en lo que el punto restaurado dice.
+      const afterEnv = this.env(after);
+      for (const group of after.groups.values()) {
+        group.initialsPreview = initialsPreviewFor(group, afterEnv);
+      }
 
       // Grupos que sobran (estaban antes, no en el punto restaurado).
       for (const id of beforeGroups.keys()) {
@@ -3821,6 +4039,7 @@ export class GroupingEngine implements IEngine {
         this.recordOccurrence(session, occurrence, suggested.id);
         if (occurrence.formatId !== undefined) this.refreshFormatId(session, suggested);
         this.emitGroupCreated(session, suggested);
+        this.syncInitials(session);
         return;
       }
       this.ctx?.logger.warn(
@@ -3875,6 +4094,7 @@ export class GroupingEngine implements IEngine {
     const changed = [...this.addOccurrenceToGroup(session, candidateGroup, occurrence)];
     this.recordOccurrence(session, occurrence, candidateGroup.id);
     this.emitGroupUpdated(session, candidateGroup, changed);
+    this.syncInitials(session);
   }
 
   /**
@@ -4083,12 +4303,14 @@ export class GroupingEngine implements IEngine {
         changed.push("formatId");
       }
       this.emitGroupUpdated(session, match, changed);
+      this.syncInitials(session);
       return match;
     }
     const created = this.createGroup(session, occurrence);
     this.recordOccurrence(session, occurrence, created.id);
     if (occurrence.formatId !== undefined) this.refreshFormatId(session, created);
     this.emitGroupCreated(session, created);
+    this.syncInitials(session);
     return created;
   }
 
@@ -4213,6 +4435,7 @@ export class GroupingEngine implements IEngine {
       // ADR-076 §4 fila 1/7: un grupo recién creado no tiene edición que
       // preservar.
       replacementValueUserSet: false,
+      initialsPreview: "",
       // ADR-085 §2: se siembra con LOS DOS tipos, así las ocurrencias 2..N del
       // mismo valor las resuelve `absorbedTypes` y el mapa no se vuelve a
       // tocar para ese valor en todo el documento.
@@ -4234,6 +4457,9 @@ export class GroupingEngine implements IEngine {
     // un placeholder recién creado ya nazca con el label de género correcto.
     inferGenderIfDue(group);
     group.replacementMode = resolveMode(group, session.rules);
+    // ADR-251 §3: el grupo entra a la sesión ANTES de calcular su valor, así las
+    // iniciales lo cuentan entre las personas que pueden chocar.
+    session.groups.set(group.id, group);
     // ADR-057: group.members ya es [toOccurrenceRef(occurrence)] (única
     // ocurrencia del grupo recién creado) — la escalera arranca desde ahí.
     group.replacementValue = computeReplacementValue(
@@ -4243,7 +4469,6 @@ export class GroupingEngine implements IEngine {
       // session.recordedOccurrences (recordOccurrence() corre después).
       occurrence.maskFormat ?? maskFormatFallback(occurrence.entityType),
     );
-    session.groups.set(group.id, group);
     session.candidateIndex?.addGroup(group);
     return group;
   }
@@ -4293,8 +4518,13 @@ export class GroupingEngine implements IEngine {
       canonicalChanged &&
       group.replacementMode === ReplacementMode.Mask &&
       isUserEntityType(group.type);
+    // ADR-251 §3: las iniciales siguen al valor canónico.
+    const initialsFollowCanonical =
+      canonicalChanged && group.replacementMode === ReplacementMode.Initials;
     if (
-      (group.replacementMode === ReplacementMode.Placeholder || maskFollowsCanonical) &&
+      (group.replacementMode === ReplacementMode.Placeholder ||
+        maskFollowsCanonical ||
+        initialsFollowCanonical) &&
       !group.replacementValueUserSet
     ) {
       const beforeReplacement = {
@@ -4600,9 +4830,15 @@ export class GroupingEngine implements IEngine {
   }
 
   private emitGroupCreated(session: Session, group: InternalGroup): void {
+    const publicGroup = toPublicGroup(
+      group,
+      this.env(session),
+      this.resolveMaskFormat(session, group),
+    );
+    group.initialsPreview = publicGroup.replacementPreviews.initials;
     this.ctx?.bus.emit(EventChannel.Grouping, EngineEvents.ENTITY_GROUP_CREATED, {
       documentId: session.documentId,
-      group: toPublicGroup(group, this.env(session), this.resolveMaskFormat(session, group)),
+      group: publicGroup,
     });
   }
 
@@ -4612,15 +4848,29 @@ export class GroupingEngine implements IEngine {
     changes: ReadonlyArray<keyof EntityGroup>,
   ): void {
     if (changes.length === 0) return;
+    const publicGroup = toPublicGroup(
+      group,
+      this.env(session),
+      this.resolveMaskFormat(session, group),
+    );
+    // ADR-251 §3: las iniciales dependen también del `canonicalValue` y de los
+    // demás grupos `Person`; si la vista previa cambió desde la última vez que
+    // salió, `changes` lo dice.
+    const initialsChanged = publicGroup.replacementPreviews.initials !== group.initialsPreview;
+    group.initialsPreview = publicGroup.replacementPreviews.initials;
+    // ADR-170 §1: "replacementPreviews" entra a `changes` cuando cambió
+    // algo de lo que depende — índice, tipo, género o members (que incluye
+    // la escalera: el nivel se elige por los bbox de los members). El modo/
+    // valor vigentes NO lo afectan: las tres vistas previas son
+    // independientes del `replacementMode` actual del grupo.
+    const affected = addReplacementPreviewsIfAffected(changes);
     this.ctx?.bus.emit(EventChannel.Grouping, EngineEvents.ENTITY_GROUP_UPDATED, {
       documentId: session.documentId,
-      group: toPublicGroup(group, this.env(session), this.resolveMaskFormat(session, group)),
-      // ADR-170 §1: "replacementPreviews" entra a `changes` cuando cambió
-      // algo de lo que depende — índice, tipo, género o members (que incluye
-      // la escalera: el nivel se elige por los bbox de los members). El modo/
-      // valor vigentes NO lo afectan: las tres vistas previas son
-      // independientes del `replacementMode` actual del grupo.
-      changes: addReplacementPreviewsIfAffected(changes),
+      group: publicGroup,
+      changes:
+        initialsChanged && !affected.includes("replacementPreviews")
+          ? [...affected, "replacementPreviews"]
+          : affected,
     });
   }
 
@@ -4684,6 +4934,19 @@ export class GroupingEngine implements IEngine {
     ) {
       throw new GroupingInvalidPatchError(
         "una regla de tipo con synthetic no se acepta sobre un tipo propio.",
+        { documentId, ruleId: rule.id, type },
+      );
+    }
+    // ADR-251 §4: una regla de tipo con `initials` solo vale sobre `Person`. Una
+    // regla `global` sí: `resolveMode` deja los demás tipos en `placeholder`.
+    if (
+      rule.scope === "type" &&
+      rule.mode === ReplacementMode.Initials &&
+      type !== undefined &&
+      type !== EntityType.Person
+    ) {
+      throw new GroupingInvalidPatchError(
+        "una regla de tipo con initials solo se acepta sobre Person.",
         { documentId, ruleId: rule.id, type },
       );
     }

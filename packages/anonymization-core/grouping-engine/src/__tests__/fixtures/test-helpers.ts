@@ -108,6 +108,7 @@ export function makeEntityGroup(overrides?: Partial<EntityGroup>): EntityGroup {
       placeholder: "",
       mask: "",
       synthetic: "",
+      initials: "",
       placeholderLadder: [""],
     },
     createdAt: now,
