@@ -1208,7 +1208,7 @@ sale sólido y nada avisa.
 --color-user: #64748b;           /* aro del punto de un tipo propio (§9) */
 --color-error: #dc2626;      /* 4.83:1 — era #ef4444, que fallaba en sus tres usos */
 --color-success-strong: #15803d; /* ADR-250 §7: texto verde de la línea de estado — 5.02:1 */
---color-opt-line: #9ca3af;       /* ADR-250 §7: borde punteado de la parte opcional */
+--color-opt-line: #9ca3af;       /* ADR-250 §7: borde de la parte opcional — 2.45:1; la identifica su rótulo */
 --color-opt-line-hover: #6b7280; /* el mismo borde con el hover */
 --color-opt-bg: #fbfbfc;         /* fondo de la parte opcional */
 --radius-sm: 4px;
@@ -1699,7 +1699,8 @@ apps/react-client/src/components/
 - **El contenedor decide el botón**: «Crear y agregar» en `WordSelectionOverlay`,
   `DocumentSearchBox` y `AddEntityDialog`; «Crear y cambiar» en `ChangeTypeDialog`. Al confirmar:
   `history.record` → `defineDocumentEntityType` → la acción de siempre. Es **una** entrada del
-  deshacer.
+  deshacer. *(Enmendado por ADR-250 §5, 2026-12-18: el tipo se crea antes, en `NewTypePopover`,
+  y crear y aplicar son dos entradas. Ver §13d.4.)*
 - **El error de nombre** se muestra en la línea de pie del contenedor, que ya existe; no agrega
   altura.
   - Esa línea tiene el `id` al que apunta el `aria-describedby` del campo (`new-type-hint`), así
