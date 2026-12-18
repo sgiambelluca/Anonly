@@ -1208,7 +1208,7 @@ sale sólido y nada avisa.
 --color-user: #64748b;           /* aro del punto de un tipo propio (§9) */
 --color-error: #dc2626;      /* 4.83:1 — era #ef4444, que fallaba en sus tres usos */
 --color-success-strong: #15803d; /* ADR-250 §7: texto verde de la línea de estado — 5.02:1 */
---color-opt-line: #9ca3af;       /* ADR-250 §7: borde de la parte opcional — 2.45:1; la identifica su rótulo */
+--color-opt-line: #9ca3af;       /* ADR-250 §7: borde de la parte opcional — 2.45:1 sobre --color-opt-bg; la identifica su rótulo */
 --color-opt-line-hover: #6b7280; /* el mismo borde con el hover */
 --color-opt-bg: #fbfbfc;         /* fondo de la parte opcional */
 --radius-sm: 4px;
