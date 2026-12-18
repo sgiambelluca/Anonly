@@ -874,7 +874,7 @@ Fixtures: `tests/fixtures/text-10p.pdf` con entidades conocidas que generan grup
     - Las definiciones de la sesión dentro de la copia de `createCheckpoint` y de la restauración de `restoreCheckpoint`.
     - Casos 89 a 91.
 - [x] 15ak. (1.2 — **ADR-245 §4**) Fusión de las dos fuentes en `finishSession` (§6), con `HIDDEN_LAYER_FUSION_MIN_OVERLAP` de `@anonly/shared`; las guardadas en la sesión entran a `dropOccurrences` y a los puntos de restauración como el resto de la sesión. Casos 92-97 y sus filas de §14.
-- [ ] 15al. (1.2 — **ADR-251**) `ReplacementMode.Initials`: `buildInitials`, el número por choque entre todos los grupos `Person`, el recálculo en cada mutación que cambia el conjunto de personas, `replacementPreviews.initials`, la resolución a `placeholder` fuera de `Person` y el rechazo con `GROUPING_INVALID_PATCH`. Casos 98 a 105.
+- [x] 15al. (1.2 — **ADR-251**) `ReplacementMode.Initials`: `buildInitials`, el número por choque entre todos los grupos `Person`, el recálculo en cada mutación que cambia el conjunto de personas, `replacementPreviews.initials`, la resolución a `placeholder` fuera de `Person` y el rechazo con `GROUPING_INVALID_PATCH`. Casos 98 a 105.
 - [ ] 16. Escribir `contract.test.ts` con todos los tests contractuales.
 - [ ] 17. Escribir `unit.test.ts` con cobertura ≥ 85%.
 - [ ] 18. Escribir `edge.test.ts` con todos los casos límite.
