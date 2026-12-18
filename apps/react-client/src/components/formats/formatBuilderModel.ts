@@ -887,12 +887,6 @@ export interface TypeOption {
   readonly type: EntityTypeId;
 }
 
-/**
- * Los tipos entre los que elige «Es un…»: los del usuario, y los base que admiten
- * formatos propios (ADR-220 §5). Si el tipo actual no está en la lista (un tipo
- * que ya no existe), se conserva para que el selector no quede vacío y el
- * estado diga por qué.
- */
 /** El tipo de relleno de «Es un…» por elegir: el primero de la lista. */
 function standInType(userTypes: ReadonlyArray<UserEntityTypeDefinition>): EntityTypeId {
   return (
@@ -903,6 +897,12 @@ function standInType(userTypes: ReadonlyArray<UserEntityTypeDefinition>): Entity
   );
 }
 
+/**
+ * Los tipos entre los que elige «Es un…»: los del usuario, y los base que admiten
+ * formatos propios (ADR-220 §5). Si el tipo actual no está en la lista (un tipo
+ * que ya no existe), se conserva para que el selector no quede vacío y el
+ * estado diga por qué.
+ */
 export function typeOptions(
   userTypes: ReadonlyArray<UserEntityTypeDefinition>,
   current: EntityTypeId,
