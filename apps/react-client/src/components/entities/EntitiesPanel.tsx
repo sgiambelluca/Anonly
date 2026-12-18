@@ -1,13 +1,13 @@
 /**
  * `EntitiesPanel` (`ui/Components.md` §3.1, rediseñado por ADR-169 §2/§7).
  *
- * **Cabecera**: "Entidades" con el resumen ("N entidades en M tipos"), el
- * botón **primario** "Agregar entidad" (antes un enlace de texto casi
- * invisible), el filtro, el orden **Aparición | A–Z** (`entities.store.
- * sortOrder`, solo presentación) y la franja "Todo el documento"
- * (`DocumentModeSelect`). Debajo, el **encabezado de columnas** fijo —N.º ·
- * Entidad · Avisos · Apar. · Reemplazo—, que existe para que el N.º no se
- * confunda con el contador de apariciones.
+ * **Cabecera** (ADR-250 §3): "Entidades" con el resumen ("N entidades en M
+ * tipos"), el «Agregar ▾» primario (`EntitiesAddMenu`: «Tipo de entidad» y
+ * «Entidad»), el filtro, el orden **Número | A–Z** (`entities.store.
+ * sortOrder`, solo presentación), «Expandir todo» y «Plegar todo», y la
+ * tarjeta "Todo el documento" (`DocumentModeCard`). **Sin encabezado de
+ * columnas**: existía para que el N.º no se confundiera con el contador de
+ * apariciones, y la «×» de `×N` ya los separa.
  *
  * **Nota al pie** "¿Falta algo?…" con su X (`settings.store.dismissedHints`,
  * persistido): el descubrimiento de que se puede seleccionar texto en el
@@ -45,7 +45,6 @@ import {
   ChevronsDownUpIcon,
   ChevronsUpDownIcon,
   MousePointerClickIcon,
-  PlusIcon,
   SearchIcon,
   XIcon,
 } from "lucide-react";
@@ -60,13 +59,14 @@ import { matchesShortcut } from "../toolbar/shortcuts.js";
 
 import { AddEntityDialog } from "./AddEntityDialog.js";
 import { applyEnabled } from "./applyEdits.js";
-import { DocumentModeSelect } from "./DocumentModeSelect.js";
+import { DocumentModeCard } from "./DocumentModeCard.js";
 import { DOCUMENT_ONLY_CAPTION, SAVED_CAPTION } from "./documentTypeCopy.js";
 import {
   applyCreateDocumentType,
   applySaveDocumentType,
   applyUpdateDocumentType,
 } from "./documentTypeEdits.js";
+import { EntitiesAddMenu } from "./EntitiesAddMenu.js";
 import {
   applyEntityFilters,
   describeFilteredCount,
@@ -77,7 +77,6 @@ import {
   userFormatNameOf,
 } from "./entityFilters.js";
 import { EntityFiltersPopover } from "./EntityFiltersPopover.js";
-import { ENTITY_ROW_GRID, ENTITY_ROW_PADDING } from "./entityRowLayout.js";
 import {
   filterGroups,
   findGroupById,
@@ -88,14 +87,14 @@ import {
 } from "./entityTree.js";
 import { EntityTypeGroup, type OwnTypeBand } from "./EntityTypeGroup.js";
 import { typePlural } from "./entityTypeLabels.js";
-import { NewTypeBand } from "./NewTypeBand.js";
 import { RemoveDocumentTypeDialog } from "./RemoveDocumentTypeDialog.js";
 import { groupNodeId, resolveTreeKey, typeNodeId, type TreeNode } from "./treeNavigation.js";
 import { userTypeDefinitions } from "./userTypes.js";
 import { useKnownUserTypes } from "./useUserTypes.js";
 
 const SORT_OPTIONS: ReadonlyArray<{ readonly value: EntitySortOrder; readonly label: string }> = [
-  { value: "appearance", label: "Aparición" },
+  // ADR-250 §3: «Número» nombra lo que el usuario ve; el criterio es el orden de aparición.
+  { value: "appearance", label: "Número" },
   { value: "alpha", label: "A–Z" },
 ];
 
@@ -118,7 +117,7 @@ export function EntitiesPanel() {
   const [addEntityOpen, setAddEntityOpen] = useState(false);
   /** Tipo con el que abre «Agregar entidad» desde la fila de un tipo del documento vacío. */
   const [addEntityType, setAddEntityType] = useState<EntityTypeId | undefined>(undefined);
-  /** «Nuevo tipo» (banda) o «Editar nombre y abreviaturas…» (menú ⋯) de un tipo del documento. */
+  /** «Agregar ▾ › Tipo de entidad» o «Editar nombre y abreviaturas…» (menú ⋯) de un tipo del documento. */
   const [typeDialog, setTypeDialog] = useState<
     { readonly kind: "create" } | { readonly kind: "edit"; readonly id: string } | null
   >(null);
@@ -376,17 +375,13 @@ export function EntitiesPanel() {
               </span>
             )}
           </div>
-          <button
-            type="button"
-            onClick={() => {
+          <EntitiesAddMenu
+            onAddType={() => setTypeDialog({ kind: "create" })}
+            onAddEntity={() => {
               setAddEntityType(undefined);
               setAddEntityOpen(true);
             }}
-            className="anonly-button-primary h-9 shrink-0 px-3.5"
-          >
-            <PlusIcon className="h-4 w-4" aria-hidden />
-            Agregar entidad
-          </button>
+          />
         </div>
         <div className="flex items-center gap-2">
           <div className="relative min-w-0 flex-1">
@@ -440,8 +435,8 @@ export function EntitiesPanel() {
           <button
             type="button"
             onClick={collapseAll}
-            aria-label="Colapsar todo"
-            title="Colapsar todo"
+            aria-label="Plegar todo"
+            title="Plegar todo"
             className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-text-secondary hover:bg-bg-tertiary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
           >
             <ChevronsDownUpIcon className="h-4 w-4" aria-hidden />
@@ -452,27 +447,7 @@ export function EntitiesPanel() {
           Estar entre las filas es exactamente lo que el tratamiento visual
           tiene que evitar — es el control de mayor alcance de los tres.
         */}
-        <DocumentModeSelect />
-      </div>
-
-      {/* ADR-229 §1: la banda de alto fijo arriba de la lista; abre el formulario de un tipo del documento. */}
-      <NewTypeBand onClick={() => setTypeDialog({ kind: "create" })} />
-
-      {/* Encabezado de columnas (ADR-169 §2): misma grilla que las filas. */}
-      <div
-        aria-hidden
-        className={`h-[30px] shrink-0 border-y border-border bg-bg-secondary text-sm font-semibold uppercase tracking-wide text-text-secondary ${ENTITY_ROW_GRID} ${ENTITY_ROW_PADDING}`}
-      >
-        <span />
-        <span>N.º</span>
-        <span>Entidad{sortOrder === "alpha" ? " ↓" : ""}</span>
-        <span>Avisos</span>
-        <span className="text-right" title="Apariciones en el documento">
-          Apar.
-        </span>
-        <span />
-        <span>Reemplazo</span>
-        <span />
+        <DocumentModeCard />
       </div>
 
       <div

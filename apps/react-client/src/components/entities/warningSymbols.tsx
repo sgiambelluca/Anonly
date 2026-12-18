@@ -13,13 +13,12 @@
  *
  * **SVG first-party** para conflicto y espacio justo: `lucide-react@0.451.0`
  * no tiene esos glifos, o no se leen a este tamaño (mismo criterio que los
- * símbolos de género, `personGenderSymbols.tsx`). La flecha doble se aprieta
- * y se suelta (`anonly-squeeze`) solo con `prefers-reduced-motion:
- * no-preference`.
+ * símbolos de género, `personGenderSymbols.tsx`). Desde ADR-250 §3 la flecha
+ * doble queda fija: sale la animación `anonly-squeeze`.
  *
  * `BADGE_CLASS` es la caja común: 22 px cuadrados con el fondo del color al
  * ~12 %; "espacio justo" mide 26×22 porque con 22 de ancho la flecha no se
- * lee. Dos avisos juntos entran en la columna de 52 px.
+ * lee. Van dentro de la celda del nombre, alineados a su borde derecho.
  */
 
 /** Caja común de los avisos (22 × 22). */
@@ -91,11 +90,9 @@ export function TightSpaceSymbol() {
     >
       <path d="M3.5 2.5H2v11h1.5" />
       <path d="M18.5 2.5H20v11h-1.5" />
-      <g className="anonly-squeeze">
-        <path d="M5.5 8h11" />
-        <path d="M8.3 5.2 5.5 8l2.8 2.8" />
-        <path d="M13.7 5.2 16.5 8l-2.8 2.8" />
-      </g>
+      <path d="M5.5 8h11" />
+      <path d="M8.3 5.2 5.5 8l2.8 2.8" />
+      <path d="M13.7 5.2 16.5 8l-2.8 2.8" />
     </svg>
   );
 }

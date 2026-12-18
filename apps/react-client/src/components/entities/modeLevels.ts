@@ -200,9 +200,16 @@ export function countEntitiesWithOwnMode(
   ).length;
 }
 
-/** La segunda línea de la franja "Todo el documento" (ADR-169 §5), siempre presente. */
-export function describeDocumentBandNote(entitiesWithOwnMode: number): string {
-  if (entitiesWithOwnMode === 0) return "Se aplica a todas las entidades.";
+/**
+ * ADR-250 §3: lo que dice la tarjeta «Todo el documento» cuando hay entidades
+ * con modo propio: «1 editada» o «N editadas».
+ */
+export function describeEditedCount(entitiesWithOwnMode: number): string {
+  return entitiesWithOwnMode === 1 ? "1 editada" : `${entitiesWithOwnMode} editadas`;
+}
+
+/** ADR-250 §3: el globo de «N editadas», que dice qué pasa si se cambia el modo. */
+export function describeOwnModeTooltip(entitiesWithOwnMode: number): string {
   if (entitiesWithOwnMode === 1) return "1 entidad tiene modo propio: cambiar este modo la pisa.";
   return `${entitiesWithOwnMode} entidades tienen modo propio: cambiar este modo las pisa.`;
 }

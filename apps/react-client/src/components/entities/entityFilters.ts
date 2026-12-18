@@ -194,15 +194,6 @@ export function modeCounts(
   return counts;
 }
 
-/** La muestra de cómo queda cada modo (ADR-229 §5); `"bar"` se dibuja como un bloque negro. */
-export const MODE_FILTER_SAMPLE: Readonly<Record<ReplacementMode, string>> = {
-  [ReplacementMode.Placeholder]: "[TIPO 01]",
-  [ReplacementMode.Initials]: "M.F.",
-  [ReplacementMode.Mask]: "XX.XXX.XXX",
-  [ReplacementMode.Synthetic]: "Marta Quiroga",
-  [ReplacementMode.Redact]: "bar",
-};
-
 export const MODE_FILTER_ORDER: ReadonlyArray<ReplacementMode> = REPLACEMENT_MODE_ORDER;
 
 /** Las tres opciones de «Para revisar», cada una con la línea que dice qué es. */

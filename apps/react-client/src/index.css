@@ -493,21 +493,6 @@
 
   /* ─── Pantalla de trabajo (ADR-169) ─── */
 
-  /* Aviso "espacio justo": la flecha doble se aprieta contra las paredes. */
-  @keyframes anonly-squeeze {
-    0%,
-    100% {
-      transform: scaleX(1);
-    }
-    50% {
-      transform: scaleX(0.82);
-    }
-  }
-  .anonly-squeeze {
-    transform-box: fill-box;
-    transform-origin: center;
-    animation: anonly-squeeze 1.6s ease-in-out infinite;
-  }
   /* "Ver en la lista": la fila se ilumina y se apaga. */
   @keyframes anonly-flash {
     0% {

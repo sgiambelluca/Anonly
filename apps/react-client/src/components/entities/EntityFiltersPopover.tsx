@@ -7,10 +7,12 @@
  * secciones de casillas:
  *
  * - **«Tipos»**: los tipos con entidades en el documento, de base y propios, en
- *   el orden de la lista y en dos columnas (precisión del 2026-11-21).
+ *   el orden de la lista y en dos columnas (precisión del 2026-11-21), cada uno
+ *   con su ícono en su color (ADR-250 §3).
  * - **«Tus formatos»**: los formatos del usuario que detectaron algo en el
  *   documento. **Si no hay ninguno, la sección no se muestra** (ADR-226 §3).
- * - **«Modo de reemplazo»**: cada modo con una muestra de cómo queda y su cantidad.
+ * - **«Modo de reemplazo»**: cada modo con su glifo y su cantidad (ADR-250 §3); un
+ *   modo que no usa ninguna entidad queda más claro.
  * - **«Para revisar»**: desactivadas, con conflicto, y agregadas o editadas a
  *   mano, cada una con una línea que dice qué es.
  *
@@ -18,7 +20,7 @@
  * nada y no entran a la pila de deshacer (`useEntitiesStore.filters`).
  */
 
-import { ReplacementMode, type EntityGroup, type EntityTypeId } from "@anonly/anonymization-core";
+import type { EntityGroup, EntityTypeId } from "@anonly/anonymization-core";
 import { FilterIcon } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 
@@ -26,13 +28,14 @@ import { useDetectionStore } from "../../store/detection.store.js";
 import { useEntitiesStore } from "../../store/entities.store.js";
 import { Button } from "../common/Button.js";
 import { Checkbox } from "../common/Checkbox.js";
+import { EntityTypeIcon } from "../common/EntityTypeIcon.js";
+import { ModeGlyph } from "../common/ModeGlyph.js";
 
 import {
   activeFilterCount,
   formatFilterOptions,
   hasActiveFilters,
   MODE_FILTER_ORDER,
-  MODE_FILTER_SAMPLE,
   modeCounts,
   REVIEW_FILTER_OPTIONS,
   toggleInSet,
@@ -41,7 +44,6 @@ import {
 } from "./entityFilters.js";
 import { typePlural } from "./entityTypeLabels.js";
 import { REPLACEMENT_MODE_LABEL } from "./replacementModeOptions.js";
-import { TypeDot } from "./TypeDot.js";
 import { userTypeDefinitions } from "./userTypes.js";
 import { useKnownUserTypes } from "./useUserTypes.js";
 
@@ -192,9 +194,6 @@ export function EntityFiltersPopover({ groups, typeEntries }: EntityFiltersPopov
                 <div className="grid grid-cols-2 gap-x-3 gap-y-2">
                   {typeOptions.map((option) => {
                     const label = typePlural(option.type, userTypes);
-                    const documentOnly =
-                      knownUserTypes.find((entry) => entry.definition.id === option.type)
-                        ?.documentOnly ?? false;
                     return (
                       // `min-w-0`: sin él, un nombre largo empuja la columna en vez de cortarse.
                       <div key={option.type} className="min-w-0">
@@ -211,7 +210,7 @@ export function EntityFiltersPopover({ groups, typeEntries }: EntityFiltersPopov
                               className="flex min-w-0 flex-1 items-center gap-1.5"
                               title={label}
                             >
-                              <TypeDot type={option.type} documentOnly={documentOnly} />
+                              <EntityTypeIcon type={option.type} />
                               <span className="min-w-0 flex-1 truncate">{label}</span>
                               <span className="shrink-0 tabular-nums text-text-secondary">
                                 {option.count}
@@ -251,27 +250,29 @@ export function EntityFiltersPopover({ groups, typeEntries }: EntityFiltersPopov
             ) : null}
             <Section title="Modo de reemplazo">
               {MODE_FILTER_ORDER.map((mode) => (
-                <Checkbox
-                  key={mode}
-                  checked={filters.modes.has(mode)}
-                  onCheckedChange={() =>
-                    store().setFilters({
-                      ...store().filters,
-                      modes: toggleInSet(store().filters.modes, mode),
-                    })
-                  }
-                  label={
-                    <span className="flex min-w-0 flex-1 items-center gap-2">
-                      <span className="min-w-0 flex-1 truncate">
-                        {REPLACEMENT_MODE_LABEL[mode]}
+                // ADR-250 §3: un modo que no usa ninguna entidad queda más claro.
+                <div key={mode} className={counts[mode] === 0 ? "opacity-[.55]" : undefined}>
+                  <Checkbox
+                    checked={filters.modes.has(mode)}
+                    onCheckedChange={() =>
+                      store().setFilters({
+                        ...store().filters,
+                        modes: toggleInSet(store().filters.modes, mode),
+                      })
+                    }
+                    label={
+                      <span className="flex min-w-0 flex-1 items-center gap-2">
+                        <ModeGlyph mode={mode} />
+                        <span className="min-w-0 flex-1 truncate">
+                          {REPLACEMENT_MODE_LABEL[mode]}
+                        </span>
+                        <span className="w-6 shrink-0 text-right tabular-nums text-text-secondary">
+                          {counts[mode]}
+                        </span>
                       </span>
-                      <ModeSample mode={mode} />
-                      <span className="w-6 shrink-0 text-right tabular-nums text-text-secondary">
-                        {counts[mode]}
-                      </span>
-                    </span>
-                  }
-                />
+                    }
+                  />
+                </div>
               ))}
             </Section>
             <Section title="Para revisar">
@@ -319,18 +320,5 @@ function Section({ title, children }: { readonly title: string; readonly childre
       <h3 className="text-sm font-semibold uppercase tracking-wide text-text-secondary">{title}</h3>
       {children}
     </section>
-  );
-}
-
-/** La muestra de cómo queda un modo: texto en una caja de ancho fijo; el bloque negro se dibuja. */
-function ModeSample({ mode }: { readonly mode: ReplacementMode }) {
-  return (
-    <span className="flex h-5 w-24 shrink-0 items-center justify-center overflow-hidden rounded bg-bg-tertiary px-1 font-mono text-text-primary">
-      {mode === ReplacementMode.Redact ? (
-        <span aria-hidden className="h-3 w-full rounded-sm bg-text-primary" />
-      ) : (
-        <span className="truncate">{MODE_FILTER_SAMPLE[mode]}</span>
-      )}
-    </span>
   );
 }
