@@ -747,8 +747,8 @@ refreshDocumentTypes(): void;
 | `unsaveDocumentType(id)` | lo inverso; es el «Deshacer» del aviso de guardar |
 
 - **El `history.record` lo hace quien llama**, antes de la acción, y no la acción por dentro. Si
-  la acción falla, quien llama retira esa entrada. Crear, editar y borrar un tipo desde el panel registran su entrada de
-  la misma forma.
+  la acción falla, quien llama retira esa entrada. Crear, editar y borrar un tipo desde el panel
+  registran su entrada de la misma forma.
 - **Crear el tipo desde el cuadro flotante** (`NewTypePopover`, ADR-250 §5, desde el 2026-12-18):
   `applyCreateDocumentType` registra su entrada y define el tipo; el agregado o el cambio de tipo
   que sigue registra la suya. Son dos entradas, porque el tipo se crea al tocar «Crear tipo», antes
