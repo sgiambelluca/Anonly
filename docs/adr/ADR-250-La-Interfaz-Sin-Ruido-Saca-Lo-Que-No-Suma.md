@@ -42,9 +42,9 @@
 
   Lo demás quedó aprobado como se implementó.
 
-  El mismo día, el planificador resolvió el deshacer al crear un tipo
-  desde un selector (§5): el código registraba dos entradas y los docs
-  decían una. Quedan dos, y el mantenedor puede cambiarlo.
+  El mismo día, el planificador propuso cómo resolver el deshacer al crear
+  un tipo desde un selector (§5): el código registraba dos entradas y los
+  docs decían una. Quedan dos, y el mantenedor lo confirmó ese día.
 
 ## Contexto
 
@@ -249,7 +249,7 @@ En el diálogo `UserTypeDialog`:
   celda punteada con campo en línea de ADR-229 §2.
 
   Crear el tipo es su propia entrada del deshacer, y agregar la entidad o
-  cambiarle el tipo es otra (resolución del planificador, 2026-12-18).
+  cambiarle el tipo es otra (confirmado por el mantenedor, 2026-12-18).
   Antes, «Crear y agregar» era una sola (ADR-225 §6), pero ahora el tipo se
   crea antes de agregar, y el usuario todavía puede cancelar el agregado.
 
