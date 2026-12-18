@@ -1207,6 +1207,10 @@ sale sólido y nada avisa.
 --color-space: #c2410c;          /* ADR-169 §11: aviso "espacio justo" — 5.18:1 sobre blanco */
 --color-user: #64748b;           /* aro del punto de un tipo propio (§9) */
 --color-error: #dc2626;      /* 4.83:1 — era #ef4444, que fallaba en sus tres usos */
+--color-success-strong: #15803d; /* ADR-250 §7: texto verde de la línea de estado — 5.02:1 */
+--color-opt-line: #9ca3af;       /* ADR-250 §7: borde punteado de la parte opcional */
+--color-opt-line-hover: #6b7280; /* el mismo borde con el hover */
+--color-opt-bg: #fbfbfc;         /* fondo de la parte opcional */
 --radius-sm: 4px;
 --radius-md: 8px;
 --radius-lg: 12px;
@@ -1239,6 +1243,10 @@ dark` cuando el usuario no eligió explícitamente. La preferencia vive en
 --color-warning-strong: #fbbf24;    /* 8.79:1 */
 --color-error: #f87171;             /* 5.31:1 como texto */
 --color-error-foreground: #111827;  /* 6.41:1 sobre el relleno error */
+--color-success-strong: #4ade80;    /* ADR-250 §7 — 8.42:1 */
+--color-opt-line: #9ca3af;          /* ADR-250 §7 — 4.53:1 sobre --color-opt-bg */
+--color-opt-line-hover: #d1d5db;
+--color-opt-bg: #2f3a4a;
 ```
 
 Todos los ratios son contra `--color-bg-primary` del mismo tema —el peor caso,
@@ -1979,7 +1987,9 @@ sus tests.
 - **«Nuevo tipo de entidad»**, abajo, abre `NewTypePopover`, flotante sobre el botón: nombre, «Se
   reemplaza por», la caja de guardar de §13d.3, «Cancelar» y «Crear tipo». Crea con
   `defineDocumentEntityType` (y guarda si se marcó, como `UserTypeDialog`), suma el tipo a «Tus
-  tipos» y lo deja elegido. Reemplaza a la celda punteada con campo en línea de §13b.7.
+  tipos» y lo deja elegido. Reemplaza a la celda punteada con campo en línea de §13b.7. Crear el
+  tipo registra su propia entrada del deshacer, y el agregado o el cambio de tipo, la suya
+  (`React_Client.md` §3.9).
 - El mismo selector va en el globo «Agregar «X» como…» y en `ChangeTypeDialog`.
 
 ### 13d.5 `DetectionFormatsDialog`
@@ -2034,6 +2044,33 @@ sus tests.
 | «N editadas» | el mismo dato que hoy (ADR-169 §5) |
 | `WhatItFinds` | `EntityType` y los nombres en plural del cliente; los ejemplos son fijos |
 | `NewTypePopover` | `defineDocumentEntityType`, como `UserTypeDialog` |
+
+### 13d.9 Lo que el mantenedor aprobó al ver las capturas (2026-12-18)
+
+Detalles que el lienzo no fijaba o que la implementación resolvió de otra forma. El mantenedor
+los vio en la app, en claro y en oscuro, y quedan así:
+
+- **Panel (§13d.2)**: ×N va antes del género, y el N.º es texto plano. El panel de filtros mide
+  22,5rem.
+- **`UserTypeDialog` (§13d.3)**: tamaño `lg`. El campo del nombre tiene el placeholder «Por
+  ejemplo, Legajo». El error `name_invalid_chars` conserva su texto de UX §11b.16.
+- **Tarjetas de «Tus tipos» (§13d.4)**: una segunda línea dice «Guardado» o «Solo este documento»,
+  además del borde y el globo.
+- **Formatos (§13d.5)**:
+  - las bandas siguen con la tarjeta de antes, no con la banda teñida en mayúsculas del lienzo;
+  - sale la bajada del encabezado;
+  - la opción del ⋯ de un tipo propio se llama «Agregar formato», y el ícono de «Formato» en
+    `AddMenu` es un rompecabezas (`PuzzleIcon`);
+  - «Es un…» sin elegir muestra «Elegí qué dato es», y el estado dice «Elegí en «Es un…» qué
+    dato es.».
+- **Generador (§13d.6)**:
+  - las fichas siguen de tres renglones y 72 px, no las de 50 px con glifo del lienzo;
+  - la palabra de contexto tiene el placeholder «Una palabra, como «leg.»»;
+  - el tacho de una pieza se llama siempre «Borrar pieza»;
+  - el verde al editar dice lo mismo que al crear;
+  - el verde usa `--color-success-strong` (§10): el `--color-success` daba 2,5:1 sobre blanco.
+- **Hover (§13d.7)**: el botón rojo usa el hover genérico, y un disparador de globo
+  (`data-tip-trigger`) no lleva `filter`.
 
 ---
 

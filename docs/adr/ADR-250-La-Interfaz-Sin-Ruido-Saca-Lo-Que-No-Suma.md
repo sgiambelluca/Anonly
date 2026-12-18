@@ -23,6 +23,7 @@
   - ADR-087 §3.1 y §3.3a;
   - ADR-168 §1;
   - ADR-169 §3, §5 y §7;
+  - ADR-225 §6 (desde el 2026-12-18);
   - ADR-227 §1 y §2;
   - ADR-228 §2, §3, §5, §7 y §8;
   - ADR-229 §1, §2 y §5;
@@ -243,6 +244,11 @@ En el diálogo `UserTypeDialog`:
   el de un tipo que ya existe, el aviso va debajo del campo. Reemplaza a la
   celda punteada con campo en línea de ADR-229 §2.
 
+  Crear el tipo es su propia entrada del deshacer, y agregar la entidad o
+  cambiarle el tipo es otra (ajuste del 2026-12-18). Antes, «Crear y
+  agregar» era una sola (ADR-225 §6), pero ahora el tipo se crea antes de
+  agregar, y el usuario todavía puede cancelar el agregado.
+
 ### 6. Formatos de detección
 
 - **Un solo «Agregar ▾»** (F-7, F-8). Ofrece:
@@ -351,6 +357,7 @@ Reemplaza a la caja fija de tres renglones (ADR-228 §7).
 | `UX_Guidelines.md` §11b.3 | Lo que crea un tipo es punteado; «Nuevo formato» en cada banda | Un «Agregar ▾» por pantalla; sin bandas ni celdas punteadas |
 | `UX_Guidelines.md` §3.4d | El documento confirma si hay alguna decisión de tipo o de fila | Solo si alguna fila va a cambiar |
 | `UX_Guidelines.md` §11b.8 | Caja de estado fija de tres renglones, roja si hay error | Al pie, con ícono, en hasta dos renglones de lugar fijo |
+| `UX_Guidelines.md` §11b.11 y `React_Client.md` §3.9 | «Crear y agregar» y «Crear y cambiar» son una sola entrada del deshacer | Crear el tipo es una entrada, y agregar o cambiar, otra (§5) |
 | `UX_Guidelines.md` §11b.16 | Textos de cada falla del formato | Más cortos, con el mismo porqué y el mismo qué hacer; suma los de la comparación con otros formatos |
 | `UX_Guidelines.md` §11b.9 | «No escribas datos de un caso» junto a cada campo que se guarda | El aviso dice qué conviene escribir (T-11) |
 | `UX_Guidelines.md` §11b.17 | Debajo de cada campo, siempre una línea que dice algo | Línea solo si suma; el error, después de que el usuario hizo algo |
@@ -364,13 +371,18 @@ Reemplaza a la caja fija de tres renglones (ADR-228 §7).
   - §6 deja de ser una lista de lo que «cambiaría» y remite a §9 de este
     ADR.
 - **`ui/UX_Guidelines.md`**: las reglas de §9.
+- **`ui/React_Client.md`** §3.9: el deshacer al crear un tipo desde un
+  selector (§5).
 - **`ui/Components.md`**:
   - §2 (`LoadScreen`, `HowItWorks`);
   - §3.1 a §3.4 (la fila, los avisos y `ReplacementModeSelect`);
   - §3.9 y §3.10 (documento y tipo);
   - §8.10;
   - §13b.1 a §13b.7;
-  - §13c.1.
+  - §13c.1;
+  - §10, con los tokens `success-strong`, `opt-line`, `opt-line-hover` y
+    `opt-bg`;
+  - §13d.9, con los detalles que el mantenedor aprobó al ver las capturas.
 - **Notas de enmienda** en los ADR de la cabecera.
 - **El código** va en `apps/react-client`, un commit por pantalla dentro
   del módulo (ADR-124).
