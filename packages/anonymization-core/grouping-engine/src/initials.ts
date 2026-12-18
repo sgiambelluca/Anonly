@@ -1,20 +1,13 @@
 /**
- * ADR-251: el modo `initials` ("Martina Ferreyra" -> "M.F."). Funciones puras;
- * el motor decide cuándo llamarlas (`grouping.engine.ts`).
+ * ADR-251: el modo `initials` ("Martina Ferreyra" -> "M.F."). Funciones puras y
+ * sin estado (nada se guarda entre llamadas, así que ningún nombre sobrevive al
+ * documento); el motor decide cuándo llamarlas (`grouping.engine.ts`).
  */
 
 /** Partículas que no dan inicial (ADR-251 §2, paso 3), sin distinguir mayúsculas. */
 const SKIPPED_WORDS: ReadonlySet<string> = new Set(["de", "del", "la", "las", "los", "y"]);
 
 const LETTER = /\p{L}/u;
-
-/**
- * `buildInitials` es pura, y el motor la llama por cada grupo `Person` en cada
- * recálculo; la memoria evita rehacer la misma partición. Acotada: al pasar el
- * tope se vacía entera (no hay nada que invalidar, el resultado no cambia).
- */
-const INITIALS_MEMO_MAX = 20_000;
-const initialsMemo = new Map<string, string>();
 
 /** La primera letra de `word`, o `undefined` si no tiene ninguna. */
 function firstLetter(word: string): string | undefined {
@@ -36,9 +29,6 @@ function firstLetter(word: string): string | undefined {
  * 5. Si no queda ninguna letra, `""`: el valor del grupo es el de `placeholder`.
  */
 export function buildInitials(canonicalValue: string): string {
-  const memoized = initialsMemo.get(canonicalValue);
-  if (memoized !== undefined) return memoized;
-
   const words = canonicalValue
     .normalize("NFC")
     .split(/[\s-]+/u)
@@ -52,8 +42,6 @@ export function buildInitials(canonicalValue: string): string {
     if (letter !== undefined) initials += `${letter.toLocaleUpperCase("es")}.`;
   }
 
-  if (initialsMemo.size >= INITIALS_MEMO_MAX) initialsMemo.clear();
-  initialsMemo.set(canonicalValue, initials);
   return initials;
 }
 
