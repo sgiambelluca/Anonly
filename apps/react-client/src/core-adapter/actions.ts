@@ -371,7 +371,7 @@ export const actions = {
    * emite eventos por las definiciones (ADR-225 §6), así que cada una termina
    * con `refreshDocumentTypes()`. **No registran la pila de deshacer**: quien
    * llama lo hace antes (`recordEdit`, que además retira el toast anterior) y
-   * así «Crear y agregar» y «Crear y cambiar» son una sola entrada.
+   * la retira si la acción falla (`documentTypeEdits.ts`).
    * `defineDocumentType` lanza `InvalidInputError` si el Core lo rechaza.
    */
   defineDocumentType(definition: UserEntityTypeDefinition): void {
