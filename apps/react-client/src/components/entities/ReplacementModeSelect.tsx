@@ -1,17 +1,13 @@
 /**
  * `ReplacementModeSelect` (`ui/Components.md` §3.4, ADR-087 §3.1a).
  *
- * Nivel fila de los tres de §3.4. **Presentación ghost**: sin fondo hasta el
- * hover, mostrando en gris el modo vigente. Cuando la fila **tiene decisión
- * propia** —o sea, cuando existe una `Rule` de scope `group` para ese grupo—
- * gana un punto y peso de texto: no va a seguir a la cabecera de su tipo.
- *
- * **La marca no es un borde**, aunque el ADR lo escribiera así: verificado en
- * el browser, un borde fino acá era indistinguible del chip del tipo, que es
- * justo la confusión de alcance que los tres tratamientos existen para evitar.
- * Lo que separa los niveles es el **relleno** —blanco con borde el documento,
- * gris el tipo, transparente la fila—, y la decisión propia se marca dentro de
- * ese relleno.
+ * Nivel fila de los tres de §3.4. Desde ADR-250 §3 los tres niveles usan el
+ * mismo disparador (`ModeTrigger`): glifo, nombre corto y flecha. La fila que
+ * hereda va **ghost** —sin borde y en gris—; la que **tiene decisión propia**
+ * —una `Rule` de scope `group` para ese grupo— lleva borde y fondo de acento
+ * y el nombre en negrita: no va a seguir a la cabecera de su tipo. El borde ya
+ * no se confunde con el chip del tipo, porque el tipo dejó el chip relleno con
+ * su color.
  *
  * **Escribe una `Rule` de scope `group`, no `GROUP_UPDATE_REQUESTED`**, y ese
  * es el cambio de comportamiento de ADR-087 §3.1a. Motivo, verificado en
@@ -36,13 +32,12 @@
  */
 
 import type { EntityGroup, ReplacementMode } from "@anonly/anonymization-core";
-import { ChevronDownIcon } from "lucide-react";
 
 import { useRulesStore } from "../../store/rules.store.js";
 
 import { applyModeAtLevel } from "./applyMode.js";
 import { hasOwnDecision, planApplyGroupMode } from "./modeLevels.js";
-import { ModeSelectMenu } from "./ModeSelectMenu.js";
+import { ModeSelectMenu, ModeTrigger } from "./ModeSelectMenu.js";
 import {
   modesForType,
   REPLACEMENT_MODE_LABEL,
@@ -90,39 +85,21 @@ export function ReplacementModeSelect({ group, onOpenChange }: ReplacementModeSe
       subject={group.canonicalValue}
       {...(onOpenChange !== undefined ? { onOpenChange } : {})}
       align="right"
-      // Ancho fijo de columna (ADR-169 §2, UX-10): lo pone la grilla de la
-      // fila; acá solo se llena la celda.
-      className="w-full min-w-0"
+      // Ranura de ancho fijo (ADR-250 §3, UX-10): la columna de la grilla mide
+      // lo mismo que el disparador.
+      className="w-[10.25rem]"
     >
       {({ open, toggle }) => (
-        <button
-          type="button"
+        <ModeTrigger
+          mode={current}
+          label={REPLACEMENT_MODE_SHORT_LABEL[current]}
+          weight={ownDecision ? "own" : "inherit"}
+          open={open}
           onClick={toggle}
-          aria-expanded={open}
           aria-label={`Modo de reemplazo de ${group.canonicalValue}: ${REPLACEMENT_MODE_LABEL[current]}${
             ownDecision ? " (propio, no sigue a su categoría)" : ""
           }`}
-          // Siempre transparente: es el relleno lo que separa los tres niveles
-          // (ADR-087 §3.1), y el de la fila es "ninguno". La decisión propia se
-          // marca con un punto y con peso de texto, no con un borde — un borde
-          // fino acá se confundía con el chip del tipo, que es exactamente el
-          // error de alcance que estos tratamientos existen para evitar.
-          className={`flex w-full min-w-0 items-center gap-1 rounded px-1.5 py-1 text-sm hover:bg-bg-tertiary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
-            ownDecision ? "font-medium text-text-primary" : "text-text-secondary"
-          }`}
-        >
-          {ownDecision ? (
-            <span
-              className="h-1.5 w-1.5 shrink-0 rounded-full bg-accent"
-              aria-hidden
-              title="Esta entidad tiene su propio modo y no sigue a su categoría"
-            />
-          ) : null}
-          <span className="min-w-0 flex-1 truncate text-left">
-            {REPLACEMENT_MODE_SHORT_LABEL[current]}
-          </span>
-          <ChevronDownIcon className="h-3.5 w-3.5 shrink-0 text-text-secondary" aria-hidden />
-        </button>
+        />
       )}
     </ModeSelectMenu>
   );

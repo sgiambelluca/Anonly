@@ -10,7 +10,11 @@
  *
  * Checkbox cascade (`cascadeCheckboxState`, `entityTree.ts`) + `TypeModeSelect`
  * (nivel tipo de ADR-087 §3). Click en la franja expande/colapsa; el estado de
- * expansión lo controla `EntitiesPanel` ("Colapsar todo"/"Expandir todo").
+ * expansión lo controla `EntitiesPanel` ("Plegar todo"/"Expandir todo").
+ *
+ * Desde ADR-250 §3 la banda lleva el ícono del tipo en su color
+ * (`EntityTypeIcon`), no un punto, y el selector de modo con el mismo dibujo que
+ * el de la fila.
  */
 
 import type {
@@ -22,6 +26,7 @@ import { ChevronDownIcon, ChevronRightIcon } from "lucide-react";
 import { useState } from "react";
 
 import { Checkbox } from "../common/Checkbox.js";
+import { EntityTypeIcon } from "../common/EntityTypeIcon.js";
 
 import { applyEnabled } from "./applyEdits.js";
 import {
@@ -37,7 +42,6 @@ import { typeBandTint } from "./entityTypeColors.js";
 import { typePlural } from "./entityTypeLabels.js";
 import { FormatSubgroup } from "./FormatSubgroup.js";
 import { groupNodeId } from "./treeNavigation.js";
-import { TypeDot } from "./TypeDot.js";
 import { TypeModeSelect } from "./TypeModeSelect.js";
 import { useUserTypes } from "./useUserTypes.js";
 
@@ -147,8 +151,8 @@ export function EntityTypeGroup({
           disabled={empty}
           aria-label={`Habilitar todos los grupos de ${label}`}
         />
-        {/* Punto hueco para un tipo propio; punteado si es solo de este documento (Components.md §9). */}
-        <TypeDot type={type} documentOnly={ownType?.documentOnly === true} />
+        {/* ADR-250 §8: el ícono del tipo en su color; los tipos propios comparten la etiqueta. */}
+        <EntityTypeIcon type={type} />
         <button
           type="button"
           onClick={onToggleExpanded}
