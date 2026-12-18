@@ -267,7 +267,7 @@ function longContextWord(params: FormatIssueParams): string {
 
 const FORMAT_ISSUE_TEXTS: Readonly<Record<FormatIssueCode, IssueText<FormatIssueParams>>> = {
   name_empty: {
-    why: () => "El formato necesita un nombre",
+    why: () => "Falta el nombre",
     todo: "Escribí uno que te ayude a reconocerlo en la lista.",
   },
   name_too_long: {
@@ -277,7 +277,7 @@ const FORMAT_ISSUE_TEXTS: Readonly<Record<FormatIssueCode, IssueText<FormatIssue
   },
   name_taken: {
     why: ({ definition }) => `Ya tenés un formato llamado «${shortenQuoted(definition.name)}»`,
-    todo: "Elegí otro nombre para distinguirlos en la lista.",
+    todo: "Elegí otro nombre para distinguirlos.",
   },
   no_variants: {
     why: () => "El formato no tiene ninguna variante",
@@ -290,44 +290,43 @@ const FORMAT_ISSUE_TEXTS: Readonly<Record<FormatIssueCode, IssueText<FormatIssue
     todo: "Acortalo.",
   },
   variant_names_mismatch: {
-    why: () => "Los nombres de las variantes de este formato quedaron dañados",
-    todo: "Crealo de nuevo.",
+    why: () => "Los nombres de las variantes quedaron dañados",
+    todo: "Creá el formato de nuevo.",
   },
   too_many_variants: {
     why: ({ definition }) =>
-      `Un formato admite hasta ${FORMAT_MAX_VARIANTS} variantes y este tiene ${definition.variants.length}`,
-    todo: "Borrá alguna o creá otro formato.",
+      `El formato tiene ${definition.variants.length} variantes y el máximo es ${FORMAT_MAX_VARIANTS}`,
+    todo: "Borrá alguna o creá otro.",
   },
   variant_empty: {
     why: ({ variantRef }) => `La variante ${variantRef} no tiene piezas`,
-    todo: "Sumá una con «+ Pieza» o borrá la variante.",
+    todo: "Sumá una con «+ Pieza» o borrala.",
   },
   variant_without_chars: {
-    why: ({ variantRef }) =>
-      `La variante ${variantRef} tiene solo textos fijos y separadores, y así no reconoce ningún dato`,
+    why: ({ variantRef }) => `La variante ${variantRef} no reconoce ningún dato`,
     todo: "Sumale un bloque de letras o números.",
   },
   too_many_pieces: {
     why: (params) =>
-      `La variante ${params.variantRef} tiene ${variantPieceCount(params)} piezas y el máximo es ${FORMAT_MAX_PIECES}, contando las de las partes opcionales`,
+      `La variante ${params.variantRef} tiene ${variantPieceCount(params)} piezas contando las opcionales, y el máximo es ${FORMAT_MAX_PIECES}`,
     todo: "Juntá bloques o borrá alguna.",
   },
   chars_range_invalid: {
     why: (params) => {
       const { min, max } = charsOf(params);
-      return `En la pieza ${params.piece} de la variante ${params.variantRef}, «Cuántos» va de ${min} a ${max}: el mínimo tiene que ser 1 o más y no pasar del máximo`;
+      return `En la pieza ${params.piece} (variante ${params.variantRef}), «Cuántos» va de ${min} a ${max}: el mínimo tiene que ser 1 o más y no pasar del máximo`;
     },
     todo: "Corregí los números.",
   },
   chars_repeat_too_large: {
     why: (params) =>
-      `En la pieza ${params.piece} de la variante ${params.variantRef}, el máximo es ${charsOf(params).max} y un bloque admite hasta ${FORMAT_MAX_REPEAT}`,
-    todo: "Bajalo o partí el dato en dos bloques.",
+      `En la pieza ${params.piece} (variante ${params.variantRef}), «Cuántos» llega a ${charsOf(params).max} y un bloque admite hasta ${FORMAT_MAX_REPEAT}`,
+    todo: "Bajalo o partilo en dos bloques.",
   },
   text_empty: {
     why: ({ piece, variantRef }) =>
       `El texto fijo de la pieza ${piece} (variante ${variantRef}) está vacío`,
-    todo: "Escribilo o borrá la pieza.",
+    todo: "Escribilo o borralo.",
   },
   text_too_long: {
     why: (params) =>
@@ -336,16 +335,15 @@ const FORMAT_ISSUE_TEXTS: Readonly<Record<FormatIssueCode, IssueText<FormatIssue
   },
   separator_empty: {
     why: ({ piece, variantRef }) =>
-      `El separador de la pieza ${piece} (variante ${variantRef}) no tiene ningún carácter elegido`,
-    todo: "Elegí al menos uno o borrá la pieza.",
+      `El separador de la pieza ${piece} (variante ${variantRef}) está vacío`,
+    todo: "Elegí al menos un carácter o borralo.",
   },
   optional_empty: {
     why: ({ variantRef }) => `Hay una parte opcional vacía en la variante ${variantRef}`,
     todo: "Arrastrale una pieza o borrala.",
   },
   optional_nested: {
-    why: ({ variantRef }) =>
-      `Una parte opcional no puede ir dentro de otra (variante ${variantRef})`,
+    why: ({ variantRef }) => `Una parte opcional no va dentro de otra (variante ${variantRef})`,
     todo: "Sacala afuera.",
   },
   context_empty: {
@@ -361,12 +359,12 @@ const FORMAT_ISSUE_TEXTS: Readonly<Record<FormatIssueCode, IssueText<FormatIssue
   },
   too_many_context_words: {
     why: ({ definition }) =>
-      `Un formato admite hasta ${FORMAT_MAX_CONTEXT} palabras de contexto y este tiene ${(definition.contextBefore ?? []).length}`,
+      `Hay ${(definition.contextBefore ?? []).length} palabras de contexto y el máximo es ${FORMAT_MAX_CONTEXT}`,
     todo: "Sacá alguna.",
   },
   too_many_states: {
-    why: () => "El formato es demasiado complejo para revisarlo rápido en cada página",
-    todo: "Achicá los rangos de «Cuántos», sacá partes opcionales o partilo en dos formatos.",
+    why: () => "El formato es demasiado complejo para revisarlo rápido",
+    todo: "Achicá los rangos de «Cuántos», sacá partes opcionales o partilo en dos.",
   },
   type_unknown: {
     why: ({ definition, userTypes }) =>
@@ -375,7 +373,7 @@ const FORMAT_ISSUE_TEXTS: Readonly<Record<FormatIssueCode, IssueText<FormatIssue
   },
   type_not_admitted: {
     why: ({ definition, userTypes }) =>
-      `A «${shortenQuoted(entityTypeName(definition.entityType, userTypes))}» no se le pueden sumar formatos propios`,
+      `«${shortenQuoted(entityTypeName(definition.entityType, userTypes))}» no admite formatos propios`,
     // El resto de la oración lleva `{TIPOS ADMITIDOS}`: se arma en `formatIssueTodo`.
     todo: "",
   },
@@ -402,7 +400,7 @@ function formatParams(
 
 function formatIssueTodo(code: FormatIssueCode): string {
   if (code === "type_not_admitted") {
-    return `En «Es un…» elegí ${admittedTypesList()} o uno de tus tipos.`;
+    return `En «Es un…» elegí ${admittedTypesList()} o un tipo tuyo.`;
   }
   return FORMAT_ISSUE_TEXTS[code].todo;
 }
@@ -611,14 +609,16 @@ export interface OverlapParts {
  * ADR-228 §7), para la caja de estado del generador: titular y detalle.
  */
 export function describeOverlapParts(others: ReadonlyArray<OverlapTarget>): OverlapParts {
+  const names = listOverlapNames(others.map((other) => other.name));
   const first = others.find((other) => other.example !== undefined && other.example !== "");
-  const who =
-    others.length > 1 && first !== undefined ? `«${first.name}» y este formato` : "Los dos";
-  const example =
-    first?.example === undefined ? "" : `${who} reconocen, por ejemplo, ${first.example}. `;
+  if (first?.example === undefined) {
+    return { headline: `Comparte textos con ${names}.`, detail: OVERLAP_RESOLVE };
+  }
+  // Con varios, el ejemplo dice de cuál es (UX §11b.16).
+  const whose = others.length > 1 ? ` con «${first.name}»` : "";
   return {
-    headline: `Comparte textos con ${listOverlapNames(others.map((other) => other.name))}.`,
-    detail: `${example}${OVERLAP_RESOLVE}`,
+    headline: `Comparte textos con ${names},`,
+    detail: `como ${first.example}${whose}. ${OVERLAP_RESOLVE}`,
   };
 }
 

@@ -63,7 +63,9 @@ describe("evaluateBuilder", () => {
     const result = evaluateBuilder(format({ name: "" }), DEFAULT_DETECTION_STATE);
     expect(result.status.tone).toBe("error");
     expect(result.status.canSubmit).toBe(false);
-    expect(result.status.text).toContain("El formato necesita un nombre");
+    expect(result.status.text).toBe(
+      "Falta el nombre. Escribí uno que te ayude a reconocerlo en la lista.",
+    );
     expect(result.comparison).toBeNull();
   });
 
@@ -114,11 +116,11 @@ describe("evaluateBuilder", () => {
       ...parts,
       canSubmit: false,
     });
-    expect(parts.headline).toBe("Ya existe un formato igual.");
-    expect(parts.detail).toBe(
-      "Tiene la misma forma que «Otro», tuyo. Si querés cambiarlo, editá ese.",
+    expect(parts.headline).toBe("Ya existe un formato igual:");
+    expect(parts.detail).toBe("«Otro», tuyo. Para cambiarlo, editá ese.");
+    expect(identicalParts("DNI", false).detail).toBe(
+      "«DNI», del catálogo. Para cambiarlo, editá ese.",
     );
-    expect(identicalParts("DNI", false).detail).toContain("«DNI», del catálogo.");
   });
 
   it("editar un formato no se compara consigo mismo", () => {
@@ -148,7 +150,8 @@ describe("evaluateBuilder", () => {
     expect(result.status.canSubmit).toBe(true);
     expect(result.status.headline).toContain("Comparte textos con «");
     expect(result.status.headline).toContain("«Teléfono interno»");
-    expect(result.status.detail).toContain(" reconocen, por ejemplo, ");
+    expect(result.status.headline).toMatch(/,$/);
+    expect(result.status.detail).toMatch(/^como /);
     expect(result.status.detail).toContain(
       "Si se pisan en un documento, elegís en el panel de conflicto.",
     );
@@ -204,12 +207,15 @@ describe("describeOverlap: el mismo aviso en el generador y al importar", () => 
       headline: "Comparte textos con «B».",
       detail: "Si se pisan en un documento, elegís en el panel de conflicto.",
     });
-    expect(describeOverlapParts([{ name: "B", example: "12" }]).detail).toBe(
-      "Los dos reconocen, por ejemplo, 12. Si se pisan en un documento, elegís en el panel de conflicto.",
-    );
-    expect(describeOverlapParts([{ name: "B" }, { name: "C", example: "12" }]).detail).toContain(
-      "«C» y este formato reconocen, por ejemplo, 12.",
-    );
+    expect(describeOverlapParts([{ name: "B", example: "12" }])).toEqual({
+      headline: "Comparte textos con «B»,",
+      detail: "como 12. Si se pisan en un documento, elegís en el panel de conflicto.",
+    });
+    // Con varios, el ejemplo dice de cuál es.
+    expect(describeOverlapParts([{ name: "B" }, { name: "C", example: "12" }])).toEqual({
+      headline: "Comparte textos con «B» y «C»,",
+      detail: "como 12 con «C». Si se pisan en un documento, elegís en el panel de conflicto.",
+    });
   });
 
   it("describeOverlapWarning usa el mismo texto, con ejemplos si los hay", () => {

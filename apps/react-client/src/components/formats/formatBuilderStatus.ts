@@ -88,8 +88,8 @@ export function identicalParts(
   own: boolean,
 ): { readonly headline: string; readonly detail: string } {
   return {
-    headline: "Ya existe un formato igual.",
-    detail: `Tiene la misma forma que «${otherName}», ${own ? "tuyo" : "del catálogo"}. Si querés cambiarlo, editá ese.`,
+    headline: "Ya existe un formato igual:",
+    detail: `«${otherName}», ${own ? "tuyo" : "del catálogo"}. Para cambiarlo, editá ese.`,
   };
 }
 
