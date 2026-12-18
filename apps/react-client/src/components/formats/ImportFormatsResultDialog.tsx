@@ -21,6 +21,7 @@ import {
   CornerDownRightIcon,
   FileCheckIcon,
   PencilIcon,
+  TagIcon,
   TriangleAlertIcon,
   XIcon,
 } from "lucide-react";
@@ -28,7 +29,7 @@ import type { ReactNode } from "react";
 
 import { Button } from "../common/Button.js";
 import { Dialog } from "../common/Dialog.js";
-import { typeDotStyle, userDotStyle } from "../entities/entityTypeColors.js";
+import { EntityTypeIcon, UserTypeIcon } from "../common/EntityTypeIcon.js";
 
 import {
   describeImportedItems,
@@ -258,19 +259,18 @@ function Row({
   readonly name: string;
   readonly detail: string;
 }) {
-  const style =
-    dot === "own"
-      ? userDotStyle(false)
-      : typeId !== undefined && !isUserEntityType(typeId)
-        ? typeDotStyle(typeId)
-        : null;
+  // ADR-250 §8: el ícono del tipo; un tipo que no es del catálogo ni propio, la etiqueta en gris.
+  const icon =
+    dot === "own" ? (
+      <UserTypeIcon />
+    ) : typeId !== undefined && !isUserEntityType(typeId) ? (
+      <EntityTypeIcon type={typeId} />
+    ) : (
+      <TagIcon aria-hidden className="h-4 w-4 shrink-0 text-text-secondary" />
+    );
   return (
     <li className="flex items-center gap-2 px-3 py-2 text-sm">
-      <span
-        aria-hidden
-        className={`h-2.5 w-2.5 shrink-0 rounded-full ${style === null ? "bg-text-secondary/60" : ""}`}
-        {...(style !== null ? { style } : {})}
-      />
+      {icon}
       <span className="shrink-0 font-semibold text-text-primary">{name}</span>
       <span className="min-w-0 flex-1 truncate text-text-secondary">{detail}</span>
     </li>

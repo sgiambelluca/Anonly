@@ -35,7 +35,7 @@ export const ENTITY_TYPE_COLOR: Readonly<Record<EntityType, string>> = {
 /**
  * El color de un tipo propio: el de acento de la aplicación (el mismo que usa
  * «Formatos de detección», `FormatTypeBand`). Los tipos propios se distinguen
- * del catálogo por el punto hueco (`Components.md` §9), no por un color propio.
+ * del catálogo por su ícono, la etiqueta (ADR-250 §8), no por un color propio.
  */
 export const USER_TYPE_COLOR = "rgb(var(--color-accent))";
 
@@ -70,30 +70,4 @@ export function typeColorChannels(type: EntityTypeId): string {
 export function typeBandTint(type: EntityTypeId): string {
   const tint = `rgb(${typeColorChannels(type)} / var(--anonly-band-tint))`;
   return `linear-gradient(${tint}, ${tint})`;
-}
-
-/**
- * El estilo del punto de un tipo (`Components.md` §9): relleno con el color del
- * tipo; **hueco** (solo el borde) para un tipo propio, y **punteado** si además
- * es «solo de este documento» (ADR-229 §2).
- */
-export function typeDotStyle(
-  type: EntityTypeId,
-  documentOnly = false,
-): { readonly background?: string; readonly border?: string } {
-  if (!isUserEntityType(type)) return { background: ENTITY_TYPE_COLOR[type] };
-  return userDotStyle(documentOnly);
-}
-
-/** El color del aro de un tipo propio: `--color-user` (#64748b en claro, #94a3b8 en oscuro). */
-export const USER_DOT_COLOR = "rgb(var(--color-user))";
-
-/** Ancho del borde del aro (lienzo `.udot`). */
-export const USER_DOT_BORDER_PX = 2.2;
-
-/** El aro de un tipo propio: sin relleno; punteado si es solo de este documento. */
-export function userDotStyle(documentOnly = false): { readonly border: string } {
-  return {
-    border: `${USER_DOT_BORDER_PX}px ${documentOnly ? "dashed" : "solid"} ${USER_DOT_COLOR}`,
-  };
 }

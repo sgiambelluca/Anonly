@@ -31,6 +31,7 @@ import { PlusIcon, XIcon } from "lucide-react";
 import { useRef, type KeyboardEvent } from "react";
 
 import { Checkbox } from "../common/Checkbox.js";
+import { EntityTypeIcon } from "../common/EntityTypeIcon.js";
 
 import {
   DOCUMENT_ONLY_TOOLTIP,
@@ -42,7 +43,6 @@ import {
 import { PICKER_TYPE_ORDER, typeSingular } from "./entityTypeLabels.js";
 import { NEW_TYPE_HINT_ID, previewOfNewType, type NewTypeDraft } from "./newTypeInline.js";
 import { typeByArrow } from "./typeChoice.js";
-import { TypeDot } from "./TypeDot.js";
 import { userTypeDefinitions, type KnownUserType } from "./userTypes.js";
 
 export interface EntityTypePickerProps {
@@ -144,7 +144,7 @@ export function EntityTypePicker({
               : "border-transparent text-text-primary hover:border-border hover:bg-bg-primary"
         }`}
       >
-        <TypeDot type={type} documentOnly={documentOnly} />
+        <EntityTypeIcon type={type} />
         <span className="min-w-0 flex-1 truncate">{typeSingular(type, definitions)}</span>
         {isCurrent ? (
           <span className="shrink-0 text-sm text-text-secondary">Actual</span>

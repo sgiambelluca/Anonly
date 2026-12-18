@@ -12,7 +12,7 @@
 import { TriangleAlertIcon } from "lucide-react";
 
 import { Button } from "../common/Button.js";
-import { UserTypeDot } from "../entities/TypeDot.js";
+import { UserTypeIcon } from "../common/EntityTypeIcon.js";
 import {
   EXPORT_NOTICE_BODY,
   exportNoticeTitle,
@@ -58,7 +58,7 @@ export function SkippedFormatsExportNotice({
                 index > 0 ? "border-t border-border" : ""
               }`}
             >
-              <UserTypeDot />
+              <UserTypeIcon />
               <span className="truncate font-semibold text-text-primary">{entry.name}</span>
               <span className="text-text-secondary">{exportRowPages(entry)}</span>
               <span className="flex justify-end">

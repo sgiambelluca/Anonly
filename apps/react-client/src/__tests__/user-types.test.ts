@@ -6,13 +6,13 @@
  */
 
 import { EntityType, ReplacementMode, type UserEntityTypeId } from "@anonly/anonymization-core";
+import { MapPinIcon, TagIcon, UserIcon } from "lucide-react";
 import { describe, expect, it } from "vitest";
 
+import { entityTypeIcon } from "../components/common/EntityTypeIcon.js";
 import {
   typeBandTint,
   typeColor,
-  typeDotStyle,
-  userDotStyle,
   USER_TYPE_COLOR,
   ENTITY_TYPE_COLOR,
 } from "../components/entities/entityTypeColors.js";
@@ -117,21 +117,16 @@ describe("el selector no ofrece «Custom»", () => {
   });
 });
 
-describe("color y punto de un tipo", () => {
+describe("color e ícono de un tipo", () => {
   it("un tipo base usa su color; uno propio, el de acento", () => {
     expect(typeColor(EntityType.Person)).toBe(ENTITY_TYPE_COLOR[EntityType.Person]);
     expect(typeColor(historia.id)).toBe(USER_TYPE_COLOR);
   });
 
-  it("el punto: relleno en un tipo base, hueco en uno propio y punteado si es solo del documento", () => {
-    expect(typeDotStyle(EntityType.Person)).toEqual({
-      background: ENTITY_TYPE_COLOR[EntityType.Person],
-    });
-    expect(typeDotStyle(historia.id)).toEqual({ border: "2.2px solid rgb(var(--color-user))" });
-    expect(typeDotStyle(historia.id, true)).toEqual({
-      border: "2.2px dashed rgb(var(--color-user))",
-    });
-    expect(userDotStyle(true)).toEqual(typeDotStyle(historia.id, true));
+  it("el ícono: el del tipo del catálogo; los propios comparten la etiqueta (ADR-250 §8)", () => {
+    expect(entityTypeIcon(EntityType.Person)).toBe(UserIcon);
+    expect(entityTypeIcon(EntityType.Address)).toBe(MapPinIcon);
+    expect(entityTypeIcon(historia.id)).toBe(TagIcon);
   });
 
   it("el fondo de la franja usa el acento del tema para un tipo propio", () => {
