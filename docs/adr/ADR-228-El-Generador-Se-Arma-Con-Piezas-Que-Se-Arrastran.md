@@ -4,7 +4,7 @@
 
 - **Estado**: Aceptado por el mantenedor el 2026-11-16. ADR de interfaz del generador de
   formatos.
-- **Enmendado por ADR-250** (2026-12-17, interfaz sin ruido): §2 (⋯ junto al nombre de la variante), §3 («+ Pieza» junto a la última pieza; arrastre dentro y fuera de la parte opcional), §5 (el «+» pegado al campo de la palabra), §7 (el estado en una línea con ícono) y §8 (los avisos dicen qué conviene escribir). Ver ADR-250 §7.
+- **Enmendado por ADR-250** (2026-12-17, interfaz sin ruido): §2 (⋯ junto al nombre de la variante), §3 («+ Pieza» junto a la última pieza; arrastre dentro y fuera de la parte opcional), §5 (el «+» pegado al campo de la palabra), §7 (el estado al pie, con ícono, en hasta dos renglones) y §8 (los avisos dicen qué conviene escribir). Ver ADR-250 §7.
 - **Fecha**: 2026-11-16.
 - **Precisión del 2026-11-21** (mantenedor): «Es un…» no ofrece «Nuevo
   tipo…» (§1, punto 2).
