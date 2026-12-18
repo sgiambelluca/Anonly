@@ -10,9 +10,15 @@
  * - `SaveForLaterBox`: «Usarlo también en próximos documentos», con una línea
  *   de un renglón que dice qué pasa en cada estado. Marcada, la caja va en azul.
  *   No cambia de alto.
+ *
+ * `compact`: la medida del cuadro flotante de «Agregar entidad» (lienzo
+ * `AgregarEntidadNuevoTipo`), un punto más chica. En un globo el cuadro mide
+ * 332 px y la línea de la caja puede no entrar: se corta con «…» y el texto
+ * entero queda en `title`, sin cambiar de alto (F-13).
  */
 
 import { BookmarkIcon } from "lucide-react";
+import type { KeyboardEvent } from "react";
 
 import { Checkbox } from "../common/Checkbox.js";
 import { fieldBorderClass } from "../common/fieldHintText.js";
@@ -26,6 +32,9 @@ export interface TypeNameFieldProps {
   /** El error del nombre, o `null`. */
   readonly error: string | null;
   readonly autoFocus?: boolean;
+  readonly compact?: boolean;
+  /** Enter adentro del campo: confirmar. */
+  readonly onSubmit?: () => void;
 }
 
 export function TypeNameField({
@@ -34,12 +43,17 @@ export function TypeNameField({
   onChange,
   error,
   autoFocus = false,
+  compact = false,
+  onSubmit,
 }: TypeNameFieldProps) {
   const counter = typeNameCounter(value);
   const hintId = `${id}-error`;
   return (
     <div className="flex flex-col">
-      <label htmlFor={id} className="mb-1.5 text-sm font-semibold text-text-primary">
+      <label
+        htmlFor={id}
+        className={`mb-1.5 text-text-primary ${compact ? "text-[13px] font-medium" : "text-sm font-semibold"}`}
+      >
         {TYPE_FORM_COPY.nameLabel}
       </label>
       <div className="relative">
@@ -52,7 +66,17 @@ export function TypeNameField({
           aria-invalid={error !== null}
           aria-describedby={hintId}
           autoFocus={autoFocus}
-          className={`h-10 w-full rounded-lg border ${fieldBorderClass(error !== null)} bg-bg-primary py-2 pl-3 ${
+          autoComplete="off"
+          {...(onSubmit !== undefined
+            ? {
+                onKeyDown: (event: KeyboardEvent<HTMLInputElement>) => {
+                  if (event.key !== "Enter") return;
+                  event.preventDefault();
+                  onSubmit();
+                },
+              }
+            : {})}
+          className={`${compact ? "h-[34px]" : "h-10"} w-full rounded-lg border ${fieldBorderClass(error !== null)} bg-bg-primary py-2 pl-3 ${
             counter !== null ? "pr-14" : "pr-3"
           } text-sm text-text-primary placeholder:text-text-secondary/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent`}
         />
@@ -74,10 +98,18 @@ export function TypeNameField({
 }
 
 /** «Se reemplaza por [LEGAJO 01]» (ADR-250 §4); sin nombre, un guion largo. */
-export function ReplacedByLine({ token }: { readonly token: string }) {
+export function ReplacedByLine({
+  token,
+  compact = false,
+}: {
+  readonly token: string;
+  readonly compact?: boolean;
+}) {
   return (
-    <div className="flex min-w-0 items-center gap-2.5">
-      <span className="shrink-0 text-sm text-text-secondary">{TYPE_FORM_COPY.replacedBy}</span>
+    <div className={`flex min-w-0 items-center ${compact ? "gap-2" : "gap-2.5"}`}>
+      <span className={`shrink-0 text-text-secondary ${compact ? "text-[13px]" : "text-sm"}`}>
+        {TYPE_FORM_COPY.replacedBy}
+      </span>
       <ReplacementTag token={token} />
     </div>
   );
@@ -96,12 +128,18 @@ export interface SaveForLaterBoxProps {
   readonly id: string;
   readonly checked: boolean;
   readonly onCheckedChange: (checked: boolean) => void;
+  readonly compact?: boolean;
 }
 
-export function SaveForLaterBox({ id, checked, onCheckedChange }: SaveForLaterBoxProps) {
+export function SaveForLaterBox({
+  id,
+  checked,
+  onCheckedChange,
+  compact = false,
+}: SaveForLaterBoxProps) {
   return (
     <div
-      className={`rounded-[10px] border px-3.5 py-3 transition-colors ${
+      className={`rounded-[10px] border ${compact ? "px-3 py-2.5" : "px-3.5 py-3"} transition-colors ${
         checked ? "border-accent bg-accent/[.06]" : "border-border bg-bg-secondary"
       }`}
     >
@@ -112,11 +150,20 @@ export function SaveForLaterBox({ id, checked, onCheckedChange }: SaveForLaterBo
         label={
           <span className="flex min-w-0 flex-1 items-start gap-3">
             <span className="flex min-w-0 flex-1 flex-col gap-[3px]">
-              <span className="text-sm font-semibold text-text-primary">
+              <span
+                className={`font-semibold text-text-primary ${compact ? "text-[13px]" : "text-sm"}`}
+              >
                 {TYPE_FORM_COPY.saveTitle}
               </span>
-              {/* Un renglón fijo: los dos textos ocupan lo mismo (F-13). */}
-              <span className="h-[18px] truncate text-[13px] leading-[18px] text-text-secondary">
+              {/* Alto fijo: los dos textos ocupan lo mismo (F-13). */}
+              <span
+                title={saveBoxLine(checked)}
+                className={`truncate text-text-secondary ${
+                  compact
+                    ? "h-[17px] text-[12.5px] leading-[17px]"
+                    : "h-[18px] text-[13px] leading-[18px]"
+                }`}
+              >
                 {saveBoxLine(checked)}
               </span>
             </span>

@@ -1,7 +1,7 @@
 /**
  * `documentTypeEdits.ts` y las acciones de los tipos del documento
  * (`React_Client.md` §3.9, §3.12; ADR-225; ADR-229 §2): crear, editar, borrar y
- * guardar un tipo, «Crear y agregar» y «Crear y cambiar» como **una** entrada del
+ * guardar un tipo, crear un tipo y después agregar o cambiar, como entradas del
  * deshacer, y la relectura de los tipos después de un `undo`.
  *
  * Mismo criterio de mock que `apply-edits.test.ts`: se reemplaza
@@ -370,133 +370,55 @@ describe("tipos del documento: acciones del usuario", () => {
     });
   });
 
-  describe("«Crear y agregar» (ADR-229 §2): una sola entrada del deshacer", () => {
+  describe("«Nuevo tipo de entidad» y después agregar o cambiar (ADR-250 §5)", () => {
     const found: ManualEntityResult = { occurrenceCount: 2, heldConflictIds: [], groupIds: ["g1"] };
 
-    it("registra una vez, define el tipo y después agrega, nombrando el tipo nuevo en el aviso", async () => {
-      const order: string[] = [];
-      createEditCheckpoint.mockImplementation(() => {
-        order.push("record");
-        return "cp-1";
-      });
-      defineDocumentEntityType.mockImplementation((_documentId, type) => {
-        order.push("define");
-        session.push(type);
-      });
+    it("crear el tipo y agregar son dos entradas del deshacer; el aviso nombra el tipo nuevo", async () => {
       addManualEntity.mockImplementation(async () => {
-        order.push("add");
         useEntitiesStore.getState().addGroup(makeGroup({ id: "g1", type: afiliado.id }));
         return found;
       });
       const toasts = captureToasts();
 
-      const feedback = await addManualEntityWithFeedback(
-        { value: "20-1234", entityType: afiliado.id },
-        afiliado,
-      );
+      expect(edits.applyCreateDocumentType(afiliado)).toBe(true);
+      const feedback = await addManualEntityWithFeedback({
+        value: "20-1234",
+        entityType: afiliado.id,
+      });
 
       expect(feedback).toBe("added");
-      expect(order).toEqual(["record", "define", "add"]);
-      expect(useHistoryStore.getState().past).toHaveLength(1);
+      expect(defineDocumentEntityType).toHaveBeenCalledTimes(1);
+      expect(useHistoryStore.getState().past).toHaveLength(2);
       expect(toasts.last()?.description).toBe("Número de afiliado N.º 01 · 2 apariciones ocultas");
       toasts.unsubscribe();
     });
 
-    it("sin tipo nuevo, no define nada", async () => {
-      addManualEntity.mockResolvedValue(found);
-      await addManualEntityWithFeedback({ value: "Juan", entityType: EntityType.Person });
-      expect(defineDocumentEntityType).not.toHaveBeenCalled();
-    });
-
-    it("si el Core rechaza el tipo, no agrega, retira la entrada y avisa del error", async () => {
-      defineDocumentEntityType.mockImplementation(() => {
-        throw new Error("InvalidInputError");
-      });
-      const toasts = captureToasts();
-
-      const feedback = await addManualEntityWithFeedback(
-        { value: "20-1234", entityType: afiliado.id },
-        afiliado,
-      );
-
-      expect(feedback).toBe("error");
-      expect(addManualEntity).not.toHaveBeenCalled();
-      expect(useHistoryStore.getState().past).toEqual([]);
-      expect(toasts.last()).toMatchObject({ tone: "error" });
-      toasts.unsubscribe();
-    });
-
-    it("si el valor no se encuentra, la entrada se conserva: crear el tipo sí cambió algo", async () => {
+    it("si el valor no se encuentra, se retira solo la entrada del agregado", async () => {
       addManualEntity.mockResolvedValue({ occurrenceCount: 0, heldConflictIds: [], groupIds: [] });
-      const feedback = await addManualEntityWithFeedback(
-        { value: "no está", entityType: afiliado.id },
-        afiliado,
-      );
+      edits.applyCreateDocumentType(afiliado);
+      const feedback = await addManualEntityWithFeedback({
+        value: "no está",
+        entityType: afiliado.id,
+      });
       expect(feedback).toBe("not-found");
       expect(useHistoryStore.getState().past).toHaveLength(1);
       expect(useEntitiesStore.getState().documentTypes).toEqual([afiliado]);
     });
 
-    it("si el resultado rompe el invariante, también conserva la entrada del tipo creado", async () => {
-      addManualEntity.mockResolvedValue({ occurrenceCount: 1, heldConflictIds: [], groupIds: [] });
-      const errorLog = vi.spyOn(console, "error").mockImplementation(() => undefined);
-      const feedback = await addManualEntityWithFeedback(
-        { value: "x", entityType: afiliado.id },
-        afiliado,
-      );
-      expect(feedback).toBe("error");
-      expect(useHistoryStore.getState().past).toHaveLength(1);
-      expect(errorLog).toHaveBeenCalled();
-    });
-  });
-
-  describe("«Crear y cambiar» (ADR-229 §2)", () => {
-    it("una sola entrada: define el tipo y después cambia el tipo del grupo", () => {
-      const group = makeGroup({ id: "g1" });
-      const order: string[] = [];
-      createEditCheckpoint.mockImplementation(() => {
-        order.push("record");
-        return "cp-1";
-      });
-      defineDocumentEntityType.mockImplementation((_documentId, type) => {
-        order.push("define");
-        session.push(type);
-      });
-      emit.mockImplementation((_channel, event: EngineEvents) => {
-        if (event === EngineEvents.GROUP_UPDATE_REQUESTED) order.push("update");
-      });
+    it("cambiar a un tipo propio ya creado no lo vuelve a definir", () => {
+      edits.applyCreateDocumentType(afiliado);
       const toasts = captureToasts();
 
-      expect(applyTypeChange(group, afiliado.id, undefined, afiliado)).toBe(true);
+      expect(applyTypeChange(makeGroup({ id: "g1" }), afiliado.id, undefined)).toBe(true);
 
-      expect(order).toEqual(["record", "define", "update"]);
+      expect(defineDocumentEntityType).toHaveBeenCalledTimes(1);
       expect(emit).toHaveBeenCalledWith(EventChannel.UI, EngineEvents.GROUP_UPDATE_REQUESTED, {
         documentId: "doc-1",
         groupId: "g1",
         patch: { type: afiliado.id },
       });
-      expect(useHistoryStore.getState().past).toHaveLength(1);
+      expect(useHistoryStore.getState().past).toHaveLength(2);
       expect(toasts.last()?.title).toBe("«Juan Pérez» ahora es Número de afiliado");
-      expect(toasts.last()?.description).toBe("Tipo nuevo, solo de este documento.");
-      toasts.unsubscribe();
-    });
-
-    it("sin tipo nuevo, cambia el tipo sin definir nada", () => {
-      expect(applyTypeChange(makeGroup(), EntityType.Address, undefined)).toBe(true);
-      expect(defineDocumentEntityType).not.toHaveBeenCalled();
-    });
-
-    it("si el Core rechaza el tipo, no cambia nada, retira la entrada y avisa", () => {
-      defineDocumentEntityType.mockImplementation(() => {
-        throw new Error("InvalidInputError");
-      });
-      const toasts = captureToasts();
-      expect(applyTypeChange(makeGroup({ id: "g1" }), afiliado.id, undefined, afiliado)).toBe(
-        false,
-      );
-      expect(emit).not.toHaveBeenCalled();
-      expect(useHistoryStore.getState().past).toEqual([]);
-      expect(toasts.last()).toMatchObject({ tone: "error" });
       toasts.unsubscribe();
     });
   });

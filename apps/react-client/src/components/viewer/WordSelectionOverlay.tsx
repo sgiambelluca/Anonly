@@ -54,7 +54,6 @@ import { FieldHint } from "../common/FieldHint.js";
 import { addManualEntityWithFeedback } from "../entities/addManualEntity.js";
 import { EntityTypePicker } from "../entities/EntityTypePicker.js";
 import { observeMenuLayout, type MenuLayout } from "../entities/menuPlacement.js";
-import { NEW_TYPE_HINT_ID } from "../entities/newTypeInline.js";
 import { useTypeChoice } from "../entities/useTypeChoice.js";
 import { useUserTypes } from "../entities/useUserTypes.js";
 
@@ -519,8 +518,6 @@ function SelectionPopover({
   }, [onClose]);
 
   async function handleConfirm(): Promise<void> {
-    const resolved = choice.resolve();
-    if (resolved === null) return;
     setSubmitting(true);
     if (
       interactionRevision !== null &&
@@ -545,11 +542,10 @@ function SelectionPopover({
     const currentValue = selected.map((item) => item?.word.text ?? "").join(" ");
     // ADR-114 §2: se espera el resultado — "no se encontró" y "se agregaron
     // 18" no pueden verse igual. Con éxito, el toast de ADR-169 §7.
-    const feedback = await addManualEntityWithFeedback(
-      { value: currentValue, entityType: resolved.entityType },
-      resolved.newType,
-      resolved.saveNewType === true,
-    );
+    const feedback = await addManualEntityWithFeedback({
+      value: currentValue,
+      entityType: choice.value,
+    });
     setSubmitting(false);
     if (feedback === "not-found") {
       setNotFound(true);
@@ -582,36 +578,26 @@ function SelectionPopover({
       <p className="truncate">
         Agregar <b className="font-semibold">«{value}»</b> como…
       </p>
-      <EntityTypePicker
-        {...choice.pickerProps}
-        onNewTypeSubmit={() => void handleConfirm()}
-        aria-label="Tipo de entidad"
-      />
-      {/* La línea de pie: el error del nombre del tipo nuevo ocupa su lugar (ADR-229 §2).
-          Es una línea de ayuda (UX_Guidelines.md §11b.17, Components.md §13b.7): su segundo
-          renglón usa los 18 px que hay hasta los botones, y el campo la nombra con su id. */}
+      <EntityTypePicker {...choice.pickerProps} aria-label="Tipo de entidad" />
+      {/* La línea de ayuda (UX_Guidelines.md §11b.17): su segundo renglón usa los 18 px
+          que hay hasta los botones. */}
       <div className="mb-2">
         <FieldHint
-          id={NEW_TYPE_HINT_ID}
+          id="word-selection-hint"
           help={
             count === 1
               ? "Se va a ocultar su única aparición en el documento."
               : `Se van a ocultar todas sus apariciones: ${count} en el documento.`
           }
-          error={choice.error ?? (notFound ? "No se encontró ese valor en el documento." : null)}
+          error={notFound ? "No se encontró ese valor en el documento." : null}
         />
       </div>
       <div className="flex justify-end gap-2">
         <Button variant="secondary" onClick={onClose} disabled={submitting}>
           Cancelar
         </Button>
-        <Button
-          variant="primary"
-          loading={submitting}
-          disabled={!choice.canConfirm}
-          onClick={() => void handleConfirm()}
-        >
-          {choice.creating ? "Crear y agregar" : "Agregar"}
+        <Button variant="primary" loading={submitting} onClick={() => void handleConfirm()}>
+          Agregar
         </Button>
       </div>
     </div>

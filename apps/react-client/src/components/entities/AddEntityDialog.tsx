@@ -8,7 +8,9 @@
  *    coincidencias, la misma caja dice *"No aparece en el documento"* **antes**
  *    de confirmar — antes lo decía recién al confirmar. Vacío (< 2
  *    caracteres), un texto neutro. La caja nunca cambia de tamaño (UX-10).
- * 2. *¿Qué es?* — `EntityTypePicker` con los 13 tipos, en su caja gris.
+ * 2. *¿Qué es?* — `EntityTypePicker`: las tarjetas del catálogo y de «Tus
+ *    tipos», y «Nuevo tipo de entidad», que crea el tipo y lo deja elegido
+ *    (ADR-250 §5).
  *
  * Debajo, en una caja azul distinta, la advertencia de alcance: la búsqueda es
  * exacta (sin mayúsculas ni tildes), así que si el dato aparece escrito de
@@ -43,9 +45,7 @@ import { createSearchDebouncer } from "../viewer/searchDebounce.js";
 import { matchContext } from "../viewer/searchResults.js";
 
 import { addManualEntityWithFeedback } from "./addManualEntity.js";
-import { NEW_TYPE_ADD_FOOTNOTE, NEW_TYPE_SAVED_FOOTNOTE } from "./documentTypeCopy.js";
 import { EntityTypePicker } from "./EntityTypePicker.js";
-import { NEW_TYPE_HINT_ID } from "./newTypeInline.js";
 import { useTypeChoice } from "./useTypeChoice.js";
 
 export interface AddEntityDialogProps {
@@ -117,15 +117,12 @@ export function AddEntityDialog({ open, onClose, initialType }: AddEntityDialogP
 
   async function handleConfirm(): Promise<void> {
     if (count === 0) return;
-    const resolved = choice.resolve();
-    if (resolved === null) return;
     setSubmitting(true);
     setNotFound(false);
-    const feedback = await addManualEntityWithFeedback(
-      { value: trimmed, entityType: resolved.entityType },
-      resolved.newType,
-      resolved.saveNewType === true,
-    );
+    const feedback = await addManualEntityWithFeedback({
+      value: trimmed,
+      entityType: choice.value,
+    });
     setSubmitting(false);
     // ADR-174 §4 / ADR-175 §3: "held" cierra este diálogo igual que "added"
     // — lo que sigue es `ManualOverlapDialog`. "error" también cierra: el
@@ -135,14 +132,8 @@ export function AddEntityDialog({ open, onClose, initialType }: AddEntityDialogP
     else if (feedback === "not-found") setNotFound(true);
   }
 
-  // «Crear y agregar» (ADR-229 §2): el contenedor decide el botón.
-  const addLabel = choice.creating
-    ? "Crear y agregar"
-    : count === 0
-      ? "Agregar"
-      : count === 1
-        ? "Agregar 1 aparición"
-        : `Agregar ${count} apariciones`;
+  const addLabel =
+    count === 0 ? "Agregar" : count === 1 ? "Agregar 1 aparición" : `Agregar ${count} apariciones`;
 
   return (
     <Dialog
@@ -156,33 +147,12 @@ export function AddEntityDialog({ open, onClose, initialType }: AddEntityDialogP
       tall
       footer={
         <div className="flex flex-wrap items-center gap-2.5">
-          {/* La línea de pie: el error del nombre del tipo nuevo ocupa su lugar (ADR-229 §2). */}
-          {choice.error !== null ? (
-            <span
-              id={NEW_TYPE_HINT_ID}
-              role="alert"
-              // Si no entra en dos renglones, el texto completo queda en `title` (UX §11b.17).
-              title={choice.error}
-              className="inline-flex min-w-0 flex-1 items-center gap-2 text-sm font-medium text-error"
-            >
-              <TriangleAlertIcon className="h-4 w-4 shrink-0" aria-hidden />
-              <span className="line-clamp-2">{choice.error}</span>
+          <span className="inline-flex flex-1 items-center gap-2 text-sm text-text-secondary">
+            <MousePointerClickIcon className="h-4 w-4 shrink-0" aria-hidden />
+            <span className="line-clamp-2">
+              También podés seleccionarlo en el documento original.
             </span>
-          ) : (
-            <span
-              id={NEW_TYPE_HINT_ID}
-              className="inline-flex flex-1 items-center gap-2 text-sm text-text-secondary"
-            >
-              <MousePointerClickIcon className="h-4 w-4 shrink-0" aria-hidden />
-              <span className="line-clamp-2">
-                {choice.creating && choice.canConfirm
-                  ? choice.state.newType?.save === true
-                    ? NEW_TYPE_SAVED_FOOTNOTE
-                    : NEW_TYPE_ADD_FOOTNOTE
-                  : "También podés seleccionarlo en el documento original."}
-              </span>
-            </span>
-          )}
+          </span>
           <Button variant="secondary" onClick={onClose} disabled={submitting}>
             Cancelar
           </Button>
@@ -190,7 +160,7 @@ export function AddEntityDialog({ open, onClose, initialType }: AddEntityDialogP
           <Button
             variant="primary"
             className="min-w-[12rem]"
-            disabled={count === 0 || submitting || !choice.canConfirm}
+            disabled={count === 0 || submitting}
             loading={submitting}
             onClick={() => void handleConfirm()}
           >
@@ -266,7 +236,8 @@ export function AddEntityDialog({ open, onClose, initialType }: AddEntityDialogP
                   {hits.map(({ match, context }) => (
                     <li
                       key={`${match.pageIndex}-${match.wordSpan.startIndex}`}
-                      className="flex gap-3 px-3.5 py-2 text-sm leading-snug"
+                      // Una línea entre las apariciones; después de la última, no (ADR-250 §5).
+                      className="flex gap-3 border-t border-border px-3.5 py-2 text-sm leading-snug first:border-t-0"
                     >
                       <span className="w-12 shrink-0 font-semibold tabular-nums text-text-secondary">
                         Pág. {match.pageIndex + 1}
@@ -294,12 +265,7 @@ export function AddEntityDialog({ open, onClose, initialType }: AddEntityDialogP
             <StepNumber>2</StepNumber>
             ¿Qué es?
           </span>
-          <EntityTypePicker
-            {...choice.pickerProps}
-            columns={3}
-            onNewTypeSubmit={() => void handleConfirm()}
-            aria-labelledby="add-entity-type"
-          />
+          <EntityTypePicker {...choice.pickerProps} columns={3} aria-labelledby="add-entity-type" />
         </div>
       </div>
     </Dialog>
