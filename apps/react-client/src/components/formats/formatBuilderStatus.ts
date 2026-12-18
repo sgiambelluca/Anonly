@@ -22,7 +22,8 @@ import {
 
 import { disabledBaseIds, type DetectionState } from "../../store/detectionState.js";
 
-import { BUILDER_COPY, type BuilderMode } from "./formatBuilderModel.js";
+import { BUILDER_COPY } from "./formatBuilderModel.js";
+import { buildFormatExample } from "./formatExamples.js";
 import { nameOfFormat } from "./formatsImport.js";
 import { describeOverlapParts, formatIssueText } from "./formatTexts.js";
 
@@ -99,7 +100,6 @@ function joinParts(parts: { readonly headline: string; readonly detail: string }
 export function evaluateBuilder(
   definition: FormatDefinition,
   state: DetectionState,
-  mode: BuilderMode,
 ): BuilderEvaluation {
   const validation = validateFormat(definition, {
     userTypes: state.userTypes,
@@ -164,18 +164,14 @@ export function evaluateBuilder(
       },
     };
   }
-  const headline = mode === "create" ? BUILDER_COPY.readyCreate : BUILDER_COPY.readySave;
+  const examples = definition.variants
+    .map((variant) => buildFormatExample({ ...definition, variants: [variant] }))
+    .filter((example, index, all) => example !== "" && all.indexOf(example) === index);
   return {
     validation,
     comparison,
     variantsWithIssues,
-    status: {
-      tone: "ready",
-      text: `${headline} ${BUILDER_COPY.readyDetail}`,
-      headline,
-      detail: BUILDER_COPY.readyDetail,
-      canSubmit: true,
-    },
+    status: { tone: "ready", text: BUILDER_COPY.ready(examples), canSubmit: true },
   };
 }
 

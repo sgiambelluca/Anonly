@@ -3,7 +3,11 @@
  * ADR-228 §3).
  *
  * Cada pieza es una ficha de tres renglones; una parte opcional es una caja
- * punteada con sus piezas adentro. Un clic elige la pieza. **Arrastre** con las
+ * punteada con sus piezas adentro y el rótulo «( ) Parte opcional» apoyado
+ * sobre el borde (`Components.md` §13d.6). «+ Pieza» va pegado a la última
+ * pieza y baja con ella si la fila se llena. Un clic elige la pieza; con la
+ * tira en una sola línea, una flechita la une con su ajuste, que va debajo en
+ * la misma caja. **Arrastre** con las
  * APIs del navegador (sin dependencia nueva): reordena, mete y saca de una parte
  * opcional, con una marca que muestra dónde va a quedar. La alternativa por
  * teclado son los botones «Mover» del `PieceInspector`.
@@ -145,6 +149,8 @@ interface PieceChipProps {
   readonly onDragEnd: () => void;
   readonly onDragOver: (event: DragEvent<HTMLElement>) => void;
   readonly onDrop: (event: DragEvent<HTMLElement>) => void;
+  /** La ruta como texto (`0`, `2.1`): la flechita del ajuste busca la ficha elegida por acá. */
+  readonly pathKey: string;
 }
 
 /** `Enter`/espacio eligen; `Supr` borra (ADR-228 §3, precisión del 2026-11-21). */
@@ -168,6 +174,7 @@ function PieceChip({
   onDragEnd,
   onDragOver,
   onDrop,
+  pathKey,
 }: PieceChipProps) {
   const card = pieceCard(piece);
   return (
@@ -175,6 +182,7 @@ function PieceChip({
       role="button"
       tabIndex={0}
       draggable
+      data-piece-path={pathKey}
       aria-pressed={selected}
       aria-label={`${card.title}, ${card.detail}`}
       onClick={onSelect}
@@ -518,6 +526,20 @@ export function PieceStrip({
         onDragEnd={endDrag}
         onDragOver={(event) => hover(event, chipSlot(event, path))}
         onDrop={(event) => drop(event, chipSlot(event, path))}
+        pathKey={path.join(".")}
+      />
+    );
+  }
+
+  /** «+ Pieza»: suma siempre al final; la parte opcional nueva queda en `variant.length`. */
+  function renderAdd() {
+    return (
+      <AddPieceMenu
+        disabled={addDisabled}
+        onAdd={(id) => {
+          if (id === "optional") setOpenInsideOf(variant.length);
+          onAdd(id);
+        }}
       />
     );
   }
@@ -532,17 +554,44 @@ export function PieceStrip({
     );
   }
 
+  // La flechita que une la ficha elegida con su ajuste (`Components.md` §13d.6):
+  // solo con la tira en una línea y sin arrastrar, como en el lienzo. Se mide en
+  // el DOM porque el ancho de cada ficha depende de su texto.
+  const oneLine = starts.length === 0;
+  const selectedKey = selected === null ? null : selected.join(".");
+  const [notchLeft, setNotchLeft] = useState<number | null>(null);
+  useLayoutEffect(() => {
+    const row = rowRef.current;
+    const chip =
+      row === null || selectedKey === null || !oneLine || dragging !== null
+        ? null
+        : row.querySelector<HTMLElement>(`[data-piece-path="${selectedKey}"]`);
+    const next =
+      row === null || chip === null
+        ? null
+        : Math.round(
+            chip.getBoundingClientRect().left +
+              chip.getBoundingClientRect().width / 2 -
+              row.getBoundingClientRect().left,
+          );
+    setNotchLeft((previous) => (previous === next ? previous : next));
+  });
+
+  const lastIndex = variant.length - 1;
+
   return (
     <div
       ref={rowRef}
       role="group"
       aria-label="Piezas de la variante"
-      className="flex min-h-[6.25rem] flex-wrap content-start items-center gap-y-3 rounded-lg border border-border bg-bg-secondary p-3"
+      // La mitad de arriba de la caja: el ajuste va debajo, en la misma caja (`FormatBuilderDialog`).
+      className="relative flex min-h-[6.25rem] flex-wrap content-start items-center gap-y-4 rounded-t-[9px] border-b border-border bg-bg-secondary px-3 pb-3 pt-4"
     >
       {variant.map((piece, index) => {
         const path: PiecePath = [index];
         const startsLine = starts.includes(index);
         const endsLine = starts.includes(index + 1);
+        const optionalSelected = samePath(selected, path);
         return (
           <div key={index} className="flex items-center">
             {renderSlot({ parent: null, index })}
@@ -563,17 +612,22 @@ export function PieceStrip({
                 <div
                   // Clic derecho en cualquier lugar de la caja que no sea una ficha de adentro.
                   onContextMenu={(event) => openMenu(event, path)}
-                  className={`flex h-[4.5rem] items-stretch gap-1.5 rounded-xl border-[1.5px] border-dashed bg-bg-secondary px-1.5 py-[2px] ${
-                    samePath(selected, path)
-                      ? "border-accent ring-2 ring-accent/40"
-                      : "border-border-strong"
+                  data-piece-path={path.join(".")}
+                  className={`group/opt relative flex h-[4.5rem] items-center rounded-[10px] border-[1.5px] border-dashed bg-opt-bg py-1 pl-0 pr-1.5 ${
+                    optionalSelected
+                      ? "border-accent ring-2 ring-accent/30"
+                      : "border-opt-line hover:border-opt-line-hover"
                   }`}
                 >
+                  {/*
+                    El rótulo «( ) Parte opcional», apoyado sobre el borde (ADR-250 §7):
+                    elige la parte, se arrastra y abre su menú con `Supr` para borrarla.
+                  */}
                   <div
                     role="button"
                     tabIndex={0}
                     draggable
-                    aria-pressed={samePath(selected, path)}
+                    aria-pressed={optionalSelected}
                     aria-label={`Parte opcional, ${piece.pieces.length} piezas`}
                     onClick={() => onSelect(path)}
                     onKeyDown={(event) =>
@@ -587,9 +641,18 @@ export function PieceStrip({
                     onDragEnd={endDrag}
                     onDragOver={(event) => hover(event, chipSlot(event, path))}
                     onDrop={(event) => drop(event, chipSlot(event, path))}
-                    className="flex shrink-0 rotate-180 cursor-grab items-center justify-center rounded-md text-[11px] font-[650] uppercase tracking-[0.06em] text-text-secondary [writing-mode:vertical-rl] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                    className={`absolute -top-[9px] left-2.5 z-10 flex h-4 cursor-grab items-center gap-1 whitespace-nowrap rounded-full border bg-bg-primary px-[7px] text-xs font-semibold leading-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
+                      optionalSelected
+                        ? "border-accent text-accent"
+                        : "border-opt-line text-text-primary group-hover/opt:border-opt-line-hover"
+                    }`}
                   >
-                    Opcional
+                    <code
+                      className={`font-mono font-bold ${optionalSelected ? "" : "text-text-secondary"}`}
+                    >
+                      ( )
+                    </code>
+                    Parte opcional
                   </div>
                   <div
                     className="flex items-center"
@@ -634,18 +697,31 @@ export function PieceStrip({
                 />
               ) : null}
             </div>
+            {index === lastIndex ? (
+              // «+ Pieza» pegado a la última pieza, en el mismo grupo: si la fila se
+              // llena, baja con ella (ADR-250 §7, `Components.md` §13d.6).
+              <>
+                {renderSlot({ parent: null, index: variant.length })}
+                {renderAdd()}
+              </>
+            ) : null}
           </div>
         );
       })}
-      {renderSlot({ parent: null, index: variant.length })}
-      <AddPieceMenu
-        disabled={addDisabled}
-        onAdd={(id) => {
-          // «+ Pieza» suma siempre al final: la parte opcional nueva queda en `variant.length`.
-          if (id === "optional") setOpenInsideOf(variant.length);
-          onAdd(id);
-        }}
-      />
+      {variant.length === 0 ? (
+        <>
+          {renderSlot({ parent: null, index: 0 })}
+          {renderAdd()}
+        </>
+      ) : null}
+      {notchLeft !== null ? (
+        <span
+          aria-hidden
+          data-piece-notch
+          style={{ left: `${notchLeft}px` }}
+          className="pointer-events-none absolute -bottom-[7px] z-10 h-3 w-3 -translate-x-1/2 rotate-45 border-l border-t border-border bg-bg-primary"
+        />
+      ) : null}
       {menu !== null ? renderMenu(menu) : null}
     </div>
   );

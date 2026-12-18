@@ -37,10 +37,16 @@
   --color-accent: 37 99 235; /* #2563eb */
   --color-accent-foreground: 255 255 255; /* #ffffff */
   --color-success: 16 185 129; /* #10b981 */
+  /* Verde para texto (la línea de estado del generador): 5.02:1 sobre blanco. */
+  --color-success-strong: 21 128 61; /* #15803d */
   --color-warning: 245 158 11; /* #f59e0b */
   --color-warning-strong: 180 83 9; /* #b45309 */
   /* ADR-169 §11: bordes de la franja de tipo y aviso "espacio justo" (5.18:1 sobre blanco). */
   --color-border-strong: 55 65 81; /* #374151 */
+  /* La parte opcional del generador (`Components.md` §13d.6): borde punteado y fondo propio. */
+  --color-opt-line: 156 163 175; /* #9ca3af */
+  --color-opt-line-hover: 107 114 128; /* #6b7280 */
+  --color-opt-bg: 251 251 252; /* #fbfbfc */
   --color-space: 194 65 12; /* #c2410c */
   /* ADR-169 §2: cuánto color del tipo lleva la franja (6 % en claro, 7 % en oscuro). */
   --anonly-band-tint: 0.06;
@@ -76,9 +82,13 @@
     --color-accent: 96 165 250; /* #60a5fa */
     --color-accent-foreground: 17 24 39; /* #111827 */
     --color-success: 52 211 153; /* #34d399 */
+    --color-success-strong: 74 222 128; /* #4ade80 */
     --color-warning: 251 191 36; /* #fbbf24 */
     --color-warning-strong: 251 191 36; /* #fbbf24 */
     --color-border-strong: 156 163 175; /* #9ca3af */
+    --color-opt-line: 156 163 175; /* #9ca3af */
+    --color-opt-line-hover: 209 213 219; /* #d1d5db */
+    --color-opt-bg: 47 58 74; /* #2f3a4a */
     --color-space: 251 146 60; /* #fb923c — 6.49:1 sobre la superficie */
     --anonly-band-tint: 0.07;
     --anonly-mark: rgb(250 204 21 / 0.35);
@@ -102,9 +112,13 @@
   --color-accent: 96 165 250; /* #60a5fa */
   --color-accent-foreground: 17 24 39; /* #111827 */
   --color-success: 52 211 153; /* #34d399 */
+  --color-success-strong: 74 222 128; /* #4ade80 */
   --color-warning: 251 191 36; /* #fbbf24 */
   --color-warning-strong: 251 191 36; /* #fbbf24 */
   --color-border-strong: 156 163 175; /* #9ca3af */
+  --color-opt-line: 156 163 175; /* #9ca3af */
+  --color-opt-line-hover: 209 213 219; /* #d1d5db */
+  --color-opt-bg: 47 58 74; /* #2f3a4a */
   --color-space: 251 146 60; /* #fb923c */
   --anonly-band-tint: 0.07;
   --anonly-mark: rgb(250 204 21 / 0.35);

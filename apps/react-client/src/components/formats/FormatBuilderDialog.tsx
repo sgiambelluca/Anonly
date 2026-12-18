@@ -23,6 +23,7 @@ import {
   type EntityTypeId,
 } from "@anonly/anonymization-core";
 import {
+  CircleAlertIcon,
   CopyIcon,
   FlaskConicalIcon,
   PencilIcon,
@@ -194,9 +195,9 @@ function BuilderForm({ setup, state, onSubmit, onClose }: FormProps) {
 
   const definition = useMemo(() => buildDefinition(draft, setup), [draft, setup]);
   const evaluation = useMemo(() => {
-    const result = evaluateBuilder(definition, state, setup.mode);
+    const result = evaluateBuilder(definition, state);
     return { ...result, status: statusWithType(result.status, typeChosen) };
-  }, [definition, state, setup.mode, typeChosen]);
+  }, [definition, state, typeChosen]);
   const options = useMemo(
     () => typeOptions(state.userTypes, draft.entityType),
     [state.userTypes, draft.entityType],
@@ -431,11 +432,12 @@ function BuilderForm({ setup, state, onSubmit, onClose }: FormProps) {
                       >
                         <span className="truncate">{label}</span>
                         {evaluation.variantsWithIssues.has(index) ? (
-                          <span
+                          // ADR-250 §7: la variante que tiene algo para corregir lleva un ícono rojo.
+                          <CircleAlertIcon
                             data-variant-issue
                             role="img"
-                            aria-label="Tiene un problema"
-                            className="h-1.5 w-1.5 shrink-0 rounded-full bg-error"
+                            aria-label="Tiene algo para corregir"
+                            className="h-3.5 w-3.5 shrink-0 text-error"
                           />
                         ) : null}
                       </button>
@@ -493,16 +495,36 @@ function BuilderForm({ setup, state, onSubmit, onClose }: FormProps) {
               </span>
             </div>
 
-            <PieceStrip
-              variant={variant}
-              selected={selected}
-              addDisabled={pieces.atLimit}
-              onSelect={setSelected}
-              onMoved={(next, path) => setVariant(next, path)}
-              onAdd={(id) => add(id, null)}
-              onAddInside={(parent, id) => add(id, parent)}
-              onDelete={deletePiece}
-            />
+            {/*
+              La tira y el ajuste de la pieza elegida en una sola caja: una flechita
+              une la ficha con su ajuste (`Components.md` §13d.6, ADR-250 §7).
+            */}
+            <div className="rounded-[10px] border border-border">
+              <PieceStrip
+                variant={variant}
+                selected={selected}
+                addDisabled={pieces.atLimit}
+                onSelect={setSelected}
+                onMoved={(next, path) => setVariant(next, path)}
+                onAdd={(id) => add(id, null)}
+                onAddInside={(parent, id) => add(id, parent)}
+                onDelete={deletePiece}
+              />
+              <PieceInspector
+                piece={piece}
+                path={selected}
+                variantLength={variant.length}
+                canMoveLeft={selected !== null && moveStep(variant, selected, -1) !== null}
+                canMoveRight={selected !== null && moveStep(variant, selected, 1) !== null}
+                onMove={move}
+                onDelete={() => {
+                  if (selected !== null) deletePiece(selected);
+                }}
+                onChange={(next) => {
+                  if (selected !== null) setVariant(replaceAt(variant, selected, next), selected);
+                }}
+              />
+            </div>
           </div>
 
           {/* Alto fijo de una línea: «Se lee · Ejemplo» con elipsis y el texto completo en `title`. */}
@@ -518,21 +540,6 @@ function BuilderForm({ setup, state, onSubmit, onClose }: FormProps) {
               {pieces.visible ? pieces.text : ""}
             </span>
           </div>
-
-          <PieceInspector
-            piece={piece}
-            path={selected}
-            variantLength={variant.length}
-            canMoveLeft={selected !== null && moveStep(variant, selected, -1) !== null}
-            canMoveRight={selected !== null && moveStep(variant, selected, 1) !== null}
-            onMove={move}
-            onDelete={() => {
-              if (selected !== null) deletePiece(selected);
-            }}
-            onChange={(next) => {
-              if (selected !== null) setVariant(replaceAt(variant, selected, next), selected);
-            }}
-          />
 
           <ContextWords
             words={draft.context}

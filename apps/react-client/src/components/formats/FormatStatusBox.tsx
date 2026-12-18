@@ -1,10 +1,10 @@
 /**
- * `FormatStatusBox` — la caja de estado del generador (`Components.md` §13b.5,
- * ADR-228 §7). Va en el pie, a la izquierda de los botones (precisión del
- * 2026-11-21), y **mide siempre lo mismo**: verde, amarilla o roja, el layout no
- * se mueve cuando aparece un error (`UX_Guidelines.md` §11b.8). Tiene lugar para
- * tres renglones de 13 px; un texto más largo termina en «…» y se lee entero en
- * su `title`.
+ * `FormatStatusBox` — el estado del generador en **una línea con ícono**
+ * (`Components.md` §13d.6, ADR-250 §7, `UX_Guidelines.md` §11b.8). Va al pie, a
+ * la izquierda de los botones, y ocupa siempre el mismo lugar: verde («Listo:
+ * detecta textos como AB-1234.»), ámbar con un aviso que deja crear, rojo con un
+ * error que lo impide. Un texto que no entra termina en «…» y se lee entero en
+ * su `title`. Reemplaza a la caja fija de tres renglones (ADR-228 §7).
  */
 
 import { CircleCheckIcon, TriangleAlertIcon, XCircleIcon } from "lucide-react";
@@ -12,17 +12,15 @@ import { CircleCheckIcon, TriangleAlertIcon, XCircleIcon } from "lucide-react";
 import type { BuilderStatus, StatusTone } from "./formatBuilderStatus.js";
 
 const TONE_CLASS: Readonly<Record<StatusTone, string>> = {
-  ready: "border-success/40 bg-success/10",
-  warning: "border-warning-strong/40 bg-warning/15",
-  error: "border-error/40 bg-error/10",
+  ready: "text-success-strong",
+  warning: "text-warning-strong",
+  error: "text-error",
 };
 
 function ToneIcon({ tone }: { readonly tone: StatusTone }) {
-  if (tone === "error") return <XCircleIcon className="h-4 w-4 text-error" aria-hidden />;
-  if (tone === "warning") {
-    return <TriangleAlertIcon className="h-4 w-4 text-warning-strong" aria-hidden />;
-  }
-  return <CircleCheckIcon className="h-4 w-4 text-success" aria-hidden />;
+  if (tone === "error") return <XCircleIcon className="h-4 w-4" aria-hidden />;
+  if (tone === "warning") return <TriangleAlertIcon className="h-4 w-4" aria-hidden />;
+  return <CircleCheckIcon className="h-4 w-4" aria-hidden />;
 }
 
 export interface FormatStatusBoxProps {
@@ -31,15 +29,16 @@ export interface FormatStatusBoxProps {
 
 export function FormatStatusBox({ status }: FormatStatusBoxProps) {
   return (
-    <div
+    <p
       role={status.tone === "error" ? "alert" : "status"}
       data-status-tone={status.tone}
-      className={`flex h-[3.75rem] min-w-0 flex-1 items-center gap-2 rounded-lg border px-3 py-1 text-[13px] leading-[1.25] text-text-primary ${TONE_CLASS[status.tone]}`}
+      title={status.text}
+      className={`flex h-8 min-w-0 flex-1 items-center gap-2 text-[13px] ${TONE_CLASS[status.tone]}`}
     >
       <span className="shrink-0">
         <ToneIcon tone={status.tone} />
       </span>
-      <span className="line-clamp-3" title={status.text}>
+      <span className="min-w-0 truncate">
         {status.headline === undefined ? (
           status.text
         ) : (
@@ -48,6 +47,6 @@ export function FormatStatusBox({ status }: FormatStatusBoxProps) {
           </>
         )}
       </span>
-    </div>
+    </p>
   );
 }

@@ -610,9 +610,11 @@ export const BUILDER_COPY = {
     `Vas a editar una copia de «${name}»: el original se apaga y la copia detecta en su lugar. Con «Restaurar original» volvés al de antes.`,
   /** «Es un…» sin elegir (`Components.md` §13d.5). */
   typeMissing: "Elegí en «Es un…» qué dato es.",
-  readyCreate: "Listo para crear.",
-  readySave: "Listo para guardar.",
-  readyDetail: "No se pisa con ningún formato prendido.",
+  /**
+   * El verde (ADR-250 §7, `UX_Guidelines.md` §11b.8): el ejemplo de cada
+   * variante, sin repetir, como «AB-1234 y AB 1234».
+   */
+  ready: (examples: ReadonlyArray<string>) => `Listo: detecta textos como ${joinWithY(examples)}.`,
   /** Estado vacío del ajuste de pieza (`UX_Guidelines.md` §11b.15, textual). */
   noPieceSelected:
     "Elegí una pieza para ajustarla, o sumá una con «Pieza». Arrastralas para cambiarles el orden; con clic derecho, las movés o las borrás.",
@@ -620,6 +622,12 @@ export const BUILDER_COPY = {
   separatorOptional: (separator: string) =>
     `Puede faltar: «12${separator}345» y «12345» valen igual`,
 } as const;
+
+/** «a», «a y b», «a, b y c». */
+function joinWithY(items: ReadonlyArray<string>): string {
+  const last = items[items.length - 1] ?? "";
+  return items.length <= 1 ? last : `${items.slice(0, -1).join(", ")} y ${last}`;
+}
 
 export type BuilderRequestLike =
   /** `entityType: null` = «Es un…» por elegir. */

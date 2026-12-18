@@ -536,8 +536,9 @@ describe("textos del ajuste de pieza (pasada de textos F7)", () => {
     expect(BUILDER_COPY.separatorOptional(".")).toContain("«12.345»");
   });
 
-  it("el verde dice que no se pisa con nada", () => {
-    expect(BUILDER_COPY.readyDetail).toBe("No se pisa con ningún formato prendido.");
+  it("el verde junta los ejemplos con comas y «y»", () => {
+    expect(BUILDER_COPY.ready(["AB-1234"])).toBe("Listo: detecta textos como AB-1234.");
+    expect(BUILDER_COPY.ready(["A", "B", "C"])).toBe("Listo: detecta textos como A, B y C.");
   });
 });
 

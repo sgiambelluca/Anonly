@@ -3,9 +3,10 @@
  * ADR-228 §4). Vive en una caja que mide lo que su contenido, sin scroll
  * propio (ADR-228 §4, precisión del 2026-11-21; `UX_Guidelines.md` §11b.18).
  *
- * Arriba dice qué pieza es y tiene «Mover», a izquierda y a derecha (la
- * alternativa por teclado al arrastre, `UX_Guidelines.md` §11b.6) y «Borrar
- * pieza».
+ * Arriba dice qué pieza es y tiene ‹ y › para moverla (la alternativa por
+ * teclado al arrastre, `UX_Guidelines.md` §11b.6) y el tacho para borrarla,
+ * botones de ícono con su `aria-label` (`Components.md` §13d.6). Va pegado
+ * debajo de la tira, en la misma caja: una flechita lo une con la pieza elegida.
  */
 
 import { FORMAT_MAX_REPEAT, FORMAT_MAX_TEXT, type FormatPiece } from "@anonly/anonymization-core";
@@ -14,13 +15,14 @@ import {
   ChevronLeftIcon,
   ChevronRightIcon,
   HashIcon,
+  InfoIcon,
   MinusIcon,
   PlusIcon,
+  Trash2Icon,
   TypeIcon,
 } from "lucide-react";
 import type { ReactNode } from "react";
 
-import { Button } from "../common/Button.js";
 import { Checkbox } from "../common/Checkbox.js";
 
 import {
@@ -43,7 +45,11 @@ import {
   type PiecePath,
 } from "./formatBuilderModel.js";
 
-export const SAVED_TEXT_NOTICE = "Queda guardado en este equipo: no escribas datos de un caso.";
+/** Lo que conviene escribir en un texto fijo (ADR-250 §7, `UX_Guidelines.md` §11b.9). */
+export const SAVED_TEXT_NOTICE = "Usá un texto general, como «HC-» o «LEG».";
+
+const ICON_BUTTON =
+  "flex h-7 w-7 items-center justify-center rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:cursor-not-allowed disabled:opacity-40";
 
 export interface PieceInspectorProps {
   /** La pieza elegida; `null` = ninguna. */
@@ -313,7 +319,8 @@ export function PieceInspector({
       // Mide lo que su contenido, sin scroll propio (`UX_Guidelines.md` §11b.18): un
       // tope con scroll adentro dejaba dos barras anidadas por unos píxeles en
       // «Letras». Si no entra, scrollea el cuerpo del diálogo.
-      className="flex shrink-0 flex-col gap-2.5 rounded-lg border border-border px-3 py-2.5"
+      // Sin borde propio: es la mitad de abajo de la caja de la tira (`FormatBuilderDialog`).
+      className="flex shrink-0 flex-col gap-2.5 rounded-b-[9px] bg-bg-primary px-3 py-2.5"
     >
       {piece === null || path === null ? (
         <p className="text-sm text-text-secondary">{BUILDER_COPY.noPieceSelected}</p>
@@ -323,34 +330,36 @@ export function PieceInspector({
             <span className="text-sm font-semibold text-text-primary">
               {pieceHeading(path, variantLength, piece)}
             </span>
-            <div className="flex items-center gap-1.5">
-              <span className="text-xs text-text-secondary">Mover</span>
-              <Button
-                variant="secondary"
-                size="sm"
+            <div className="flex items-center gap-0.5">
+              <button
+                type="button"
                 aria-label="Mover a la izquierda"
+                title="Mover a la izquierda"
                 disabled={!canMoveLeft}
                 onClick={() => onMove(-1)}
+                className={`${ICON_BUTTON} text-text-secondary hover:bg-bg-tertiary hover:text-text-primary`}
               >
                 <ChevronLeftIcon className="h-4 w-4" aria-hidden />
-              </Button>
-              <Button
-                variant="secondary"
-                size="sm"
+              </button>
+              <button
+                type="button"
                 aria-label="Mover a la derecha"
+                title="Mover a la derecha"
                 disabled={!canMoveRight}
                 onClick={() => onMove(1)}
+                className={`${ICON_BUTTON} text-text-secondary hover:bg-bg-tertiary hover:text-text-primary`}
               >
                 <ChevronRightIcon className="h-4 w-4" aria-hidden />
-              </Button>
-              <Button
-                variant="ghost"
-                size="sm"
-                className="!text-error hover:!bg-error/10"
+              </button>
+              <button
+                type="button"
+                aria-label="Borrar pieza"
+                title="Borrar pieza"
                 onClick={onDelete}
+                className={`${ICON_BUTTON} text-error hover:bg-error/10`}
               >
-                Borrar pieza
-              </Button>
+                <Trash2Icon className="h-4 w-4" aria-hidden />
+              </button>
             </div>
           </div>
 
@@ -418,7 +427,10 @@ export function PieceInspector({
                   className="min-w-0 flex-1 rounded-lg border border-border bg-bg-primary px-3 py-1.5 text-sm text-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
                 />
               </span>
-              <span className="pl-[6.75rem] text-xs text-text-secondary">{SAVED_TEXT_NOTICE}</span>
+              <span className="flex items-center gap-1.5 pl-[6.75rem] text-xs text-text-secondary">
+                <InfoIcon className="h-3.5 w-3.5 shrink-0" aria-hidden />
+                {SAVED_TEXT_NOTICE}
+              </span>
             </label>
           ) : null}
 

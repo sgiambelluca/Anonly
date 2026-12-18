@@ -5,25 +5,25 @@
  * Arranca plegada en una sola fila si el formato no tiene ninguna, y abierta si
  * tiene. **El encabezado la pliega y la despliega siempre** (precisión del
  * 2026-11-21): plegada con palabras, la fila las nombra. Abierta: las palabras
- * como etiquetas con borde, en la misma fila que el campo y «Agregar», y debajo
- * el aviso de que lo escrito queda guardado (`UX_Guidelines.md` §11b.9). El
- * subrayado punteado quedó para el texto de prueba (`FormatTestPanel`).
+ * como etiquetas, en la misma fila que el campo, y debajo el aviso de qué
+ * conviene escribir (`UX_Guidelines.md` §11b.9). El campo lleva un «+» pegado,
+ * en un solo control de 28 px con un solo anillo de foco; `Enter` también
+ * agrega (`Components.md` §13d.6). El subrayado punteado quedó para el texto de
+ * prueba (`FormatTestPanel`).
  */
 
 import { FORMAT_MAX_CONTEXT, FORMAT_MAX_TEXT } from "@anonly/anonymization-core";
-import { ChevronDownIcon, ChevronRightIcon, XIcon } from "lucide-react";
+import { ChevronDownIcon, ChevronRightIcon, InfoIcon, PlusIcon, XIcon } from "lucide-react";
 import { useState } from "react";
-
-import { Button } from "../common/Button.js";
 
 import { addContextWord, removeContextWord } from "./formatBuilderModel.js";
 
 export const CONTEXT_COPY = {
   fold: "Detectarlo solo si antes dice una palabra (opcional)",
   title: "Solo si antes dice…",
-  notice: "La palabra no se tapa. Queda guardada en este equipo: no escribas datos de un caso.",
-  add: "Agregar",
-  placeholder: "Una palabra, como «legajo»",
+  notice: "La palabra no se tapa. Usá palabras generales, como «expediente» o «exp.».",
+  add: "Agregar la palabra",
+  placeholder: "Una palabra, como «leg.»",
 } as const;
 
 /** La fila plegada con palabras: «Solo si antes dice «legajo» o «leg.»». Pura. */
@@ -98,7 +98,7 @@ export function ContextWords({ words, onChange }: ContextWordsProps) {
             {words.map((word, index) => (
               <li
                 key={`${word}-${index}`}
-                className="flex h-8 items-center gap-1 rounded-md border border-border-strong/40 bg-bg-tertiary pl-2.5 pr-1 text-sm font-medium text-text-primary"
+                className="flex h-7 items-center gap-1 rounded-md bg-bg-tertiary pl-2.5 pr-1 text-[13px] text-text-primary"
               >
                 <span className="max-w-[12rem] truncate" title={word}>
                   {word}
@@ -107,7 +107,7 @@ export function ContextWords({ words, onChange }: ContextWordsProps) {
                   type="button"
                   aria-label={`Sacar «${word}»`}
                   onClick={() => onChange(removeContextWord(words, index))}
-                  className="flex h-6 w-6 items-center justify-center rounded text-text-secondary hover:bg-bg-primary hover:text-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                  className="flex h-5 w-5 items-center justify-center rounded text-text-secondary hover:bg-bg-primary hover:text-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
                 >
                   <XIcon className="h-3.5 w-3.5" aria-hidden />
                 </button>
@@ -115,27 +115,41 @@ export function ContextWords({ words, onChange }: ContextWordsProps) {
             ))}
           </ul>
         ) : null}
-        <input
-          type="text"
-          value={draft}
-          maxLength={FORMAT_MAX_TEXT}
-          disabled={full}
-          placeholder={CONTEXT_COPY.placeholder}
-          aria-label="Palabra de contexto"
-          onChange={(event) => setDraft(event.target.value)}
-          onKeyDown={(event) => {
-            if (event.key === "Enter") {
-              event.preventDefault();
-              add();
-            }
-          }}
-          className="h-8 min-w-[12rem] flex-1 rounded-lg border border-border bg-bg-primary px-3 text-sm text-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:opacity-50"
-        />
-        <Button variant="secondary" size="sm" disabled={full || draft.trim() === ""} onClick={add}>
-          {CONTEXT_COPY.add}
-        </Button>
+        {/* Un solo control: el campo y el «+», con un solo anillo de foco. */}
+        <span className="inline-flex h-7 w-[12.5rem] items-stretch overflow-hidden rounded-[7px] border border-border bg-bg-primary transition-[border-color,box-shadow] duration-[120ms] hover:border-border-strong focus-within:border-accent focus-within:ring-2 focus-within:ring-accent/30">
+          <input
+            type="text"
+            value={draft}
+            maxLength={FORMAT_MAX_TEXT}
+            disabled={full}
+            placeholder={CONTEXT_COPY.placeholder}
+            aria-label="Palabra de contexto"
+            onChange={(event) => setDraft(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === "Enter") {
+                // No envía el diálogo.
+                event.preventDefault();
+                add();
+              }
+            }}
+            className="min-w-0 flex-1 bg-transparent px-2 text-[13px] text-text-primary outline-none disabled:opacity-50"
+          />
+          <button
+            type="button"
+            aria-label={CONTEXT_COPY.add}
+            title={CONTEXT_COPY.add}
+            disabled={full || draft.trim() === ""}
+            onClick={add}
+            className="flex w-7 shrink-0 items-center justify-center border-l border-border text-accent outline-none hover:bg-accent/10 disabled:cursor-default disabled:text-text-secondary disabled:opacity-50"
+          >
+            <PlusIcon className="h-4 w-4" aria-hidden />
+          </button>
+        </span>
       </div>
-      <p className="text-xs text-text-secondary">{CONTEXT_COPY.notice}</p>
+      <p className="flex items-center gap-1.5 text-xs text-text-secondary">
+        <InfoIcon className="h-3.5 w-3.5 shrink-0" aria-hidden />
+        {CONTEXT_COPY.notice}
+      </p>
     </section>
   );
 }
