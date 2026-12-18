@@ -218,7 +218,7 @@ export function DocumentSearchBox({ onActiveMatchChange }: DocumentSearchBoxProp
             setAddTarget({ kind: "query" });
           }}
           title="Agregar lo que buscaste como entidad"
-          className="inline-flex h-7 shrink-0 items-center gap-1 rounded-md bg-accent px-2.5 text-sm font-semibold text-accent-foreground hover:opacity-90 disabled:bg-bg-tertiary disabled:text-text-secondary disabled:opacity-100"
+          className="inline-flex h-7 shrink-0 items-center gap-1 rounded-md bg-accent px-2.5 text-sm font-semibold text-accent-foreground disabled:bg-bg-tertiary disabled:text-text-secondary disabled:opacity-100"
         >
           <PlusIcon className="h-3.5 w-3.5" aria-hidden />
           Agregar
@@ -366,7 +366,7 @@ function ResultItem({
           <button
             type="button"
             onClick={onStartAdd}
-            className="inline-flex h-7 items-center gap-1 rounded-md bg-accent px-2.5 text-sm font-semibold text-accent-foreground hover:opacity-90"
+            className="inline-flex h-7 items-center gap-1 rounded-md bg-accent px-2.5 text-sm font-semibold text-accent-foreground"
           >
             <PlusIcon className="h-3.5 w-3.5" aria-hidden />
             Agregar como…
