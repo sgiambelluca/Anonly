@@ -1,12 +1,9 @@
 /**
  * `FormatTypeBand` — la banda de un tipo en «Formatos de detección»
- * (`Components.md` §13b.2): plegar, punto del tipo (hueco si es propio),
- * nombre, resumen («3 formatos · 1 apagado»), **«Nuevo formato»** si el tipo
- * admite formatos, y el menú ⋯ si es del usuario.
- *
- * «Nuevo formato» lleva borde y texto de acento: pesa más que «Editar»
- * (`UX_Guidelines.md` §11b.3). Las filas del tipo van debajo y se pliegan con
- * la banda.
+ * (`Components.md` §13b.2, §13d.5): plegar, ícono del tipo, nombre, resumen
+ * («3 formatos · 1 apagado») y el menú ⋯ si es del usuario. Sin «Nuevo
+ * formato»: se suma desde «Agregar ▾» del encabezado o desde el ⋯ de un tipo
+ * propio (ADR-250 §6). Las filas del tipo van debajo y se pliegan con la banda.
  */
 
 import { ChevronDownIcon, ChevronRightIcon } from "lucide-react";
@@ -21,7 +18,6 @@ export interface FormatTypeBandProps {
   readonly band: TypeBandModel;
   readonly folded: boolean;
   readonly onToggleFold: () => void;
-  readonly onNewFormat: () => void;
   /** Las acciones del tipo: solo un tipo propio las tiene. */
   readonly menuItems: ReadonlyArray<ActionsMenuItem>;
   /** Las filas del tipo, ya armadas. */
@@ -32,7 +28,6 @@ export function FormatTypeBand({
   band,
   folded,
   onToggleFold,
-  onNewFormat,
   menuItems,
   children,
 }: FormatTypeBandProps) {
@@ -65,16 +60,6 @@ export function FormatTypeBand({
           <span className="truncate text-sm font-semibold text-text-primary">{band.name}</span>
           <span className="shrink-0 text-sm text-text-secondary">{band.summary}</span>
         </button>
-        {band.admitsFormats ? (
-          <button
-            type="button"
-            onClick={onNewFormat}
-            aria-label={`Nuevo formato en ${band.name}`}
-            className="shrink-0 rounded-md border border-accent px-2.5 py-1 text-sm font-semibold text-accent hover:bg-accent/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
-          >
-            Nuevo formato
-          </button>
-        ) : null}
         <div className="w-7 shrink-0">
           {menuItems.length > 0 ? (
             <ActionsMenu label={`Acciones del tipo ${band.name}`} items={menuItems} />

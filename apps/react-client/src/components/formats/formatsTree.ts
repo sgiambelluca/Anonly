@@ -62,7 +62,7 @@ export interface TypeBandModel {
   readonly entityType: EntityTypeId;
   readonly name: string;
   readonly isUser: boolean;
-  /** «Nuevo formato»: tipo propio o uno de `FORMAT_ADMITTING_BASE_TYPES`. */
+  /** Admite formatos: tipo propio o uno de `FORMAT_ADMITTING_BASE_TYPES` (catálogo, no fijos). */
   readonly admitsFormats: boolean;
   readonly rows: ReadonlyArray<FormatRowModel>;
   /** «3 formatos · 1 apagado». */

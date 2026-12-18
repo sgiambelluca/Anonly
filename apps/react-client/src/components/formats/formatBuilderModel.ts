@@ -14,6 +14,7 @@
  */
 
 import {
+  EntityType,
   FORMAT_ADMITTING_BASE_TYPES,
   FORMAT_MAX_PIECES,
   getCatalog,
@@ -588,6 +589,12 @@ export interface BuilderSetup {
   readonly basedOn?: string;
   /** «Es un…» fijo: una copia editada no cambia de tipo (ADR-228 §1). */
   readonly typeLocked: boolean;
+  /**
+   * «Es un…» por elegir: «Agregar ▾ › Formato» de «Formatos de detección» no
+   * viene de un tipo (`Components.md` §13d.5). El borrador lleva un tipo de
+   * relleno para validar y probar, pero no se puede crear hasta elegir uno.
+   */
+  readonly typePending: boolean;
   /** El aviso de «Editar uno base de pura forma» (ADR-228 §1); `null` en los demás casos. */
   readonly notice: string | null;
 }
@@ -601,6 +608,8 @@ export const BUILDER_COPY = {
   line: "Armá la forma del dato con piezas, de izquierda a derecha.",
   copyNotice: (name: string) =>
     `Vas a editar una copia de «${name}»: el original se apaga y la copia detecta en su lugar. Con «Restaurar original» volvés al de antes.`,
+  /** «Es un…» sin elegir (`Components.md` §13d.5). */
+  typeMissing: "Elegí en «Es un…» qué dato es.",
   readyCreate: "Listo para crear.",
   readySave: "Listo para guardar.",
   readyDetail: "No se pisa con ningún formato prendido.",
@@ -613,7 +622,8 @@ export const BUILDER_COPY = {
 } as const;
 
 export type BuilderRequestLike =
-  | { readonly kind: "create"; readonly entityType: EntityTypeId }
+  /** `entityType: null` = «Es un…» por elegir. */
+  | { readonly kind: "create"; readonly entityType: EntityTypeId | null }
   | { readonly kind: "edit"; readonly formatId: string }
   | { readonly kind: "editBase"; readonly catalogId: string };
 
@@ -627,10 +637,16 @@ export function resolveBuilderSetup(
       mode: "create",
       title: BUILDER_COPY.createTitle,
       submitLabel: BUILDER_COPY.createButton,
-      draft: { name: "", entityType: request.entityType, variants: [[]], context: [] },
+      draft: {
+        name: "",
+        entityType: request.entityType ?? standInType(state.userTypes),
+        variants: [[]],
+        context: [],
+      },
       id: `fmt:${newId()}`,
       enabled: true,
       typeLocked: false,
+      typePending: request.entityType === null,
       notice: null,
     };
   }
@@ -646,6 +662,7 @@ export function resolveBuilderSetup(
       enabled: format.enabled,
       ...(format.basedOn !== undefined ? { basedOn: format.basedOn } : {}),
       typeLocked: format.basedOn !== undefined,
+      typePending: false,
       notice: null,
     };
   }
@@ -661,6 +678,7 @@ export function resolveBuilderSetup(
     enabled: true,
     basedOn: info.id,
     typeLocked: true,
+    typePending: false,
     notice: BUILDER_COPY.copyNotice(info.name),
   };
 }
@@ -867,6 +885,16 @@ export interface TypeOption {
  * que ya no existe), se conserva para que el selector no quede vacío y el
  * estado diga por qué.
  */
+/** El tipo de relleno de «Es un…» por elegir: el primero de la lista. */
+function standInType(userTypes: ReadonlyArray<UserEntityTypeDefinition>): EntityTypeId {
+  return (
+    userTypes[0]?.id ??
+    ENTITY_TYPE_ORDER.find((type) => FORMAT_ADMITTING_BASE_TYPES.has(type)) ??
+    // El catálogo siempre tiene tipos que admiten formatos: no se llega acá.
+    EntityType.Phone
+  );
+}
+
 export function typeOptions(
   userTypes: ReadonlyArray<UserEntityTypeDefinition>,
   current: EntityTypeId,

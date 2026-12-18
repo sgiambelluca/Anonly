@@ -22,6 +22,8 @@ export interface SelectProps<T extends string> {
   readonly options: ReadonlyArray<SelectOption<T>>;
   readonly "aria-label"?: string;
   readonly disabled?: boolean;
+  /** Lo que se ve con `value` vacío: nada elegido todavía. */
+  readonly placeholder?: string;
   // Sin apertura controlada (ADR-071 §4). El PR 12 había agregado
   // `open`/`onOpenChange` para un solo caso —que el badge de "género sin
   // determinar" abriera el desplegable de un componente hermano—, y ese caso
@@ -34,6 +36,7 @@ export function Select<T extends string>({
   onChange,
   options,
   disabled = false,
+  placeholder,
   ...rest
 }: SelectProps<T>) {
   const ariaLabel = rest["aria-label"];
@@ -54,9 +57,9 @@ export function Select<T extends string>({
     >
       <RadixSelect.Trigger
         aria-label={ariaLabel}
-        className="inline-flex items-center justify-between gap-2 rounded-md border border-border bg-bg-primary px-3 py-1.5 text-sm text-text-primary disabled:opacity-50"
+        className="inline-flex items-center justify-between gap-2 rounded-md border border-border bg-bg-primary px-3 py-1.5 text-sm text-text-primary disabled:opacity-50 data-[placeholder]:text-text-secondary"
       >
-        <RadixSelect.Value />
+        <RadixSelect.Value {...(placeholder !== undefined ? { placeholder } : {})} />
         <RadixSelect.Icon>
           <ChevronDownIcon className="h-4 w-4 text-text-secondary" aria-hidden />
         </RadixSelect.Icon>

@@ -11,7 +11,9 @@
  */
 
 import { ChevronDownIcon, PlusIcon, type LucideIcon } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+
+import { useEscapeClosesMenu } from "./useEscapeClosesMenu.js";
 
 export interface AddMenuOption {
   readonly key: string;
@@ -27,9 +29,11 @@ export interface AddMenuProps {
   readonly menuLabel: string;
   /** Alto del botón: el del panel mide 36 px; el de un diálogo, 32 px. */
   readonly size?: "md" | "sm";
+  /** Menú de 340 px en vez de 280: las líneas de «Formatos de detección» son más largas. */
+  readonly wide?: boolean;
 }
 
-export function AddMenu({ options, menuLabel, size = "md" }: AddMenuProps) {
+export function AddMenu({ options, menuLabel, size = "md", wide = false }: AddMenuProps) {
   const [open, setOpen] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
 
@@ -42,16 +46,13 @@ export function AddMenu({ options, menuLabel, size = "md" }: AddMenuProps) {
         setOpen(false);
       }
     }
-    function handleKeydown(event: KeyboardEvent): void {
-      if (event.key === "Escape") setOpen(false);
-    }
     document.addEventListener("mousedown", handlePointerDown);
-    document.addEventListener("keydown", handleKeydown);
-    return () => {
-      document.removeEventListener("mousedown", handlePointerDown);
-      document.removeEventListener("keydown", handleKeydown);
-    };
+    return () => document.removeEventListener("mousedown", handlePointerDown);
   }, [open]);
+
+  // `Esc` cierra el menú y no el diálogo que lo contiene («Formatos de detección»).
+  const close = useCallback(() => setOpen(false), []);
+  useEscapeClosesMenu(open, close);
 
   return (
     <div ref={containerRef} className="relative shrink-0">
@@ -69,7 +70,7 @@ export function AddMenu({ options, menuLabel, size = "md" }: AddMenuProps) {
         <div
           role="group"
           aria-label={menuLabel}
-          className="absolute right-0 top-full z-50 mt-1.5 w-[280px] rounded-xl border border-border bg-bg-primary p-1 shadow-md"
+          className={`absolute right-0 top-full z-50 mt-1.5 ${wide ? "w-[340px]" : "w-[280px]"} rounded-xl border border-border bg-bg-primary p-1 shadow-md`}
         >
           {options.map(({ key, icon: Icon, title, description, onSelect }) => (
             <button

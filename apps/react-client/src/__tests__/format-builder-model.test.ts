@@ -399,6 +399,25 @@ describe("el borrador y el pedido", () => {
       variants: [[]],
       context: [],
     });
+    expect(setup?.typePending).toBe(false);
+  });
+
+  it("desde «Agregar ▾ › Formato», «Es un…» queda por elegir con un tipo de relleno", () => {
+    const setup = resolveBuilderSetup(
+      { kind: "create", entityType: null },
+      DEFAULT_DETECTION_STATE,
+      ids,
+    );
+    expect(setup?.typePending).toBe(true);
+    expect(setup?.typeLocked).toBe(false);
+    // El relleno es el primero de «Es un…»: un tipo propio si hay, si no uno del catálogo.
+    const legajo = userType(4, "Legajo");
+    const withOwn = resolveBuilderSetup(
+      { kind: "create", entityType: null },
+      stateWith({ userTypes: [legajo] }),
+      ids,
+    );
+    expect(withOwn?.draft.entityType).toBe(legajo.id);
   });
 
   it("editar uno propio conserva su id y su estado; una copia editada fija el tipo", () => {
@@ -469,6 +488,7 @@ describe("el borrador y el pedido", () => {
       id: definition.id,
       enabled: true,
       typeLocked: false,
+      typePending: false,
       notice: null,
     } as const;
     expect(submitChange({ ...base, mode: "create" }, definition).kind).toBe("createFormat");
