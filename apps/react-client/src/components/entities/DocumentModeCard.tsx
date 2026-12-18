@@ -9,9 +9,10 @@
  *
  * **Avisa sin crecer** (UX-10): con entidades de modo propio la tarjeta se pone
  * ámbar, con un triángulo y «1 editada» o «N editadas»; su globo explica que
- * cambiar este modo las pisa. Sin ajustes propios no dice nada más: sale la
- * línea «Se aplica a todas las entidades.». Nunca se señala solo con color:
- * ícono + texto, en `warning-strong` (contraste AA).
+ * cambiar este modo las pisa. Sin filas que vayan a cambiar no dice nada más,
+ * aunque quede una regla sin filas: sale la línea «Se aplica a todas las
+ * entidades.». Nunca se señala solo con color: ícono + texto, en
+ * `warning-strong` (contraste AA).
  *
  * **Barre todo** al aplicarse: reglas de tipo y de grupo (§3.1b regla 3).
  * "Todo el documento" significa todo, y por eso lleva la fricción más alta de
@@ -52,18 +53,12 @@ export function DocumentModeCard() {
   const [pendingMode, setPendingMode] = useState<ReplacementMode | null>(null);
 
   const current = resolveDocumentMode(rules);
-  const counts = countOverrides(rules);
+  const groups = Array.from(groupsByType.values()).flat();
+  // Solo cuentan las reglas que tocan alguna fila (ADR-250 §3): una que quedó
+  // sin filas no enciende el ámbar ni pide confirmación.
+  const counts = countOverrides(rules, groups);
   const atRisk = needsConfirmation(counts);
-  const withOwnMode = countEntitiesWithOwnMode(rules, Array.from(groupsByType.values()).flat());
-  // Con reglas que hoy no tocan a ninguna fila (un tipo que se quedó sin
-  // entidades), la tarjeta igual se enciende: el barrido las borra.
-  const warning =
-    withOwnMode > 0
-      ? { label: describeEditedCount(withOwnMode), tooltip: describeOwnModeTooltip(withOwnMode) }
-      : {
-          label: "Con ajustes propios",
-          tooltip: "Hay ajustes propios: cambiar este modo los pisa.",
-        };
+  const withOwnMode = countEntitiesWithOwnMode(rules, groups);
 
   function apply(mode: ReplacementMode): void {
     applyModeAtLevel({
@@ -99,14 +94,14 @@ export function DocumentModeCard() {
           {atRisk ? (
             <>
               <TriangleAlertIcon className="h-3.5 w-3.5 shrink-0" aria-hidden />
-              <Tooltip content={warning.tooltip}>
+              <Tooltip content={describeOwnModeTooltip(withOwnMode)}>
                 <span
                   // Enfocable: el globo abre también con el teclado (ADR-250 §3).
                   tabIndex={0}
-                  aria-label={warning.tooltip}
+                  aria-label={describeOwnModeTooltip(withOwnMode)}
                   className="min-w-0 truncate rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
                 >
-                  {warning.label}
+                  {describeEditedCount(withOwnMode)}
                 </span>
               </Tooltip>
             </>
