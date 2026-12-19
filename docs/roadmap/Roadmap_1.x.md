@@ -1,4 +1,4 @@
-<!-- CONTEXT: scope=roadmap-1.x | dependencias=roadmap/Plan_1.1.md,adr/ADR-219-Un-Tipo-De-Entidad-Puede-Ser-Del-Usuario.md,adr/ADR-220-Un-Formato-Se-Arma-Con-Piezas-Y-Se-Recorre-En-Tiempo-Lineal.md,adr/ADR-221-Los-Formatos-Base-Salen-De-Un-Catalogo-Por-Pais.md,adr/ADR-222-Dos-Formatos-Que-Se-Pisan-Van-Al-Panel-De-Conflicto.md,adr/ADR-223-Los-Formatos-Se-Configuran-Desde-Inicio-Y-Viajan-En-Un-Archivo.md,adr/ADR-224-Lo-Que-La-1.1-Cambia-En-El-Panel-De-Entidades-Y-El-Visor.md,adr/ADR-237-Los-Paises-Y-La-Interfaz-En-Ingles-Quedan-Sin-Version.md,roadmap/Version_1.0.md,roadmap/Version_2.0.md,roadmap/Future_Ideas.md,roadmap/hitos/Post_Hito10.8_Pendientes.md,RELEASING.md,00_Project_Vision.md,architecture/08_Security_Model.md,adr/ADR-009-Export-Strategy.md,adr/ADR-059-Leyenda-Opcional-De-Marcadores.md,adr/ADR-148-Un-Export-Se-Verifica-Leyendo-El-PDF-Exportado.md,adr/ADR-190-Una-Pagina-Con-Tinta-No-Sale-Vacia-En-Silencio.md,roadmap/hardening/Export_Verificado_ADR148_Plan.md,roadmap/hardening/ADR148_Revision_2026-10-05.md,roadmap/hardening/ADR148_Revision_Sol61_2026-10-05.md,roadmap/ocr/Regiones_Pequenas_Investigacion_Plan.md,adr/ADR-202-El-Minimo-De-Region-OCR-Se-Prueba-A-25pt-Antes-De-Adoptarlo.md,roadmap/ocr/Regiones_Pequenas_25pt_Experimento_Plan.md,roadmap/interaccion/Mejoras_Interaccion_2026-10-05.md,adr/ADR-204-La-Interaccion-Anonimizada-Usa-La-Geometria-Visible.md,adr/ADR-205-El-Resultado-Exportado-Pertenece-A-Una-Revision.md,adr/ADR-206-Una-Busqueda-Omitida-No-Confirma-La-Version.md,roadmap/interaccion/Revision_ADR204_2026-10-07.md,roadmap/hardening/Confianza_1.0.x_Plan.md,roadmap/hardening/Confianza_Cierre_2026-10-08.md,adr/ADR-217-Una-Direccion-Con-Palabra-Clave-Es-Un-Patron.md,roadmap/mediciones/ner/Direcciones_Con_Palabra_Clave_2026-10-08.md,adr/ADR-210-El-Repintado-De-Linea-Desplaza-Los-Pixeles-Del-Renglon.md,adr/ADR-211-El-Email-Tolera-La-Arroba-Leida-Como-Q-En-Texto-De-OCR.md,adr/ADR-212-La-Direccion-Incluye-La-Altura-Que-La-Sigue.md,adr/ADR-213-Cambiar-De-Vista-No-Muestra-Una-Imagen-A-Otra-Escala.md,adr/ADR-214-La-Que-Pierde-Un-Conflicto-No-Se-Descarta-Si-Cubre-Mas-Texto.md,roadmap/mediciones/ocr/Emails_DPI_Nativo_2026-10-07.md,roadmap/mediciones/ner/Altura_De_Direcciones_2026-10-07.md,roadmap/distribucion/SignPath_Postulacion.md,architecture/08_Security_Model.md | audiencia=humanos+IA | fase=12 -->
+<!-- CONTEXT: scope=roadmap-1.x | dependencias=roadmap/Plan_1.2.md,roadmap/formatos/Cierre_1.2_2026-12-19.md,roadmap/Plan_1.1.md,adr/ADR-238-El-Formato-De-Origen-Se-Reconoce-Por-El-Contenido-Y-La-Salida-Se-Elige-Al-Exportar.md,adr/ADR-239-Una-Imagen-Suelta-Entra-Como-Un-PDF-Armado-Por-Un-Motor-Nuevo.md,adr/ADR-240-Word-Excel-Y-PowerPoint-Entran-Por-Un-LibreOffice-Compilado-Por-Nosotros.md,adr/ADR-242-Un-Office-Con-Contrasena-Se-Descifra-Antes-De-Convertir.md,adr/ADR-243-El-Word-Se-Limpia-Al-Entrar-Y-El-Word-Limpio-Sale-De-Ese-Paquete.md,adr/ADR-244-El-PDF-Con-Texto-Lleva-Solo-El-Texto-Que-Se-Ve.md,adr/ADR-245-Un-Escaneo-Con-Capa-Invisible-Se-Lee-Con-OCR-Al-Importar.md,adr/ADR-246-PDF-A-Sale-Del-Fork-De-Pdf-Lib-Que-Reemplaza-Al-Original.md,adr/ADR-247-La-Interfaz-De-La-1.2-Carga-Revisa-Y-Exporta-Otros-Formatos.md,adr/ADR-250-La-Interfaz-Sin-Ruido-Saca-Lo-Que-No-Suma.md,adr/ADR-251-Iniciales-Es-Un-Modo-De-Reemplazo-Solo-Para-Personas.md,adr/ADR-219-Un-Tipo-De-Entidad-Puede-Ser-Del-Usuario.md,adr/ADR-220-Un-Formato-Se-Arma-Con-Piezas-Y-Se-Recorre-En-Tiempo-Lineal.md,adr/ADR-221-Los-Formatos-Base-Salen-De-Un-Catalogo-Por-Pais.md,adr/ADR-222-Dos-Formatos-Que-Se-Pisan-Van-Al-Panel-De-Conflicto.md,adr/ADR-223-Los-Formatos-Se-Configuran-Desde-Inicio-Y-Viajan-En-Un-Archivo.md,adr/ADR-224-Lo-Que-La-1.1-Cambia-En-El-Panel-De-Entidades-Y-El-Visor.md,adr/ADR-237-Los-Paises-Y-La-Interfaz-En-Ingles-Quedan-Sin-Version.md,roadmap/Version_1.0.md,roadmap/Version_2.0.md,roadmap/Future_Ideas.md,roadmap/hitos/Post_Hito10.8_Pendientes.md,RELEASING.md,00_Project_Vision.md,architecture/08_Security_Model.md,adr/ADR-009-Export-Strategy.md,adr/ADR-059-Leyenda-Opcional-De-Marcadores.md,adr/ADR-148-Un-Export-Se-Verifica-Leyendo-El-PDF-Exportado.md,adr/ADR-190-Una-Pagina-Con-Tinta-No-Sale-Vacia-En-Silencio.md,roadmap/hardening/Export_Verificado_ADR148_Plan.md,roadmap/hardening/ADR148_Revision_2026-10-05.md,roadmap/hardening/ADR148_Revision_Sol61_2026-10-05.md,roadmap/ocr/Regiones_Pequenas_Investigacion_Plan.md,adr/ADR-202-El-Minimo-De-Region-OCR-Se-Prueba-A-25pt-Antes-De-Adoptarlo.md,roadmap/ocr/Regiones_Pequenas_25pt_Experimento_Plan.md,roadmap/interaccion/Mejoras_Interaccion_2026-10-05.md,adr/ADR-204-La-Interaccion-Anonimizada-Usa-La-Geometria-Visible.md,adr/ADR-205-El-Resultado-Exportado-Pertenece-A-Una-Revision.md,adr/ADR-206-Una-Busqueda-Omitida-No-Confirma-La-Version.md,roadmap/interaccion/Revision_ADR204_2026-10-07.md,roadmap/hardening/Confianza_1.0.x_Plan.md,roadmap/hardening/Confianza_Cierre_2026-10-08.md,adr/ADR-217-Una-Direccion-Con-Palabra-Clave-Es-Un-Patron.md,roadmap/mediciones/ner/Direcciones_Con_Palabra_Clave_2026-10-08.md,adr/ADR-210-El-Repintado-De-Linea-Desplaza-Los-Pixeles-Del-Renglon.md,adr/ADR-211-El-Email-Tolera-La-Arroba-Leida-Como-Q-En-Texto-De-OCR.md,adr/ADR-212-La-Direccion-Incluye-La-Altura-Que-La-Sigue.md,adr/ADR-213-Cambiar-De-Vista-No-Muestra-Una-Imagen-A-Otra-Escala.md,adr/ADR-214-La-Que-Pierde-Un-Conflicto-No-Se-Descarta-Si-Cubre-Mas-Texto.md,roadmap/mediciones/ocr/Emails_DPI_Nativo_2026-10-07.md,roadmap/mediciones/ner/Altura_De_Direcciones_2026-10-07.md,roadmap/distribucion/SignPath_Postulacion.md,architecture/08_Security_Model.md | audiencia=humanos+IA | fase=12 -->
 
 # Anonly — Roadmap 1.x
 
@@ -472,47 +472,15 @@ versión menor, por §1.
 
 ## 5. 1.2 — Otros formatos
 
-> **Próxima versión, decidida por el mantenedor el 2026-11-23.** Pasó
-> delante de la de varios documentos para que la app tome más tipos de
-> archivo además de PDF. Todo el esfuerzo va acá: los países y la interfaz
-> en inglés quedan sin versión (§4bis, ADR-237).
+El mantenedor adelantó este trabajo el 2026-11-23 (ADR-237). La implementación de los frentes 1 a 8, incluido el 7b, está completa. El [plan de la 1.2](./Plan_1.2.md) conserva las decisiones y las pruebas de cada frente.
 
-- **Word (`.docx`)**: entrada y salida. Es el primer paso.
-- **Imágenes sueltas, Excel y PowerPoint** como entrada.
-- **El formato de salida se elige en el diálogo de exportar.**
-- **Export con texto preservado**: un PDF donde el texto no sensible sigue
-  siendo seleccionable y buscable, en lugar de una imagen.
-- **PDF/A**: la variante de PDF para archivo a largo plazo, que algunos
-  organismos exigen.
-- **Interfaz sin ruido y el modo «Iniciales»** (mantenedor, 2026-12-17):
-  la interfaz saca el texto que no suma y el aspecto «hecho por IA»
-  (ADR-250, `ui/Interfaz_Sin_Ruido.md`), y las personas se pueden
-  reemplazar por sus iniciales, «M.F.» (ADR-251). Es el frente 7b de
-  `Plan_1.2.md` §9.
+- **Entrada.** El Convert Engine prepara las imágenes y los documentos de Office para el visor. El conversor local de LibreOffice respeta el área de impresión de Excel y muestra una página por diapositiva visible de PowerPoint. Se admiten archivos de Office con contraseña de apertura compatible (ADR-238 a ADR-240 y ADR-242).
+- **Word limpio.** Un `.docx` compatible se puede guardar como Word editable. Al abrirlo se aceptan los cambios y se quitan los comentarios. Antes de entregar la copia se verifica el paquete resultante (ADR-243).
+- **PDF/A.** Todas las entradas admiten PDF de imagen (2B) o PDF con texto (2U). Para los escaneos con texto del escáner se puede activar la lectura adicional de la imagen (ADR-244 a ADR-246).
+- **Interfaz.** El visor respeta la proporción de cada página. El diálogo de exportación muestra las salidas disponibles. Se simplificaron la revisión y el editor de formatos, y se agregó el modo Iniciales para personas (ADR-247, ADR-250 y ADR-251).
+- **Validación.** El [informe de cierre](./formatos/Cierre_1.2_2026-12-19.md) reúne las pruebas de importación y exportación, la validación de PDF/A y las mediciones de memoria. Queda pendiente repetir la prueba de 50 MP en un equipo físico de 8 GB.
 
-**Para decidir al llegar**
-
-- **Qué significa «no recuperable» en un `.docx`.** Hoy la garantía es que el
-  export es 100 % imagen (ADR-009). Un Word editable lleva texto, y además
-  historial de cambios, comentarios, metadatos y objetos embebidos. Necesita
-  su propia definición y su propio gate.
-- El texto preservado tiene el mismo problema que el `.docx`: hay que
-  garantizar que lo sensible se eliminó y no solo se tapó. Estaba «en
-  investigación» en `Future_Ideas.md` §7, con un prototipo pendiente.
-- PDF/A: si `pdf-lib` alcanza o hace falta otra librería (R-12).
-- Cómo se muestra un Word en el visor, que hoy dibuja páginas de PDF.
-- Qué se hace con las imágenes escaneadas dentro de un Word.
-- Si cada formato de entrada puede salir en cualquier formato, o solo en el
-  suyo y en PDF.
-- Excel no tiene páginas: la interfaz necesita otra forma de mostrarlo.
-- Un motor por formato, cada uno con su spec y su ADR (R-12 para las
-  dependencias nuevas).
-- Orden interno sugerido por el planificador, sin decidir: Word, imágenes
-  sueltas (es el caso más barato: OCR directo), y después Excel y
-  PowerPoint.
-- Esta versión sale antes que la cola de varios documentos (§6). Lo que se
-  decida sobre memoria y sobre el visor tiene que dejar lugar a la cola, como
-  lo pidió la campaña de pico de memoria para ADR-230 a ADR-232.
+La cola de varios documentos queda para la 1.3 (§6). La interfaz en inglés y los catálogos de otros países siguen sin versión (§4bis).
 
 ## 6. 1.3 — Varios documentos
 
