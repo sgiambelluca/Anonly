@@ -17,6 +17,8 @@
  *
  * La integración con motores reales vive en `tests/integration/` (Hito 9).
  */
+import { ConvertEngine } from "@anonly/convert-engine";
+import type { ConvertOutput } from "@anonly/convert-engine";
 import { createEventBus, type EventBus } from "@anonly/event-system";
 import { ExportEngine } from "@anonly/export-engine";
 import { GroupingEngine } from "@anonly/grouping-engine";
@@ -44,6 +46,7 @@ import {
   type Page,
   type Replacement,
   type Rule,
+  type SerializedEngineError,
   type UserEntityTypeDefinition,
   type WorkerLike,
   type WorkerOutbound,
@@ -85,7 +88,7 @@ export function createEngineConfig(overrides?: Partial<EngineConfig>): EngineCon
   return mergeEngineConfig(overrides, {});
 }
 
-/** Instancias reales (no casteadas) de los 7 motores; ver nota de cabecera. */
+/** Instancias reales (no casteadas) de los 8 motores; ver nota de cabecera. */
 export function createMockEngines(): AnonymizationCoreEngines {
   return {
     pdf: new PdfEngine(),
@@ -95,6 +98,7 @@ export function createMockEngines(): AnonymizationCoreEngines {
     grouping: new GroupingEngine(),
     render: new RenderEngine(),
     export: new ExportEngine(),
+    convert: new ConvertEngine(),
   };
 }
 
@@ -112,6 +116,7 @@ export function createMockEnginesWithNerPool(nerPool: WorkerPool): Anonymization
     grouping: new GroupingEngine(),
     render: new RenderEngine(),
     export: new ExportEngine(),
+    convert: new ConvertEngine(),
   };
 }
 
@@ -168,6 +173,7 @@ export function createDocument(overrides?: Partial<Document>): Document {
     pages: [createPage({ index: 0 })],
     metadata: createDocumentMetadata(),
     sourceKind: "text",
+    sourceFormat: "pdf",
     importedAt: Date.now(),
   };
   return { ...base, ...overrides };
@@ -192,7 +198,7 @@ export function createImportInput(overrides?: Partial<ImportDocumentInput>): Imp
   return {
     documentId: "doc-1",
     name: "test.pdf",
-    buffer: new Uint8Array([1, 2, 3, 4]).buffer,
+    buffer: new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x2d, 1, 2, 3, 4]).buffer, // "%PDF-" + cuerpo: el reconocimiento de formato (ADR-238 §2) lo da como pdf
     ...overrides,
   };
 }
@@ -234,6 +240,7 @@ export function createEntityGroup(overrides?: Partial<EntityGroup>): EntityGroup
       placeholder: "[DNI 01]",
       mask: "[DNI 01]",
       synthetic: "[DNI 01]",
+      initials: "",
       placeholderLadder: ["[DNI 01]"],
     },
     needsReview: false,
@@ -266,8 +273,17 @@ export function createRule(overrides?: Partial<Rule>): Rule {
   };
 }
 
+/** Un PDF mínimo (`%PDF-` y un cuerpo) como el que armaría el Convert Engine: el Orchestrator no lo abre. */
+export function createIntermediatePdf(): ArrayBuffer {
+  return new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x2d, 0x31, 0x2e, 0x37, 9, 8, 7]).buffer;
+}
+
+export function createConvertOutput(overrides?: Partial<ConvertOutput>): ConvertOutput {
+  return { pdf: createIntermediatePdf(), pageCount: 1, ...overrides };
+}
+
 /**
- * Cablea los spies "happy path" de los 7 motores mockeados: cada llamada que
+ * Cablea los spies "happy path" de los 8 motores mockeados: cada llamada que
  * el Orchestrator hace resuelve con un resultado válido mínimo y, cuando el
  * motor real emitiría un evento síncronamente (Regex/NER emiten
  * `*_FINISHED`; Grouping emite `GROUPING_FINISHED` desde `finishSession`),
@@ -292,6 +308,28 @@ export function wireHappyPathSpies(
   // (función pura host-side + motor sin estado por documento) — nada que
   // espiar acá.
   vi.spyOn(engines.pdf, "dispose").mockResolvedValue(undefined);
+
+  // ADR-239 §2: una imagen suelta pasa por el Convert Engine antes del PDF
+  // Engine. Por defecto convierte en una página, y emite su
+  // CONVERSION_PAGE_FINISHED como el motor real.
+  vi.spyOn(engines.convert, "convertImage").mockImplementation((input) => {
+    bus.emit(EventChannel.Convert, EngineEvents.CONVERSION_PAGE_FINISHED, {
+      documentId: input.documentId,
+      pageIndex: 0,
+      pageCount: 1,
+    });
+    return Promise.resolve(createConvertOutput());
+  });
+  // ADR-240 §2: un Office pasa por `convertOffice`, sin progreso por página.
+  vi.spyOn(engines.convert, "convertOffice").mockImplementation(() =>
+    Promise.resolve(createConvertOutput()),
+  );
+  // ADR-242 §1: por defecto devuelve un paquete que no es un Office; los tests
+  // que lo necesitan lo reemplazan.
+  vi.spyOn(engines.convert, "decryptOffice").mockImplementation(() =>
+    Promise.resolve({ package: new ArrayBuffer(8) }),
+  );
+  vi.spyOn(engines.convert, "dispose").mockResolvedValue(undefined);
 
   vi.spyOn(engines.ocr, "processSession").mockImplementation((requests) =>
     Promise.resolve(
@@ -411,6 +449,8 @@ export function wireHappyPathSpies(
       blobUrl: "blob:mock-export",
       sizeBytes: 10,
       durationMs: 1,
+      output: "pdf-image",
+      pdfA: false,
     });
     return Promise.resolve({
       documentId: input.documentId,
@@ -497,6 +537,122 @@ export async function makeOrchestratorWithRealDetection(
 
   const orchestrator = new PipelineOrchestrator({ bus, logger, cache, config, engines });
   return { bus, engines, orchestrator };
+}
+
+// ─── El escaneo con capa invisible (ADR-245) ───
+
+/** La palabra de la capa invisible de una página: nativa, con el texto "capa". */
+export function createLayerWord(pageIndex: number): Word {
+  return createWord({
+    text: "capa",
+    pageIndex,
+    source: "pdf",
+    bbox: { x: 10, y: 10, width: 30, height: 12 },
+  });
+}
+
+/** La palabra que lee el OCR de una página: "ocr". */
+export function createOcrWordFor(pageIndex: number): Word {
+  return createWord({
+    text: "ocr",
+    pageIndex,
+    source: "ocr",
+    confidence: 0.9,
+    bbox: { x: 10, y: 10, width: 30, height: 12 },
+  });
+}
+
+/**
+ * Un escaneo con capa invisible (ADR-245 §3), en uno de los dos estados que
+ * deja el PDF Engine: con la opción apagada, la capa en `words`
+ * (`hiddenLayerInWords`); prendida, la página lista para el OCR con la capa en
+ * `hiddenLayer`.
+ */
+export function createHiddenLayerPage(index: number, state: "in-words" | "aside"): Page {
+  const layer = createLayerWord(index);
+  return state === "in-words"
+    ? createPage({ index, words: [layer], text: "capa", hiddenLayerInWords: true })
+    : createPage({
+        index,
+        requiresOCR: true,
+        hiddenLayer: { words: [layer], text: "capa" },
+      });
+}
+
+export interface HiddenLayerHarness {
+  readonly bus: EventBus;
+  readonly engines: AnonymizationCoreEngines;
+  readonly orchestrator: PipelineOrchestrator;
+  /** Las páginas de cada `ocr.processSession`, en orden de llamada. */
+  readonly ocrCalls: number[][];
+  /** Frena el OCR de cada llamada (después de la primera página) hasta que se resuelva. */
+  ocrGate: Deferred<void> | undefined;
+}
+
+/**
+ * Orchestrator con los motores mockeados (`wireHappyPathSpies`) y un OCR que,
+ * por cada página que le piden, deposita sus palabras en el cache y emite
+ * `OCR_PAGE_FINISHED`, como el motor real (ADR-014). Con `ocrGate` se frena
+ * después de la primera página, para cancelar con el OCR en vuelo. El documento
+ * ya está importado y en Ready.
+ */
+export async function createHiddenLayerHarness(options: {
+  readonly readHiddenLayer: boolean;
+  readonly pages: ReadonlyArray<Page>;
+  readonly textlessPages?: ReadonlyArray<number>;
+}): Promise<HiddenLayerHarness> {
+  const bus = createRealBus();
+  const engines = createMockEngines();
+  const cache = new LruCache();
+  const pdfOutput = createPdfEngineOutput({
+    document: createDocument({ pageCount: options.pages.length, pages: [...options.pages] }),
+    textlessPages: [...(options.textlessPages ?? [])],
+  });
+  wireHappyPathSpies(engines, bus, { pdfOutput });
+
+  const ocrCalls: number[][] = [];
+  const harness: HiddenLayerHarness = {
+    bus,
+    engines,
+    ocrCalls,
+    ocrGate: undefined,
+    orchestrator: new PipelineOrchestrator({
+      bus,
+      logger: createMockLogger(),
+      cache,
+      config: createEngineConfig({
+        ocr: { ...createEngineConfig().ocr, readHiddenLayer: options.readHiddenLayer },
+      }),
+      engines,
+    }),
+  };
+  vi.spyOn(engines.ocr, "processSession").mockImplementation(async (requests) => {
+    ocrCalls.push(requests.map((request) => request.pageIndex));
+    const outputs = [];
+    for (const [position, request] of requests.entries()) {
+      const words = [createOcrWordFor(request.pageIndex)];
+      cache.set(`ocr-words:${request.documentId}:${request.pageIndex}`, words);
+      bus.emit(EventChannel.Ocr, EngineEvents.OCR_PAGE_FINISHED, {
+        documentId: request.documentId,
+        pageIndex: request.pageIndex,
+        wordCount: words.length,
+        confidence: 0.9,
+      });
+      outputs.push({
+        documentId: request.documentId,
+        pageIndex: request.pageIndex,
+        words,
+        confidence: 0.9,
+        durationMs: 1,
+      });
+      if (position === 0 && harness.ocrGate !== undefined) await harness.ocrGate.promise;
+    }
+    return outputs;
+  });
+
+  await harness.orchestrator.importDocument(createImportInput());
+  ocrCalls.length = 0;
+  return harness;
 }
 
 export interface Deferred<T> {
@@ -733,4 +889,111 @@ export function runNerPage(core: IAnonymizationCore, pageIndex: number): Promise
       config: mergeEngineConfig({ workerPool: { nerIdleDisposeMs: 500 } }),
     },
   );
+}
+
+// ─── ADR-239: el ConvertWorker falso ───
+
+export type ConvertWorkerReply =
+  | { readonly kind: "completed"; readonly result: unknown }
+  | { readonly kind: "failed"; readonly error: SerializedEngineError }
+  | { readonly kind: "silent" };
+
+export interface ConvertWorkerHarness {
+  readonly workers: FakeWorker[];
+  readonly factory: () => FakeWorker;
+  /** Los `RUN` que recibieron los workers, en orden. */
+  runs(): ReadonlyArray<{
+    readonly jobType: string;
+    readonly payload: unknown;
+    readonly transfer: ReadonlyArray<unknown> | undefined;
+  }>;
+}
+
+/**
+ * Un ConvertWorker remoto que responde el sobre real sin ejecutar `run()`
+ * (Code_Standards.md §7, ADR-055): ante un `RUN`, postea lo que dice `reply`.
+ * `events` se reenvían como `EVENT` antes de la respuesta, como hace el worker real.
+ */
+export function createConvertWorkerHarness(
+  reply: ConvertWorkerReply,
+  events: ReadonlyArray<{
+    readonly channel: EventChannel;
+    readonly event: EngineEvents;
+    readonly payload: unknown;
+  }> = [],
+): ConvertWorkerHarness {
+  const workers: FakeWorker[] = [];
+  const runs: Array<{
+    readonly jobType: string;
+    readonly payload: unknown;
+    readonly transfer: ReadonlyArray<unknown> | undefined;
+  }> = [];
+  return {
+    workers,
+    runs: () => runs,
+    factory: () => {
+      const worker = createFakeWorker();
+      worker.postMessage.mockImplementation((message, transfer) => {
+        if (typeof message !== "object" || message === null || !("type" in message)) return;
+        if (message.type !== "RUN") return;
+        if (
+          !("jobId" in message) ||
+          typeof message.jobId !== "string" ||
+          !("jobType" in message) ||
+          typeof message.jobType !== "string"
+        ) {
+          throw new Error("The convert harness requires a RUN with jobId and jobType");
+        }
+        const jobId = message.jobId;
+        runs.push({
+          jobType: message.jobType,
+          payload: "payload" in message ? message.payload : undefined,
+          transfer,
+        });
+        setTimeout(() => {
+          for (const event of events) {
+            worker.emitMessage({
+              type: "EVENT",
+              channel: event.channel,
+              event: event.event,
+              payload: event.payload,
+            });
+          }
+          if (reply.kind === "completed") {
+            worker.emitMessage({ type: "COMPLETED", jobId, result: reply.result });
+          } else if (reply.kind === "failed") {
+            worker.emitMessage({ type: "FAILED", jobId, error: reply.error });
+          }
+        }, 0);
+      });
+      workers.push(worker);
+      return worker;
+    },
+  };
+}
+
+// ─── ADR-240 y ADR-242: un Office, y un Office cifrado ───
+
+/** Un `PipelineOrchestrator` con los motores mockeados, y el bus real. */
+export function createOfficeOrchestrator(options?: {
+  readonly harness?: ConvertWorkerHarness;
+}): {
+  readonly bus: ReturnType<typeof createRealBus>;
+  readonly engines: ReturnType<typeof createMockEngines>;
+  readonly orchestrator: PipelineOrchestrator;
+} {
+  const bus = createRealBus();
+  const engines = createMockEngines();
+  wireHappyPathSpies(engines, bus);
+  const orchestrator = new PipelineOrchestrator({
+    bus,
+    logger: createMockLogger(),
+    cache: new LruCache(),
+    config: createEngineConfig(),
+    engines,
+    ...(options?.harness !== undefined
+      ? { runtime: { workers: { convert: options.harness.factory } } }
+      : {}),
+  });
+  return { bus, engines, orchestrator };
 }

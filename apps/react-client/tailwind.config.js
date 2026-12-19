@@ -18,6 +18,10 @@ export default {
         border: "rgb(var(--color-border) / <alpha-value>)",
         // ADR-169 §11: bordes de la franja de tipo y aviso "espacio justo".
         "border-strong": "rgb(var(--color-border-strong) / <alpha-value>)",
+        // La parte opcional del generador (`Components.md` §13d.6, ADR-250 §7).
+        "opt-line": "rgb(var(--color-opt-line) / <alpha-value>)",
+        "opt-line-hover": "rgb(var(--color-opt-line-hover) / <alpha-value>)",
+        "opt-bg": "rgb(var(--color-opt-bg) / <alpha-value>)",
         space: "rgb(var(--color-space) / <alpha-value>)",
         text: {
           primary: "rgb(var(--color-text-primary) / <alpha-value>)",
@@ -33,6 +37,8 @@ export default {
          */
         "accent-foreground": "rgb(var(--color-accent-foreground) / <alpha-value>)",
         success: "rgb(var(--color-success) / <alpha-value>)",
+        // Verde para texto: `success` no llega a 4.5:1 sobre blanco (`UX_Guidelines.md` §9).
+        "success-strong": "rgb(var(--color-success-strong) / <alpha-value>)",
         warning: "rgb(var(--color-warning) / <alpha-value>)",
         "warning-strong": "rgb(var(--color-warning-strong) / <alpha-value>)",
         error: "rgb(var(--color-error) / <alpha-value>)",

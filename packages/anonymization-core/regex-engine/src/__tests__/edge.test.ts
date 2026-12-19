@@ -33,6 +33,7 @@ import {
   separator,
   userFormatOccurrences,
   makeEmptyPage,
+  makeHiddenLayerPage,
   makeOcrWord,
   makePage,
   makePageFromWords,
@@ -1070,5 +1071,24 @@ describe("RegexEngine — edge case tests", () => {
         { formatId: failing.id, pageIndices: [0, 2] },
       ]);
     });
+  });
+
+  it("a match never spans the page text and the hidden layer (ADR-245)", async () => {
+    await engine.init(ctx);
+    // La misma dirección, entera en una sola fuente: se encuentra.
+    const whole = await addressValuesOf(engine, ctx, "Vive en calle Lavalle 385, piso 3 de aquí");
+    expect(whole).toHaveLength(1);
+
+    // Partida: el principio al final de Page.text y el resto al principio de la capa.
+    const split = await processPage(
+      engine,
+      ctx,
+      makeHiddenLayerPage(
+        0,
+        ["Vive", "en", "calle"],
+        ["Lavalle", "385,", "piso", "3", "de", "aquí"],
+      ),
+    );
+    expect(split.filter((o) => o.entityType === EntityType.Address)).toEqual([]);
   });
 });

@@ -49,3 +49,9 @@ ieee754-1.2.1-LICENSE.txt
   commit: b60d148be9cad718f9ff007c211c2427cdc180a4
   sha256: 18d45466ba3253deae04667e267a91ea8de8548f18c1125264d1c9db28194cc1
   nota:   Tag v1.2.1 (dependencia de buffer 6.0.3). Embebido en el worker.min.js de tesseract.js; no está instalado.
+
+LibreOffice-26.8.3.1-COPYING.MPL.txt
+  url:    https://raw.githubusercontent.com/LibreOffice/core/861effc5289d539f15c4c18d1ba8579ffd78728b/COPYING.MPL
+  commit: 861effc5289d539f15c4c18d1ba8579ffd78728b
+  sha256: 1f256ecad192880510e84ad60474eab7589218784b9a50bc7ceee34c2b91f1d5
+  nota:   Tag libreoffice-26.8.3.1 (la versión que compila tools/lowa, ADR-240 §1). El texto sale del árbol de la compilación, sin editar: el archivo COPYING.MPL de la raíz de ese commit (MPL 2.0, ADR-240 §6).

@@ -7,7 +7,10 @@ export type {
   RenderPageProvider,
 } from "./export.types.js";
 export {
+  ExportDocxUnlocatedError,
+  ExportDocxVerifyFailedError,
   ExportFailedError,
   ExportNoEnabledGroupsError,
+  ExportPdfTextVerifyFailedError,
   ExportTimeoutError,
 } from "./export.errors.js";

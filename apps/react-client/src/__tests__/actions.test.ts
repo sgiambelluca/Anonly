@@ -163,6 +163,8 @@ describe("actions", () => {
       includeOriginalMetadata: false,
       filename: "out.pdf",
       includeMarkerLegend: false,
+      output: "pdf-image" as const,
+      pdfA: false,
     });
     actions.cancel();
     actions.closeDocument();
@@ -521,6 +523,8 @@ describe("actions", () => {
         includeOriginalMetadata: false as const,
         filename: "out.pdf",
         includeMarkerLegend: false,
+        output: "pdf-image" as const,
+        pdfA: false,
       };
       usePipelineStore.setState({
         error: {
@@ -558,6 +562,8 @@ describe("actions", () => {
         includeOriginalMetadata: false as const,
         filename: "retry.pdf",
         includeMarkerLegend: false,
+        output: "pdf-image" as const,
+        pdfA: false,
       };
 
       expect(actions.requestExport(options)).toBe(true);
@@ -583,6 +589,8 @@ describe("actions", () => {
         blobUrl: "blob:retry",
         sizeBytes: 321,
         durationMs: 10,
+        output: "pdf-image",
+        pdfA: false,
       });
       expect(usePipelineStore.getState()).toMatchObject({
         exportedVersion: 6,

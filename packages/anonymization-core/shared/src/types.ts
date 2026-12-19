@@ -24,6 +24,35 @@ import type {
 // runtime (verbatimModuleSyntax/isolatedModules), sin ciclo de módulos JS real.
 import type { NerWasmPaths } from "./interfaces.js";
 
+// ─── Formato de origen y salida (ADR-238, Contracts.md §5.3) ───
+
+/** ADR-238 §1: el formato del archivo que eligió el usuario, no el del PDF intermedio. */
+export type SourceFormat =
+  | "pdf"
+  | "docx"
+  | "xlsx"
+  | "pptx"
+  | "png"
+  | "jpeg"
+  | "webp"
+  | "gif"
+  | "bmp"
+  | "tiff"
+  | "avif";
+
+/** ADR-238 §4: por qué un archivo no entra. Viaja en `UnsupportedFormatError.details.reason`. */
+export type UnsupportedFormatReason =
+  | "unknown"
+  | "office-legacy"
+  | "office-variant"
+  | "opendocument"
+  | "google-shortcut"
+  | "heic"
+  | "office-encryption"; // ADR-242 §2: cifrado Extensible, RC4 de CryptoAPI o IRM
+
+/** ADR-238 §5 */
+export type ExportOutput = "pdf-image" | "pdf-text" | "docx";
+
 export interface BoundingBox {
   readonly x: number;
   readonly y: number;
@@ -110,6 +139,36 @@ export interface Page {
   readonly dpi?: number;
   /** Cap seguro derivado de un único ráster fuente (ADR-163). */
   readonly ocrDpiCap?: number;
+  /**
+   * ADR-243 §4: una página que la app suma al final de un Word con el texto que
+   * LibreOffice no dibuja. Ausente ≡ una página del documento, así que todo
+   * `Page` previo sigue valiendo. Los detectores la leen como a las demás;
+   * ninguna salida PDF la lleva.
+   */
+  readonly origin?: "unseen-text";
+  /**
+   * ADR-245 §3: un escaneo con capa invisible (la regla de §2 del ADR), con
+   * `OcrConfig.readHiddenLayer` prendida. La capa sale de `words`, que pasan a
+   * ser las del OCR, y queda acá. La leen solo Regex y NER. Ausente en
+   * cualquier otra página.
+   */
+  readonly hiddenLayer?: HiddenLayer;
+  /**
+   * ADR-245 §3: la misma página con la opción apagada. La capa sigue en
+   * `words`, como hasta la 1.1, y la página sale sin texto en el PDF con texto
+   * (ADR-244 §4). Nunca junto con `hiddenLayer`.
+   */
+  readonly hiddenLayerInWords?: true;
+}
+
+/**
+ * ADR-245 §3. `words` tienen source "pdf" y el mismo pageIndex que la página;
+ * `text` se arma con ellas como `Page.text` con las suyas. El `wordSpan` de una
+ * ocurrencia con `fromHiddenLayer` apunta a estas palabras.
+ */
+export interface HiddenLayer {
+  readonly words: ReadonlyArray<Word>;
+  readonly text: string;
 }
 
 /**
@@ -134,7 +193,7 @@ export interface DocumentMetadata {
   readonly title?: string;
   readonly producer?: string;
   readonly creationTool?: string;
-  readonly pdfVersion: string;
+  readonly pdfVersion?: string; // ADR-238 §3: solo con sourceFormat "pdf"
   readonly encrypted: boolean;
   readonly hasForms: boolean;
 }
@@ -148,7 +207,34 @@ export interface Document {
   readonly pages: ReadonlyArray<Page>;
   readonly metadata: DocumentMetadata;
   readonly sourceKind: DocumentSourceKind;
+  readonly sourceFormat: SourceFormat; // ADR-238 §3: el formato del archivo del usuario
   readonly importedAt: number;
+  /** ADR-243 §7: solo con `sourceFormat: "docx"`. Presente, la salida `docx` no se ofrece. */
+  readonly docxUnavailable?: DocxUnavailableReason;
+  /** ADR-243 §10.2: solo con `sourceFormat: "docx"`. El paquete limpio tiene una marca de agua o un WordArt con texto. */
+  readonly figureText?: true;
+}
+
+/** ADR-243 §7: por qué un Word entró sin el Word limpio como salida. */
+export type DocxUnavailableReason = "too-large" | "align-failed";
+
+/**
+ * ADR-243 §9, punto 3: una imagen que dibuja una página de un Word, como la
+ * informa el PDF Engine. Solo con `sourceFormat: "docx"`. `align-docx` la
+ * compara con las partes de `word/media` para tapar la imagen adentro del Word.
+ */
+export interface DrawnImage {
+  readonly pageIndex: number;
+  /** La caja en la página, en el marco de `03_Data_Model.md` §6. */
+  readonly bbox: BoundingBox;
+  /**
+   * La matriz de la imagen: lleva el cuadrado unidad de la imagen (y hacia
+   * arriba, como la pinta el PDF) al marco de la página de `bbox`, con el giro
+   * y el espejo.
+   */
+  readonly transform: readonly [number, number, number, number, number, number];
+  /** 16 × 16 RGBA, 1024 bytes, sin girar. */
+  readonly thumbnail: Uint8Array;
 }
 
 /**
@@ -177,6 +263,13 @@ export interface Occurrence {
   /** Formato de máscara del patrón que matcheó (Regex lo copia de `RegexPattern.maskFormat`; ausente en NER). ADR-029. */
   readonly maskFormat?: string;
   readonly wordSpan?: WordSpan;
+  /**
+   * ADR-245 §4: encontrada en `Page.hiddenLayer` (la capa invisible de un
+   * escaneo que pasó por OCR) por el Regex Engine o el NER Engine. Su
+   * `wordSpan`, `bbox` y `fragments` salen de `hiddenLayer.words`. El Grouping
+   * Engine la usa para fundir las dos fuentes y no la copia a `OccurrenceRef`.
+   */
+  readonly fromHiddenLayer?: true;
   /**
    * ADR-074 §1: descomposición de `bbox` en un rectángulo por línea, para
    * una entidad cuyas `Word` caen en más de un renglón (un nombre partido al
@@ -242,6 +335,8 @@ export interface ReplacementPreviews {
   readonly placeholder: string;
   readonly mask: string;
   readonly synthetic: string;
+  /** ADR-251: las iniciales del grupo; `""` si el grupo no es `Person`. */
+  readonly initials: string;
   /** Niveles distintos de la escalera de ADR-057, del más largo al más corto; incluye `placeholder`. */
   readonly placeholderLadder: ReadonlyArray<string>;
 }
@@ -503,7 +598,16 @@ export interface PdfParsePayload {
   readonly documentId: string;
   readonly buffer: ArrayBuffer;
   readonly password?: string;
+  // ADR-238 §3 y 06_Pipeline.md §2: el formato reconocido en la etapa 0; el
+  // entry-point del PdfWorker lo pasa a PdfEngineInput.sourceFormat.
+  readonly sourceFormat: SourceFormat;
   readonly pageRange?: ReadonlyArray<number>;
+  // ADR-245 §3: OcrConfig.readHiddenLayer de la config efectiva del documento;
+  // el entry-point del PdfWorker lo pasa a PdfEngineInput.readHiddenLayer.
+  readonly readHiddenLayer: boolean;
+  // ADR-243 §9, punto 2: las páginas extra de un Word. Juntos o ninguno.
+  readonly pageIndexOffset?: number;
+  readonly pageOrigin?: "unseen-text";
 }
 
 export interface OcrPagePayload {
@@ -580,6 +684,10 @@ export interface RenderPagePayload {
   // normal y nunca es un error: sin ellas el kernel cae al shrink-to-fit de
   // ADR-058 §1. Incluye palabras de OCR (source: "ocr") igual que las de PDF.
   readonly lineWords?: ReadonlyArray<Word>;
+  // ADR-244 §3: solo kind "anonymized" + mode "full", con output "pdf-text".
+  // Las Page.words de la página; el kernel devuelve textVisibility en el
+  // resultado del mismo job (core/Render_Engine.md §6).
+  readonly visibilityWords?: ReadonlyArray<Word>;
 }
 
 // ADR-047 §3: forma completa (reemplaza la anterior, inejecutable sin
@@ -593,6 +701,11 @@ export interface ExportPagePayload {
   readonly imageFormat: "png" | "jpeg";
   readonly pageWidthPt: number; // document.pages[i].width
   readonly pageHeightPt: number; // document.pages[i].height
+  // ADR-244 §6: solo con output "pdf-text". La capa de texto invisible de la
+  // página, ya decidida por el Export Engine, en el orden de lectura. Ausente
+  // o vacía, la página sale sin capa. El worker la escribe con la fuente sin
+  // glifos y suma sus caracteres al ToUnicode del documento, que escribe save.
+  readonly textLayer?: ReadonlyArray<TextLayerWord>;
 }
 
 // Job final del ExportWorker bajo jobType "export-page" (ADR-047 §3/§4):
@@ -618,6 +731,10 @@ export interface ExportSavePayload {
   readonly legendImages?: ReadonlyArray<EncodedPageImage>;
   readonly legendPageWidthPt?: number;
   readonly legendPageHeightPt?: number;
+  // ADR-246 §3: la conformidad PDF/A, que el host elige según la salida
+  // ("2B" con pdf-image, "2U" con pdf-text). Ausente sin PDF/A. El ensamblador
+  // llama a convertToPDFA({ conformance }) antes de save, y no ve ExportOptions.
+  readonly pdfA?: "2B" | "2U";
 }
 
 // ─── Payloads del transporte real de RenderWorker (Hito 10, ADR-036 §4 /
@@ -755,6 +872,10 @@ export interface ExportOptions {
   // dimensiones, sin pedir su render. Fuera de rango → InvalidInputError;
   // duplicados se ignoran; ausente o vacío → export idéntico al previo.
   readonly coveredPages?: ReadonlyArray<number>;
+  // ADR-238 §5: la salida, obligatoria; qué admite cada formato: exportOutputsFor.
+  readonly output: ExportOutput;
+  // ADR-238 §5: variante PDF/A de una salida PDF; true con "docx" es inválido.
+  readonly pdfA: boolean;
 }
 
 export interface ExportMetadata {
@@ -778,11 +899,92 @@ export interface WorkerCapabilities {
  * (`RenderPageProvider.renderFull`), el Orchestrator la transporta
  * (ADR-034 §3). Fuente de verdad: Contracts.md §7.
  */
+// ADR-243 §9, punto 4: tapar una parte de imagen del Word (`word/media`).
+export interface CoverImagePartInput {
+  readonly bytes: ArrayBuffer;
+  /** El de la parte: `image/png`, `image/jpeg`… */
+  readonly mime: string;
+  /** Las tapas, en píxeles de la parte. */
+  readonly covers: ReadonlyArray<{
+    readonly bbox: BoundingBox;
+    readonly replacementValue: string;
+    readonly mode: ReplacementMode;
+  }>;
+}
+
+export interface CoveredImagePart {
+  readonly bytes: ArrayBuffer;
+  /** JPEG sigue JPEG; lo demás, PNG. */
+  readonly mime: "image/png" | "image/jpeg";
+}
+
+/**
+ * ADR-243 §9, punto 4: el payload de `coverImagePart` en el RenderWorker, bajo
+ * `jobType: "render-page"`. Sexto caso de la discriminación por forma del
+ * entry-point (ADR-043 §4): se reconoce por `"covers" in payload`. Sin
+ * `documentId`: mismo perfil que `RenderLegendPayload`. Los bytes se clonan.
+ */
+export interface CoverImagePartPayload {
+  readonly bytes: ArrayBuffer;
+  readonly mime: string;
+  readonly covers: CoverImagePartInput["covers"];
+}
+
 export interface EncodedPageImage {
   readonly bytes: ArrayBuffer; // imagen codificada (PNG o JPEG)
   readonly format: "png" | "jpeg";
   readonly widthPx: number;
   readonly heightPx: number;
+}
+
+// ─── Texto preservado (1.2, Contracts.md §5.4, ADR-244) ───
+
+// ADR-244 §3: lo que el Render Engine devuelve de la prueba de visibilidad, en
+// el mismo trabajo render-page que dibuja la imagen del export.
+export type TextVisibility =
+  | {
+      readonly status: "ok";
+      // Índices en RenderPageInput.visibilityWords de las palabras que pasan,
+      // ascendentes y sin repetir. Las de source "ocr" están siempre: salen
+      // de la tinta y no se prueban.
+      readonly visibleWordIndices: ReadonlyArray<number>;
+    }
+  // Falló una de las cuatro comprobaciones de ADR-244 §3, o falta la parte
+  // interna de pdfjs que usa la prueba. El export con texto falla cerrado.
+  | { readonly status: "unavailable" };
+
+// ADR-244 §3: la imagen del export y la prueba, del mismo trabajo.
+export interface RenderedPageWithText {
+  readonly image: EncodedPageImage;
+  readonly textVisibility: TextVisibility;
+}
+
+// ADR-244 §5 y §6: una palabra de la capa de texto, ya decidida. La arma el
+// Export Engine y la escribe el ExportWorker.
+export interface TextLayerWord {
+  readonly text: string; // NFC: una palabra del original, o un replacementValue
+  readonly bbox: BoundingBox; // en puntos de la página, recortada a la página, con su rotation
+}
+
+// ADR-244 §7: la relectura del PDF exportado. La implementa el Orchestrator
+// con PdfEngine.readExportedText; el Export Engine no tiene pdfjs.
+export interface ExportedPdfReader {
+  // Una entrada por página del PDF, en orden, con las palabras que arma el PDF
+  // Engine de esa página (marco de 03_Data_Model.md §6). Sin eventos. El
+  // buffer se clona: el Export Engine todavía lo tiene que entregar.
+  readText(
+    buffer: ArrayBuffer,
+    abortSignal: AbortSignal,
+  ): Promise<ReadonlyArray<ReadonlyArray<Word>>>;
+}
+
+// ADR-244 §7: la relectura del PDF con texto, bajo jobType "pdf-parse" y sin
+// WorkerJobType nuevo. El entry-point del PdfWorker la distingue de
+// PdfParsePayload por forma (tiene `readExportedText`). El buffer es una copia
+// del PDF exportado. Devuelve una entrada de Word por página, sin eventos.
+export interface ReadExportedTextPayload {
+  readonly readExportedText: true;
+  readonly buffer: ArrayBuffer;
 }
 
 // ─── Tipos propios, formatos y catálogos por país (1.1, Contracts.md §5.2) ───

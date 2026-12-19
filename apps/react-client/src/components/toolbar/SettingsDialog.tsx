@@ -112,6 +112,7 @@ import {
   UPDATE_NETWORK_NOTICE_EMPHASIS,
   UPDATE_SECTION_SUBTITLE,
   updateModeDescription,
+  readHiddenLayerHint,
 } from "./settingsCopy.js";
 import { ShortcutsDialog } from "./ShortcutsDialog.js";
 import { transitionManualUpdateCheck, type ManualUpdateCheckState } from "./updateCheckState.js";
@@ -178,6 +179,10 @@ export function SettingsDialog({ open, onClose }: SettingsDialogProps) {
   const [ocrLanguages, setOcrLanguages] = useState<ReadonlyArray<string>>(
     () => useSettingsStore.getState().ocrLanguages,
   );
+  // ADR-247 §6: la casilla de los escaneos que ya traen texto.
+  const [readHiddenLayer, setReadHiddenLayer] = useState<boolean>(
+    () => useSettingsStore.getState().readHiddenLayer,
+  );
 
   const [updateMode, setUpdateMode] = useState<UpdateMode>(
     () => useSettingsStore.getState().updateMode,
@@ -218,6 +223,7 @@ export function SettingsDialog({ open, onClose }: SettingsDialogProps) {
     setLanguage(current.language);
     setPerformancePreset(current.performancePreset);
     setOcrLanguages(current.ocrLanguages);
+    setReadHiddenLayer(current.readHiddenLayer);
     setUpdateMode(current.updateMode);
     setTheme(current.theme);
     setHighlightEntities(current.highlightEntities);
@@ -232,6 +238,7 @@ export function SettingsDialog({ open, onClose }: SettingsDialogProps) {
     performancePreset: PerformancePreset;
     nerEnabled: boolean;
     ocrLanguages: ReadonlyArray<string>;
+    readHiddenLayer: boolean;
     updateMode: UpdateMode;
     theme: Theme;
     highlightEntities: boolean;
@@ -271,6 +278,7 @@ export function SettingsDialog({ open, onClose }: SettingsDialogProps) {
       performancePreset,
       nerEnabled,
       ocrLanguages,
+      readHiddenLayer,
       updateMode,
       theme,
       highlightEntities,
@@ -333,6 +341,7 @@ export function SettingsDialog({ open, onClose }: SettingsDialogProps) {
       performancePreset,
       nerEnabled,
       ocrLanguages,
+      readHiddenLayer,
       updateMode,
       theme,
       highlightEntities,
@@ -527,6 +536,50 @@ export function SettingsDialog({ open, onClose }: SettingsDialogProps) {
                 <span className="line-clamp-2">{OCR_LANGUAGES_SLOT_TEXT[ocrSlot]}</span>
               </div>
             </div>
+            <div className="h-px bg-border" />
+            {/*
+              ADR-247 §6: una casilla, no un interruptor, debajo de los idiomas.
+              Ningún texto dice «OCR» ni «capa» (UX §11c.6).
+            */}
+            <div className="flex flex-col gap-2">
+              <span className="text-sm font-semibold text-text-primary">
+                Escaneos que ya traen texto
+              </span>
+              <div className="flex items-start gap-2.5">
+                <div className="mt-0.5">
+                  <Checkbox
+                    id="settings-read-hidden-layer"
+                    checked={readHiddenLayer}
+                    onCheckedChange={setReadHiddenLayer}
+                    aria-label="Leer también la imagen de los escaneos que ya traen texto"
+                  />
+                </div>
+                <label
+                  htmlFor="settings-read-hidden-layer"
+                  className="flex cursor-pointer flex-col gap-0.5"
+                >
+                  <span className="text-sm font-medium text-text-primary">
+                    Leer también la imagen de los escaneos que ya traen texto
+                  </span>
+                  <span className="text-sm leading-snug text-text-secondary">
+                    Ese texto lo puso el escáner y puede estar mal leído: un nombre mal leído queda
+                    sin tapar. Marcala para que Anonly también lea la imagen. Tarda de 1 a 2
+                    segundos más por página.
+                  </span>
+                </label>
+              </div>
+              {/* Ranura fija (UX-10): la nota cambia sin mover nada. */}
+              <p
+                aria-live="polite"
+                className="ml-[26px] h-10 text-sm leading-snug text-text-secondary"
+              >
+                {readHiddenLayerHint({
+                  checked: readHiddenLayer,
+                  saved: useSettingsStore.getState().readHiddenLayer,
+                  documentOpen: documentId !== null,
+                })}
+              </p>
+            </div>
           </Section>
 
           <Section
@@ -548,7 +601,7 @@ export function SettingsDialog({ open, onClose }: SettingsDialogProps) {
                   role="radio"
                   aria-checked={theme === option}
                   onClick={() => setTheme(option)}
-                  className={`flex flex-col gap-2 rounded-lg border p-2 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
+                  className={`flex flex-col gap-2 rounded-lg border p-2 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
                     theme === option
                       ? "border-accent ring-2 ring-accent/20"
                       : "border-border hover:border-text-secondary"

@@ -8,7 +8,7 @@ ADR-131 §1).
 
 `.changeset/config.json` agrupa los paquetes en `fixed`, así que **todos se
 mueven juntos**. Anonly no publica librerías a npm: lo que se versiona es el
-producto, y el actualizador compara **una** versión, no trece.
+producto. El actualizador compara la versión instalada con la disponible.
 
 La versión que manda es la de `apps/desktop-shell/package.json` — es la que
 `electron-builder` embebe en el instalador y contra la que el updater decide
@@ -62,6 +62,19 @@ del instalador.
 completo y las limitaciones conocidas siguen yendo en las notas del release
 de GitHub.
 
+**Preparación de la 1.2.0**
+
+El [PR #90](https://github.com/sgiambelluca/Anonly/pull/90) incluye el paso 3.
+Ya se aplicó el changeset de la 1.2.0 a los 15 paquetes y se escribió la
+entrada de Novedades. Una vez integrado, comprobá que la versión del shell
+y la fecha de la entrada coincidan con el lanzamiento previsto. Si no se
+agregaron cambios para otra versión, seguí con el paso 4.
+
+Para revisar el menú y las salidas de la 1.2 en Electron con los recursos
+locales disponibles, corré `pnpm test:e2e release-notes image-import office-import`.
+La [medición en hardware de 8 GB](./docs/roadmap/formatos/Cierre_1.2_2026-12-19.md)
+sigue pendiente y está indicada en las notas de la versión.
+
 **4. Probás la versión y promovés `develop` a `main` con un merge commit.**
 Es el único caso donde se usa Create a merge commit (ADR-209). Así los commits
 de `develop` entran a `main` con el mismo SHA, y la próxima promoción solo trae
@@ -94,8 +107,8 @@ avanzó, y abrí su PR hacia `main` con merge commit.
 ```bash
 git switch main
 git pull --ff-only origin main
-git tag v1.1.0
-git push origin v1.1.0
+git tag v1.2.0
+git push origin v1.2.0
 ```
 
 `.github/workflows/release.yml` buildea en un runner de macOS y uno de
@@ -137,6 +150,9 @@ certificado, el verificador exige las dos firmas; la Ed25519 no se retira.
 
 **El release se crea como borrador.** El tag lo arma; publicarlo lo decidís
 vos, desde la página del release. Hasta entonces ningún usuario lo recibe.
+Antes de publicar la 1.2.0, revisá las notas automáticas del borrador y sumá
+el [resumen para usuarios](./CHANGELOG.md#120), incluidos el cambio de
+detección y las limitaciones conocidas.
 
 `workflow_dispatch`, seleccionado sobre `main` o `develop`, corre todo el
 pipeline sin crear un release: deja los instaladores como artifacts de Actions
@@ -231,7 +247,8 @@ Los checks se aplican también al administrador y se vinculan a GitHub Actions.
 | Rama actualizada antes del merge                   | requerido                           | no requerido                        |
 | Historial lineal                                   | requerido                           | no requerido                        |
 | Performance                                        | en PR, después de integrar y a mano | en PR, después de integrar y a mano |
-| Memory leak y Stress                               | a mano                              | después de integrar y a mano        |
+| Stress                                             | a mano                              | después de integrar y a mano        |
+| Memory leak (`pnpm test:leak`)                     | solo local (ADR-235)                | solo local (ADR-235)                |
 
 Desde ADR-208 `develop` exige los mismos checks que `main`, y además la rama actualizada, que `main` no exige (ADR-209). `E2E (Playwright)` es el
 check agregador: exige las dos mitades de E2E y `Export verification`, que hoy

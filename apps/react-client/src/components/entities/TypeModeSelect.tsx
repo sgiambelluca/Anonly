@@ -1,10 +1,9 @@
 /**
  * `TypeModeSelect` (`ui/Components.md` §3.10, ADR-087 §3, nivel tipo).
  *
- * Chip relleno en la cabecera del tipo, con el color de categoría como acento
- * (§3.1): se lee como parte del encabezado, no de las filas que agrupa. Es el
- * tratamiento intermedio de los tres — más liviano que la franja del documento,
- * más presente que el ghost de la fila.
+ * En la banda del tipo, con el mismo disparador que la fila (`ModeTrigger`,
+ * ADR-250 §3) y el peso de nivel: borde y fondo. Deja el chip relleno con el
+ * color de su categoría: el color ya está en la banda.
  *
  * **Barre las reglas de grupo de sus grupos** al aplicarse (§3.1b regla 2). Sin
  * ese barrido, una fila puesta a mano antes le ganaría para siempre a la
@@ -17,23 +16,16 @@
  * todos".
  */
 
-import {
-  isUserEntityType,
-  type EntityGroup,
-  type EntityTypeId,
-  type ReplacementMode,
-} from "@anonly/anonymization-core";
-import { ChevronDownIcon } from "lucide-react";
+import type { EntityGroup, EntityTypeId, ReplacementMode } from "@anonly/anonymization-core";
 import { useState } from "react";
 
 import { useRulesStore } from "../../store/rules.store.js";
 import { ConfirmDialog } from "../common/ConfirmDialog.js";
 
 import { applyModeAtLevel } from "./applyMode.js";
-import { typeColor } from "./entityTypeColors.js";
 import { typePlural } from "./entityTypeLabels.js";
 import { hasOwnDecision, planApplyTypeMode, resolveTypeHeaderState } from "./modeLevels.js";
-import { ModeSelectMenu } from "./ModeSelectMenu.js";
+import { ModeSelectMenu, ModeTrigger } from "./ModeSelectMenu.js";
 import {
   modesForType,
   REPLACEMENT_MODE_LABEL,
@@ -98,40 +90,31 @@ export function TypeModeSelect({ type, groups, onOpenChange }: TypeModeSelectPro
         current={current}
         previews={sampleGroup?.replacementPreviews ?? null}
         onSelect={handleSelect}
-        modes={modesForType(isUserEntityType(type))}
+        modes={modesForType(type)}
         subject={typeName}
         {...(onOpenChange !== undefined ? { onOpenChange } : {})}
         align="right"
-        // Ancho fijo (UX-10: "Varios" y "Ocultar parcial" miden distinto) y
-        // alineado con la columna Reemplazo de las filas: la franja deja libre
+        // Ranura de ancho fijo (UX-10: "Varios" y "Tapar con negro" miden
+        // distinto), alineada con la del modo de las filas: la banda deja libre
         // lo que ocupa el ⋯ de abajo.
-        className="mr-8 w-[6.75rem] shrink-0"
+        className="mr-8 w-[10.25rem] shrink-0"
       >
         {({ open, toggle }) => (
-          <button
-            type="button"
+          <ModeTrigger
+            mode={current}
+            label={label}
+            weight="level"
+            open={open}
             onClick={(event) => {
               // La cabecera entera expande/colapsa el tipo: sin esto, abrir el
               // menú también colapsaría el grupo debajo.
               event.stopPropagation();
               toggle();
             }}
-            aria-expanded={open}
             aria-label={`Modo de reemplazo de ${typeName}: ${
               state.kind === "mixed" ? "Varios" : REPLACEMENT_MODE_LABEL[state.mode]
             }`}
-            // Relleno gris + barra de acento de la categoría. **El relleno es
-            // lo que lo separa de los otros dos niveles** (ADR-087 §3.1): el
-            // documento va sobre blanco con borde completo, la fila va
-            // transparente. Tres rellenos distintos se distinguen de un
-            // vistazo; tres bordes finos, no — que es el error que este
-            // tratamiento existe para evitar.
-            style={{ borderLeftColor: typeColor(type) }}
-            className="flex h-7 w-full items-center justify-between gap-1 rounded border border-l-[3px] border-border bg-bg-tertiary px-2 text-sm font-medium text-text-primary hover:bg-border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
-          >
-            <span className="truncate">{label}</span>
-            <ChevronDownIcon className="h-3.5 w-3.5 shrink-0 text-text-secondary" aria-hidden />
-          </button>
+          />
         )}
       </ModeSelectMenu>
 

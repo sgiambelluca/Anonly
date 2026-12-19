@@ -53,6 +53,7 @@ import {
   type ILogger,
   type LogLevel,
   type PdfParsePayload,
+  type ReadExportedTextPayload,
   type Serializable,
   type WorkerCapabilities,
 } from "@anonly/shared";
@@ -78,6 +79,10 @@ import type { PdfEngineInput } from "../pdf.types.js";
  */
 GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
 
+function isReadExportedTextPayload(payload: unknown): payload is ReadExportedTextPayload {
+  return typeof payload === "object" && payload !== null && "readExportedText" in payload;
+}
+
 const WORKER_CAPABILITIES: WorkerCapabilities = { maxPageBatchSize: 8 };
 
 /**
@@ -102,6 +107,10 @@ function buildLocalDefaultConfig(): EngineConfig {
         "ner-page": 20_000,
         "render-page": 10_000,
         "export-page": 30_000,
+        "convert-image": 30_000,
+        "convert-office": 120_000,
+        "decrypt-office": 60_000,
+        "align-docx": 60_000,
       },
       maxRetries: {
         "pdf-parse": 1,
@@ -110,6 +119,10 @@ function buildLocalDefaultConfig(): EngineConfig {
         "ner-page": 1,
         "render-page": 1,
         "export-page": 1,
+        "convert-image": 0,
+        "convert-office": 0,
+        "decrypt-office": 0,
+        "align-docx": 0,
       },
       baseRetryDelayMs: 250,
       maxRetryDelayMs: 2000,
@@ -125,11 +138,22 @@ function buildLocalDefaultConfig(): EngineConfig {
       batchSize: 256,
       enabled: true,
     },
-    ocr: { languages: ["spa", "eng"], dpi: 300, maxLiveImageBytes: 128 * 1024 * 1024 },
+    ocr: {
+      languages: ["spa", "eng"],
+      dpi: 300,
+      maxLiveImageBytes: 128 * 1024 * 1024,
+      readHiddenLayer: false,
+    },
     grouping: { similarityThreshold: 0.88, minAliasFrequency: 1 },
     render: { previewScale: 1, fullScale: 2.08, jpegQuality: 0.85, cachePages: 16 },
     export: { defaultDpi: 150, defaultImageFormat: "jpeg", defaultJpegQuality: 0.85 },
     detection: DEFAULT_DETECTION_CONFIG,
+    convert: {
+      maxImagePixels: 50_000_000,
+      maxImageSide: 16_384,
+      docxCloseWorkerChars: 0,
+      docxMaxChars: 4_000_000,
+    },
   };
 }
 
@@ -253,6 +277,18 @@ startWorkerEntry({
   async run(payload, ctx) {
     await engineInitialized;
 
+    // ADR-244 §7: la relectura del PDF con texto viaja bajo el mismo jobType
+    // "pdf-parse" y se distingue por forma (tiene `readExportedText`).
+    if (isReadExportedTextPayload(payload)) {
+      return engine.readExportedText(payload.buffer, {
+        bus: bridgeBus,
+        logger: bridgeLogger,
+        cache: localCache,
+        abortSignal: ctx.abortSignal,
+        config: engineConfig,
+      });
+    }
+
     // Cast de frontera de transporte (ADR-019): `RUN.payload` es `unknown` a
     // este nivel; el entry-point de cada motor lo afina a su propio tipo
     // (PdfParsePayload, `03_Data_Model.md` §18).
@@ -260,6 +296,12 @@ startWorkerEntry({
     const input: PdfEngineInput = {
       documentId: parsePayload.documentId,
       buffer: parsePayload.buffer,
+      sourceFormat: parsePayload.sourceFormat,
+      readHiddenLayer: parsePayload.readHiddenLayer,
+      ...(parsePayload.pageIndexOffset !== undefined
+        ? { pageIndexOffset: parsePayload.pageIndexOffset }
+        : {}),
+      ...(parsePayload.pageOrigin !== undefined ? { pageOrigin: parsePayload.pageOrigin } : {}),
       ...(parsePayload.password !== undefined ? { password: parsePayload.password } : {}),
     };
     const engineCtx: EngineContext = {

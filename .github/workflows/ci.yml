@@ -6,8 +6,14 @@ on:
   pull_request:
     branches: [main, develop]
   # Para lanzar a mano, sobre cualquier branch, los gates que no corren en
-  # cada PR (fugas y estrés).
+  # cada PR (estrés). El de fugas corre solo en local (ADR-235).
   workflow_dispatch:
+  # Semanal: el audit detecta avisos nuevos aunque no haya PR, y revisa develop
+  # (ver el checkout del job audit). GitHub dispara el cron con el workflow de la
+  # rama por defecto, main, así que empieza a correr cuando esto llega a main.
+  # Los demás jobs no corren con este disparador.
+  schedule:
+    - cron: "17 6 * * 1"
 
 permissions:
   contents: read
@@ -50,7 +56,7 @@ jobs:
         uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
 
       - name: Setup Node.js
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: ${{ env.NODE_VERSION }}
           cache: pnpm
@@ -72,13 +78,15 @@ jobs:
   lint:
     name: Lint
     needs: install
+    # El disparador `schedule` solo corre el audit (avisos nuevos sobre develop).
+    if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: ${{ env.NODE_VERSION }}
           cache: pnpm
@@ -93,13 +101,15 @@ jobs:
   typecheck:
     name: Typecheck
     needs: install
+    # El disparador `schedule` solo corre el audit (avisos nuevos sobre develop).
+    if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: ${{ env.NODE_VERSION }}
           cache: pnpm
@@ -109,13 +119,15 @@ jobs:
   test:
     name: Unit + Contract + Snapshot
     needs: install
+    # El disparador `schedule` solo corre el audit (avisos nuevos sobre develop).
+    if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: ${{ env.NODE_VERSION }}
           cache: pnpm
@@ -128,13 +140,15 @@ jobs:
   build:
     name: Build
     needs: install
+    # El disparador `schedule` solo corre el audit (avisos nuevos sobre develop).
+    if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: ${{ env.NODE_VERSION }}
           cache: pnpm
@@ -157,8 +171,11 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          # El cron corre sobre la rama por defecto (main); el audit semanal mira develop,
+          # que es donde entran los cambios y donde un aviso nuevo frena los PR.
+          ref: ${{ github.event_name == 'schedule' && 'develop' || '' }}
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: ${{ env.NODE_VERSION }}
           cache: pnpm
@@ -217,6 +234,8 @@ jobs:
   test-e2e-shard:
     name: E2E mitad ${{ matrix.shard }}/2
     needs: install
+    # El disparador `schedule` solo corre el audit (avisos nuevos sobre develop).
+    if: github.event_name != 'schedule'
     # ADR-208: corre en todo PR y push a main y develop, y a mano. Un PR a
     # develop exige los mismos gates que uno a main; antes el E2E solo
     # aparecía al integrar y el fallo llegaba tarde (ADR-199 §3, enmendado).
@@ -244,7 +263,7 @@ jobs:
             echo "No e2e tests found, skipping."
           fi
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: ${{ env.NODE_VERSION }}
           cache: pnpm
@@ -277,7 +296,7 @@ jobs:
   test-e2e:
     name: E2E (Playwright)
     needs: [test-e2e-shard, export-verification]
-    if: always()
+    if: always() && github.event_name != 'schedule'
     runs-on: ubuntu-latest
     steps:
       - name: Las dos mitades de E2E pasaron
@@ -297,6 +316,8 @@ jobs:
   export-verification:
     name: Export verification
     needs: install
+    # El disparador `schedule` solo corre el audit (avisos nuevos sobre develop).
+    if: github.event_name != 'schedule'
     # Mismos eventos que E2E (ADR-208): PR y push a main y develop, y dispatch.
     runs-on: macos-latest
     timeout-minutes: 45
@@ -305,7 +326,7 @@ jobs:
         with:
           persist-credentials: false
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: ${{ env.NODE_VERSION }}
           cache: pnpm
@@ -336,6 +357,8 @@ jobs:
   test-perf:
     name: Performance
     needs: install
+    # El disparador `schedule` solo corre el audit (avisos nuevos sobre develop).
+    if: github.event_name != 'schedule'
     # Mismos eventos que E2E (ADR-208).
     # Perf mide Electron con ventana sobre un target nativo publicado, igual
     # que E2E; Ubuntu sin display medía otro entorno y podía omitir el gate.
@@ -356,7 +379,7 @@ jobs:
             exit 1
           fi
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: ${{ env.NODE_VERSION }}
           cache: pnpm
@@ -387,90 +410,18 @@ jobs:
       - name: Assert perf tests actually ran (ADR-149 §1)
         run: node scripts/ci/assert-min-tests.mjs --report perf-report.json --min 4 --format playwright
 
-  # Los tres casos de fuga corren en paralelo, uno por runner, como las mitades
-  # de E2E (ADR-185, enmienda del 2026-10-02): cada caso mide solo en su
-  # máquina, así que el protocolo de medición no cambia y el tiempo total es el
-  # del caso más largo. `fail-fast: false` para ver los tres resultados.
-  test-leak-case:
-    name: Memory leak ${{ matrix.case }}
-    needs: install
-    # No corre en cada push de un PR (tarda entre 15 y 30 minutos): corre al
-    # mergear a `main` y cuando se lo lanza a mano (ADR-185, enmienda del
-    # 2026-10-01).
-    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
-    strategy:
-      fail-fast: false
-      matrix:
-        case: [L1, L2, L3]
-    runs-on: macos-latest
-    timeout-minutes: 90
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      # ADR-149 §1 (y ADR-185 §5, aclaración del 2026-09-29): sin specs el job
-      # falla, no se saltea.
-      - name: Ensure leak specs exist
-        run: |
-          if [ ! -d tests/leak ] || [ -z "$(find tests/leak -name '*.spec.ts' -type f 2>/dev/null)" ]; then
-            echo "::error::No Playwright leak specs found; the test:leak gate must not pass empty."
-            exit 1
-          fi
-      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: ${{ env.NODE_VERSION }}
-          cache: pnpm
-      - run: pnpm install --frozen-lockfile
-      - name: Cache first-party assets (wasm/models)
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            apps/react-client/public/wasm
-            apps/react-client/public/models
-            apps/react-client/src/assets/onnxruntime
-          key: assets-mirror-${{ hashFiles('assets.lock.json') }}
-      - name: Mirror first-party assets
-        run: pnpm assets:mirror
-      - name: Install Playwright Chromium
-        run: pnpm exec playwright install chromium
-      # El caso se elige por el título del test (`L1 — ...`). Un caso que no
-      # matchee ningún test hace fallar a Playwright ("No tests found"), no pasa
-      # vacío; además el assert de abajo exige al menos 1 ejecutado y 0 salteados.
-      - name: Run leak case ${{ matrix.case }}
-        env:
-          PLAYWRIGHT_JSON_OUTPUT_NAME: leak-report.json
-        run: pnpm test:leak --grep "${{ matrix.case }} "
-      - name: Assert the leak case actually ran (ADR-149 §1)
-        run: node scripts/ci/assert-min-tests.mjs --report leak-report.json --min 1 --format playwright
-
-  test-leak:
-    name: Memory leak
-    needs: test-leak-case
-    # `always()` para juntar el resultado aunque un caso falle; la condición de
-    # evento es la misma que la de los casos, para que en un PR no corra.
-    if: always() && (github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main'))
-    runs-on: ubuntu-latest
-    steps:
-      - name: Los tres casos de fuga pasaron
-        env:
-          CASES_RESULT: ${{ needs.test-leak-case.result }}
-        run: |
-          if [ "$CASES_RESULT" != "success" ]; then
-            echo "::error::La fuga de memoria no pasó (resultado de los casos: $CASES_RESULT)."
-            exit 1
-          fi
-
   test-cancel:
     name: Cancellation SLA
     needs: install
+    # El disparador `schedule` solo corre el audit (avisos nuevos sobre develop).
+    if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: ${{ env.NODE_VERSION }}
           cache: pnpm
@@ -511,7 +462,7 @@ jobs:
             exit 1
           fi
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: ${{ env.NODE_VERSION }}
           cache: pnpm
@@ -541,6 +492,8 @@ jobs:
   test-security:
     name: Security gates
     needs: install
+    # El disparador `schedule` solo corre el audit (avisos nuevos sobre develop).
+    if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -556,7 +509,7 @@ jobs:
             echo "No security tests found, skipping."
           fi
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: ${{ env.NODE_VERSION }}
           cache: pnpm
@@ -564,6 +517,31 @@ jobs:
       - name: Run security tests
         if: steps.check_security.outputs.has_tests == 'true'
         run: pnpm test:security
+      # ADR-246 §6: el gate de PDF/A valida con veraPDF 1.30 (solo la CLI, herramienta de
+      # desarrollo que no viaja con la app). Necesita Java 11 o más nuevo.
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: "21"
+      - name: Install veraPDF CLI
+        env:
+          VERAPDF_URL: https://software.verapdf.org/releases/1.30/verapdf-greenfield-1.30.4-installer.zip
+          VERAPDF_SHA256: 04415ef3f149526a3048b9889723e81320ddf013bd891bcc7f0f297f3eadcc23
+          VERAPDF_BYTES: "32971924"
+        run: |
+          set -euo pipefail
+          curl --fail --silent --show-error --location --output "$RUNNER_TEMP/verapdf.zip" "$VERAPDF_URL"
+          test "$(stat -c %s "$RUNNER_TEMP/verapdf.zip")" = "$VERAPDF_BYTES"
+          echo "$VERAPDF_SHA256  $RUNNER_TEMP/verapdf.zip" | sha256sum --check -
+          mkdir "$RUNNER_TEMP/verapdf-installer"
+          unzip -q "$RUNNER_TEMP/verapdf.zip" -d "$RUNNER_TEMP/verapdf-installer"
+          sed "s#__INSTALL_PATH__#$RUNNER_TEMP/verapdf#" tests/pdfa/auto-install.xml > "$RUNNER_TEMP/auto-install.xml"
+          installer="$(find "$RUNNER_TEMP/verapdf-installer" -name verapdf-izpack-installer-*.jar | head -n 1)"
+          java -jar "$installer" "$RUNNER_TEMP/auto-install.xml"
+          "$RUNNER_TEMP/verapdf/verapdf" --version
+          echo "ANONLY_VERAPDF=$RUNNER_TEMP/verapdf/verapdf" >> "$GITHUB_ENV"
+      - name: Run PDF/A gate
+        run: pnpm test:pdfa
 
   # Resumen: comentario automático en el PR con el estado de los gates.
   # Se activa cuando existe al menos un job opcional corriendo.

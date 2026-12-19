@@ -20,7 +20,7 @@ import type { ReanalyzeConfigPatch } from "@anonly/anonymization-core";
 
 export interface SettingsReanalyzeChange {
   readonly ner?: { readonly enabled: boolean };
-  readonly ocr?: { readonly languages: ReadonlyArray<string> };
+  readonly ocr?: { readonly languages: ReadonlyArray<string>; readonly readHiddenLayer?: boolean };
 }
 
 /**
@@ -47,20 +47,38 @@ function sameLanguages(a: ReadonlyArray<string>, b: ReadonlyArray<string>): bool
  * Calcula qué campos de `ReanalyzeConfigPatch` cambiaron entre la config de
  * settings vigente y la del formulario, comparando `ocrLanguages` por
  * contenido (sin importar el orden).
+ *
+ * ADR-245 §5 y ADR-247 §6: `readHiddenLayer` viaja en el mismo patch de
+ * `ocr` (`ReanalyzeConfigPatch.ocr.readHiddenLayer`). Como `languages` es
+ * obligatorio en ese patch, un cambio solo de la casilla manda también los
+ * idiomas vigentes. Ausente en los dos lados = sin cambio.
  */
 export function diffReanalyzeChange(
-  previous: { readonly nerEnabled: boolean; readonly ocrLanguages: ReadonlyArray<string> },
-  next: { readonly nerEnabled: boolean; readonly ocrLanguages: ReadonlyArray<string> },
+  previous: {
+    readonly nerEnabled: boolean;
+    readonly ocrLanguages: ReadonlyArray<string>;
+    readonly readHiddenLayer?: boolean;
+  },
+  next: {
+    readonly nerEnabled: boolean;
+    readonly ocrLanguages: ReadonlyArray<string>;
+    readonly readHiddenLayer?: boolean;
+  },
 ): SettingsReanalyzeChange {
   const change: {
     ner?: { readonly enabled: boolean };
-    ocr?: { readonly languages: ReadonlyArray<string> };
+    ocr?: { readonly languages: ReadonlyArray<string>; readonly readHiddenLayer?: boolean };
   } = {};
   if (previous.nerEnabled !== next.nerEnabled) {
     change.ner = { enabled: next.nerEnabled };
   }
-  if (!sameLanguages(previous.ocrLanguages, next.ocrLanguages)) {
-    change.ocr = { languages: next.ocrLanguages };
+  const languagesChanged = !sameLanguages(previous.ocrLanguages, next.ocrLanguages);
+  const hiddenLayerChanged =
+    (previous.readHiddenLayer ?? false) !== (next.readHiddenLayer ?? false);
+  if (languagesChanged || hiddenLayerChanged) {
+    change.ocr = hiddenLayerChanged
+      ? { languages: next.ocrLanguages, readHiddenLayer: next.readHiddenLayer ?? false }
+      : { languages: next.ocrLanguages };
   }
   return change;
 }

@@ -9,3 +9,19 @@ updates:
     groups:
       github-actions:
         patterns: ["*"]
+  # Las dependencias de npm también se vigilan: los avisos de seguridad nuevos
+  # llegan como PR a develop antes de que el audit bloquee a todas las ramas.
+  - package-ecosystem: npm
+    directory: /
+    target-branch: develop
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 3
+    groups:
+      npm-security:
+        applies-to: security-updates
+        patterns: ["*"]
+      npm-dev-minor-patch:
+        applies-to: version-updates
+        dependency-type: development
+        update-types: ["minor", "patch"]

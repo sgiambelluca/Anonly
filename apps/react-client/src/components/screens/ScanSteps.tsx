@@ -34,10 +34,12 @@ const LABEL_CLASS: Readonly<Record<ScanStepStatus, string>> = {
 export interface ScanStepsProps {
   readonly stage: PipelineStage;
   readonly visitedStages: ReadonlySet<PipelineStage>;
+  /** ADR-247 §2: la descripción de «Abriendo» según el formato. */
+  readonly openDescription?: string;
 }
 
-export function ScanSteps({ stage, visitedStages }: ScanStepsProps) {
-  const steps = resolveScanSteps(stage, visitedStages);
+export function ScanSteps({ stage, visitedStages, openDescription }: ScanStepsProps) {
+  const steps = resolveScanSteps(stage, visitedStages, openDescription);
 
   return (
     <section

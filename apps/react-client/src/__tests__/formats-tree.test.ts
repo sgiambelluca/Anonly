@@ -9,7 +9,6 @@ import { describe, expect, it } from "vitest";
 import {
   buildFormatsTree,
   describeCounts,
-  describeDetectionCard,
   describePendingChanges,
   formatsOfType,
   summarizeBand,
@@ -216,29 +215,5 @@ describe("textos del árbol", () => {
       userFormats: [mine, userFormat(2, "Ajeno", EntityType.Phone)],
     });
     expect(formatsOfType(state, type.id)).toEqual([mine]);
-  });
-});
-
-describe("describeDetectionCard (LoadScreen)", () => {
-  it("sin formatos del usuario: el texto de siempre", () => {
-    expect(describeDetectionCard(DEFAULT_DETECTION_STATE)).toBe(
-      "Formatos de Argentina para DNI y CUIT, y un modelo que reconoce nombres.",
-    );
-  });
-
-  it("con formatos del usuario: cuenta propios, copias editadas y referencias", () => {
-    const own = userFormat(0, "Propio", EntityType.Phone);
-    const copy = userFormat(1, "Copia", EntityType.DNI, { basedOn: "dni-ar" });
-    expect(describeDetectionCard(stateWith({ userFormats: [own] }))).toBe(
-      "Formatos de Argentina, 1 tuyo y un modelo que reconoce nombres.",
-    );
-    expect(
-      describeDetectionCard(
-        stateWith({
-          userFormats: [own, copy],
-          catalogRefs: [{ id: "ref:1", country: "AR", catalogFormatId: "x", enabled: true }],
-        }),
-      ),
-    ).toBe("Formatos de Argentina, 3 tuyos y un modelo que reconoce nombres.");
   });
 });

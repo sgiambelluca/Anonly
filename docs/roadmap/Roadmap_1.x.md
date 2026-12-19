@@ -1,4 +1,4 @@
-<!-- CONTEXT: scope=roadmap-1.x | dependencias=roadmap/Plan_1.1.md,adr/ADR-219-Un-Tipo-De-Entidad-Puede-Ser-Del-Usuario.md,adr/ADR-220-Un-Formato-Se-Arma-Con-Piezas-Y-Se-Recorre-En-Tiempo-Lineal.md,adr/ADR-221-Los-Formatos-Base-Salen-De-Un-Catalogo-Por-Pais.md,adr/ADR-222-Dos-Formatos-Que-Se-Pisan-Van-Al-Panel-De-Conflicto.md,adr/ADR-223-Los-Formatos-Se-Configuran-Desde-Inicio-Y-Viajan-En-Un-Archivo.md,adr/ADR-224-Lo-Que-La-1.1-Cambia-En-El-Panel-De-Entidades-Y-El-Visor.md,roadmap/Version_1.0.md,roadmap/Version_2.0.md,roadmap/Future_Ideas.md,roadmap/hitos/Post_Hito10.8_Pendientes.md,RELEASING.md,00_Project_Vision.md,architecture/08_Security_Model.md,adr/ADR-009-Export-Strategy.md,adr/ADR-059-Leyenda-Opcional-De-Marcadores.md,adr/ADR-148-Un-Export-Se-Verifica-Leyendo-El-PDF-Exportado.md,adr/ADR-190-Una-Pagina-Con-Tinta-No-Sale-Vacia-En-Silencio.md,roadmap/hardening/Export_Verificado_ADR148_Plan.md,roadmap/hardening/ADR148_Revision_2026-10-05.md,roadmap/hardening/ADR148_Revision_Sol61_2026-10-05.md,roadmap/ocr/Regiones_Pequenas_Investigacion_Plan.md,adr/ADR-202-El-Minimo-De-Region-OCR-Se-Prueba-A-25pt-Antes-De-Adoptarlo.md,roadmap/ocr/Regiones_Pequenas_25pt_Experimento_Plan.md,roadmap/interaccion/Mejoras_Interaccion_2026-10-05.md,adr/ADR-204-La-Interaccion-Anonimizada-Usa-La-Geometria-Visible.md,adr/ADR-205-El-Resultado-Exportado-Pertenece-A-Una-Revision.md,adr/ADR-206-Una-Busqueda-Omitida-No-Confirma-La-Version.md,roadmap/interaccion/Revision_ADR204_2026-10-07.md,roadmap/hardening/Confianza_1.0.x_Plan.md,roadmap/hardening/Confianza_Cierre_2026-10-08.md,adr/ADR-217-Una-Direccion-Con-Palabra-Clave-Es-Un-Patron.md,roadmap/mediciones/ner/Direcciones_Con_Palabra_Clave_2026-10-08.md,adr/ADR-210-El-Repintado-De-Linea-Desplaza-Los-Pixeles-Del-Renglon.md,adr/ADR-211-El-Email-Tolera-La-Arroba-Leida-Como-Q-En-Texto-De-OCR.md,adr/ADR-212-La-Direccion-Incluye-La-Altura-Que-La-Sigue.md,adr/ADR-213-Cambiar-De-Vista-No-Muestra-Una-Imagen-A-Otra-Escala.md,adr/ADR-214-La-Que-Pierde-Un-Conflicto-No-Se-Descarta-Si-Cubre-Mas-Texto.md,roadmap/mediciones/ocr/Emails_DPI_Nativo_2026-10-07.md,roadmap/mediciones/ner/Altura_De_Direcciones_2026-10-07.md,roadmap/distribucion/SignPath_Postulacion.md,architecture/08_Security_Model.md | audiencia=humanos+IA | fase=12 -->
+<!-- CONTEXT: scope=roadmap-1.x | dependencias=roadmap/Plan_1.2.md,roadmap/formatos/Cierre_1.2_2026-12-19.md,roadmap/Plan_1.1.md,adr/ADR-238-El-Formato-De-Origen-Se-Reconoce-Por-El-Contenido-Y-La-Salida-Se-Elige-Al-Exportar.md,adr/ADR-239-Una-Imagen-Suelta-Entra-Como-Un-PDF-Armado-Por-Un-Motor-Nuevo.md,adr/ADR-240-Word-Excel-Y-PowerPoint-Entran-Por-Un-LibreOffice-Compilado-Por-Nosotros.md,adr/ADR-242-Un-Office-Con-Contrasena-Se-Descifra-Antes-De-Convertir.md,adr/ADR-243-El-Word-Se-Limpia-Al-Entrar-Y-El-Word-Limpio-Sale-De-Ese-Paquete.md,adr/ADR-244-El-PDF-Con-Texto-Lleva-Solo-El-Texto-Que-Se-Ve.md,adr/ADR-245-Un-Escaneo-Con-Capa-Invisible-Se-Lee-Con-OCR-Al-Importar.md,adr/ADR-246-PDF-A-Sale-Del-Fork-De-Pdf-Lib-Que-Reemplaza-Al-Original.md,adr/ADR-247-La-Interfaz-De-La-1.2-Carga-Revisa-Y-Exporta-Otros-Formatos.md,adr/ADR-250-La-Interfaz-Sin-Ruido-Saca-Lo-Que-No-Suma.md,adr/ADR-251-Iniciales-Es-Un-Modo-De-Reemplazo-Solo-Para-Personas.md,adr/ADR-219-Un-Tipo-De-Entidad-Puede-Ser-Del-Usuario.md,adr/ADR-220-Un-Formato-Se-Arma-Con-Piezas-Y-Se-Recorre-En-Tiempo-Lineal.md,adr/ADR-221-Los-Formatos-Base-Salen-De-Un-Catalogo-Por-Pais.md,adr/ADR-222-Dos-Formatos-Que-Se-Pisan-Van-Al-Panel-De-Conflicto.md,adr/ADR-223-Los-Formatos-Se-Configuran-Desde-Inicio-Y-Viajan-En-Un-Archivo.md,adr/ADR-224-Lo-Que-La-1.1-Cambia-En-El-Panel-De-Entidades-Y-El-Visor.md,adr/ADR-237-Los-Paises-Y-La-Interfaz-En-Ingles-Quedan-Sin-Version.md,roadmap/Version_1.0.md,roadmap/Version_2.0.md,roadmap/Future_Ideas.md,roadmap/hitos/Post_Hito10.8_Pendientes.md,RELEASING.md,00_Project_Vision.md,architecture/08_Security_Model.md,adr/ADR-009-Export-Strategy.md,adr/ADR-059-Leyenda-Opcional-De-Marcadores.md,adr/ADR-148-Un-Export-Se-Verifica-Leyendo-El-PDF-Exportado.md,adr/ADR-190-Una-Pagina-Con-Tinta-No-Sale-Vacia-En-Silencio.md,roadmap/hardening/Export_Verificado_ADR148_Plan.md,roadmap/hardening/ADR148_Revision_2026-10-05.md,roadmap/hardening/ADR148_Revision_Sol61_2026-10-05.md,roadmap/ocr/Regiones_Pequenas_Investigacion_Plan.md,adr/ADR-202-El-Minimo-De-Region-OCR-Se-Prueba-A-25pt-Antes-De-Adoptarlo.md,roadmap/ocr/Regiones_Pequenas_25pt_Experimento_Plan.md,roadmap/interaccion/Mejoras_Interaccion_2026-10-05.md,adr/ADR-204-La-Interaccion-Anonimizada-Usa-La-Geometria-Visible.md,adr/ADR-205-El-Resultado-Exportado-Pertenece-A-Una-Revision.md,adr/ADR-206-Una-Busqueda-Omitida-No-Confirma-La-Version.md,roadmap/interaccion/Revision_ADR204_2026-10-07.md,roadmap/hardening/Confianza_1.0.x_Plan.md,roadmap/hardening/Confianza_Cierre_2026-10-08.md,adr/ADR-217-Una-Direccion-Con-Palabra-Clave-Es-Un-Patron.md,roadmap/mediciones/ner/Direcciones_Con_Palabra_Clave_2026-10-08.md,adr/ADR-210-El-Repintado-De-Linea-Desplaza-Los-Pixeles-Del-Renglon.md,adr/ADR-211-El-Email-Tolera-La-Arroba-Leida-Como-Q-En-Texto-De-OCR.md,adr/ADR-212-La-Direccion-Incluye-La-Altura-Que-La-Sigue.md,adr/ADR-213-Cambiar-De-Vista-No-Muestra-Una-Imagen-A-Otra-Escala.md,adr/ADR-214-La-Que-Pierde-Un-Conflicto-No-Se-Descarta-Si-Cubre-Mas-Texto.md,roadmap/mediciones/ocr/Emails_DPI_Nativo_2026-10-07.md,roadmap/mediciones/ner/Altura_De_Direcciones_2026-10-07.md,roadmap/distribucion/SignPath_Postulacion.md,architecture/08_Security_Model.md | audiencia=humanos+IA | fase=12 -->
 
 # Anonly — Roadmap 1.x
 
@@ -73,7 +73,7 @@ Salió de publicar la 1.0.0 y actualizar una 0.9.2 de verdad.
   próximo inicio de sesión si no terminó.
 - **El test de fugas corre sus tres casos en paralelo en CI**, y su regla de
   workers deja de depender de una sola muestra (ADR-185, enmienda del
-  2026-10-02).
+  2026-10-02). Desde ADR-235 (2026-11-22) ya no corre en CI: solo en local.
 
 **Pendiente de decidir o de verificar**
 
@@ -367,8 +367,9 @@ detalle está en [`Plan_1.1.md`](./Plan_1.1.md).
   país. Los formatos base de pura forma se editan; los que tienen control
   solo se prenden y apagan. Se abre solo desde la pantalla de inicio.
 - **Catálogos por país**: el mecanismo y Argentina. Un país activo, con
-  sus etiquetas y sus sintéticos (ADR-221). Chile y Uruguay salen en la
-  1.1.1 (§4bis).
+  sus etiquetas y sus sintéticos (ADR-221). Los demás países hispanohablantes
+  de Latinoamérica, España y Estados Unidos quedan sin versión (§4bis,
+  ADR-236, ADR-237).
 - **Tipos de entidad propios**, con nombre e identidad propios. Sus modos
   son etiqueta, máscara y censura total, sin sintético. Los creados desde
   inicio se guardan; los creados con un documento abierto son de ese
@@ -397,9 +398,10 @@ detalle está en [`Plan_1.1.md`](./Plan_1.1.md).
 
 **Lo que quedó resuelto de «Para decidir al llegar»**
 
-- Formatos base por país: un catálogo activo; Argentina en la 1.1, y Chile
-  y Uruguay en la 1.1.1 (ADR-221). El contenido de Chile y Uruguay se
-  investiga y se mide antes de escribirse (ADR-221 §6).
+- Formatos base por país: un catálogo activo; Argentina en la 1.1, y los
+  demás países hispanohablantes de Latinoamérica, España y Estados Unidos
+  después, sin versión (ADR-221, ampliado por ADR-236 y ADR-237). El contenido de cada país se investiga y se mide
+  antes de escribirse (ADR-221 §6).
 - Dónde se guardan los formatos y si se exportan: en el equipo, en claro, y
   se exportan e importan (ADR-223).
 - Cómo expresa un formato el generador y qué se configura de los
@@ -414,28 +416,79 @@ detalle está en [`Plan_1.1.md`](./Plan_1.1.md).
 - Modos, agrupación y ciclo de vida de un tipo propio (ADR-219). La
   pregunta de síntesis de `Future_Ideas.md` §5.5 queda fuera de la 1.1.
 
-## 4bis. 1.1.1 — Chile y Uruguay
+## 4bis. Sin versión — Veinte países y la interfaz en inglés
 
-**Decidido por el mantenedor el 2026-10-19.** La 1.1 sale con Argentina
-sola, y los catálogos de Chile y Uruguay salen en la 1.1.1. Traen sus
+> **En pausa y sin versión desde el 2026-11-23** (ADR-237). El mantenedor
+> pone todo el esfuerzo en los otros formatos (§5) y deja este tema para
+> después. Lo que sigue está decidido y vale igual; solo cambia que no tiene
+> versión. Al retomarlo se le asigna número, que por §1 es una versión menor.
+> El trabajo de la tanda 1 se conserva y se retoma por `Plan_1.1.1.md` §6.
+
+**Decidido por el mantenedor el 2026-10-19 y ampliado el 2026-11-22**
+(ADR-236). La 1.1 salió con Argentina sola. Este tema suma diecinueve
+países: Bolivia, Chile, Colombia, Costa Rica, Cuba, Ecuador, El Salvador,
+España, Estados Unidos, Guatemala, Honduras, México, Nicaragua, Panamá,
+Paraguay, Perú, República Dominicana, Uruguay y Venezuela. Cada uno trae sus
 formatos, los nombres de sus tipos (por ejemplo, RUT) y sus generadores
 sintéticos. Con ellos aparecen el selector de país y «agregar desde otro
 país», que en la 1.1 quedan ocultos (ADR-221 §7).
 
-Por §1 correspondería a una versión menor. Va en un parche por esa
-decisión, como «Novedades» en la 1.0.2 (§2ter).
+- **Una sola versión**, con las tablas aprobadas en seis tandas (ADR-236 §2).
+  El detalle está en [`Plan_1.1.1.md`](./Plan_1.1.1.md), que conserva el
+  número viejo en el nombre (ADR-237 §3).
+- **Cuatro tipos base nuevos**: seguridad social, pasaporte, licencia de
+  conducir y cuenta bancaria. En Argentina, la cuenta bancaria es el CBU y
+  el CVU (ADR-236 §3).
+- **Estados Unidos trae fechas, direcciones y carátula en inglés.** Con un
+  país hispanohablante la detección no cambia, y las variantes en inglés se
+  suman con «agregar desde otro país» (ADR-236 §4).
+- **La app pregunta el país la primera vez que se abre**, con la región del
+  sistema preseleccionada, o Argentina si no es uno de los veinte. Quien
+  actualiza desde una versión anterior sigue en Argentina (ADR-236 §5,
+  ADR-237 §2).
+- **La interfaz en inglés**, con el selector de idioma visible. El idioma de
+  la interfaz no cambia la detección (ADR-236 §6 y §7).
+
+Cuando ADR-236 lo ubicó en la 1.1.1 iba en un parche, por decisión del
+mantenedor. Desde ADR-237 esa excepción no aplica: al retomarlo es una
+versión menor, por §1.
 
 **Para decidir al llegar**
 
-- Las tablas de cada país: formatos, tipo de cada uno, nombres, controles,
+- Las tablas de cada tanda: formatos, tipo de cada uno, nombres, controles,
   máscaras y generadores. El mantenedor las aprueba con su medición antes
   de escribirlas en los specs (ADR-221 §6).
-- No hay documentos reales de Chile ni de Uruguay: el informe dice qué sale
-  solo de sintéticos.
+- No hay documentos reales de ninguno de los diecinueve países: cada informe
+  dice qué sale solo de sintéticos.
+- El diseño de la pantalla de país del primer arranque y de la acción que
+  suma las variantes en inglés.
+- Si un formato universal (fechas, carátula, dirección) falla con algún
+  país hispanohablante (ADR-236 §4).
+- Los textos de la interfaz en inglés. Para entonces van a incluir los de
+  la 1.2 y la 1.3 (ADR-237, «En contra»).
+- La medición de cada tanda tiene que cubrir también los formatos de
+  documento de la 1.2, no solo PDF (ADR-237, «En contra»).
+- El número de la versión (ADR-237 §1).
 
-## 5. 1.2 — Varios documentos
+## 5. 1.2 — Otros formatos
 
-- **Cola de varios PDF**, procesados de a uno.
+El mantenedor adelantó este trabajo el 2026-11-23 (ADR-237). La implementación de los frentes 1 a 8, incluido el 7b, está completa. El [plan de la 1.2](./Plan_1.2.md) conserva las decisiones y las pruebas de cada frente.
+
+- **Entrada.** El Convert Engine prepara las imágenes y los documentos de Office para el visor. El conversor local de LibreOffice respeta el área de impresión de Excel y muestra una página por diapositiva visible de PowerPoint. Se admiten archivos de Office con contraseña de apertura compatible (ADR-238 a ADR-240 y ADR-242).
+- **Word limpio.** Un `.docx` compatible se puede guardar como Word editable. Al abrirlo se aceptan los cambios y se quitan los comentarios. Antes de entregar la copia se verifica el paquete resultante (ADR-243).
+- **PDF/A.** Todas las entradas admiten PDF de imagen (2B) o PDF con texto (2U). Para los escaneos con texto del escáner se puede activar la lectura adicional de la imagen (ADR-244 a ADR-246).
+- **Interfaz.** El visor respeta la proporción de cada página. El diálogo de exportación muestra las salidas disponibles. Se simplificaron la revisión y el editor de formatos, y se agregó el modo Iniciales para personas (ADR-247, ADR-250 y ADR-251).
+- **Validación.** El [informe de cierre](./formatos/Cierre_1.2_2026-12-19.md) reúne las pruebas de importación y exportación, la validación de PDF/A y las mediciones de memoria. Queda pendiente repetir la prueba de 50 MP en un equipo físico de 8 GB.
+
+La cola de varios documentos queda para la 1.3 (§6). La interfaz en inglés y los catálogos de otros países siguen sin versión (§4bis).
+
+## 6. 1.3 — Varios documentos
+
+> **Pasó de la 1.2 a la 1.3 el 2026-11-23**, por decisión del mantenedor:
+> primero van los otros formatos (§5).
+
+- **Cola de varios documentos**, procesados de a uno. Desde la 1.2 ya no
+  son solo PDF.
 - **Pausa y reanudación** del análisis.
 - **Prueba de WebGPU para el modelo de NER.** Es una campaña de medición: se
   adopta solo si los números lo justifican, con respaldo en WASM.
@@ -449,6 +502,30 @@ decisión, como «Novedades» en la 1.0.2 (§2ter).
 
 - Qué se conserva en memoria de cada documento de la cola, y cómo convive con
   los techos por perfil (ADR-192, ADR-194).
+- Cómo conviven en una misma cola documentos de formatos distintos (§5).
+- **Cuándo se convierte cada Office de la cola.** En la 1.2 el conversor
+  usa ~1,2 GB mientras convierte y se cierra antes de que empiece el
+  análisis, así que no se suma al pico (`roadmap/Plan_1.2.md` §8.1). Con
+  la cola, convertir el siguiente documento mientras se analiza el anterior
+  sí se sumaría. Señalado por el mantenedor el 2026-11-23, que propuso
+  además el camino: **convertir todos los Office de la cola antes de
+  empezar a analizar**.
+  - El conversor se abre una sola vez, convierte toda la cola, se cierra,
+    y recién después arrancan el OCR y la detección. El arranque de ~2,6 s
+    se paga una vez, y su memoria nunca coincide con el pico del análisis.
+  - Los PDF convertidos esperan en memoria. Los de Office pesan poco: en el
+    spike, entre 13 KB y 334 KB.
+  - Las imágenes no necesitan esa ventana: se convierten cuando les toca,
+    porque un PDF intermedio de una foto puede pesar 25 MB.
+  - Falta decidir qué pasa si el usuario suma documentos con la cola ya
+    andando: se vuelve a abrir el conversor, o se espera al final.
+- **El escaneo que ya trae una capa de texto invisible, con varios
+  documentos.** En el PDF con texto, esas páginas no pueden usar su capa
+  (ADR-244 §4). Las salidas seguras son leerlas con OCR al exportar o
+  dejarlas sin texto. El mantenedor pidió medir las dos en tiempo, memoria y
+  calidad de detección, y decidir el camino de fondo al diseñar esta
+  versión: con varios documentos en memoria, volver a cargar el OCR al
+  exportar puede no ser eficiente (2026-11-25, `roadmap/Plan_1.2.md` §3).
 - Cómo se revisa y se exporta cada documento de la cola: de a uno, o todos
   con la misma configuración.
 - Qué significa pausar en cada etapa. Hoy cancelar conserva las ediciones
@@ -468,37 +545,6 @@ decisión, como «Novedades» en la 1.0.2 (§2ter).
   - Por eso no se adoptó
     (`memoria/Reduccion_De_Pico_Nube_2026-11.md` §6.2 y §6.4).
   - Se vuelve a medir con la cola real, sobre el brazo `c2b` del arnés de pico.
-
-## 6. 1.3 — Otros formatos
-
-- **Word (`.docx`)**: entrada y salida. Es el primer paso.
-- **Imágenes sueltas, Excel y PowerPoint** como entrada.
-- **El formato de salida se elige en el diálogo de exportar.**
-- **Export con texto preservado**: un PDF donde el texto no sensible sigue
-  siendo seleccionable y buscable, en lugar de una imagen.
-- **PDF/A**: la variante de PDF para archivo a largo plazo, que algunos
-  organismos exigen.
-
-**Para decidir al llegar**
-
-- **Qué significa «no recuperable» en un `.docx`.** Hoy la garantía es que el
-  export es 100 % imagen (ADR-009). Un Word editable lleva texto, y además
-  historial de cambios, comentarios, metadatos y objetos embebidos. Necesita
-  su propia definición y su propio gate.
-- El texto preservado tiene el mismo problema que el `.docx`: hay que
-  garantizar que lo sensible se eliminó y no solo se tapó. Estaba «en
-  investigación» en `Future_Ideas.md` §7, con un prototipo pendiente.
-- PDF/A: si `pdf-lib` alcanza o hace falta otra librería (R-12).
-- Cómo se muestra un Word en el visor, que hoy dibuja páginas de PDF.
-- Qué se hace con las imágenes escaneadas dentro de un Word.
-- Si cada formato de entrada puede salir en cualquier formato, o solo en el
-  suyo y en PDF.
-- Excel no tiene páginas: la interfaz necesita otra forma de mostrarlo.
-- Un motor por formato, cada uno con su spec y su ADR (R-12 para las
-  dependencias nuevas).
-- Orden interno sugerido por el planificador, sin decidir: Word, imágenes
-  sueltas (es el caso más barato: OCR directo), y después Excel y
-  PowerPoint.
 
 ## 7. 1.4 — Trabajo con IA
 
@@ -574,8 +620,10 @@ ante la justicia…».
 
 - Filtros en el árbol: 1.1 (§4). La búsqueda con regex se retiró el
   2026-10-19 (ADR-224 §1).
-- Recall y precisión de NER como gate: 1.2 (§5).
-- Export con texto preservado y PDF/A: 1.3 (§6).
+- Recall y precisión de NER como gate: 1.2 (§5). Desde el 2026-11-23, 1.3
+  (§6), junto con la cola de varios documentos.
+- Export con texto preservado y PDF/A: 1.3 (§6). Desde el 2026-11-23, 1.2
+  (§5), junto con los otros formatos.
 - «Validar muestra»: se ubicó en 1.0.x el 2026-10-02; **retirada del roadmap
   el 2026-10-11**, sin desarrollo previsto.
 - Plantillas de reglas: idea sin versión (`Future_Ideas.md` §4.2).
@@ -638,8 +686,9 @@ asignada.
 
 ## 10. Menciones
 
-- **Interfaz en inglés.** Último paso: el público objetivo es argentino, o al
-  menos hispanohablante. El selector de idioma está oculto hasta entonces.
+- ~~**Interfaz en inglés.**~~ Pasó a la 1.1.1, junto con Estados Unidos
+  (§4bis, ADR-236 §7). Decidido por el mantenedor el 2026-11-22. Desde el
+  2026-11-23 queda sin versión, con los países (ADR-237).
 
 ## 11. Fuera de la línea 1.x
 

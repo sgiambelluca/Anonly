@@ -91,6 +91,10 @@ function createConfig(): EngineConfig {
         "ner-page": 20000,
         "render-page": 10000,
         "export-page": 30000,
+        "convert-image": 30000,
+        "convert-office": 120000,
+        "decrypt-office": 60000,
+        "align-docx": 60000,
       },
       maxRetries: {
         "pdf-parse": 1,
@@ -99,6 +103,10 @@ function createConfig(): EngineConfig {
         "ner-page": 1,
         "render-page": 1,
         "export-page": 1,
+        "convert-image": 0,
+        "convert-office": 0,
+        "decrypt-office": 0,
+        "align-docx": 0,
       },
       baseRetryDelayMs: 250,
       maxRetryDelayMs: 2000,
@@ -114,11 +122,22 @@ function createConfig(): EngineConfig {
       batchSize: 256,
       enabled: true,
     },
-    ocr: { languages: ["spa", "eng"], dpi: 300, maxLiveImageBytes: 128 * 1024 * 1024 },
+    ocr: {
+      languages: ["spa", "eng"],
+      dpi: 300,
+      maxLiveImageBytes: 128 * 1024 * 1024,
+      readHiddenLayer: false,
+    },
     grouping: { similarityThreshold: 0.88, minAliasFrequency: 1 },
     render: { previewScale: 1, fullScale: 2.08, jpegQuality: 0.85, cachePages: 16 },
     export: { defaultDpi: 150, defaultImageFormat: "jpeg", defaultJpegQuality: 0.85 },
     detection: DEFAULT_DETECTION_CONFIG,
+    convert: {
+      maxImagePixels: 50_000_000,
+      maxImageSide: 16_384,
+      docxCloseWorkerChars: 0,
+      docxMaxChars: 4_000_000,
+    },
   };
 }
 
@@ -164,6 +183,7 @@ function createDocument(): Document {
     pages: [createPage()],
     metadata: { pdfVersion: "1.7", encrypted: false, hasForms: false },
     sourceKind: "text",
+    sourceFormat: "pdf",
     importedAt: Date.now(),
   };
 }

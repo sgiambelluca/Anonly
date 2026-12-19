@@ -26,6 +26,33 @@ import { EntityType } from "./enums.js";
 import type { DetectionConfig } from "./types.js";
 
 /**
+ * Tope de una imagen suelta, en píxeles, por imagen o por página de un TIFF
+ * (ADR-239 §3, decisión del mantenedor del 2026-11-23). Se mide en la
+ * cabecera, antes de decodificar.
+ */
+export const IMAGE_MAX_PIXELS = 50_000_000;
+
+/**
+ * ADR-243 §11 (medido el 2026-12-19): a partir de cuántos
+ * caracteres del texto del paquete limpio se cierra LibreOffice antes de
+ * alinear un Word. Con `0`, todo Word lo cierra.
+ */
+export const DOCX_CLOSE_WORKER_CHARS = 0;
+
+/**
+ * ADR-243 §3 y §11 (medido el 2026-12-19): el
+ * techo del Word limpio, en caracteres del texto del paquete limpio. Por
+ * encima, el documento entra con `docxUnavailable: "too-large"`.
+ */
+export const DOCX_MAX_CHARS = 4_000_000;
+
+/**
+ * Tope del lado más largo de una imagen suelta (ADR-239 §3): el límite de los
+ * canvas de Chromium; pasarlo da una página en blanco sin error.
+ */
+export const IMAGE_MAX_SIDE = 16_384;
+
+/**
  * Rango válido de `RenderRequested.scale` / `RenderPageInput.scale`:
  * `0 < scale <= MAX_RENDER_SCALE` (ADR-037 §2). Margen sobre el zoom máximo
  * de UI (3x) y protección de límites de canvas/memoria (A4 a 4x ≈ 32 MB RGBA).
@@ -96,6 +123,59 @@ export const AVG_GLYPH_ADVANCE_RATIO = 0.6;
  * con el render. Por eso el veredicto del preview vale para el PDF exportado.
  */
 export const DEGRADED_FONT_RATIO = 0.5;
+
+/**
+ * Prueba de visibilidad del PDF con texto (ADR-244 §3): un píxel cambia si su
+ * luma (Rec. 601, 0 a 255) difiere en **más** de este valor entre el dibujo
+ * con texto y el dibujo sin texto. Constante del kernel de Render, no config.
+ */
+export const TEXT_VISIBILITY_LUMA_DELTA = 6;
+
+/**
+ * Prueba de visibilidad (ADR-244 §3): mínimo de píxeles que cambian en el área
+ * que se mira, a 150 dpi. Constante del kernel de Render.
+ */
+export const TEXT_VISIBILITY_MIN_PIXELS = 2;
+
+/**
+ * Prueba de visibilidad (ADR-244 §3): mínimo de píxeles que cambian, como
+ * fracción del área que se mira. Se piden los dos mínimos. Constante del
+ * kernel de Render.
+ */
+export const TEXT_VISIBILITY_MIN_AREA_RATIO = 0.01;
+
+/**
+ * Prueba de visibilidad (ADR-244 §3): una palabra con la caja más baja que
+ * esto, en puntos, no entra. Constante del kernel de Render.
+ */
+export const TEXT_VISIBILITY_MIN_HEIGHT_PT = 2;
+
+/**
+ * Prueba de visibilidad, área propia (ADR-244 §3): cuánto se ensanchan por
+ * lado las cajas de las otras palabras, a 150 dpi, redondeando hacia afuera.
+ * Constante del kernel de Render.
+ */
+export const TEXT_VISIBILITY_OWN_AREA_MARGIN_PX = 2;
+
+/**
+ * Escaneo con capa invisible (ADR-245 §2, condición 1): fracción de la página
+ * que cubre una imagen. Constante del PDF Engine, no es un campo de config.
+ */
+export const HIDDEN_LAYER_MIN_IMAGE_COVERAGE = 0.6;
+
+/**
+ * Escaneo con capa invisible (ADR-245 §2, condición 2): una imagen de al menos
+ * esta fracción de la página, dibujada después del texto, lo tapa. Constante
+ * del PDF Engine.
+ */
+export const HIDDEN_LAYER_COVERING_IMAGE_COVERAGE = 0.5;
+
+/**
+ * Fusión de las dos fuentes de un escaneo con capa invisible (ADR-245 §4):
+ * fracción del área de la caja más chica en que se pisan. Constante del
+ * Grouping Engine.
+ */
+export const HIDDEN_LAYER_FUSION_MIN_OVERLAP = 0.5;
 
 /**
  * Puntos de restauración del estado de edición (sesión de Grouping + literales

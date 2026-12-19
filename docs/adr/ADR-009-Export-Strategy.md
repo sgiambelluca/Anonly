@@ -4,8 +4,15 @@
 
 - **Estado**: Accepted
 - **Fecha**: 2026-06-17
+- **Enmendado por**: ADR-244 (2026-12-03), para la salida `pdf-text` de la 1.2: el PDF se sigue reconstruyendo desde cero, y encima de cada imagen va una capa de texto invisible con solo el texto que se ve, verificada antes de entregar. La salida `pdf-image` no cambia. Y por ADR-246 (2026-12-03): el PDF se arma con `@cantoo/pdf-lib`, el fork mantenido de `pdf-lib`, y cualquiera de las dos salidas PDF puede salir como PDF/A (2B el PDF imagen, 2U el PDF con texto), con un XMP escrito de cero y sin nada del original.
 - **Decidido por**: Planificación inicial
 - **Relacionado con**: ADR-004-Rendering
+
+> **1.2, ADR-238 y ADR-243 (2026-11-24)**: el export gana una salida que no
+> es un PDF, el Word limpio, cuando entra un Word. Este ADR sigue definiendo el
+> PDF imagen sin cambios. Las garantías del Word limpio son otras y están en
+> ADR-243 §5 y §6 y en `08_Security_Model.md` §4.6. El PDF con texto
+> preservado y el PDF/A tendrán sus propios ADR.
 
 ## Contexto
 

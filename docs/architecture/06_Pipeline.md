@@ -45,18 +45,28 @@ Las etapas 1–7 son automáticas. La 8 es automática pero parcial. La 9 es int
 **Entra**: `File | ArrayBuffer` + nombre.
 **Sale**: `DOCUMENT_IMPORTED` evento.
 **Eventos emitidos**: `DOCUMENT_IMPORTED`.
-**Errores**: si el archivo no es un PDF, no se emite `DOCUMENT_IMPORTED` y la UI muestra error local.
+**Errores**: la UI rechaza sin leerlo un archivo cuya extensión no reconoce (ADR-238 §2.3); en ese caso no se emite `DOCUMENT_IMPORTED`. Desde ADR-238, el Core reconoce el formato **por el contenido** después de `DOCUMENT_IMPORTED`, y un archivo que no entra termina en `PIPELINE_FAILED` con `FORMAT_UNSUPPORTED` y su `reason` (`core/Orchestrator.md` §13 caso 4bis).
 **Cancelación**: no aplica (sincrono).
 **Métricas**: `sizeBytes`, `importedAt`.
 
 Notas: el archivo se lee como `ArrayBuffer` en el main thread y se mantiene en memoria hasta `DOCUMENT_CLOSED`. No se persiste.
 
+**Conversión de una imagen suelta** (ADR-239), todavía en `Importing`: el Convert Engine arma un PDF intermedio con una página por imagen, en el ConvertWorker, que se termina al final (`05_Worker_Architecture.md` §1.1). Desde ahí, lo retenido es ese PDF y no la imagen, y la etapa 1 lo lee como cualquier PDF escaneado. El progreso por página sale como `PIPELINE_PROGRESS` de `Importing`.
+
+**Conversión de un Office** (ADR-240, ADR-242 y ADR-243), también en `Importing`:
+
+1. **Si está cifrado**, `decrypt-office` sin contraseña. Con `OFFICE_PASSWORD_REQUIRED`, el documento espera `retryWithPassword` en `Importing`, como el PDF protegido en `Extracting`. Con el paquete en claro, el reconocimiento de formato corre sobre él. La contraseña no se retiene.
+2. **`convert-office`**: con un Word, primero el paquete limpio (ADR-243 §1); después, LibreOffice convierte y el PDF intermedio se limpia de lo que va por fuera de la página. El progreso sale de 0 a 1. El archivo del usuario se suelta: lo retenido es el PDF intermedio y, con un Word, el paquete limpio.
+3. **Con un Excel o un PowerPoint**, el ConvertWorker se termina y la etapa 1 lee el intermedio.
+4. **Con un Word**, la etapa 1 lee el intermedio y, todavía en `Extracting`, `align-docx` alinea el paquete con las páginas. Si hay texto que LibreOffice no dibuja, sus páginas se leen y se suman al final del documento con `origin: "unseen-text"`, y lo retenido pasa a ser el intermedio con esas páginas. Después se termina el ConvertWorker. Un Word demasiado grande, o una alineación que falla, sigue sin el Word limpio (`Document.docxUnavailable`).
+
 ---
 
 ## 3. Etapa 1 — Extracción (PDF Engine)
 
-**Entra**: `{ documentId, buffer, password? }` → `PdfPool.dispatch({ type: "pdf-parse", payload })`. El `buffer` se **transfiere** (zero-copy). Lo transferido es una **copia**: el Orchestrator retiene el `ArrayBuffer` original de la etapa 0 para alimentar después `RenderEngine.loadDocument` (ADR-030).
+**Entra**: `{ documentId, buffer, password?, sourceFormat }` → `PdfPool.dispatch({ type: "pdf-parse", payload })`. `sourceFormat` es el reconocido en la etapa 0 (ADR-238 §3), y `buffer` es el PDF intermedio cuando el archivo no era PDF. El `buffer` se **transfiere** (zero-copy). Lo transferido es una **copia**: el Orchestrator retiene el `ArrayBuffer` original de la etapa 0 para alimentar después `RenderEngine.loadDocument` (ADR-030).
 **Sale**: `DocumentModel` con `Page[]` (con `Word[]` y `BoundingBox`), `textlessPages: number[]`, `sourceKind`.
+**Un escaneo con capa invisible** (ADR-245): con `OcrConfig.readHiddenLayer` prendida (viene apagada desde la enmienda de ADR-245 §1, 2026-12-11), la página va a `textlessPages` como un escaneo sin capa, y su capa queda en `Page.hiddenLayer`, que solo leen Regex y NER en la Etapa 4. Con la opción apagada, la página sigue como hasta la 1.1 y lleva `hiddenLayerInWords`.
 **Eventos emitidos**: `PAGE_PARSED` (por página), `DOCUMENT_PARSED`, `PDF_PASSWORD_REQUIRED`, `PDF_INVALID`.
 **Errores**:
 - `PDF_PASSWORD_REQUIRED` → recuperable: UI pide password, se reenvía con `password`.
@@ -74,7 +84,7 @@ Notas: el archivo se lee como `ArrayBuffer` en el main thread y se mantiene en m
 **Sale**: `Word[]` por página con `confidence` y `source: "ocr"`. El PDF Engine fusiona esas palabras en `Page.words` (vía `OCR_PAGE_FINISHED`).
 **Eventos emitidos**: `OCR_STARTED`, `OCR_PAGE_FINISHED`, `OCR_FINISHED`, `OCR_PAGE_FAILED`.
 **Errores**:
-- `OCR_PAGE_FAILED` → reintentable hasta `maxRetries = 2`. Si agota, esa página queda con `requiresOCR = true` y `ocrCompleted = false`; las detecciones posteriores se saltan sus ocurrencias (warning al usuario). **Excepción: si el job que falló era una región** (ADR-065 §9), la página **conserva su texto nativo** y su `requiresOCR` sigue en `false` — solo se pierde el contenido de esa región, y queda con `ocrCompleted = false`.
+- `OCR_PAGE_FAILED` → reintentable hasta `maxRetries = 2`. Si agota, esa página queda con `requiresOCR = true` y `ocrCompleted = false`; las detecciones posteriores se saltan sus ocurrencias (warning al usuario). **Excepción: si el job que falló era una región** (ADR-065 §9), la página **conserva su texto nativo** y su `requiresOCR` sigue en `false` — solo se pierde el contenido de esa región, y queda con `ocrCompleted = false`. **Una página con `hiddenLayer`** (ADR-245) cuyo OCR falla queda sin palabras, como cualquier escaneo, pero Regex y NER siguen leyendo su capa.
 - Timeout por página → reintento (2) → `OCR_PAGE_FAILED`.
 **Cancelación**: entre líneas reconocidas (Tesseract expone progreso), SLA < 200 ms.
 **Métricas**: `pagesProcessed`, `avgConfidence`, `durationMs` por página y total.
@@ -254,9 +264,13 @@ Render/Orchestrator, sin una nueva etapa del pipeline.
 
 **Garantía de no recuperabilidad**:
 - El PDF final se reconstruye desde cero con pdf-lib sobre las imágenes renderizadas.
-- No se conserva ninguna capa de texto del original.
+- No se conserva ninguna capa de texto del original. El PDF con texto (abajo) lleva una capa armada de cero, con solo el texto que se ve en la imagen.
 - No se conserva metadata sensible del original (ver `08_Security_Model.md`).
 - No se conservan bookmarks, JavaScript embebido, ni forms del original (se descartan).
+
+**El Word limpio** (ADR-243, `output: "docx"`): entra el paquete limpio y la alineación que retiene el Orchestrator, y sale el `.docx`. No se rasteriza ninguna página: solo las imágenes que llevan una tapa, por `RenderPageProvider.coverImagePart`. Si un reemplazo no se ubica en el XML (`EXPORT_DOCX_UNLOCATED`) o la verificación encuentra algo (`EXPORT_DOCX_VERIFY_FAILED`), no se escribe ningún archivo, el documento vuelve a la etapa en que estaba y el usuario puede exportar en PDF. Las salidas PDF de un Word no llevan las páginas de `origin: "unseen-text"`.
+
+**El PDF con texto** (ADR-244, `output: "pdf-text"`): las mismas imágenes que el PDF imagen, y encima de cada página una capa de texto invisible con solo el texto que se ve. Las palabras nativas pasan por la prueba de visibilidad del Render Engine, en el mismo trabajo que dibuja la página; las de OCR pasan siempre; una palabra que toca una tapa no entra y en su lugar va el reemplazo. Antes de entregar, el PDF se relee con el PDF Engine. Si la prueba no se puede correr o la relectura encuentra algo (`EXPORT_PDF_TEXT_VERIFY_FAILED`), no se entrega ningún archivo, el documento vuelve a la etapa en que estaba y el usuario puede exportar el PDF imagen (`core/Export_Engine.md` §10.2).
 
 **Etapa siguiente**: `Done`. El documento sigue cargado para más ediciones/exports.
 

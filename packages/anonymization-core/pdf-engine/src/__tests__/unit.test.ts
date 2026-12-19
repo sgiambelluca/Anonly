@@ -2785,6 +2785,7 @@ describe("PdfEngine — unit tests", () => {
         pages: [page],
         metadata: { pdfVersion: "1.7", encrypted: false, hasForms: false },
         sourceKind: "text",
+        sourceFormat: "pdf",
         importedAt: 0,
       };
 
@@ -2836,6 +2837,7 @@ describe("PdfEngine — unit tests", () => {
         pages: [page],
         metadata: { pdfVersion: "1.7", encrypted: false, hasForms: false },
         sourceKind: "scanned",
+        sourceFormat: "pdf",
         importedAt: 0,
       };
 
@@ -2863,6 +2865,7 @@ describe("PdfEngine — unit tests", () => {
         pages: [page],
         metadata: { pdfVersion: "1.7", encrypted: false, hasForms: false },
         sourceKind: "text",
+        sourceFormat: "pdf",
         importedAt: 0,
       };
 
@@ -2901,6 +2904,57 @@ describe("PdfEngine — unit tests", () => {
 
     it("no referencia `document` (corre en environment: node, donde no existe)", () => {
       expect(typeof document).toBe("undefined");
+    });
+  });
+
+  describe("metadata del PDF intermedio (ADR-238 §3)", () => {
+    const intermediateInfo = {
+      Title: "Titulo del PDF intermedio",
+      Producer: "Productor intermedio",
+      Creator: "Creador intermedio",
+    };
+
+    it("a non-PDF source drops the intermediate PDF metadata (ADR-238)", async () => {
+      const engine = new PdfEngine();
+      const ctx = createEngineContext();
+      vi.mocked(getDocument).mockReturnValue(
+        mockGetDocumentResult(createMockPdfDocument(1, { metadata: intermediateInfo })),
+      );
+      await engine.init(ctx);
+
+      const output = await engine.process(
+        { ...createValidInput("doc-docx-metadata"), sourceFormat: "docx" },
+        ctx,
+      );
+
+      expect(output.document.metadata).toEqual({ encrypted: false, hasForms: false });
+      expect(output.document.metadata).not.toHaveProperty("pdfVersion");
+      expect(output.document.metadata).not.toHaveProperty("title");
+      expect(output.document.metadata).not.toHaveProperty("producer");
+      expect(output.document.metadata).not.toHaveProperty("creationTool");
+    });
+
+    it("a PDF source keeps its metadata as before (ADR-238)", async () => {
+      const engine = new PdfEngine();
+      const ctx = createEngineContext();
+      vi.mocked(getDocument).mockReturnValue(
+        mockGetDocumentResult(createMockPdfDocument(1, { metadata: intermediateInfo })),
+      );
+      await engine.init(ctx);
+
+      const output = await engine.process(
+        { ...createValidInput("doc-pdf-metadata"), sourceFormat: "pdf" },
+        ctx,
+      );
+
+      expect(output.document.metadata).toEqual({
+        pdfVersion: "1.7",
+        encrypted: false,
+        hasForms: false,
+        title: "Titulo del PDF intermedio",
+        producer: "Productor intermedio",
+        creationTool: "Creador intermedio",
+      });
     });
   });
 });

@@ -9,21 +9,27 @@
  * o acotados a dos renglones para que ninguno lo empuje.
  *
  * El drag & drop y el botón funcionan los dos (ADR-087 Contexto §1, hallazgo
- * 5). El estado de error cubre el archivo que ni siquiera es un PDF (rechazo
- * local) y el fallo de importación que vuelve desde `ScanScreen` (ADR-168 §4).
+ * 5). El estado de error es el fallo de importación que vuelve desde
+ * `ScanScreen` (ADR-168 §4), con su título (ADR-247 §2).
+ *
+ * 1.2 (ADR-247 §2): dice «documento» y lista los formatos. El input no filtra
+ * por tipo: el formato lo reconoce el Core por el contenido (ADR-238 §1), y un
+ * archivo que no entra vuelve con su aviso.
  */
 
-import { FileIcon, FileXIcon, RefreshCwIcon, UploadIcon } from "lucide-react";
+import { FileIcon, ImageIcon, RefreshCwIcon, TriangleAlertIcon, UploadIcon } from "lucide-react";
 import { useRef, useState, type DragEvent } from "react";
 
-import { resolveDropZoneState, PDF_MIME } from "./dropZoneState.js";
+import { FORMAT_CHIPS } from "../load/formatChips.js";
+
+import { resolveDropZoneState } from "./dropZoneState.js";
 import type { DropZoneError } from "./importFailure.js";
 
 export interface DropZoneProps {
   /** Hay un archivo abriéndose (entre el drop y `DOCUMENT_IMPORTED`). */
   readonly openingFileName: string | null;
   readonly error: DropZoneError | null;
-  /** Recibe el archivo elegido o soltado; el filtro de PDF lo hace el padre. */
+  /** Recibe el archivo elegido o soltado; el formato lo reconoce el Core. */
   readonly onFile: (file: File) => void;
 }
 
@@ -46,7 +52,7 @@ export function DropZone({ openingFileName, error, onFile }: DropZoneProps) {
   }
 
   function onDragOver(event: DragEvent<HTMLDivElement>): void {
-    // Sin este `preventDefault` el navegador abre el PDF en la pestaña y se
+    // Sin este `preventDefault` el navegador abre el archivo en la pestaña y se
     // lleva puesta la app entera.
     event.preventDefault();
     if (!opening && !dragging) setDragging(true);
@@ -81,7 +87,6 @@ export function DropZone({ openingFileName, error, onFile }: DropZoneProps) {
       <input
         ref={inputRef}
         type="file"
-        accept={PDF_MIME}
         className="sr-only"
         tabIndex={-1}
         aria-hidden
@@ -118,7 +123,9 @@ export function DropZone({ openingFileName, error, onFile }: DropZoneProps) {
               </div>
               <GhostPdf />
             </div>
-            <p className="mt-1 text-lg font-semibold text-text-primary">Arrastrá un PDF acá</p>
+            <p className="mt-1 text-lg font-semibold text-text-primary">
+              Arrastrá un documento acá
+            </p>
             <p className="text-sm text-text-secondary">o</p>
             <button
               type="button"
@@ -128,7 +135,32 @@ export function DropZone({ openingFileName, error, onFile }: DropZoneProps) {
               <FileIcon className="h-4 w-4" aria-hidden />
               Elegir archivo
             </button>
-            <p className="text-sm text-text-secondary">Solo archivos PDF</p>
+            <ul
+              aria-label="Formatos que acepta"
+              className="mt-1.5 flex flex-wrap justify-center gap-1.5"
+            >
+              {FORMAT_CHIPS.map((chip) => (
+                <li
+                  key={chip.label}
+                  className="inline-flex h-[26px] items-center gap-[5px] rounded-full border border-border bg-bg-primary pl-2 pr-2.5 text-[12.5px] font-semibold text-text-primary"
+                >
+                  {chip.icon === "image" ? (
+                    <ImageIcon
+                      aria-hidden
+                      className="h-3.5 w-3.5 shrink-0"
+                      style={{ color: chip.color }}
+                    />
+                  ) : (
+                    <FileIcon
+                      aria-hidden
+                      className="h-3.5 w-3.5 shrink-0"
+                      style={{ color: chip.color }}
+                    />
+                  )}
+                  {chip.label}
+                </li>
+              ))}
+            </ul>
           </div>
         </>
       ) : null}
@@ -141,9 +173,7 @@ export function DropZone({ openingFileName, error, onFile }: DropZoneProps) {
               <UploadIcon className="h-7 w-7 rotate-180" aria-hidden />
             </span>
           </span>
-          <p className="mt-1 text-lg font-semibold text-text-primary">
-            Soltá el archivo para abrirlo
-          </p>
+          <p className="mt-1 text-lg font-semibold text-text-primary">Soltalo para abrirlo</p>
           <p className="text-sm text-text-secondary">
             Se abre acá mismo, no se sube a ningún lado.
           </p>
@@ -171,12 +201,11 @@ export function DropZone({ openingFileName, error, onFile }: DropZoneProps) {
             </svg>
             <FileIcon className="h-6 w-6 text-text-secondary" aria-hidden />
           </span>
-          <p className="mt-1 text-lg font-semibold text-text-primary">Abriendo el documento…</p>
           <p
-            className="max-w-[26rem] truncate text-sm text-text-secondary"
+            className="mt-1 max-w-[26rem] truncate text-lg font-semibold text-text-primary"
             title={openingFileName ?? ""}
           >
-            {openingFileName}
+            Abriendo {openingFileName}…
           </p>
           <button type="button" className="anonly-button-primary min-h-10 px-5" disabled>
             Elegir archivo
@@ -186,19 +215,20 @@ export function DropZone({ openingFileName, error, onFile }: DropZoneProps) {
 
       {state === "error" && error !== null ? (
         <div className="flex max-w-full flex-col items-center gap-2.5 text-center">
-          <span className="inline-flex h-14 w-14 items-center justify-center rounded-2xl border border-error/50 bg-error/10 text-error">
-            <FileXIcon className="h-7 w-7" aria-hidden />
+          <span className="inline-flex h-16 w-16 items-center justify-center rounded-2xl bg-warning/15 text-warning-strong">
+            <TriangleAlertIcon className="h-7 w-7" aria-hidden />
           </span>
-          <p className="mt-1 text-lg font-semibold text-text-primary">
-            No se pudo abrir el archivo
-          </p>
-          <div role="alert" className="flex max-w-[28rem] flex-col items-center gap-0.5">
+          <div role="alert" className="flex max-w-[29rem] flex-col items-center gap-2.5">
+            <p className="mt-1 text-lg font-semibold text-text-primary">{error.title}</p>
             {error.fileName !== null ? (
-              <p className="max-w-full truncate text-sm text-text-secondary" title={error.fileName}>
+              <p
+                className="max-w-full truncate font-mono text-[13px] text-text-secondary"
+                title={error.fileName}
+              >
                 {error.fileName}
               </p>
             ) : null}
-            <p className="line-clamp-2 text-sm font-medium text-error">{error.message}</p>
+            <p className="line-clamp-4 text-sm leading-normal text-text-primary">{error.message}</p>
           </div>
           <button type="button" className="anonly-button-primary min-h-10 px-5" onClick={pickFile}>
             <RefreshCwIcon className="h-4 w-4" aria-hidden />

@@ -45,6 +45,7 @@ import { useDocumentStore } from "../../store/document.store.js";
 import { usePipelineStore } from "../../store/pipeline.store.js";
 import { CancelButton } from "../toolbar/CancelButton.js";
 
+import { FORMAT_NAME, formatColorFor, openingCopyFor, openingKindFor } from "./openingCopy.js";
 import { ScanAnimation } from "./ScanAnimation.js";
 import { SCAN_PHRASE_INTERVAL_MS, scanPhraseTermAt } from "./scanPhrase.js";
 import { resolveScanProgress } from "./scanProgress.js";
@@ -59,6 +60,7 @@ import { ScanSteps } from "./ScanSteps.js";
 function scanStatusLabel(
   stage: PipelineStage,
   modelLoading: { readonly progress: number } | null,
+  openingLabel: string,
 ): string {
   if (modelLoading !== null) {
     // Sin porcentaje: el valor llega siempre en 1 (ver `scanProgress.ts`), así
@@ -69,7 +71,7 @@ function scanStatusLabel(
   switch (stage) {
     case PipelineStage.Importing:
     case PipelineStage.Extracting:
-      return "Abriendo el documento…";
+      return openingLabel;
     case PipelineStage.OCRing:
       return "Leyendo el documento…";
     case PipelineStage.Detecting:
@@ -90,6 +92,11 @@ export function ScanScreen() {
   const modelLoading = usePipelineStore((state) => state.modelLoading);
   const lastOcrPageIndex = usePipelineStore((state) => state.lastOcrPageIndex);
   const visitedStages = usePipelineStore((state) => state.visitedStages);
+  const sourceFormat = useDocumentStore((state) => state.sourceFormat);
+  // ADR-247 §2: el formato cambia cómo se llama «Abriendo».
+  const openingKind = openingKindFor(sourceFormat, name);
+  const opening = openingCopyFor(openingKind);
+  const formatColor = formatColorFor(openingKind);
 
   const [phraseTick, setPhraseTick] = useState(0);
   useEffect(() => {
@@ -106,6 +113,7 @@ export function ScanScreen() {
     pageCount,
     modelLoadingProgress: modelLoading?.progress ?? null,
     lastOcrPageIndex,
+    countsOpeningPages: opening.countsPages,
   });
 
   return (
@@ -121,8 +129,17 @@ export function ScanScreen() {
           className="flex flex-col gap-4 rounded-2xl border border-border bg-bg-primary p-4 shadow-sm"
         >
           <div className="flex items-center gap-3 px-0.5">
-            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-accent/10 text-accent">
-              <FileTextIcon className="h-5 w-5" aria-hidden />
+            <span
+              className="relative flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-lg"
+              style={{ color: formatColor }}
+            >
+              {/* La marca del formato, igual en los dos temas (ADR-247 §7). */}
+              <span
+                aria-hidden
+                className="absolute inset-0 opacity-[0.12]"
+                style={{ background: formatColor }}
+              />
+              <FileTextIcon className="relative h-5 w-5" aria-hidden />
             </span>
             <div className="flex min-w-0 flex-1 flex-col gap-0.5">
               <p
@@ -133,7 +150,9 @@ export function ScanScreen() {
               </p>
               {/* Ranura fija: el renglón existe antes de conocer el total (UX-10). */}
               <p className="h-5 text-sm text-text-secondary">
-                {pageCount > 0 ? `${pageCount} páginas` : ""}
+                {pageCount > 0
+                  ? `${FORMAT_NAME[openingKind]} · ${pageCount} ${pageCount === 1 ? "página" : "páginas"}`
+                  : FORMAT_NAME[openingKind]}
               </p>
             </div>
             <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-success/15 px-2.5 py-1 text-sm font-medium text-text-primary">
@@ -170,7 +189,11 @@ export function ScanScreen() {
           </p>
         </section>
 
-        <ScanSteps stage={stage} visitedStages={visitedStages} />
+        <ScanSteps
+          stage={stage}
+          visitedStages={visitedStages}
+          openDescription={opening.stepDescription}
+        />
 
         <section
           role="status"
@@ -184,7 +207,9 @@ export function ScanScreen() {
                   className="anonly-pulse h-2 w-2 shrink-0 rounded-full bg-accent"
                   aria-hidden
                 />
-                <span className="truncate">{scanStatusLabel(stage, modelLoading)}</span>
+                <span className="truncate">
+                  {scanStatusLabel(stage, modelLoading, opening.label)}
+                </span>
               </span>
               {/* Ranura de ancho mínimo: el contador aparece sin correr el rótulo. */}
               <span className="min-w-[7.5rem] shrink-0 text-right text-sm tabular-nums text-text-secondary">
@@ -206,6 +231,16 @@ export function ScanScreen() {
                 <div className="anonly-scan-indeterminate h-full w-1/3 rounded-full bg-accent" />
               )}
             </div>
+            {/*
+              ADR-247 §2: la nota de cada formato mientras se abre. Ranura fija
+              (UX-10): existe aunque esté vacía, así la caja no cambia de alto.
+            */}
+            <p className="h-5 truncate text-[13px] text-text-secondary">
+              {(stage === PipelineStage.Importing || stage === PipelineStage.Extracting) &&
+              modelLoading === null
+                ? (opening.hint ?? "")
+                : ""}
+            </p>
           </div>
           <div aria-hidden className="w-px self-stretch bg-border" />
           <CancelButton showShortcut />

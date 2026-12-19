@@ -414,7 +414,31 @@ function mapSpanToWords(
   };
 }
 
-function buildOccurrence(match: RawMatch, page: Page): Occurrence {
+/*
+ * ADR-245 §4: las fuentes de texto de una página. `Page.text` siempre; y, en un
+ * escaneo con capa invisible que pasó por OCR, `Page.hiddenLayer`, como si fuera
+ * otra página con el mismo `index`: sus palabras y su texto reemplazan a los de
+ * la página, y todo lo demás corre igual. Las dos se recorren por separado: un
+ * dato no empieza en una fuente y termina en la otra.
+ */
+interface TextSource {
+  readonly page: Page;
+  readonly fromHiddenLayer: boolean;
+}
+
+function textSourcesOf(page: Page): ReadonlyArray<TextSource> {
+  const { hiddenLayer } = page;
+  if (hiddenLayer === undefined) return [{ page, fromHiddenLayer: false }];
+  return [
+    { page, fromHiddenLayer: false },
+    {
+      page: { ...page, words: hiddenLayer.words, text: hiddenLayer.text },
+      fromHiddenLayer: true,
+    },
+  ];
+}
+
+function buildOccurrence(match: RawMatch, page: Page, fromHiddenLayer = false): Occurrence {
   const wordMapping = mapSpanToWords(page.words, match.startIndex, match.endIndexExclusive);
   const base = {
     id: crypto.randomUUID(),
@@ -443,7 +467,9 @@ function buildOccurrence(match: RawMatch, page: Page): Occurrence {
   // `page.text`. La primitiva vive en `shared` porque ner-engine necesita
   // exactamente lo mismo y los motores no pueden importarse entre sí.
   const context = buildOccurrenceContext(page.text, match.startIndex, match.endIndexExclusive);
-  return context ? { ...withFragments, context } : withFragments;
+  const withContext = context ? { ...withFragments, context } : withFragments;
+  // ADR-245 §4: lo encontrado en la capa invisible lleva la marca; el resto, nada.
+  return fromHiddenLayer ? { ...withContext, fromHiddenLayer: true as const } : withContext;
 }
 
 // ─── Matcheo de texto literal (ADR-061 §1/§2, errata §8) ───────────────────
@@ -683,7 +709,11 @@ function collectPageTextMatches(
  * grouping no las junta —0,857 y 0,750 contra un umbral de 0,88—, así que un
  * solo apellido agregado a mano abría cuatro grupos.
  */
-function buildManualOccurrence(match: TextMatch, entityType: EntityTypeId): Occurrence {
+function buildManualOccurrence(
+  match: TextMatch,
+  entityType: EntityTypeId,
+  fromHiddenLayer = false,
+): Occurrence {
   return {
     id: crypto.randomUUID(),
     value: match.text,
@@ -694,6 +724,8 @@ function buildManualOccurrence(match: TextMatch, entityType: EntityTypeId): Occu
     confidence: 1.0,
     entityType,
     wordSpan: match.wordSpan,
+    // ADR-245 §4: un literal hallado en la capa invisible lleva la marca.
+    ...(fromHiddenLayer ? { fromHiddenLayer: true as const } : {}),
   };
 }
 
@@ -869,63 +901,67 @@ export class RegexEngine implements IEngine {
       let occurrenceCount = 0;
       const failedPages = new Map<string, number[]>();
 
-      for (const page of document.pages) {
+      for (const originalPage of document.pages) {
         // Caso 11 (§13): cancelación entre páginas.
         if (ctx.abortSignal.aborted) {
           throw new CancelledError(document.id);
         }
 
-        // Caso 2 (§13): página sin texto → 0 ocurrencias en esa página.
-        if (page.text.trim().length === 0) {
-          continue;
-        }
-
-        const rawMatches: RawMatch[] = [];
-        for (const pattern of this.plan.basePatterns) {
-          const patternMatches =
-            pattern === DEFAULT_EMAIL_PATTERN
-              ? runEmailDefaultPattern(pattern, page)
-              : runPattern(pattern, page.text);
-          rawMatches.push(...patternMatches);
-        }
-        // ADR-220: los formatos del generador corren después de los base, y
-        // siguen el camino de cualquier match (checksum, guarda, solapamientos).
-        // ADR-220 §6: un fallo del recorrido saltea el formato en esa página.
-        for (const entry of this.plan.userFormats) {
-          if (entry.format === null) continue;
-          try {
-            rawMatches.push(...runUserFormat(entry.format, page.text));
-          } catch (err: unknown) {
-            const pages = failedPages.get(entry.id) ?? [];
-            pages.push(page.index);
-            failedPages.set(entry.id, pages);
-            // Nunca el message ni el stack: pueden arrastrar texto de la página (§11).
-            ctx.logger.warn("Un formato del generador falló en una página y se salteó", {
-              formatId: entry.id,
-              pageIndex: page.index,
-              errorName: err instanceof Error ? err.name : "UnknownError",
-            });
+        // ADR-245 §4: el texto de la página y, si la tiene, el de su capa invisible.
+        for (const { page, fromHiddenLayer } of textSourcesOf(originalPage)) {
+          // Caso 2 (§13): sin texto → 0 ocurrencias en esa fuente.
+          if (page.text.trim().length === 0) {
+            continue;
           }
-        }
 
-        // Casos 4-5 (§13): checksum inválido (CUIT, Luhn) descarta el match.
-        // ADR-075 §2/§4: un match sin letras dentro de una corrida con letras
-        // es un tramo de un identificador más largo, no la entidad de su tipo.
-        const validMatches = rawMatches.filter(
-          (m) =>
-            m.checksumPassed &&
-            passesRunGuard(page.text, m.startIndex, m.endIndexExclusive, m.rawValue),
-        );
-        // Caso 10 (§13): overlap → gana el match más largo en el mismo span.
-        const resolvedMatches = resolveOverlaps(validMatches);
+          const rawMatches: RawMatch[] = [];
+          for (const pattern of this.plan.basePatterns) {
+            const patternMatches =
+              pattern === DEFAULT_EMAIL_PATTERN
+                ? runEmailDefaultPattern(pattern, page)
+                : runPattern(pattern, page.text);
+            rawMatches.push(...patternMatches);
+          }
+          // ADR-220: los formatos del generador corren después de los base, y
+          // siguen el camino de cualquier match (checksum, guarda, solapamientos).
+          // ADR-220 §6: un fallo del recorrido saltea el formato en esa página;
+          // si falla en las dos fuentes de la misma página, la página figura una vez.
+          for (const entry of this.plan.userFormats) {
+            if (entry.format === null) continue;
+            try {
+              rawMatches.push(...runUserFormat(entry.format, page.text));
+            } catch (err: unknown) {
+              const pages = failedPages.get(entry.id) ?? [];
+              if (!pages.includes(page.index)) pages.push(page.index);
+              failedPages.set(entry.id, pages);
+              // Nunca el message ni el stack: pueden arrastrar texto de la página (§11).
+              ctx.logger.warn("Un formato del generador falló en una página y se salteó", {
+                formatId: entry.id,
+                pageIndex: page.index,
+                errorName: err instanceof Error ? err.name : "UnknownError",
+              });
+            }
+          }
 
-        for (const match of resolvedMatches) {
-          const occurrence = buildOccurrence(match, page);
-          ctx.bus.emit(EventChannel.Regex, EngineEvents.ENTITY_FOUND, {
-            documentId: document.id,
-            occurrence,
-          });
-          occurrenceCount++;
+          // Casos 4-5 (§13): checksum inválido (CUIT, Luhn) descarta el match.
+          // ADR-075 §2/§4: un match sin letras dentro de una corrida con letras
+          // es un tramo de un identificador más largo, no la entidad de su tipo.
+          const validMatches = rawMatches.filter(
+            (m) =>
+              m.checksumPassed &&
+              passesRunGuard(page.text, m.startIndex, m.endIndexExclusive, m.rawValue),
+          );
+          // Caso 10 (§13): overlap → gana el match más largo en el mismo span.
+          const resolvedMatches = resolveOverlaps(validMatches);
+
+          for (const match of resolvedMatches) {
+            const occurrence = buildOccurrence(match, page, fromHiddenLayer);
+            ctx.bus.emit(EventChannel.Regex, EngineEvents.ENTITY_FOUND, {
+              documentId: document.id,
+              occurrence,
+            });
+            occurrenceCount++;
+          }
         }
       }
 
@@ -980,13 +1016,16 @@ export class RegexEngine implements IEngine {
             throw new CancelledError(document.id);
           }
 
-          for (const match of collectPageTextMatches(page, queryTokens, MatchMode.Exact)) {
-            const occurrence = buildManualOccurrence(match, entityType);
-            ctx.bus.emit(EventChannel.Regex, EngineEvents.ENTITY_FOUND, {
-              documentId: document.id,
-              occurrence,
-            });
-            occurrenceCount++;
+          // ADR-245 §4: también busca en la capa invisible, con la marca.
+          for (const source of textSourcesOf(page)) {
+            for (const match of collectPageTextMatches(source.page, queryTokens, MatchMode.Exact)) {
+              const occurrence = buildManualOccurrence(match, entityType, source.fromHiddenLayer);
+              ctx.bus.emit(EventChannel.Regex, EngineEvents.ENTITY_FOUND, {
+                documentId: document.id,
+                occurrence,
+              });
+              occurrenceCount++;
+            }
           }
         }
       }

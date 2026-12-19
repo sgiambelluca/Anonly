@@ -36,7 +36,7 @@ import { bootstrapAutomaticChecksPreference } from "./appStartup.js";
 import { ToastHost } from "./components/common/ToastHost.js";
 import { UpdateNotice } from "./components/common/UpdateNotice.js";
 import { ManualOverlapDialogHost } from "./components/conflicts/ManualOverlapDialogHost.js";
-import { EmptyPanelNewType } from "./components/entities/EmptyPanelNewType.js";
+import { EmptyEntitiesHeader } from "./components/entities/EmptyEntitiesHeader.js";
 import { EntitiesPanel } from "./components/entities/EntitiesPanel.js";
 import { hasAnyGroup } from "./components/entities/entityTree.js";
 import type { AppPhase } from "./components/screens/appPhase.js";
@@ -260,9 +260,8 @@ function SidebarContent() {
   if (hasGroups) return <EntitiesPanel />;
   return (
     <>
-      <PanelHeader title="Entidades" />
-      {/* UX_Guidelines.md §11b.15: la banda «Nuevo tipo» arriba, en su ranura fija. */}
-      <EmptyPanelNewType />
+      {/* UX_Guidelines.md §11b.15: «Entidades» y su «Agregar ▾», como en el panel con entidades. */}
+      <EmptyEntitiesHeader />
       <EmptyState
         icon={<FileTextIcon className="h-8 w-8" aria-hidden />}
         title="Todavía no hay datos detectados"
@@ -308,14 +307,6 @@ function RightPanel() {
         <SelectionHintCard />
       </div>
     </main>
-  );
-}
-
-function PanelHeader({ title }: { title: string }) {
-  return (
-    <div className="flex h-9 items-center border-b border-border bg-bg-secondary px-3">
-      <h2 className="text-sm font-semibold uppercase tracking-wide text-text-secondary">{title}</h2>
-    </div>
   );
 }
 

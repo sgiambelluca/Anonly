@@ -1,7 +1,7 @@
 /**
- * La lógica del formulario de `UserTypeDialog` (`Components.md` §13b.3):
- * validación en vivo con `validateUserEntityType`, ranura de alto fijo y la
- * caja «Cómo se reemplaza».
+ * La lógica del formulario de `UserTypeDialog` (`Components.md` §13b.3 y
+ * §13d.3): validación en vivo con `validateUserEntityType`, la ranura bajo el
+ * nombre, «Se reemplaza por» y la caja de guardar (ADR-250 §4).
  */
 
 import { describe, expect, it } from "vitest";
@@ -12,11 +12,10 @@ import {
   fieldsOf,
   replacementLadder,
   replacementTokens,
-  SHORT_LABEL_HELP,
+  saveBoxLine,
   TYPE_FORM_COPY,
-  typeFormLead,
   typeFormNote,
-  typeNameHelp,
+  typeNameCounter,
 } from "../components/formats/userTypeForm.js";
 
 import { userType } from "./helpers/detectionFixtures.js";
@@ -55,7 +54,7 @@ describe("userTypeForm", () => {
     expect(replacementTokens(replacementLadder(fields("")))).toEqual(["—", "—", "—"]);
   });
 
-  it("«Cómo se reemplaza» muestra los tres largos, con las versiones automáticas de ADR-219 §2", () => {
+  it("los reemplazos muestran los tres largos, con las versiones automáticas de ADR-219 §2", () => {
     expect(replacementLadder(fields("Historia clínica"))).toEqual({
       level0: "HISTORIA CLINICA",
       level1: "HIST",
@@ -108,30 +107,16 @@ describe("userTypeForm", () => {
     expect(result.slot.kind === "error" && result.slot.text).toContain("«ab cd»");
   });
 
-  it("la nota al pie depende del alcance", () => {
-    expect(typeFormNote("saved")).toBe(TYPE_FORM_COPY.noteSaved);
-    expect(typeFormNote("saved")).toContain("próximos documentos");
-    expect(typeFormNote("document")).toBe(
-      "Es solo de este documento: se pierde al cerrarlo. Si lo vas a volver a usar, guardalo también para los próximos documentos.",
-    );
-    // Con «Guardarlo también…» tildada (ADR-225 §5, precisión del 2026-11-21).
-    expect(typeFormNote("document", "create", true)).toBe(TYPE_FORM_COPY.noteDocumentSaved);
-    expect(typeFormNote("document", "edit", true)).toBe(TYPE_FORM_COPY.noteDocumentEdit);
+  it("la nota al pie depende del alcance; crear uno del documento lleva la caja", () => {
+    expect(typeFormNote("saved", "create")).toBe(TYPE_FORM_COPY.noteSaved);
+    expect(typeFormNote("saved", "create")).toContain("próximos documentos");
     expect(typeFormNote("saved", "edit")).toBe(
       "El cambio se aplica al próximo documento que abras. Lo que ya exportaste queda como estaba.",
     );
     expect(typeFormNote("document", "edit")).toContain(
       "solo se editan desde «Formatos de detección»",
     );
-    expect(typeFormLead("saved", "create", 0)).toBe(
-      "Un dato que el catálogo no conoce, con nombre y numeración propios.",
-    );
-    expect(typeFormLead("saved", "edit", 2)).toBe(
-      "Cambiá cómo se llama y cómo se abrevia. Sus 2 formatos no cambian.",
-    );
-    expect(typeFormLead("saved", "edit", 1)).toContain("Su formato no cambia.");
-    expect(typeFormLead("document", "create", 0)).toContain("Numera y se reemplaza por separado.");
-    expect(typeFormLead("document", "edit", 0)).toContain("todas las entidades de este tipo");
+    expect(typeFormNote("document", "create")).toBeNull();
     expect(TYPE_FORM_COPY.shortLabelsTitle).toBe("Versiones cortas");
     expect([TYPE_FORM_COPY.shortLevel1Label, TYPE_FORM_COPY.shortLevel2Label]).toEqual([
       "Corta",
@@ -139,11 +124,17 @@ describe("userTypeForm", () => {
     ]);
   });
 
-  it("la ayuda del nombre trae el contador y cómo queda (§11b.17)", () => {
-    // No repite el reemplazo: «Cómo se reemplaza» ya lo muestra justo abajo (§11b.17).
-    expect(typeNameHelp(fields(""))).toBe("0/40 · Letras, números, espacios y guiones");
-    expect(typeNameHelp(fields("Legajo"))).toBe("6/40 · Letras, números, espacios y guiones");
-    expect(SHORT_LABEL_HELP).toContain("8");
+  it("la caja de guardar dice qué pasa en cada estado (ADR-250 §4)", () => {
+    expect(TYPE_FORM_COPY.saveTitle).toBe("Usarlo también en próximos documentos");
+    expect(saveBoxLine(false)).toBe("Si no lo marcás, el tipo se borra al cerrar este documento.");
+    expect(saveBoxLine(true)).toBe("Se guarda en Formatos de detección.");
+  });
+
+  it("el contador del nombre aparece recién desde los 32 caracteres (ADR-250 §4)", () => {
+    expect(typeNameCounter("Legajo")).toBeNull();
+    expect(typeNameCounter("a".repeat(31))).toBeNull();
+    expect(typeNameCounter("a".repeat(32))).toBe("32/40");
+    expect(typeNameCounter("a".repeat(40))).toBe("40/40");
   });
 
   it("el error dice en qué campo va: nombre o versiones cortas", () => {

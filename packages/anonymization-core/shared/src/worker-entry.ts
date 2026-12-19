@@ -46,6 +46,8 @@ export interface WorkerJobContext {
   /** Se aborta cuando el host manda `CANCEL` con el `signalId` de este job. */
   readonly abortSignal: AbortSignal;
   readonly jobId: string;
+  /** El `jobType` con el que llegó el `RUN`: uno de los que el worker acepta. */
+  readonly jobType: WorkerJobType;
   /**
    * Postea `PROGRESS` para este job. Lo usa `ner-engine` desde su kernel.
    *
@@ -62,6 +64,12 @@ export interface WorkerEntryDefinition {
   readonly workerId: string;
   /** El único `jobType` que este worker acepta; cualquier otro se rechaza. */
   readonly jobType: WorkerJobType;
+  /**
+   * `jobType` adicionales que el worker acepta, además de `jobType`. Existe
+   * por el ConvertWorker, que corre cuatro trabajos del mismo pool (ADR-240 §2,
+   * ADR-242 §1): el `run` distingue cuál llegó por `ctx.jobType`.
+   */
+  readonly extraJobTypes?: ReadonlyArray<WorkerJobType>;
   readonly capabilities: WorkerCapabilities;
   /**
    * Adopta la config que llega por `INIT`. **Puede devolver una promesa**: el
@@ -123,7 +131,7 @@ export function startWorkerEntry(definition: WorkerEntryDefinition): void {
   async function handleRun(message: Extract<WorkerInbound, { type: "RUN" }>): Promise<void> {
     const { jobId, signalId, jobType, payload } = message;
 
-    if (jobType !== definition.jobType) {
+    if (jobType !== definition.jobType && !(definition.extraJobTypes?.includes(jobType) ?? false)) {
       postWorkerMessage({
         type: "FAILED",
         jobId,
@@ -142,6 +150,7 @@ export function startWorkerEntry(definition: WorkerEntryDefinition): void {
       const result = await definition.run(payload, {
         abortSignal: controller.signal,
         jobId,
+        jobType,
         progress(progress, partial) {
           postWorkerMessage({ type: "PROGRESS", jobId, progress, partial });
         },

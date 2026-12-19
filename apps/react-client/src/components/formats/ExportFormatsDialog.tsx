@@ -20,7 +20,7 @@ import { useEffect, useMemo, useState, type ReactNode } from "react";
 import type { DetectionState } from "../../store/detectionState.js";
 import { Button } from "../common/Button.js";
 import { Dialog } from "../common/Dialog.js";
-import { TypeDot, UserTypeDot } from "../entities/TypeDot.js";
+import { EntityTypeIcon, UserTypeIcon } from "../common/EntityTypeIcon.js";
 
 import { downloadTextFile } from "./downloadFile.js";
 import { buildFormatExample } from "./formatExamples.js";
@@ -139,7 +139,7 @@ export function ExportFormatsDialog({
                       id={`export-type-${entry.type.id}`}
                       checked={state}
                       onToggle={() => setSelection(toggleType(selection, entry, state !== true))}
-                      lead={<UserTypeDot />}
+                      lead={<UserTypeIcon />}
                       name={entry.type.name}
                       aside={
                         state === "indeterminate"
@@ -193,7 +193,7 @@ export function ExportFormatsDialog({
                     onToggle={() =>
                       setSelection(toggleFormat(selection, format.id, !selection.has(format.id)))
                     }
-                    lead={<TypeDot type={format.entityType} />}
+                    lead={<EntityTypeIcon type={format.entityType} />}
                     prefix={`${typeName} ›`}
                     name={format.name}
                     aside={buildFormatExample(format)}

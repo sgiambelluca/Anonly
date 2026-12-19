@@ -26,14 +26,19 @@
  */
 
 import type {
+  CoverImagePartInput,
+  CoveredImagePart,
   Document,
   EncodedPageImage,
   EntityGroup,
+  ExportedPdfReader,
   ExportOptions,
   MarkerLegendRow,
+  RenderedPageWithText,
   Replacement,
   Rule,
   UserEntityTypeDefinition,
+  Word,
 } from "@anonly/shared";
 
 export type { EncodedPageImage };
@@ -54,6 +59,17 @@ export interface RenderPageProvider {
     rows: ReadonlyArray<MarkerLegendRow>,
     abortSignal: AbortSignal,
   ): Promise<ReadonlyArray<EncodedPageImage>>;
+  // ADR-243 §9, punto 4: tapar una parte de imagen del Word. Solo con output "docx".
+  coverImagePart(input: CoverImagePartInput, abortSignal: AbortSignal): Promise<CoveredImagePart>;
+  // ADR-244 §3: la imagen del export y la prueba de visibilidad, del mismo
+  // trabajo render-page. `words` son las Page.words de la página; los índices de
+  // textVisibility son de ese array. Solo con output "pdf-text".
+  renderFullWithText(
+    pageIndex: number,
+    replacements: ReadonlyArray<Replacement>,
+    words: ReadonlyArray<Word>,
+    abortSignal: AbortSignal,
+  ): Promise<RenderedPageWithText>;
 }
 
 export interface ExportEngineInput {
@@ -66,6 +82,14 @@ export interface ExportEngineInput {
   // ADR-219 §6: tipos propios guardados y del documento, para nombrar sus filas
   // en la hoja de referencia. Los pasa el Orchestrator.
   readonly userTypes: ReadonlyArray<UserEntityTypeDefinition>;
+  // ADR-243 §5 y §9: solo con options.output "docx". Copias de lo que retiene el Orchestrator.
+  readonly docx?: {
+    readonly cleanPackage: ArrayBuffer;
+    readonly alignment: ArrayBuffer; // formato de core/OOXML.md §6.5
+  };
+  // ADR-244 §7: obligatorio con options.output "pdf-text". Relee el PDF ya
+  // armado; lo implementa el Orchestrator con el PDF Engine (P-1).
+  readonly exportedPdfReader?: ExportedPdfReader;
 }
 
 export interface ExportEngineOutput {

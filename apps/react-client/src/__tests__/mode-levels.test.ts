@@ -174,19 +174,50 @@ describe("barrido y regla del nivel", () => {
 });
 
 describe("fricción escalada", () => {
+  const rows = [
+    { id: "g", type: EntityType.Person },
+    { id: "h", type: EntityType.Person },
+  ];
+
   it("sin ajustes previos no se confirma nada", () => {
-    expect(needsConfirmation(countOverrides([]))).toBe(false);
+    expect(needsConfirmation(countOverrides([], rows))).toBe(false);
   });
 
-  it("se confirma apenas hay una regla de tipo o de grupo", () => {
-    expect(needsConfirmation(countOverrides([rule({ scope: "type" })]))).toBe(true);
-    expect(needsConfirmation(countOverrides([rule({ scope: "group", groupId: "g" })]))).toBe(true);
+  it("se confirma apenas una regla de tipo o de grupo toca una fila", () => {
+    expect(
+      needsConfirmation(
+        countOverrides([rule({ scope: "type", entityType: EntityType.Person })], rows),
+      ),
+    ).toBe(true);
+    expect(needsConfirmation(countOverrides([rule({ scope: "group", groupId: "g" })], rows))).toBe(
+      true,
+    );
+  });
+
+  it("una regla que no toca ninguna fila no enciende nada (ADR-250 §3)", () => {
+    // El tipo se quedó sin entidades, o el grupo ya no existe: cambiar el modo
+    // del documento no cambia nada que se vea.
+    const orphans = [
+      rule({ scope: "type", entityType: EntityType.Address }),
+      rule({ scope: "group", groupId: "borrado" }),
+    ];
+    expect(countOverrides(orphans, rows)).toEqual({ types: 0, groups: 0 });
+    expect(needsConfirmation(countOverrides(orphans, rows))).toBe(false);
+  });
+
+  it("el diálogo cuenta solo las reglas que tocan filas", () => {
+    const mixed = [
+      rule({ scope: "type", entityType: EntityType.Person }),
+      rule({ scope: "type", entityType: EntityType.Address }),
+      rule({ scope: "group", groupId: "h" }),
+    ];
+    expect(countOverrides(mixed, rows)).toEqual({ types: 1, groups: 1 });
   });
 
   it("la regla global sola no cuenta como ajuste que se pueda perder", () => {
     // Aplicar el nivel documento sobre una global existente solo cambia su
     // modo: no destruye trabajo por tipo ni por fila.
-    expect(needsConfirmation(countOverrides([rule({ scope: "global" })]))).toBe(false);
+    expect(needsConfirmation(countOverrides([rule({ scope: "global" })], rows))).toBe(false);
   });
 
   it("la frase nombra lo que se va a romper, en singular y plural", () => {

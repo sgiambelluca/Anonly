@@ -22,7 +22,8 @@ import {
 
 import { disabledBaseIds, type DetectionState } from "../../store/detectionState.js";
 
-import { BUILDER_COPY, type BuilderMode } from "./formatBuilderModel.js";
+import { BUILDER_COPY } from "./formatBuilderModel.js";
+import { buildFormatExample } from "./formatExamples.js";
 import { nameOfFormat } from "./formatsImport.js";
 import { describeOverlapParts, formatIssueText } from "./formatTexts.js";
 
@@ -46,6 +47,15 @@ export interface BuilderEvaluation {
   readonly status: BuilderStatus;
   /** Las variantes con un problema: llevan un punto rojo en su pestaña. */
   readonly variantsWithIssues: ReadonlySet<number>;
+}
+
+/**
+ * Con «Es un…» por elegir no se puede crear: si no hay otro error antes, la
+ * caja de estado lo pide (`Components.md` §13d.5).
+ */
+export function statusWithType(status: BuilderStatus, typeChosen: boolean): BuilderStatus {
+  if (typeChosen || status.tone === "error") return status;
+  return { tone: "error", text: BUILDER_COPY.typeMissing, canSubmit: false };
 }
 
 /**
@@ -78,8 +88,8 @@ export function identicalParts(
   own: boolean,
 ): { readonly headline: string; readonly detail: string } {
   return {
-    headline: "Ya existe un formato igual.",
-    detail: `Tiene la misma forma que «${otherName}», ${own ? "tuyo" : "del catálogo"}. Si querés cambiarlo, editá ese.`,
+    headline: "Ya existe un formato igual:",
+    detail: `«${otherName}», ${own ? "tuyo" : "del catálogo"}. Para cambiarlo, editá ese.`,
   };
 }
 
@@ -87,10 +97,15 @@ function joinParts(parts: { readonly headline: string; readonly detail: string }
   return `${parts.headline} ${parts.detail}`;
 }
 
+/**
+ * `nameApart`: el nombre vacío no va en el estado, sino debajo de su campo, y
+ * solo después de que el usuario salió del campo o intentó crear (el lienzo de
+ * ADR-250 §7, `UX_Guidelines.md` §11b.17). El estado sigue con el resto.
+ */
 export function evaluateBuilder(
   definition: FormatDefinition,
   state: DetectionState,
-  mode: BuilderMode,
+  options: { readonly nameApart?: boolean } = {},
 ): BuilderEvaluation {
   const validation = validateFormat(definition, {
     userTypes: state.userTypes,
@@ -103,7 +118,9 @@ export function evaluateBuilder(
     if (issue.variantIndex !== undefined) variantsWithIssues.add(issue.variantIndex);
   }
 
-  const firstIssue = validation.issues[0];
+  const firstIssue = validation.issues.find(
+    (issue) => !(options.nameApart === true && issue.code === "name_empty"),
+  );
   if (firstIssue !== undefined) {
     return {
       validation,
@@ -155,18 +172,14 @@ export function evaluateBuilder(
       },
     };
   }
-  const headline = mode === "create" ? BUILDER_COPY.readyCreate : BUILDER_COPY.readySave;
+  const examples = definition.variants
+    .map((variant) => buildFormatExample({ ...definition, variants: [variant] }))
+    .filter((example, index, all) => example !== "" && all.indexOf(example) === index);
   return {
     validation,
     comparison,
     variantsWithIssues,
-    status: {
-      tone: "ready",
-      text: `${headline} ${BUILDER_COPY.readyDetail}`,
-      headline,
-      detail: BUILDER_COPY.readyDetail,
-      canSubmit: true,
-    },
+    status: { tone: "ready", text: BUILDER_COPY.ready(examples), canSubmit: true },
   };
 }
 

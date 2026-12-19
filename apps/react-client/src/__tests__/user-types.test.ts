@@ -6,13 +6,13 @@
  */
 
 import { EntityType, ReplacementMode, type UserEntityTypeId } from "@anonly/anonymization-core";
+import { MapPinIcon, TagIcon, UserIcon } from "lucide-react";
 import { describe, expect, it } from "vitest";
 
+import { entityTypeIcon } from "../components/common/EntityTypeIcon.js";
 import {
   typeBandTint,
   typeColor,
-  typeDotStyle,
-  userDotStyle,
   USER_TYPE_COLOR,
   ENTITY_TYPE_COLOR,
 } from "../components/entities/entityTypeColors.js";
@@ -23,7 +23,7 @@ import {
   typePlural,
   typeSingular,
 } from "../components/entities/entityTypeLabels.js";
-import { modesForType } from "../components/entities/replacementModeOptions.js";
+import { DOCUMENT_MODES, modesForType } from "../components/entities/replacementModeOptions.js";
 import {
   findUserType,
   mergeUserTypes,
@@ -117,21 +117,16 @@ describe("el selector no ofrece «Custom»", () => {
   });
 });
 
-describe("color y punto de un tipo", () => {
+describe("color e ícono de un tipo", () => {
   it("un tipo base usa su color; uno propio, el de acento", () => {
     expect(typeColor(EntityType.Person)).toBe(ENTITY_TYPE_COLOR[EntityType.Person]);
     expect(typeColor(historia.id)).toBe(USER_TYPE_COLOR);
   });
 
-  it("el punto: relleno en un tipo base, hueco en uno propio y punteado si es solo del documento", () => {
-    expect(typeDotStyle(EntityType.Person)).toEqual({
-      background: ENTITY_TYPE_COLOR[EntityType.Person],
-    });
-    expect(typeDotStyle(historia.id)).toEqual({ border: "2.2px solid rgb(var(--color-user))" });
-    expect(typeDotStyle(historia.id, true)).toEqual({
-      border: "2.2px dashed rgb(var(--color-user))",
-    });
-    expect(userDotStyle(true)).toEqual(typeDotStyle(historia.id, true));
+  it("el ícono: el del tipo del catálogo; los propios comparten la etiqueta (ADR-250 §8)", () => {
+    expect(entityTypeIcon(EntityType.Person)).toBe(UserIcon);
+    expect(entityTypeIcon(EntityType.Address)).toBe(MapPinIcon);
+    expect(entityTypeIcon(historia.id)).toBe(TagIcon);
   });
 
   it("el fondo de la franja usa el acento del tema para un tipo propio", () => {
@@ -141,13 +136,32 @@ describe("color y punto de un tipo", () => {
 });
 
 describe("modos que ofrece un tipo", () => {
-  it("un tipo base ofrece los cuatro", () => {
-    expect(modesForType(false)).toHaveLength(4);
-    expect(modesForType(false)).toContain(ReplacementMode.Synthetic);
+  it("Personas ofrece los cinco, con «Iniciales» segundo (ADR-251 §5)", () => {
+    expect(modesForType(EntityType.Person)).toEqual([
+      ReplacementMode.Placeholder,
+      ReplacementMode.Initials,
+      ReplacementMode.Mask,
+      ReplacementMode.Synthetic,
+      ReplacementMode.Redact,
+    ]);
   });
 
-  it("un tipo propio no ofrece «Dato falso» (ADR-229 §4)", () => {
-    expect(modesForType(true)).toEqual([
+  it("un tipo base que no es Personas ofrece los cuatro, sin «Iniciales»", () => {
+    expect(modesForType(EntityType.DNI)).toEqual([
+      ReplacementMode.Placeholder,
+      ReplacementMode.Mask,
+      ReplacementMode.Synthetic,
+      ReplacementMode.Redact,
+    ]);
+  });
+
+  it("«Todo el documento» no ofrece «Iniciales» (ADR-251 §5)", () => {
+    expect(DOCUMENT_MODES).not.toContain(ReplacementMode.Initials);
+    expect(DOCUMENT_MODES).toHaveLength(4);
+  });
+
+  it("un tipo propio no ofrece «Dato falso» (ADR-229 §4) ni «Iniciales»", () => {
+    expect(modesForType(historia.id)).toEqual([
       ReplacementMode.Placeholder,
       ReplacementMode.Mask,
       ReplacementMode.Redact,

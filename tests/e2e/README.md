@@ -13,9 +13,18 @@ Los escenarios son los de `docs/architecture/07_Performance_Strategy.md` §11.3,
 | Menús y globos dentro del área visible (ADR-207) | `group-context-menu-placement.spec.ts`, `mode-menu-opens-upward.spec.ts`, `selection-popover-placement.spec.ts`, `search-popover-placement.spec.ts` |
 | Visor | `viewer-*.spec.ts`, `anonymized-interaction-geometry.spec.ts`, `search-box-narrow-window.spec.ts` |
 | La 1.1 de punta a punta: tipo y formato propios, detección, export y OCR independiente | `v1-1-user-format-end-to-end.spec.ts` |
+| 1.2, siete formatos de imagen y escaneos con y sin texto del escáner | `image-import.spec.ts` |
+| 1.2, Word, Excel, PowerPoint, contraseña y Word limpio | `office-import.spec.ts` |
+| Novedades, versión instalada, historial y cierre en tema claro y oscuro | `release-notes.spec.ts` |
 | Shell y seguridad | `protocol-headers.spec.ts`, `security-gates.spec.ts`, `update-check-feedback.spec.ts` |
 
 Fuera de la tabla quedan specs sueltos, como `dark-mode-contrast`, `toast-interaction` o `settings-before-scan`; `t5-orientation-pixel` solo corre con `ANONLY_T5_E2E=1`. El listado de la carpeta es la fuente de verdad. Esta tabla orienta y puede quedar atrás.
+
+Para repetir los casos de la 1.2, corré `pnpm test:e2e image-import office-import`.
+Se descarga cada salida. En el PDF se comprueban la cantidad de páginas, el
+nivel declarado de PDF/A, la capa que se puede copiar y la lectura de cada
+página por un OCR independiente. La validación formal de PDF/A sigue en
+`pnpm test:pdfa`. En el Word se abre el ZIP y se revisan sus partes.
 
 ## Prerequisito obligatorio: `pnpm assets:mirror`
 

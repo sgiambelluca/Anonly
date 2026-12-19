@@ -128,6 +128,38 @@
       "sha256": "e0c0c6d3e73d43b8a249972f8358f845b08cc16fec3c80efafdf8bed40366786",
       "destination": "apps/react-client/src/assets/onnxruntime/ort-wasm-simd-threaded.asyncify.wasm",
       "sizeBytes": 23567050
+    },
+    {
+      "id": "lowa-soffice-js",
+      "url": "https://github.com/sgiambelluca/Anonly/releases/download/lowa-26.8.3.1-1/soffice.js",
+      "revision": "26.8.3.1-1",
+      "sha256": "b013da353245ec164a9785fd5f9229cd40b40399bbb4ef02647d159a9de7f02c",
+      "destination": "apps/react-client/public/lowa/soffice.js",
+      "sizeBytes": 747254
+    },
+    {
+      "id": "lowa-soffice-wasm",
+      "url": "https://github.com/sgiambelluca/Anonly/releases/download/lowa-26.8.3.1-1/soffice.wasm",
+      "revision": "26.8.3.1-1",
+      "sha256": "931d0ad6b847ef4f785ac4e86a63c72544b7bd017adf888d87f351337ee6a8c1",
+      "destination": "apps/react-client/public/lowa/soffice.wasm",
+      "sizeBytes": 154677012
+    },
+    {
+      "id": "lowa-soffice-data",
+      "url": "https://github.com/sgiambelluca/Anonly/releases/download/lowa-26.8.3.1-1/soffice.data",
+      "revision": "26.8.3.1-1",
+      "sha256": "9997cf34270cdcd295882a5fb0366f1f1e7af8e16f75934eecb089eb7d1da8c4",
+      "destination": "apps/react-client/public/lowa/soffice.data",
+      "sizeBytes": 36170604
+    },
+    {
+      "id": "lowa-soffice-data-metadata",
+      "url": "https://github.com/sgiambelluca/Anonly/releases/download/lowa-26.8.3.1-1/soffice.data.js.metadata",
+      "revision": "26.8.3.1-1",
+      "sha256": "762c5bde8333c6b42db451cc5eef57ca2222cb7429cc5ddd76522eec012b0a26",
+      "destination": "apps/react-client/public/lowa/soffice.data.js.metadata",
+      "sizeBytes": 76890
     }
   ]
 }

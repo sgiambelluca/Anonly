@@ -23,7 +23,9 @@ import {
   type EntityTypeId,
 } from "@anonly/anonymization-core";
 import {
+  CircleAlertIcon,
   CopyIcon,
+  EyeIcon,
   FlaskConicalIcon,
   PencilIcon,
   PlusIcon,
@@ -73,7 +75,7 @@ import {
   type PiecePath,
   type Pieces,
 } from "./formatBuilderModel.js";
-import { evaluateBuilder } from "./formatBuilderStatus.js";
+import { evaluateBuilder, statusWithType } from "./formatBuilderStatus.js";
 import { FormatStatusBox } from "./FormatStatusBox.js";
 import { FormatTestPanel } from "./FormatTestPanel.js";
 import { countPieces } from "./formatTexts.js";
@@ -81,8 +83,11 @@ import { PieceInspector } from "./PieceInspector.js";
 import { PieceStrip } from "./PieceStrip.js";
 
 export type FormatBuilderRequest =
-  /** «Nuevo formato» en la banda de un tipo. */
-  | { readonly kind: "create"; readonly entityType: EntityTypeId }
+  /**
+   * Un formato nuevo: desde el ⋯ de un tipo propio, en ese tipo; desde
+   * «Agregar ▾ › Formato», con «Es un…» por elegir (`null`, `Components.md` §13d.5).
+   */
+  | { readonly kind: "create"; readonly entityType: EntityTypeId | null }
   /** «Editar» un formato propio o una copia editada, por su id. */
   | { readonly kind: "edit"; readonly formatId: string }
   /** «Editar» un formato base `structure`: se edita como copia, por el id del catálogo. */
@@ -98,10 +103,14 @@ export interface FormatBuilderDialogProps {
 }
 
 export const BUILDER_TEXTS = {
-  nameLabel: "Nombre del formato",
+  nameLabel: "Nombre",
+  /** El nombre accesible del campo: contiene el rótulo visible. */
+  nameAccessible: "Nombre del formato",
   nameHelp: "Así lo vas a ver en tu lista de formatos",
-  namePlaceholder: "Por ejemplo, «Legajo»: así lo vas a ver en tu lista",
-  typeLabel: "Es un…",
+  namePlaceholder: "Por ejemplo, Legajo de agente",
+  typeLabel: "Es un",
+  typeAccessible: "Es un…",
+  typePlaceholder: "Elegí qué dato es",
   addVariant: "Variante",
   addVariantHint: "Otra forma de escribir el mismo dato",
   variantActions: (n: number) => `Acciones de la variante ${n}`,
@@ -138,7 +147,7 @@ export const BUILDER_TEXTS = {
 } as const;
 
 const INPUT_CLASS =
-  "rounded-lg border border-border bg-bg-primary px-3 py-2 text-sm text-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent";
+  "h-9 rounded-lg border border-border bg-bg-primary px-3 text-sm text-text-primary placeholder:text-text-secondary focus-visible:border-accent focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-accent/15";
 
 export function FormatBuilderDialog(props: FormatBuilderDialogProps) {
   if (props.request === null) return null;
@@ -185,12 +194,17 @@ function BuilderForm({ setup, state, onSubmit, onClose }: FormProps) {
   // La pestaña que se está renombrando (ADR-233): se vuelve un campo.
   const [renaming, setRenaming] = useState<number | null>(null);
   const [confirmClose, setConfirmClose] = useState(false);
+  // «Es un…» por elegir: el borrador lleva un tipo de relleno hasta que se elige uno.
+  const [typeChosen, setTypeChosen] = useState(!setup.typePending);
+  // El nombre vacío se dice debajo del campo después de salir de él o de intentar crear.
+  const [nameTouched, setNameTouched] = useState(false);
+  const nameRef = useRef<HTMLInputElement>(null);
 
   const definition = useMemo(() => buildDefinition(draft, setup), [draft, setup]);
-  const evaluation = useMemo(
-    () => evaluateBuilder(definition, state, setup.mode),
-    [definition, state, setup.mode],
-  );
+  const evaluation = useMemo(() => {
+    const result = evaluateBuilder(definition, state, { nameApart: true });
+    return { ...result, status: statusWithType(result.status, typeChosen) };
+  }, [definition, state, typeChosen]);
   const options = useMemo(
     () => typeOptions(state.userTypes, draft.entityType),
     [state.userTypes, draft.entityType],
@@ -200,8 +214,14 @@ function BuilderForm({ setup, state, onSubmit, onClose }: FormProps) {
   const piece = selected === null ? null : (pieceAt(variant, selected) ?? null);
   const pieces = pieceCounter(variant);
   const variants = variantCounter(draft.variants.length);
-  const exampleText = exampleOfVariant(variant, definition) || "—";
-  const readsLine = `${BUILDER_TEXTS.readsLabel}: ${describeVariant(variant, draft.context)} · ${BUILDER_TEXTS.exampleLabel}: ${exampleText}`;
+  const exampleText = exampleOfVariant(variant, definition);
+  const readsText = describeVariant(variant, draft.context);
+  const readsLine =
+    exampleText === ""
+      ? `${BUILDER_TEXTS.readsLabel}: ${readsText}`
+      : `${BUILDER_TEXTS.readsLabel}: ${readsText} ${BUILDER_TEXTS.exampleLabel}: ${exampleText}`;
+  const nameMissing = draft.name.trim() === "";
+  const showNameError = nameTouched && nameMissing;
   const changed = hasChanges(setup.draft, draft);
 
   function setVariant(next: Pieces, nextSelected: PiecePath | null): void {
@@ -230,24 +250,39 @@ function BuilderForm({ setup, state, onSubmit, onClose }: FormProps) {
   }
 
   function submit(): void {
+    if (nameMissing) {
+      setNameTouched(true);
+      nameRef.current?.focus();
+      return;
+    }
     if (!evaluation.status.canSubmit) return;
     onSubmit(submitChange(setup, definition));
   }
 
-  function selectVariant(index: number): void {
+  /** Al cambiar de variante queda elegida su primera pieza, si tiene: el ajuste nunca queda vacío de más. */
+  function selectVariant(index: number, pieces: Pieces = draft.variants[index] ?? []): void {
     setVariantIndex(index);
-    setSelected(null);
+    setSelected(pieces.length > 0 ? [0] : null);
   }
 
   /** «Duplicar variante»: la copia queda justo después y elegida. */
   function duplicate(index: number): void {
     if (variants.atLimit) return;
     setDraft((current) => draftWithDuplicate(current, index));
-    selectVariant(index + 1);
+    selectVariant(index + 1, draft.variants[index] ?? []);
   }
 
+  /** Al borrar queda elegida la pieza de al lado, como en el lienzo. */
   function deletePiece(path: PiecePath): void {
-    setVariant(removeAt(variant, path), null);
+    const next = removeAt(variant, path);
+    const [first, second] = path;
+    if (second === undefined) {
+      setVariant(next, next.length > 0 ? [Math.max(0, first - 1)] : null);
+      return;
+    }
+    const parent = next[first];
+    const inner = parent?.kind === "optional" ? parent.pieces.length : 0;
+    setVariant(next, inner > 0 ? [first, Math.max(0, second - 1)] : [first]);
   }
 
   function confirmDeleteVariant(): void {
@@ -283,10 +318,8 @@ function BuilderForm({ setup, state, onSubmit, onClose }: FormProps) {
         open
         onClose={requestClose}
         title={setup.title}
-        description={BUILDER_COPY.line}
-        size="xl"
+        size="builder"
         tall
-        descriptionInline
         onEscapeKeyDown={(event) => {
           // `Esc` cierra primero el panel de prueba (`UX_Guidelines.md` §11b.7).
           if (testOpen) {
@@ -330,52 +363,68 @@ function BuilderForm({ setup, state, onSubmit, onClose }: FormProps) {
         }
       >
         {/* `gap-2`: con dos renglones de piezas y «Letras» elegida entra sin scroll a 1280 × 800 (§11b.18). */}
-        <div className="flex flex-col gap-2">
+        <div className="flex flex-col">
           {setup.notice !== null ? <Banner variant="info">{setup.notice}</Banner> : null}
 
-          <div className="grid grid-cols-[1fr_14rem] gap-3">
-            {/*
-              Sin línea de ayuda: el nombre no tiene error propio (lo dice la caja de
-              estado) y la ayuda va en el placeholder. Ahorra un renglón (§11b.18).
-            */}
+          <div className="grid grid-cols-[minmax(0,1fr)_13.75rem] gap-3">
             <label className="flex flex-col gap-1.5">
-              <span className="text-sm font-semibold text-text-primary">
+              <span className="text-[13px] font-medium text-text-primary">
                 {BUILDER_TEXTS.nameLabel}
               </span>
               <input
+                ref={nameRef}
                 type="text"
                 value={draft.name}
+                aria-label={BUILDER_TEXTS.nameAccessible}
+                aria-invalid={showNameError}
+                aria-describedby={showNameError ? "format-name-error" : undefined}
                 placeholder={BUILDER_TEXTS.namePlaceholder}
                 title={BUILDER_TEXTS.nameHelp}
                 onChange={(event) => setDraft({ ...draft, name: event.target.value })}
+                onBlur={() => setNameTouched(true)}
                 autoFocus
-                className={INPUT_CLASS}
+                className={`${INPUT_CLASS} ${showNameError ? "!border-error" : ""}`}
               />
             </label>
             <div className="flex flex-col gap-1.5">
-              <span className="text-sm font-semibold text-text-primary">
+              <span className="text-[13px] font-medium text-text-primary">
                 {BUILDER_TEXTS.typeLabel}
               </span>
               <Select
-                aria-label={BUILDER_TEXTS.typeLabel}
-                value={options.find((option) => option.type === draft.entityType)?.value ?? ""}
+                aria-label={BUILDER_TEXTS.typeAccessible}
+                value={
+                  typeChosen
+                    ? (options.find((option) => option.type === draft.entityType)?.value ?? "")
+                    : ""
+                }
+                placeholder={BUILDER_TEXTS.typePlaceholder}
                 disabled={setup.typeLocked}
                 options={options.map(({ value, label }) => ({ value, label }))}
                 onChange={(value) => {
                   const chosen = options.find((option) => option.value === value);
-                  if (chosen !== undefined) setDraft({ ...draft, entityType: chosen.type });
+                  if (chosen === undefined) return;
+                  setDraft({ ...draft, entityType: chosen.type });
+                  setTypeChosen(true);
                 }}
               />
             </div>
           </div>
+          {/* Un lugar fijo de 22 px: el aviso del nombre no empuja nada (ADR-250 §7). */}
+          <div className="flex h-[22px] items-center">
+            {showNameError ? (
+              <span id="format-name-error" role="alert" className="text-xs text-error">
+                {BUILDER_COPY.nameMissing}
+              </span>
+            ) : null}
+          </div>
 
-          <div className="flex flex-col gap-2">
+          <div className="flex flex-col">
             {/*
               Con muchas variantes o nombres largos, las pestañas pasan a un segundo
               renglón en vez de desbordar el diálogo (ADR-233 §5).
             */}
             <div
-              className="flex flex-wrap items-end gap-x-0.5 border-b border-border"
+              className="mb-2.5 flex flex-wrap items-end gap-x-0.5 border-b border-border"
               role="tablist"
               aria-label="Variantes"
             >
@@ -418,11 +467,12 @@ function BuilderForm({ setup, state, onSubmit, onClose }: FormProps) {
                       >
                         <span className="truncate">{label}</span>
                         {evaluation.variantsWithIssues.has(index) ? (
-                          <span
+                          // ADR-250 §7: la variante que tiene algo para corregir lleva un ícono rojo.
+                          <CircleAlertIcon
                             data-variant-issue
                             role="img"
-                            aria-label="Tiene un problema"
-                            className="h-1.5 w-1.5 shrink-0 rounded-full bg-error"
+                            aria-label="Tiene algo para corregir"
+                            className="h-3.5 w-3.5 shrink-0 text-error"
                           />
                         ) : null}
                       </button>
@@ -467,59 +517,78 @@ function BuilderForm({ setup, state, onSubmit, onClose }: FormProps) {
                 title={BUILDER_TEXTS.addVariantHint}
                 onClick={() => {
                   setDraft(draftWithNewVariant(draft));
-                  selectVariant(draft.variants.length);
+                  selectVariant(draft.variants.length, []);
                 }}
-                className="-mb-px flex h-8 shrink-0 items-center gap-1.5 border-b-2 border-transparent px-3 text-sm font-semibold text-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:cursor-not-allowed disabled:opacity-50"
+                className="mb-0.5 flex h-8 shrink-0 items-center gap-1 rounded-md px-2 text-[13px] font-medium text-accent hover:bg-accent/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:cursor-not-allowed disabled:opacity-50"
               >
-                <PlusIcon className="h-4 w-4" aria-hidden />
+                <PlusIcon className="h-3.5 w-3.5" aria-hidden />
                 {BUILDER_TEXTS.addVariant}
               </button>
               <span className="flex-1" />
+              {/* Cerca del tope, el contador ocupa el lugar del hint. */}
               <span className="shrink-0 self-center pb-1 text-xs text-text-secondary">
-                {variants.visible ? variants.text : ""}
+                {variants.visible ? variants.text : BUILDER_COPY.variantsHint}
               </span>
             </div>
 
-            <PieceStrip
-              variant={variant}
-              selected={selected}
-              addDisabled={pieces.atLimit}
-              onSelect={setSelected}
-              onMoved={(next, path) => setVariant(next, path)}
-              onAdd={(id) => add(id, null)}
-              onAddInside={(parent, id) => add(id, parent)}
-              onDelete={deletePiece}
-            />
+            {/*
+              La tira y el ajuste de la pieza elegida en una sola caja: una flechita
+              une la ficha con su ajuste (`Components.md` §13d.6, ADR-250 §7).
+            */}
+            <div className="rounded-[10px] border border-border">
+              <PieceStrip
+                variant={variant}
+                selected={selected}
+                addDisabled={pieces.atLimit}
+                onSelect={setSelected}
+                onMoved={(next, path) => setVariant(next, path)}
+                onAdd={(id) => add(id, null)}
+                onAddInside={(parent, id) => add(id, parent)}
+                onDelete={deletePiece}
+              />
+              <PieceInspector
+                piece={piece}
+                path={selected}
+                variantLength={variant.length}
+                canMoveLeft={selected !== null && moveStep(variant, selected, -1) !== null}
+                canMoveRight={selected !== null && moveStep(variant, selected, 1) !== null}
+                onMove={move}
+                onDelete={() => {
+                  if (selected !== null) deletePiece(selected);
+                }}
+                onChange={(next) => {
+                  if (selected !== null) setVariant(replaceAt(variant, selected, next), selected);
+                }}
+              />
+            </div>
           </div>
 
-          {/* Alto fijo de una línea: «Se lee · Ejemplo» con elipsis y el texto completo en `title`. */}
-          <div className="flex h-5 shrink-0 items-baseline justify-between gap-3 text-sm">
-            <span className="min-w-0 truncate" title={readsLine}>
-              <b className="font-semibold text-text-primary">{BUILDER_TEXTS.readsLabel}:</b>{" "}
-              <span className="text-text-secondary">{describeVariant(variant, draft.context)}</span>
-              {" · "}
-              <b className="font-semibold text-text-primary">{BUILDER_TEXTS.exampleLabel}:</b>{" "}
-              <span className="font-mono text-text-primary">{exampleText}</span>
-            </span>
-            <span className="shrink-0 text-xs text-text-secondary">
-              {pieces.visible ? pieces.text : ""}
-            </span>
+          {/*
+            Alto fijo de 34 px: «Se lee… Ejemplo:» con elipsis y el texto completo en
+            `title`; sin piezas, el lugar queda (el lienzo de ADR-250 §7).
+          */}
+          <div className="flex h-[34px] shrink-0 items-center gap-2 text-[13px] text-text-secondary">
+            {variant.length > 0 ? (
+              <>
+                <EyeIcon className="h-[15px] w-[15px] shrink-0" aria-hidden />
+                <span className="min-w-0 flex-1 truncate" title={readsLine}>
+                  {BUILDER_TEXTS.readsLabel}: {readsText}
+                  {exampleText === "" ? null : (
+                    <>
+                      {" "}
+                      {BUILDER_TEXTS.exampleLabel}:{" "}
+                      <code className="whitespace-pre rounded bg-bg-tertiary px-[5px] py-px font-mono text-text-primary">
+                        {exampleText}
+                      </code>
+                    </>
+                  )}
+                </span>
+              </>
+            ) : (
+              <span className="flex-1" />
+            )}
+            <span className="shrink-0 text-xs">{pieces.visible ? pieces.text : ""}</span>
           </div>
-
-          <PieceInspector
-            piece={piece}
-            path={selected}
-            variantLength={variant.length}
-            canMoveLeft={selected !== null && moveStep(variant, selected, -1) !== null}
-            canMoveRight={selected !== null && moveStep(variant, selected, 1) !== null}
-            onMove={move}
-            onDelete={() => {
-              if (selected !== null) deletePiece(selected);
-            }}
-            onChange={(next) => {
-              if (selected !== null) setVariant(replaceAt(variant, selected, next), selected);
-            }}
-          />
 
           <ContextWords
             words={draft.context}

@@ -7,16 +7,26 @@ import {
   EventChannel,
   InvalidInputError,
   ReplacementMode,
+  type BoundingBox,
+  type Document,
   type EngineContext,
   type EntityGroup,
+  type ExportOptions,
+  type ExportSavePayload,
   type Replacement,
   type UserEntityTypeDefinition,
   type UserEntityTypeId,
 } from "@anonly/shared";
-import { PDFDocument } from "pdf-lib";
+import type * as PdfLibModule from "@cantoo/pdf-lib";
+import { PDFDocument } from "@cantoo/pdf-lib";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-vi.mock("pdf-lib", () => ({ PDFDocument: { create: vi.fn() } }));
+vi.mock("@cantoo/pdf-lib", async (importOriginal) => {
+  // La librería real, salvo `PDFDocument.create`: los tests de PDF con texto y de PDF/A la
+  // activan con `useRealPdfLib`; el resto sigue con el doble estructural.
+  const actual = await importOriginal<typeof PdfLibModule>();
+  return { ...actual, PDFDocument: { create: vi.fn() } };
+});
 
 import { buildMarkerLegend, buildMarkerLegendEntries, ExportEngine } from "../export.engine.js";
 import {
@@ -26,10 +36,37 @@ import {
 } from "../export.errors.js";
 import type { ExportEngineInput } from "../export.types.js";
 
+import { baselineJpeg } from "./fixtures/baseline-images.js";
+import {
+  buildCleanWord,
+  buildCleanWordWithImage,
+  documentText,
+  partBytes,
+  pngBytes,
+} from "./fixtures/docx-export.js";
+import {
+  catalogHas,
+  catalogXmp,
+  loadPdf,
+  outputIntentIdentifiers,
+  trailerId,
+} from "./fixtures/pdf-inspect.js";
+import {
+  personGroup,
+  personMember,
+  textDocument,
+  textWords,
+} from "./fixtures/pdf-text-documents.js";
+import { createPdfjsReader } from "./fixtures/pdfjs-reader.js";
 import {
   asPdfDocument,
+  createCapturingExportPool,
+  createDocument,
+  createPage,
   createDocumentWithPageCount,
   createEngineContext,
+  createWord,
+  useRealPdfLib,
   createEntityGroup,
   createExportEngineInput,
   createExportOptions,
@@ -859,6 +896,17 @@ describe("ExportEngine — unit", () => {
       expect(entries).toEqual([]);
     });
 
+    it("initials groups produce no legend rows", () => {
+      const initialsGroup = createEntityGroup({
+        id: "g-initials",
+        type: EntityType.Person,
+        replacementMode: ReplacementMode.Initials,
+        replacementValue: "M.F.",
+      });
+
+      expect(buildMarkerLegendEntries([initialsGroup], [])).toEqual([]);
+    });
+
     it("rows reaching renderLegend are composed strings, never EntityType or EntityGroup", async () => {
       vi.mocked(PDFDocument.create).mockResolvedValue(asPdfDocument(createMockPdfLibDocument()));
       await engine.init(ctx);
@@ -980,5 +1028,326 @@ describe("ExportNoEnabledGroupsError", () => {
         details: expect.objectContaining({ documentId: "doc-1" }),
       }),
     );
+  });
+});
+
+describe("ExportEngine — el Word limpio, unit (ADR-243)", () => {
+  const docxOptions = (extra: Partial<Parameters<typeof createExportOptions>[0]> = {}) =>
+    createExportOptions({ output: "docx", filename: "anonimizado.docx", ...extra });
+
+  it("covered pages in a docx export redact every word and image of the page", async () => {
+    const word = await buildCleanWord();
+    const engine = new ExportEngine();
+    const ctx = createEngineContext();
+    await engine.init(ctx);
+    const out = await engine.export(
+      createExportEngineInput({
+        document: createDocument({
+          sourceFormat: "docx",
+          pageCount: 1,
+          pages: [createPage({ index: 0, words: word.words })],
+        }),
+        groups: [],
+        options: docxOptions({ coveredPages: [0] }),
+        docx: { cleanPackage: word.cleanPackage, alignment: word.alignment },
+      }),
+      ctx,
+    );
+    const text = await documentText(out.buffer);
+    expect(text).not.toContain("Pérez");
+    expect(text).not.toContain("12345678");
+    expect(text).toContain("█████");
+  });
+
+  it("image covers go through coverImagePart once per part", async () => {
+    const word = await buildCleanWordWithImage();
+    const pages = [
+      createPage({ index: 0, words: [...word.bodyWords, word.ocr] }),
+      createPage({ index: 1, words: [{ ...word.ocr, pageIndex: 1 }] }),
+    ];
+    const member = (pageIndex: number) => ({
+      occurrenceId: `o${pageIndex}`,
+      value: "DNI",
+      pageIndex,
+      bbox: word.ocr.bbox,
+      source: DetectionSource.Regex,
+    });
+    const group = createEntityGroup({
+      canonicalValue: "DNI",
+      replacementValue: "[DNI-01]",
+      members: [member(0), member(1)],
+    });
+    const provider = createMockRenderPageProvider();
+    const covered = pngBytes(100, 50, 9);
+    provider.coverImagePart.mockImplementation(() =>
+      Promise.resolve({ bytes: covered.slice().buffer, mime: "image/png" as const }),
+    );
+    const ctx = createEngineContext();
+    const engine = new ExportEngine();
+    await engine.init(ctx);
+    const out = await engine.export(
+      createExportEngineInput({
+        document: createDocument({ sourceFormat: "docx", pageCount: 2, pages }),
+        groups: [group],
+        options: docxOptions(),
+        renderPageProvider: provider,
+        docx: { cleanPackage: word.cleanPackage, alignment: word.alignment },
+      }),
+      ctx,
+    );
+    // Dos tapas (una por dibujo) sobre una sola parte: una sola llamada, con las dos.
+    expect(provider.coverImagePart).toHaveBeenCalledTimes(1);
+    const request = provider.coverImagePart.mock.calls[0]?.[0];
+    expect(request?.mime).toBe("image/png");
+    expect(request?.covers).toHaveLength(2);
+    expect(request?.covers.every((cover) => cover.replacementValue === "[DNI-01]")).toBe(true);
+    // La parte nueva reemplaza a la vieja.
+    expect(await partBytes(out.buffer, word.partName)).toEqual(covered);
+    // El progreso cuenta la imagen: total = imágenes + 2.
+    const progress = vi
+      .mocked(ctx.bus.emit)
+      .mock.calls.filter((call) => call[1] === EngineEvents.EXPORT_PROGRESS)
+      .map((call) => call[2] as { current: number; total: number });
+    expect(progress.map((p) => p.total)).toEqual([3, 3, 3]);
+    expect(provider.renderFull).not.toHaveBeenCalled();
+  });
+
+  it("the docx path does not retry and reports progress per step", async () => {
+    const word = await buildCleanWord();
+    const page = createPage({ index: 0, words: word.words });
+    const input = (): ReturnType<typeof createExportEngineInput> =>
+      createExportEngineInput({
+        document: createDocument({ sourceFormat: "docx", pageCount: 1, pages: [page] }),
+        groups: [],
+        options: docxOptions(),
+        docx: { cleanPackage: word.cleanPackage.slice(0), alignment: word.alignment.slice(0) },
+      });
+    const ctx = createEngineContext();
+    const engine = new ExportEngine();
+    await engine.init(ctx);
+    await engine.export(input(), ctx);
+    const progress = vi
+      .mocked(ctx.bus.emit)
+      .mock.calls.filter((call) => call[1] === EngineEvents.EXPORT_PROGRESS)
+      .map((call) => call[2] as { current: number; total: number });
+    // Sin imágenes tapadas, total = 2: una después del plan y una al escribir.
+    expect(progress).toEqual([
+      expect.objectContaining({ current: 1, total: 2 }),
+      expect.objectContaining({ current: 2, total: 2 }),
+    ]);
+
+    // Un fallo del ExportWorker no se reintenta: una sola operación despachada.
+    const dispatch = vi.fn(() => Promise.reject(new Error("falló el worker")));
+    const failing = new ExportEngine({ dispatch });
+    const failCtx = createEngineContext();
+    await failing.init(failCtx);
+    await expect(failing.export(input(), failCtx)).rejects.toMatchObject({
+      code: EngineErrorCode.EXPORT_FAILED,
+    });
+    expect(dispatch).toHaveBeenCalledTimes(1);
+  });
+});
+
+// ─── ADR-244 (la capa del PDF con texto) y ADR-246 (PDF/A) ───
+
+describe("ExportEngine — la capa de texto y PDF/A (ADR-244, ADR-246) — unit", () => {
+  let ctx: EngineContext;
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    ctx = createEngineContext();
+  });
+
+  /** Un export con texto sobre un pool que solo registra: lo que se mira es lo que el host decidió. */
+  async function exportWithText(options: {
+    readonly document?: Document;
+    readonly groups?: ReadonlyArray<EntityGroup>;
+    readonly provider?: ReturnType<typeof createMockRenderPageProvider>;
+    readonly exportOptions?: Partial<ExportOptions>;
+  }): Promise<{
+    readonly pool: ReturnType<typeof createCapturingExportPool>;
+    readonly provider: ReturnType<typeof createMockRenderPageProvider>;
+  }> {
+    const pool = createCapturingExportPool();
+    const engine = new ExportEngine(pool);
+    await engine.init(ctx);
+    const provider = options.provider ?? createMockRenderPageProvider();
+    await engine.export(
+      createExportEngineInput({
+        document: options.document ?? textDocument(),
+        groups: options.groups ?? [],
+        renderPageProvider: provider,
+        options: createExportOptions({ output: "pdf-text", ...options.exportOptions }),
+        exportedPdfReader: pool.echoReader(),
+      }),
+      ctx,
+    );
+    await engine.dispose();
+    return { pool, provider };
+  }
+
+  const layerTexts = (pool: ReturnType<typeof createCapturingExportPool>): string[] =>
+    (pool.appendPayloads[0]?.textLayer ?? []).map((word) => word.text);
+
+  it("words that fail the visibility test leave no mark in the layer", async () => {
+    // «Perez» no pasa la prueba (por ejemplo, texto debajo de una caja negra): ni está, ni deja un `[####]`.
+    const provider = createMockRenderPageProvider({
+      textVisibility: () => ({ status: "ok", visibleWordIndices: [0, 1, 3] }),
+    });
+    const { pool } = await exportWithText({ provider });
+
+    expect(layerTexts(pool)).toEqual(["Hola", "Juan", "mundo"]);
+    const serialized = JSON.stringify(pool.appendPayloads[0]?.textLayer);
+    expect(serialized).not.toContain("Perez");
+    expect(serialized).not.toContain("#");
+    expect(provider.renderFullWithText).toHaveBeenCalledWith(
+      0,
+      expect.anything(),
+      textDocument().pages[0]?.words,
+      expect.anything(),
+    );
+  });
+
+  it("ocr words skip the visibility test", async () => {
+    const words = [
+      createWord("Escaneado", { x: 10, y: 20, width: 60, height: 12 }, "ocr"),
+      createWord("texto", { x: 80, y: 20, width: 40, height: 12 }, "ocr"),
+    ];
+    const { pool, provider } = await exportWithText({ document: textDocument(words) });
+
+    // Una página sin palabras nativas se dibuja con `renderFull`, como en pdf-image.
+    expect(provider.renderFull).toHaveBeenCalledTimes(1);
+    expect(provider.renderFullWithText).not.toHaveBeenCalled();
+    expect(layerTexts(pool)).toEqual(["Escaneado", "texto"]);
+  });
+
+  it("a word touching a cover is left out and the replacement goes once in its widest fragment", async () => {
+    // Dos fragmentos: la envolvente cubre «Juan» y «Perez»; el más ancho es el segundo, girado 90°.
+    const narrow: BoundingBox = { x: 60, y: 20, width: 40, height: 12 };
+    const wide: BoundingBox = { x: 105, y: 20, width: 50, height: 12, rotation: 90 };
+    const group = personGroup({
+      members: [personMember(0, { x: 60, y: 20, width: 95, height: 12 }, [narrow, wide])],
+    });
+    const { pool } = await exportWithText({ groups: [group] });
+    const layer = pool.appendPayloads[0]?.textLayer ?? [];
+
+    // Las palabras que tocan una tapa no entran; el reemplazo va una sola vez, donde estaba la primera.
+    expect(layer.map((word) => word.text)).toEqual(["Hola", "[PERSONA 01]", "mundo"]);
+    const replacement = layer[1];
+    expect(replacement?.bbox).toEqual(wide);
+    expect(replacement?.bbox.rotation).toBe(90);
+
+    // Una palabra que la toca apenas (un píxel adentro) tampoco entra.
+    const touching = textWords();
+    touching[0] = createWord("Hola", { x: 10, y: 20, width: 51, height: 12 });
+    const second = await exportWithText({
+      document: textDocument(touching),
+      groups: [personGroup()],
+    });
+    expect(layerTexts(second.pool)).toEqual(["[PERSONA 01]", "mundo"]);
+  });
+
+  it("a redact cover adds no text, and a replacement over no word goes in by position", async () => {
+    const redact = personGroup({ replacementMode: ReplacementMode.Redact, replacementValue: "" });
+    const redacted = await exportWithText({ groups: [redact] });
+    expect(layerTexts(redacted.pool)).toEqual(["Hola", "mundo"]);
+
+    // Una tapa sobre un hueco (sin palabras debajo, ni siquiera visibles): va entre los renglones, por `x`.
+    const gap = personGroup({
+      members: [personMember(0, { x: 120, y: 20, width: 30, height: 12 }, undefined, "occ-gap")],
+      replacementValue: "[X]",
+    });
+    const gapWords = [
+      createWord("a", { x: 10, y: 20, width: 20, height: 12 }),
+      createWord("b", { x: 160, y: 20, width: 20, height: 12 }),
+      createWord("c", { x: 10, y: 50, width: 20, height: 12 }),
+    ];
+    const placed = await exportWithText({ document: textDocument(gapWords), groups: [gap] });
+    expect(layerTexts(placed.pool)).toEqual(["a", "[X]", "b", "c"]);
+  });
+
+  it("layer boxes are clipped to the page", async () => {
+    const words = [
+      // Se sale por la derecha: queda la parte de adentro.
+      createWord("borde", { x: 180, y: 20, width: 40, height: 12 }),
+      // Cae entera afuera: sin área, sale de la capa.
+      createWord("afuera", { x: 250, y: 20, width: 40, height: 12 }),
+      // Se sale por arriba y por la izquierda.
+      createWord("esquina", { x: -10, y: -5, width: 40, height: 12 }),
+    ];
+    const { pool } = await exportWithText({ document: textDocument(words) });
+    const layer = pool.appendPayloads[0]?.textLayer ?? [];
+
+    expect(layer.map((word) => word.text)).toEqual(["borde", "esquina"]);
+    expect(layer[0]?.bbox).toEqual({ x: 180, y: 20, width: 20, height: 12 });
+    expect(layer[1]?.bbox).toEqual({ x: 0, y: 0, width: 30, height: 7 });
+  });
+
+  it("pdfA declares 2B for pdf-image and 2U for pdf-text", async () => {
+    const run = async (exportOptions: Partial<ExportOptions>): Promise<ExportSavePayload> => {
+      const { pool } = await exportWithText({ exportOptions });
+      const payload = pool.savePayloads[0];
+      if (payload === undefined) throw new Error("no hubo save");
+      return payload;
+    };
+
+    expect((await run({ output: "pdf-image", pdfA: true })).pdfA).toBe("2B");
+    expect((await run({ output: "pdf-text", pdfA: true })).pdfA).toBe("2U");
+    // Sin PDF/A el campo no está: el ensamblador no llama a convertToPDFA.
+    expect("pdfA" in (await run({ output: "pdf-image", pdfA: false }))).toBe(false);
+    expect("pdfA" in (await run({ output: "pdf-text", pdfA: false }))).toBe(false);
+  });
+
+  it("a pdfA export adds the XMP, a random ID and the sRGB output intent", async () => {
+    await useRealPdfLib(vi.mocked(PDFDocument.create));
+    const exportPdfA = async (
+      output: "pdf-image" | "pdf-text",
+      title?: string,
+    ): Promise<PDFDocument> => {
+      const engine = new ExportEngine();
+      await engine.init(ctx);
+      const result = await engine.export(
+        createExportEngineInput({
+          document: textDocument(),
+          groups: [],
+          renderPageProvider: createMockRenderPageProvider({
+            bytes: baselineJpeg(),
+            format: "jpeg",
+          }),
+          options: createExportOptions({
+            output,
+            pdfA: true,
+            ...(title !== undefined ? { title } : {}),
+          }),
+          exportedPdfReader: createPdfjsReader(),
+        }),
+        ctx,
+      );
+      await engine.dispose();
+      return loadPdf(result.buffer);
+    };
+
+    const first = await exportPdfA("pdf-image", "Mi título");
+    const second = await exportPdfA("pdf-image");
+    const text = await exportPdfA("pdf-text");
+
+    // El XMP de cero, con la parte y el nivel de la salida.
+    const xmp = catalogXmp(first) ?? "";
+    expect(xmp).toContain("pdfaid:part");
+    expect(xmp).toMatch(/pdfaid:part[^>]*>2</);
+    expect(xmp).toMatch(/pdfaid:conformance[^>]*>B</);
+    expect(xmp).toContain("Mi título");
+    expect(xmp).toContain("Anonly");
+    expect(catalogXmp(second) ?? "").not.toContain("dc:title");
+    expect(catalogXmp(text) ?? "").toMatch(/pdfaid:conformance[^>]*>U</);
+    // Un /ID de 16 bytes aleatorios, distinto en cada export.
+    const idA = trailerId(first);
+    const idB = trailerId(second);
+    expect(idA).toBeDefined();
+    expect(idB).toBeDefined();
+    expect(idA).not.toEqual(idB);
+    // El OutputIntent con el perfil sRGB que trae el fork.
+    expect(outputIntentIdentifiers(first)).toEqual(["sRGB IEC61966-2.1"]);
+    expect(catalogHas(first, "OutputIntents")).toBe(true);
   });
 });

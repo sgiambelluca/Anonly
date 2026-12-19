@@ -171,11 +171,32 @@ export interface OverrideCounts {
   readonly groups: number;
 }
 
-export function countOverrides(rules: ReadonlyArray<Rule>): OverrideCounts {
+/**
+ * Cuenta solo las reglas que **tocan alguna fila** (ADR-250 §3, ajuste del
+ * 2026-12-18): la de un tipo que se quedó sin entidades no cambia nada que se
+ * vea, así que no enciende el ámbar ni pide confirmación. El barrido la borra
+ * igual, y el toast con «Deshacer» la devuelve.
+ */
+export function countOverrides(
+  rules: ReadonlyArray<Rule>,
+  groups: ReadonlyArray<{ readonly id: string; readonly type: EntityTypeId }>,
+): OverrideCounts {
   const active = enabledRules(rules);
+  const groupIds = new Set(groups.map((group) => group.id));
+  const typesWithRows = new Set<EntityTypeId>(groups.map((group) => group.type));
   return {
-    types: active.filter((rule) => rule.scope === "type").length,
-    groups: active.filter((rule) => rule.scope === "group").length,
+    types: active.filter(
+      (rule) =>
+        rule.scope === "type" &&
+        rule.target.entityType !== undefined &&
+        typesWithRows.has(rule.target.entityType),
+    ).length,
+    groups: active.filter(
+      (rule) =>
+        rule.scope === "group" &&
+        rule.target.groupId !== undefined &&
+        groupIds.has(rule.target.groupId),
+    ).length,
   };
 }
 
@@ -200,9 +221,16 @@ export function countEntitiesWithOwnMode(
   ).length;
 }
 
-/** La segunda línea de la franja "Todo el documento" (ADR-169 §5), siempre presente. */
-export function describeDocumentBandNote(entitiesWithOwnMode: number): string {
-  if (entitiesWithOwnMode === 0) return "Se aplica a todas las entidades.";
+/**
+ * ADR-250 §3: lo que dice la tarjeta «Todo el documento» cuando hay entidades
+ * con modo propio: «1 editada» o «N editadas».
+ */
+export function describeEditedCount(entitiesWithOwnMode: number): string {
+  return entitiesWithOwnMode === 1 ? "1 editada" : `${entitiesWithOwnMode} editadas`;
+}
+
+/** ADR-250 §3: el globo de «N editadas», que dice qué pasa si se cambia el modo. */
+export function describeOwnModeTooltip(entitiesWithOwnMode: number): string {
   if (entitiesWithOwnMode === 1) return "1 entidad tiene modo propio: cambiar este modo la pisa.";
   return `${entitiesWithOwnMode} entidades tienen modo propio: cambiar este modo las pisa.`;
 }

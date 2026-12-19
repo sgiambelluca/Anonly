@@ -33,6 +33,8 @@ import { PipelineStage } from "@anonly/anonymization-core";
 import { useDocumentStore } from "../../store/document.store.js";
 import { usePipelineStore } from "../../store/pipeline.store.js";
 import { Logo } from "../common/Logo.js";
+import { FORMAT_NAME, openingKindFor } from "../screens/openingCopy.js";
+import { countPages } from "../viewer/pageLabels.js";
 
 import { CancelButton } from "./CancelButton.js";
 import { CloseDocumentButton } from "./CloseDocumentButton.js";
@@ -47,7 +49,18 @@ export function Toolbar() {
   const isIdle = stage === PipelineStage.Idle;
   const documentName = useDocumentStore((state) => state.name);
   const pageCount = useDocumentStore((state) => state.pageCount);
-  const documentLine = describeOpenDocument(documentName, pageCount);
+  const sourceFormat = useDocumentStore((state) => state.sourceFormat);
+  const overview = useDocumentStore((state) => state.overview);
+  // ADR-247 §3: el formato y las páginas del texto que no se ve, que no
+  // cuentan como páginas del documento. Antes del resumen (ADR-249), como en la 1.1.
+  const { documentPages, unseenPages } = countPages(overview, pageCount);
+  const documentLine = describeOpenDocument(
+    documentName,
+    documentPages,
+    sourceFormat === null
+      ? undefined
+      : { formatName: FORMAT_NAME[openingKindFor(sourceFormat, documentName ?? "")], unseenPages },
+  );
 
   return (
     <header className="flex h-14 items-center justify-between border-b border-border bg-bg-primary px-4">

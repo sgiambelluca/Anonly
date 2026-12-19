@@ -17,6 +17,7 @@ import {
   type EntityGroup,
   type EntityTypeId,
   type GenderLexicon,
+  type GroupReplacementChanged,
   type Occurrence,
   type UserEntityTypeDefinition,
 } from "@anonly/shared";
@@ -25,6 +26,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { inferPersonGender } from "../gender.js";
 import { GroupingEngine, passesNecessaryTrigramCondition } from "../grouping.engine.js";
 import { GroupingInvalidPatchError } from "../grouping.errors.js";
+import { buildInitials } from "../initials.js";
 import { buildPlaceholderValue } from "../labels.js";
 import {
   levenshtein,
@@ -3296,5 +3298,476 @@ describe("GroupingEngine — tipos propios, país y formato del grupo (ADR-219 a
     expect(engine.getSessionTypes("doc-1")).toEqual([]);
     const events = emitSpy.mock.calls.map(([, event]) => event);
     expect(events).toEqual([EngineEvents.ENTITY_GROUP_REMOVED]);
+  });
+});
+
+describe("GroupingEngine — la capa invisible de un escaneo, unit (ADR-245 §4)", () => {
+  let engine: GroupingEngine;
+  let ctx: EngineContext;
+
+  beforeEach(async () => {
+    engine = new GroupingEngine();
+    ctx = createEngineContext();
+    await engine.init(ctx);
+    engine.startSession("doc-1");
+  });
+
+  afterEach(async () => {
+    if (!engine["disposed"]) {
+      await engine.dispose();
+    }
+  });
+
+  const emitFound = (occurrence: Occurrence): void => {
+    ctx.bus.emit(EventChannel.Regex, EngineEvents.ENTITY_FOUND, {
+      documentId: "doc-1",
+      occurrence,
+    });
+  };
+
+  it("a hidden layer occurrence without an ocr twin is kept", async () => {
+    // El OCR leyó mal el correo y la capa no: la ocurrencia de la capa se queda.
+    emitFound(
+      makeOccurrence({
+        id: "ocr-dni",
+        bbox: makeBBox(10, 100, 80, 12),
+      }),
+    );
+    emitFound(
+      makeOccurrence({
+        id: "layer-mail",
+        entityType: EntityType.Email,
+        value: "ana@example.com",
+        normalizedValue: "ana@example.com",
+        bbox: makeBBox(10, 300, 120, 12),
+        fromHiddenLayer: true,
+      }),
+    );
+
+    await engine.finishSession("doc-1");
+
+    const { groups } = engine.getSnapshot("doc-1");
+    expect(groups).toHaveLength(2);
+    const email = groups.find((g) => g.type === EntityType.Email);
+    expect(email?.members.map((m) => m.value)).toEqual(["ana@example.com"]);
+    expect(email?.canonicalValue).toBe("ana@example.com");
+  });
+
+  it("dropOccurrences takes the stored hidden layer ones of those pages (ADR-245)", async () => {
+    emitFound(
+      makeOccurrence({
+        id: "layer-p0",
+        pageIndex: 0,
+        bbox: makeBBox(10, 100),
+        fromHiddenLayer: true,
+      }),
+    );
+    emitFound(
+      makeOccurrence({
+        id: "layer-p1",
+        pageIndex: 1,
+        normalizedValue: "99999999",
+        value: "99.999.999",
+        bbox: makeBBox(10, 100),
+        fromHiddenLayer: true,
+      }),
+    );
+
+    engine.dropOccurrences("doc-1", { pageIndices: [0] });
+    await engine.finishSession("doc-1");
+
+    const members = engine.getSnapshot("doc-1").groups.flatMap((g) => g.members);
+    expect(members.map((m) => m.occurrenceId)).toEqual(["layer-p1"]);
+  });
+
+  it("a stored hidden layer occurrence travels in the restore points (ADR-245)", async () => {
+    emitFound(makeOccurrence({ id: "layer", bbox: makeBBox(10, 100), fromHiddenLayer: true }));
+    const checkpointId = engine.createCheckpoint("doc-1");
+    engine.dropOccurrences("doc-1", { pageIndices: [0] });
+    await engine.restoreCheckpoint("doc-1", checkpointId);
+
+    await engine.finishSession("doc-1");
+
+    expect(engine.getSnapshot("doc-1").groups.flatMap((g) => g.members)).toHaveLength(1);
+  });
+
+  it("a manual occurrence fused with an ocr one counts as absorbed by it (ADR-245, ADR-176)", async () => {
+    emitFound(makeOccurrence({ id: "ocr", bbox: makeBBox(10, 100, 100, 12) }));
+    engine.reopenSession("doc-1", { expectRegex: true, expectNer: false });
+    emitFound(
+      makeOccurrence({
+        id: "manual-layer",
+        source: DetectionSource.Manual,
+        bbox: makeBBox(10, 100, 100, 12),
+        normalizedValue: "34567899",
+        fromHiddenLayer: true,
+      }),
+    );
+
+    await engine.finishSession("doc-1");
+
+    const outcome = engine.manualOutcome("doc-1", ["manual-layer"]);
+    const groups = engine.getSnapshot("doc-1").groups;
+    expect(groups).toHaveLength(1);
+    expect(outcome.groupIds).toEqual([groups[0]?.id]);
+    expect(outcome.heldConflictIds).toEqual([]);
+  });
+});
+
+describe("GroupingEngine — Iniciales (ADR-251)", () => {
+  let engine: GroupingEngine;
+  let ctx: EngineContext;
+  let updates: EntityGroupUpdated[];
+  let replacementChanges: GroupReplacementChanged[];
+
+  function person(value: string, y: number, extra?: Partial<Occurrence>): Occurrence {
+    return makeOccurrence({
+      entityType: EntityType.Person,
+      value,
+      normalizedValue: value.toLowerCase(),
+      bbox: makeBBox(10, y, 600, 12),
+      ...extra,
+    });
+  }
+
+  function found(occurrence: Occurrence): void {
+    ctx.bus.emit(EventChannel.Regex, EngineEvents.ENTITY_FOUND, {
+      documentId: "doc-1",
+      occurrence,
+    });
+  }
+
+  function groupOf(occurrence: Occurrence): EntityGroup {
+    const group = engine
+      .getSnapshot("doc-1")
+      .groups.find((g) => g.members.some((m) => m.occurrenceId === occurrence.id));
+    if (!group) throw new Error(`sin grupo para ${occurrence.id}`);
+    return group;
+  }
+
+  function setMode(group: EntityGroup, mode: ReplacementMode): Promise<EntityGroup> {
+    return engine.applyGroupUpdate({
+      documentId: "doc-1",
+      groupId: group.id,
+      patch: { replacementMode: mode },
+    });
+  }
+
+  beforeEach(async () => {
+    engine = new GroupingEngine();
+    ctx = createEngineContext();
+    await engine.init(ctx);
+    engine.startSession("doc-1");
+    updates = [];
+    replacementChanges = [];
+    ctx.bus.on(EventChannel.Grouping, EngineEvents.ENTITY_GROUP_UPDATED, (payload) => {
+      updates.push(payload);
+    });
+    ctx.bus.on(EventChannel.Grouping, EngineEvents.GROUP_REPLACEMENT_CHANGED, (payload) => {
+      replacementChanges.push(payload);
+    });
+  });
+
+  afterEach(async () => {
+    if (!engine["disposed"]) {
+      await engine.dispose();
+    }
+  });
+
+  // Caso 98.
+  it('initials are built from canonicalValue: "Martina Ferreyra" gives "M.F."', async () => {
+    expect(buildInitials("Martina Ferreyra")).toBe("M.F.");
+
+    const martina = person("Martina Ferreyra", 10);
+    found(martina);
+    const updated = await setMode(groupOf(martina), ReplacementMode.Initials);
+
+    expect(updated.replacementMode).toBe(ReplacementMode.Initials);
+    expect(updated.replacementValue).toBe("M.F.");
+    expect(updated.replacementPreviews.initials).toBe("M.F.");
+    expect(replacementChanges.at(-1)).toMatchObject({
+      mode: ReplacementMode.Initials,
+      value: "M.F.",
+    });
+  });
+
+  // Caso 99.
+  it("initials skip de, del, la, las, los and y, keep accents and split on hyphens", () => {
+    expect(buildInitials("María de los Ángeles Pérez")).toBe("M.Á.P.");
+    expect(buildInitials("Ana Pérez-Gómez")).toBe("A.P.G.");
+    expect(buildInitials("Del Valle")).toBe("V.");
+    expect(buildInitials("MARTINA FERREYRA")).toBe("M.F.");
+    expect(buildInitials("Juan Pablo Pérez Gómez")).toBe("J.P.P.G.");
+    // Un valor que ya viene con iniciales.
+    expect(buildInitials("J. Pérez")).toBe("J.P.");
+    // Sin distinguir mayúsculas, y «y» también se saltea.
+    expect(buildInitials("Pedro Y MARÍA DEL Pozo")).toBe("P.M.P.");
+    // Si no queda ninguna palabra después de saltear, se usan todas.
+    expect(buildInitials("de la")).toBe("D.L.");
+    // La tilde sobrevive aunque el valor llegue descompuesto (NFC primero).
+    expect(buildInitials("Ángeles Ruiz")).toBe("Á.R.");
+    // Una palabra sin letras se descarta; el guion separa.
+    expect(buildInitials("Ana 123 - Pérez")).toBe("A.P.");
+    // La primera LETRA de la palabra, no su primer carácter.
+    expect(buildInitials("(Marta) 'Ruiz'")).toBe("M.R.");
+  });
+
+  // Caso 101.
+  it('persons with the same initials get " 1" and " 2" by indexInType, whatever their mode', async () => {
+    const martina = person("Martina Ferreyra", 10);
+    const lucas = person("Lucas Gómez", 40);
+    const mariano = person("Mariano Fernández", 70);
+    found(martina);
+    found(lucas);
+    found(mariano);
+
+    // Sin choque no hay número.
+    expect(groupOf(lucas).replacementPreviews.initials).toBe("L.G.");
+    expect(groupOf(martina).replacementPreviews.initials).toBe("M.F. 1");
+    expect(groupOf(mariano).replacementPreviews.initials).toBe("M.F. 2");
+    expect(groupOf(martina).indexInType).toBe(1);
+    expect(groupOf(mariano).indexInType).toBe(3);
+
+    // El primero en `initials`, el otro en `placeholder`: el número no depende del modo del otro.
+    const asInitials = await setMode(groupOf(martina), ReplacementMode.Initials);
+    expect(asInitials.replacementValue).toBe("M.F. 1");
+    expect(groupOf(mariano).replacementMode).toBe(ReplacementMode.Placeholder);
+    expect(groupOf(mariano).replacementPreviews.initials).toBe("M.F. 2");
+
+    // Pasar al segundo a `initials` no mueve el valor del primero.
+    const second = await setMode(groupOf(mariano), ReplacementMode.Initials);
+    expect(second.replacementValue).toBe("M.F. 2");
+    expect(groupOf(martina).replacementValue).toBe("M.F. 1");
+
+    // También cuentan los deshabilitados.
+    await engine.applyGroupUpdate({
+      documentId: "doc-1",
+      groupId: groupOf(martina).id,
+      patch: { enabled: false },
+    });
+    expect(groupOf(mariano).replacementValue).toBe("M.F. 2");
+  });
+
+  // Caso 102.
+  it("a new person with the same initials renumbers the other group and emits GROUP_REPLACEMENT_CHANGED", async () => {
+    const martina = person("Martina Ferreyra", 10);
+    found(martina);
+    await setMode(groupOf(martina), ReplacementMode.Initials);
+    expect(groupOf(martina).replacementValue).toBe("M.F.");
+    updates.length = 0;
+    replacementChanges.length = 0;
+
+    // A mano: la ocurrencia entra con `source: Manual`, como la que agrega el usuario.
+    const marcos = person("Marcos Funes", 40, { source: DetectionSource.Manual });
+    found(marcos);
+
+    expect(groupOf(martina).replacementValue).toBe("M.F. 1");
+    expect(groupOf(marcos).replacementPreviews.initials).toBe("M.F. 2");
+    expect(replacementChanges).toEqual([
+      expect.objectContaining({
+        groupId: groupOf(martina).id,
+        mode: ReplacementMode.Initials,
+        value: "M.F. 1",
+      }),
+    ]);
+    const martinaUpdate = updates.find((u) => u.group.id === groupOf(martina).id);
+    expect(martinaUpdate?.changes).toEqual(
+      expect.arrayContaining(["replacementValue", "replacementPreviews"]),
+    );
+    expect(martinaUpdate?.group.replacementValue).toBe("M.F. 1");
+  });
+
+  it("a person in placeholder mode only gets updated previews when the initials start to collide", () => {
+    const martina = person("Martina Ferreyra", 10);
+    found(martina);
+    updates.length = 0;
+    replacementChanges.length = 0;
+
+    found(person("Marcos Funes", 40));
+
+    expect(groupOf(martina).replacementValue).toBe("[MUJER 01]");
+    expect(replacementChanges).toEqual([]);
+    const martinaUpdate = updates.find((u) => u.group.id === groupOf(martina).id);
+    expect(martinaUpdate?.changes).toContain("replacementPreviews");
+    expect(martinaUpdate?.changes).not.toContain("replacementValue");
+    expect(martinaUpdate?.group.replacementPreviews.initials).toBe("M.F. 1");
+  });
+
+  it("a hand-written initials value is never touched by the collision number", async () => {
+    const martina = person("Martina Ferreyra", 10);
+    found(martina);
+    await setMode(groupOf(martina), ReplacementMode.Initials);
+    await engine.applyGroupUpdate({
+      documentId: "doc-1",
+      groupId: groupOf(martina).id,
+      patch: { replacementValue: "la Sra. F." },
+    });
+    updates.length = 0;
+    replacementChanges.length = 0;
+
+    found(person("Marcos Funes", 40));
+
+    const group = groupOf(martina);
+    expect(group.replacementValue).toBe("la Sra. F.");
+    expect(group.replacementValueUserSet).toBe(true);
+    expect(replacementChanges).toEqual([]);
+    // La vista previa sí sigue el choque: es lo que valdría al volver al modo.
+    expect(group.replacementPreviews.initials).toBe("M.F. 1");
+  });
+
+  it("initials follow removal, canonicalValue edits and retyping", async () => {
+    const martina = person("Martina Ferreyra", 10);
+    const marcos = person("Marcos Funes", 40);
+    const mariano = person("Mariano Fernández", 70);
+    found(martina);
+    found(marcos);
+    found(mariano);
+    for (const o of [martina, marcos, mariano]) await setMode(groupOf(o), ReplacementMode.Initials);
+    expect([martina, marcos, mariano].map((o) => groupOf(o).replacementValue)).toEqual([
+      "M.F. 1",
+      "M.F. 2",
+      "M.F. 3",
+    ]);
+
+    // Eliminar la del medio suelta su número.
+    await engine.applyGroupRemove({ documentId: "doc-1", groupId: groupOf(marcos).id });
+    expect([groupOf(martina).replacementValue, groupOf(mariano).replacementValue]).toEqual([
+      "M.F. 1",
+      "M.F. 2",
+    ]);
+
+    // Editar el valor canónico de una a otras iniciales deja sola a la otra.
+    await engine.applyGroupUpdate({
+      documentId: "doc-1",
+      groupId: groupOf(mariano).id,
+      patch: { canonicalValue: "Lucía Ríos" },
+    });
+    expect(groupOf(mariano).replacementValue).toBe("L.R.");
+    expect(groupOf(martina).replacementValue).toBe("M.F.");
+
+    // Reclasificar a otro tipo la saca del conjunto de personas: pasa a placeholder.
+    await engine.applyGroupUpdate({
+      documentId: "doc-1",
+      groupId: groupOf(martina).id,
+      patch: { type: EntityType.Organization },
+    });
+    expect(groupOf(martina).replacementMode).toBe(ReplacementMode.Placeholder);
+    expect(groupOf(martina).replacementPreviews.initials).toBe("");
+  });
+
+  it("initials follow split and merge", async () => {
+    const first = person("Lucía Ríos", 10);
+    const second = person("Lucía Ríos", 50);
+    found(first);
+    found(second);
+    const group = await setMode(groupOf(first), ReplacementMode.Initials);
+    expect(group.members).toHaveLength(2);
+    expect(group.replacementValue).toBe("L.R.");
+
+    // Dividir: la mitad nueva es otra persona con las mismas iniciales.
+    const { merged, created } = await engine.applyGroupSplit({
+      documentId: "doc-1",
+      groupId: group.id,
+      occurrenceIds: [second.id],
+    });
+    expect(created.replacementMode).toBe(ReplacementMode.Initials);
+    expect(merged.replacementPreviews.initials).toBe("L.R. 1");
+    expect(created.replacementPreviews.initials).toBe("L.R. 2");
+    expect(groupOf(first).replacementValue).toBe("L.R. 1");
+    expect(groupOf(second).replacementValue).toBe("L.R. 2");
+
+    // Fusionar las dos mitades: queda una sola, sin número.
+    const survivor = await engine.applyGroupMerge({
+      documentId: "doc-1",
+      sourceGroupId: created.id,
+      targetGroupId: merged.id,
+    });
+    expect(survivor.replacementValue).toBe("L.R.");
+    expect(survivor.replacementPreviews.initials).toBe("L.R.");
+  });
+
+  it("finishSession renumbering reorders the collision numbers by document order", async () => {
+    // Llegan fuera de orden documental: el índice provisional sigue la llegada.
+    const late = person("Mariano Fernández", 300);
+    const early = person("Martina Ferreyra", 20);
+    found(late);
+    found(early);
+    for (const o of [late, early]) await setMode(groupOf(o), ReplacementMode.Initials);
+    expect(groupOf(late).replacementValue).toBe("M.F. 1");
+    expect(groupOf(early).replacementValue).toBe("M.F. 2");
+    updates.length = 0;
+    replacementChanges.length = 0;
+
+    await engine.finishSession("doc-1");
+
+    expect(groupOf(early).indexInType).toBe(1);
+    expect(groupOf(early).replacementValue).toBe("M.F. 1");
+    expect(groupOf(late).replacementValue).toBe("M.F. 2");
+    expect(replacementChanges.map((c) => c.value).sort()).toEqual(["M.F. 1", "M.F. 2"]);
+    // Cada emisión sale con los índices ya renumerados y vistas previas coherentes.
+    expect(updates.length).toBeGreaterThan(0);
+    for (const update of updates) {
+      expect(update.group.replacementValue).toBe(update.group.replacementPreviews.initials);
+    }
+  });
+
+  it("restoreCheckpoint brings the initials back", async () => {
+    const martina = person("Martina Ferreyra", 10);
+    found(martina);
+    await setMode(groupOf(martina), ReplacementMode.Initials);
+    const checkpoint = engine.createCheckpoint("doc-1");
+    found(person("Marcos Funes", 40));
+    expect(groupOf(martina).replacementValue).toBe("M.F. 1");
+
+    await engine.restoreCheckpoint("doc-1", checkpoint);
+
+    expect(groupOf(martina).replacementValue).toBe("M.F.");
+    expect(groupOf(martina).replacementPreviews.initials).toBe("M.F.");
+    expect(engine.getSnapshot("doc-1").groups).toHaveLength(1);
+  });
+
+  it("previewEdit gives the initials a merge would leave, and does not mutate", async () => {
+    const martina = person("Martina Ferreyra", 10);
+    const marcos = person("Marcos Funes", 40);
+    found(martina);
+    found(marcos);
+    await setMode(groupOf(martina), ReplacementMode.Initials);
+    expect(groupOf(martina).replacementValue).toBe("M.F. 1");
+    const before = engine.getSnapshot("doc-1");
+
+    const preview = engine.previewEdit("doc-1", {
+      kind: "merge",
+      sourceGroupId: groupOf(marcos).id,
+      targetGroupIds: [groupOf(martina).id],
+    });
+
+    expect(preview.groups).toHaveLength(1);
+    expect(preview.groups[0]?.replacementMode).toBe(ReplacementMode.Initials);
+    expect(preview.groups[0]?.replacementValue).toBe("M.F.");
+    expect(engine.getSnapshot("doc-1")).toEqual(before);
+
+    const merged = await engine.applyGroupMerge({
+      documentId: "doc-1",
+      sourceGroupId: groupOf(marcos).id,
+      targetGroupId: groupOf(martina).id,
+    });
+    expect(merged.replacementValue).toBe(preview.groups[0]?.replacementValue);
+  });
+
+  it("a global initials rule leaves persons in initials and other types in placeholder", async () => {
+    const martina = person("Martina Ferreyra", 10);
+    const dni = makeOccurrence({ bbox: makeBBox(10, 40, 600, 12) });
+    found(martina);
+    found(dni);
+
+    await engine.applyRuleCreated({
+      documentId: "doc-1",
+      rule: makeRule("global", ReplacementMode.Initials),
+    });
+
+    expect(groupOf(martina).replacementMode).toBe(ReplacementMode.Initials);
+    expect(groupOf(martina).replacementValue).toBe("M.F.");
+    expect(groupOf(dni).replacementMode).toBe(ReplacementMode.Placeholder);
+    expect(groupOf(dni).replacementPreviews.initials).toBe("");
   });
 });

@@ -5,10 +5,10 @@
  * implementa acá). Mismo patrón de estructura que render-engine/src/__tests__/cancel.test.ts.
  */
 import { CancelledError, EngineEvents, type EngineContext } from "@anonly/shared";
-import { PDFDocument } from "pdf-lib";
+import { PDFDocument } from "@cantoo/pdf-lib";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-vi.mock("pdf-lib", () => ({ PDFDocument: { create: vi.fn() } }));
+vi.mock("@cantoo/pdf-lib", () => ({ PDFDocument: { create: vi.fn() } }));
 
 import { ExportEngine } from "../export.engine.js";
 import type { EncodedPageImage, RenderPageProvider } from "../export.types.js";
@@ -61,6 +61,8 @@ describe("ExportEngine — cancellation", () => {
       renderLegend: vi.fn(() =>
         Promise.reject(new Error("renderLegend no debería invocarse en este test")),
       ),
+      coverImagePart: vi.fn(() => Promise.reject(new Error("sin imágenes en este test"))),
+      renderFullWithText: vi.fn(() => Promise.reject(new Error("sin texto en este test"))),
     };
 
     const abortController = new AbortController();
@@ -132,6 +134,8 @@ describe("ExportEngine — cancellation", () => {
             renderLegend: vi.fn(() =>
               Promise.reject(new Error("renderLegend no debería invocarse en este test")),
             ),
+            coverImagePart: vi.fn(() => Promise.reject(new Error("sin imágenes en este test"))),
+            renderFullWithText: vi.fn(() => Promise.reject(new Error("sin texto en este test"))),
           },
         }),
         cancelCtx,

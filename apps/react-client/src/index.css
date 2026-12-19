@@ -36,12 +36,17 @@
   --color-text-secondary: 107 114 128; /* #6b7280 */
   --color-accent: 37 99 235; /* #2563eb */
   --color-accent-foreground: 255 255 255; /* #ffffff */
-  --color-user: 100 116 139; /* #64748b */
   --color-success: 16 185 129; /* #10b981 */
+  /* Verde para texto (la línea de estado del generador): 5.02:1 sobre blanco. */
+  --color-success-strong: 21 128 61; /* #15803d */
   --color-warning: 245 158 11; /* #f59e0b */
   --color-warning-strong: 180 83 9; /* #b45309 */
   /* ADR-169 §11: bordes de la franja de tipo y aviso "espacio justo" (5.18:1 sobre blanco). */
   --color-border-strong: 55 65 81; /* #374151 */
+  /* La parte opcional del generador (`Components.md` §13d.6): borde punteado y fondo propio. */
+  --color-opt-line: 156 163 175; /* #9ca3af */
+  --color-opt-line-hover: 107 114 128; /* #6b7280 */
+  --color-opt-bg: 251 251 252; /* #fbfbfc */
   --color-space: 194 65 12; /* #c2410c */
   /* ADR-169 §2: cuánto color del tipo lleva la franja (6 % en claro, 7 % en oscuro). */
   --anonly-band-tint: 0.06;
@@ -76,11 +81,14 @@
     --color-text-secondary: 156 163 175; /* #9ca3af */
     --color-accent: 96 165 250; /* #60a5fa */
     --color-accent-foreground: 17 24 39; /* #111827 */
-    --color-user: 148 163 184; /* #94a3b8 */
     --color-success: 52 211 153; /* #34d399 */
+    --color-success-strong: 74 222 128; /* #4ade80 */
     --color-warning: 251 191 36; /* #fbbf24 */
     --color-warning-strong: 251 191 36; /* #fbbf24 */
     --color-border-strong: 156 163 175; /* #9ca3af */
+    --color-opt-line: 156 163 175; /* #9ca3af */
+    --color-opt-line-hover: 209 213 219; /* #d1d5db */
+    --color-opt-bg: 47 58 74; /* #2f3a4a */
     --color-space: 251 146 60; /* #fb923c — 6.49:1 sobre la superficie */
     --anonly-band-tint: 0.07;
     --anonly-mark: rgb(250 204 21 / 0.35);
@@ -103,11 +111,14 @@
   --color-text-secondary: 156 163 175; /* #9ca3af */
   --color-accent: 96 165 250; /* #60a5fa */
   --color-accent-foreground: 17 24 39; /* #111827 */
-  --color-user: 148 163 184; /* #94a3b8 */
   --color-success: 52 211 153; /* #34d399 */
+  --color-success-strong: 74 222 128; /* #4ade80 */
   --color-warning: 251 191 36; /* #fbbf24 */
   --color-warning-strong: 251 191 36; /* #fbbf24 */
   --color-border-strong: 156 163 175; /* #9ca3af */
+  --color-opt-line: 156 163 175; /* #9ca3af */
+  --color-opt-line-hover: 209 213 219; /* #d1d5db */
+  --color-opt-bg: 47 58 74; /* #2f3a4a */
   --color-space: 251 146 60; /* #fb923c */
   --anonly-band-tint: 0.07;
   --anonly-mark: rgb(250 204 21 / 0.35);
@@ -172,12 +183,87 @@
   }
 }
 
+/*
+ * Hover y foco en toda la app (ADR-250 §8, `Components.md` §13d.7).
+ *
+ * - Todo lo que se toca responde al mouse con una transición de 120 ms. Un
+ *   componente que pone su propio `transition-*` (una utilidad) la pisa.
+ * - Un botón habilitado se oscurece en claro (`brightness(.96)`) y se aclara en
+ *   oscuro (`1.15`); el principal usa `.9` y `1.1`. Los enlaces se subrayan. El
+ *   foco del teclado muestra lo mismo.
+ * - Sin `filter` en el disparador de un `Tooltip` (`data-tip-trigger`): el
+ *   `filter` crea un contexto de apilamiento y el globo quedaría debajo.
+ * - No fija `font`: el tamaño del texto lo pone cada componente.
+ * - El principal se reconoce por `[class~=…]` y no por `.bg-accent`: un
+ *   `@apply bg-accent` copiaría esta regla en cada clase que lo usa.
+ * - Especificidad: el selector va en `:where()` y solo cuenta el
+ *   `:is(:hover, :focus-visible)`, así el principal (que va después) gana al
+ *   genérico y el oscuro (con `:root` delante) gana al claro.
+ */
+@layer base {
+  button,
+  [role="button"],
+  [role="tab"],
+  a {
+    transition-property: background-color, border-color, color, box-shadow, filter;
+    transition-duration: 120ms;
+    transition-timing-function: ease;
+  }
+
+  :where(button, [role="button"], [role="tab"]):not(
+      :where(:disabled, [aria-disabled="true"], [data-tip-trigger])
+    ):is(:hover, :focus-visible) {
+    filter: brightness(0.96);
+  }
+
+  :where(button[class~="bg-accent"], [class~="anonly-button-primary"]):not(
+      :where(:disabled, [aria-disabled="true"], [data-tip-trigger])
+    ):is(:hover, :focus-visible) {
+    filter: brightness(0.9);
+  }
+
+  a:is(:hover, :focus-visible) {
+    text-decoration-line: underline;
+    text-underline-offset: 3px;
+  }
+
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"])
+      :where(button, [role="button"], [role="tab"]):not(
+        :where(:disabled, [aria-disabled="true"], [data-tip-trigger])
+      ):is(:hover, :focus-visible) {
+      filter: brightness(1.15);
+    }
+
+    :root:not([data-theme="light"])
+      :where(button[class~="bg-accent"], [class~="anonly-button-primary"]):not(
+        :where(:disabled, [aria-disabled="true"], [data-tip-trigger])
+      ):is(:hover, :focus-visible) {
+      filter: brightness(1.1);
+    }
+  }
+
+  :root[data-theme="dark"]
+    :where(button, [role="button"], [role="tab"]):not(
+      :where(:disabled, [aria-disabled="true"], [data-tip-trigger])
+    ):is(:hover, :focus-visible) {
+    filter: brightness(1.15);
+  }
+
+  :root[data-theme="dark"]
+    :where(button[class~="bg-accent"], [class~="anonly-button-primary"]):not(
+      :where(:disabled, [aria-disabled="true"], [data-tip-trigger])
+    ):is(:hover, :focus-visible) {
+    filter: brightness(1.1);
+  }
+}
+
 @layer components {
   .anonly-button {
-    @apply inline-flex items-center justify-center gap-2 rounded-md px-3 py-1.5 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-50;
+    @apply inline-flex items-center justify-center gap-2 rounded-md px-3 py-1.5 text-sm font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-50;
   }
   .anonly-button-primary {
-    @apply anonly-button bg-accent text-accent-foreground hover:opacity-90;
+    @apply anonly-button bg-accent text-accent-foreground;
   }
   .anonly-button-secondary {
     @apply anonly-button bg-bg-tertiary text-text-primary hover:bg-border;
@@ -186,43 +272,21 @@
     @apply anonly-button bg-transparent text-text-secondary hover:bg-bg-tertiary;
   }
   .anonly-button-danger {
-    @apply anonly-button bg-error text-error-foreground hover:opacity-90;
+    @apply anonly-button bg-error text-error-foreground;
   }
 }
 
 /*
  * Estado quieto de las animaciones de la pantalla de carga y de escaneo
  * (ADR-168 §1/§5). Es lo que se ve con `prefers-reduced-motion: reduce`: el
- * documento de "Cómo funciona" con los datos marcados y el paso 2 resaltado
- * —un cuadro que sigue diciendo lo mismo sin moverse—. Las animaciones de
- * abajo parten de este estado.
+ * fondo punteado de la zona de carga y del escaneo. Las animaciones de abajo
+ * parten de este estado.
  */
 @layer components {
-  /* Fondo punteado de las cajas ilustradas (zona de carga, "Cómo funciona"). */
+  /* Fondo punteado de las cajas ilustradas (zona de carga, escaneo). */
   .anonly-dots {
     background-image: radial-gradient(rgb(var(--color-text-primary) / 0.07) 1px, transparent 1px);
     background-size: 16px 16px;
-  }
-  .anonly-hw-arrow,
-  .anonly-hw-bar,
-  .anonly-hw-check {
-    opacity: 0;
-  }
-  .anonly-hw-bar,
-  .anonly-hw-check {
-    transform-box: fill-box;
-  }
-  .anonly-hw-bar {
-    transform-origin: left center;
-  }
-  .anonly-hw-check {
-    transform-origin: center;
-  }
-  .anonly-hw-step {
-    opacity: 0;
-  }
-  .anonly-hw-step.anonly-hw-s2 {
-    opacity: 1;
   }
 }
 
@@ -470,167 +534,6 @@
     animation: anonly-dz-shake 420ms ease-in-out 1 both;
   }
 
-  /*
-   * ─── "Cómo funciona" (ADR-168 §1) ───
-   * Tres fases en un ciclo de 9 s, sincronizadas con los tres pasos escritos:
-   * entra el documento (paso 1), la lupa marca los datos por tipo (paso 2),
-   * los datos se tapan y aparece el check (paso 3).
-   */
-  @keyframes anonly-hw-doc {
-    0% {
-      opacity: 0;
-      transform: translateY(-14px);
-    }
-    8%,
-    93% {
-      opacity: 1;
-      transform: none;
-    }
-    100% {
-      opacity: 0;
-      transform: none;
-    }
-  }
-  .anonly-hw-doc {
-    animation: anonly-hw-doc 9s cubic-bezier(0.22, 1, 0.36, 1) infinite;
-  }
-  @keyframes anonly-hw-arrow {
-    0% {
-      opacity: 0;
-      transform: translateY(-26px);
-    }
-    8% {
-      opacity: 1;
-    }
-    22% {
-      opacity: 1;
-      transform: translateY(0);
-    }
-    30%,
-    100% {
-      opacity: 0;
-      transform: translateY(6px);
-    }
-  }
-  .anonly-hw-arrow {
-    animation: anonly-hw-arrow 9s ease-out infinite;
-  }
-  @keyframes anonly-hw-lens {
-    0%,
-    33% {
-      opacity: 0;
-      transform: translateY(0);
-    }
-    37% {
-      opacity: 1;
-      transform: translateY(0);
-    }
-    62% {
-      opacity: 1;
-      transform: translateY(80px);
-    }
-    66%,
-    100% {
-      opacity: 0;
-      transform: translateY(80px);
-    }
-  }
-  .anonly-hw-lens {
-    animation: anonly-hw-lens 9s ease-in-out infinite;
-  }
-  @keyframes anonly-hw-hl {
-    0%,
-    38% {
-      opacity: 0;
-    }
-    42%,
-    70% {
-      opacity: 1;
-    }
-    74%,
-    100% {
-      opacity: 0;
-    }
-  }
-  .anonly-hw-hl {
-    animation: anonly-hw-hl 9s ease-in-out infinite both;
-  }
-  .anonly-hw-hl.anonly-hw-d2 {
-    animation-delay: 0.7s;
-  }
-  .anonly-hw-hl.anonly-hw-d3 {
-    animation-delay: 1.4s;
-  }
-  @keyframes anonly-hw-bar {
-    0%,
-    70% {
-      opacity: 0;
-      transform: scaleX(0);
-    }
-    71% {
-      opacity: 1;
-      transform: scaleX(0);
-    }
-    76%,
-    93% {
-      opacity: 1;
-      transform: scaleX(1);
-    }
-    100% {
-      opacity: 0;
-      transform: scaleX(1);
-    }
-  }
-  .anonly-hw-bar {
-    animation: anonly-hw-bar 9s cubic-bezier(0.22, 1, 0.36, 1) infinite;
-  }
-  @keyframes anonly-hw-check {
-    0%,
-    77% {
-      opacity: 0;
-      transform: scale(0.5);
-    }
-    81% {
-      opacity: 1;
-      transform: scale(1.08);
-    }
-    84%,
-    93% {
-      opacity: 1;
-      transform: scale(1);
-    }
-    100% {
-      opacity: 0;
-      transform: scale(1);
-    }
-  }
-  .anonly-hw-check {
-    animation: anonly-hw-check 9s ease-out infinite;
-  }
-  /* El paso escrito que corresponde a la fase que se está viendo. */
-  @keyframes anonly-hw-step {
-    0%,
-    31% {
-      opacity: 1;
-    }
-    34%,
-    97% {
-      opacity: 0;
-    }
-    100% {
-      opacity: 1;
-    }
-  }
-  .anonly-hw-step {
-    animation: anonly-hw-step 9s ease-in-out infinite;
-  }
-  .anonly-hw-step.anonly-hw-s2 {
-    animation-delay: -6s;
-  }
-  .anonly-hw-step.anonly-hw-s3 {
-    animation-delay: -3s;
-  }
-
   /* ─── Pasos de la pantalla de escaneo (ADR-168 §5) ─── */
   @keyframes anonly-step-ring {
     0% {
@@ -676,21 +579,6 @@
 
   /* ─── Pantalla de trabajo (ADR-169) ─── */
 
-  /* Aviso "espacio justo": la flecha doble se aprieta contra las paredes. */
-  @keyframes anonly-squeeze {
-    0%,
-    100% {
-      transform: scaleX(1);
-    }
-    50% {
-      transform: scaleX(0.82);
-    }
-  }
-  .anonly-squeeze {
-    transform-box: fill-box;
-    transform-origin: center;
-    animation: anonly-squeeze 1.6s ease-in-out infinite;
-  }
   /* "Ver en la lista": la fila se ilumina y se apaga. */
   @keyframes anonly-flash {
     0% {

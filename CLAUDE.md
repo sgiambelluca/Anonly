@@ -2,7 +2,7 @@
 
 Aplicación de escritorio (Electron, ADR-130) de anonimización documental **100% local**. Monorepo pnpm:
 
-- `packages/anonymization-core/`: el Core. Siete motores desacoplados que se comunican solo por eventos, más el façade/Orchestrator en `src/`.
+- `packages/anonymization-core/`: el Core. Ocho motores desacoplados (el octavo, `convert-engine`, desde la 1.2: ADR-239) que se comunican solo por eventos, más el façade/Orchestrator en `src/`.
 - `apps/react-client`: la UI.
 - `apps/desktop-shell`: el contenedor Electron. Tiene el protocolo `app://`, la CSP y el actualizador.
 
@@ -23,6 +23,16 @@ Dónde está el estado real:
 - Cómo se llegó hasta la 1.0, hito por hito: `docs/roadmap/MVP.md` §4 y `docs/roadmap/hardening/Revision_Por_Bloques_Hardening.md`. Son registro histórico.
 - Mediciones: `docs/roadmap/mediciones/<motor>/`. Cómo correr los arneses: `tests/perf/README.md`.
 
+## Arquitectura en una pantalla
+
+Flujo de un documento (`docs/architecture/06_Pipeline.md`):
+pdf → ocr (páginas sin texto) → normalización (`shared`) → regex → ner → grouping (agrupación y conflictos) → render (vista previa) → export (PDF nuevo).
+
+- `shared` tiene los tipos, los enums y los error codes. `event-system` tiene el bus tipado.
+- Cada motor corre en un pool de Web Workers por tipo, con cancelación, timeouts y colas (`docs/architecture/05_Worker_Architecture.md`).
+- La UI habla con el Core solo por `apps/react-client/src/core-adapter`, que usa un store de Zustand.
+- El shell (`apps/desktop-shell`) tiene el `main` y el `preload` de Electron, la seguridad y el actualizador.
+
 ## Reglas duras (violarlas = PR rechazado)
 
 - **Un commit = un módulo.** Nunca tocar dos motores en el mismo commit (R-1, R-5).
@@ -33,6 +43,7 @@ Dónde está el estado real:
 - **Nunca importar un motor desde otro motor**, ni React desde `packages/`, ni `@anonly/event-system` directo desde un motor (P-1, P-2; para `@anonly/event-system`, `ai/Code_Standards.md` §12).
   - ESLint lo bloquea con los patrones `@anonly/*-engine` y `@anonly/event-system` en `no-restricted-imports`, salvo en los `__tests__` de cada paquete.
   - Solo el façade `packages/anonymization-core/src/` importa motores. Los motores usan el `IEventBus` que reciben por `ctx`.
+  - Un motor sí puede importar un paquete puro que no es motor, como `@anonly/ooxml` (ADR-243 §2, `core/OOXML.md`).
 - **Prohibiciones de código** (R-6 a R-11):
   - sin `any`;
   - sin `@ts-ignore` que no tenga issue;
@@ -46,6 +57,8 @@ Dónde está el estado real:
   - Conventional Commits **sin scope** (R-17).
   - Encabezado de **100 caracteres como máximo**: commitlint lo rechaza, y los archivos que quedaron en stage se cuelan en el commit siguiente.
   - `git commit` y `git push` **nunca** sin autorización explícita del humano (I-9).
+  - Los PRs van a `develop`; `main` es la rama estable (`RELEASING.md`).
+  - Los docs, los commits y los mensajes van en español.
 - **Datos reales:** los documentos reales **solo** entran por variables de entorno (`ANONLY_REAL_DOC_*`).
   - Nunca se escriben en el repo, ni en un reporte, fixture o ZIP, sus rutas, nombres, contenido ni datos del caso.
   - Los informes llevan solo IDs neutros, hashes y agregados.
@@ -61,6 +74,17 @@ Si el spec no cubre un caso, si dos docs se contradicen, o si un tipo, evento o 
 Antes de publicar un ADR, buscar con grep cada tipo, evento y error code que cita contra `Contracts.md` y `shared/src/enums.ts`. Precedentes: ADR-013, ADR-014 y ADR-015.
 
 **Un test no se acomoda para esconder un defecto del producto.** Si un fixture necesita más texto, otra geometría o datos "más fáciles" para pasar, eso es un hallazgo que se reporta al planificador. Precedentes: la densidad de OSD en las rondas A y B, que terminó en ADR-190.
+
+## Comandos
+
+- Setup: `pnpm install` y después `pnpm assets:mirror`. Los modelos y los binarios de OCR no se versionan: se bajan y se verifican contra `assets.lock.json`. Sin este paso la app arranca, pero no detecta nombres ni lee escaneados.
+- App en desarrollo: `pnpm dev` (el renderer de `apps/react-client`).
+- No hace falta `pnpm build` para desarrollar ni para testear: los paquetes del workspace resuelven a `src/` (el `dist/` es solo para publicar).
+- Un solo test:
+  - `pnpm test regex-engine` filtra por ruta (filtro posicional, ADR-033);
+  - `pnpm vitest run <ruta/al/archivo.test.ts> -t "<nombre exacto de §14>"` corre un caso.
+- Un solo módulo con todos sus gates: `pnpm gates --module packages/anonymization-core/<motor>`.
+- Suites acotadas: `test:integration`, `test:security` y `test:cancel` (una carpeta de `tests/` cada una), y `test:snapshot` (los `snapshot.test.ts`).
 
 ## Gates
 

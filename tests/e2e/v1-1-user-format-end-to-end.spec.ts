@@ -72,19 +72,29 @@ test("crear un tipo y un formato propios, detectarlos en un PDF y exportarlo sin
     const formats = page.getByRole("dialog", { name: "Formatos de detección" });
     await expect(formats).toBeVisible();
 
-    // 2. Un tipo propio, con su etiqueta corta.
-    await formats.getByRole("button", { name: /^Nuevo tipo/ }).click();
+    // 2. Un tipo propio, con su etiqueta corta: «Agregar ▾ › Tipo de entidad»
+    //    (ADR-250 §6). «Versiones cortas» viene plegado (§4).
+    await formats.getByRole("button", { name: "Agregar", exact: true }).click();
+    await formats
+      .getByRole("group", { name: "Qué agregar" })
+      .getByRole("button", { name: /^Tipo de entidad/ })
+      .click();
     const typeDialog = page.getByRole("dialog", { name: "Nuevo tipo" });
     await expect(typeDialog).toBeVisible();
-    await typeDialog.getByRole("textbox", { name: /^Nombre del tipo/ }).fill("Legajo");
+    await typeDialog.getByRole("textbox", { name: /^Nombre/ }).fill("Legajo");
+    await typeDialog.getByText("Versiones cortas").click();
     await typeDialog.getByRole("textbox", { name: /^Corta/ }).fill("LEG");
     await typeDialog.getByRole("button", { name: "Crear tipo" }).click();
     await expect(typeDialog).toBeHidden();
 
-    // 3. Su banda trae «Nuevo formato»: abre el generador.
+    // 3. El ⋯ de su banda trae «Agregar formato»: abre el generador.
     const band = formats.getByRole("region", { name: "Legajo" });
     await expect(band).toBeVisible();
-    await band.getByRole("button", { name: "Nuevo formato en Legajo" }).click();
+    await band.getByRole("button", { name: "Acciones del tipo Legajo" }).click();
+    await band
+      .getByRole("group", { name: "Acciones del tipo Legajo" })
+      .getByRole("button", { name: /^Agregar formato/ })
+      .click();
     const builder = page.getByRole("dialog", { name: "Nuevo formato" });
     await expect(builder).toBeVisible();
 

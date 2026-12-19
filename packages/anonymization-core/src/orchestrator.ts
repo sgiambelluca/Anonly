@@ -17,11 +17,29 @@
  * adicional basada en eventos para saber cuándo el pipeline llegó a `Ready`.
  */
 
+import {
+  decodeAlignDocxOutput,
+  decodeConvertOfficeOutput,
+  decodeConvertOutput,
+  decodeDecryptOfficeOutput,
+} from "@anonly/convert-engine";
+import type {
+  AlignDocxInput,
+  ConvertImageInput,
+  ConvertOfficeInput,
+  DecryptOfficeInput,
+} from "@anonly/convert-engine";
 import { buildPageReplacements } from "@anonly/export-engine";
 import type { ExportEngineInput, RenderPageProvider } from "@anonly/export-engine";
 import type { NerPageInput } from "@anonly/ner-engine";
 import type { OcrImageProducer, OcrPageRequest } from "@anonly/ocr-engine";
-import { decodePdfEngineOutput, fuseOcrPage, fuseOcrRegion } from "@anonly/pdf-engine";
+import {
+  applyHiddenLayerOption,
+  decodeExportedText,
+  decodePdfEngineOutput,
+  fuseOcrPage,
+  fuseOcrRegion,
+} from "@anonly/pdf-engine";
 import type { PdfEngineOutput } from "@anonly/pdf-engine";
 import { RenderFailedError } from "@anonly/render-engine";
 import type { RenderPageInput } from "@anonly/render-engine";
@@ -37,7 +55,9 @@ import {
   isUserEntityType,
   MAX_EDIT_CHECKPOINTS,
   PipelineStage,
+  UnsupportedFormatError,
   type CancelRequested,
+  type ConversionPageFinished,
   type CoreRuntimeOptions,
   type Document,
   type DocumentClosed,
@@ -54,6 +74,8 @@ import {
   type EntityTypeId,
   type ExportFailed,
   type ExportFinished,
+  type EncodedPageImage,
+  type ExportedPdfReader,
   type ExportOptions,
   type ExportRequested,
   type GroupingFinished,
@@ -72,11 +94,15 @@ import {
   type PipelineState,
   type PreviewPageFailed,
   type PreviewUpdated,
+  type ReadExportedTextPayload,
   type ReanalyzeConfigPatch,
   type RegexFinished,
   type RenderFailed as RenderFailedPayload,
+  type RenderedPageWithText,
   type Replacement,
+  type SourceFormat,
   type TextMatch,
+  type TextVisibility,
   type Unsubscribe,
   type UserEntityTypeDefinition,
   type UserEntityTypeId,
@@ -98,11 +124,14 @@ import type { PrefixDeletableCache } from "./cache.js";
 import { OrchestratorDisposedError } from "./errors.js";
 import { selectLineWords } from "./line-words.js";
 import { PipelineStateStore } from "./pipeline-state.js";
+import { detectSourceFormat } from "./source-format.js";
 import type {
   AnonymizationCoreEngines,
+  DocumentOverview,
   ImportDocumentInput,
   IPipelineOrchestrator,
   ManualEntityResult,
+  PageOverview,
 } from "./types.js";
 import { WorkerPoolManager, type ManagedPoolKey } from "./worker-pool.js";
 
@@ -183,15 +212,65 @@ function validateReanalyzePatch(patch: ReanalyzeConfigPatch): void {
   if (patch.ocr !== undefined && !Array.isArray(patch.ocr.languages)) {
     throw new InvalidInputError("patch.ocr.languages debe ser un array de strings.");
   }
+  if (patch.ocr?.readHiddenLayer !== undefined && typeof patch.ocr.readHiddenLayer !== "boolean") {
+    throw new InvalidInputError("patch.ocr.readHiddenLayer debe ser boolean (ADR-245 §5).");
+  }
 }
 
-/** Merge de un patch sobre la config efectiva vigente (solo ner.enabled/ocr.languages). */
+/**
+ * Merge de un patch sobre la config efectiva vigente (solo ner.enabled,
+ * ocr.languages y, desde ADR-245 §5, ocr.readHiddenLayer: ausente ≡ la vigente).
+ */
 function mergeReanalyzePatch(current: EngineConfig, patch: ReanalyzeConfigPatch): EngineConfig {
   return {
     ...current,
     ner: patch.ner !== undefined ? { ...current.ner, enabled: patch.ner.enabled } : current.ner,
-    ocr: patch.ocr !== undefined ? { ...current.ocr, languages: patch.ocr.languages } : current.ocr,
+    ocr:
+      patch.ocr !== undefined
+        ? {
+            ...current.ocr,
+            languages: patch.ocr.languages,
+            ...(patch.ocr.readHiddenLayer !== undefined
+              ? { readHiddenLayer: patch.ocr.readHiddenLayer }
+              : {}),
+          }
+        : current.ocr,
   };
+}
+
+/**
+ * ADR-245 §4: los inputs de NER de una página. El de `Page.text` siempre; y, si
+ * la página tiene `hiddenLayer`, un segundo con el texto y las palabras de la
+ * capa y la marca, que el motor procesa por separado y no cuenta como página.
+ */
+function nerInputsForPage(documentId: string, page: Page): ReadonlyArray<NerPageInput> {
+  const pageInput: NerPageInput = {
+    documentId,
+    pageIndex: page.index,
+    text: page.text,
+    words: page.words,
+  };
+  if (page.hiddenLayer === undefined) return [pageInput];
+  return [
+    pageInput,
+    {
+      documentId,
+      pageIndex: page.index,
+      text: page.hiddenLayer.text,
+      words: page.hiddenLayer.words,
+      fromHiddenLayer: true,
+    },
+  ];
+}
+
+/** Lo que cambió un patch de `reanalyze` que pasa por el flujo de OCR (casos 20 y 56 a 59). */
+interface ReanalyzeOcrChange {
+  /** `ocr.languages` cambió (caso 20). */
+  readonly languagesChanged: boolean;
+  /** El valor nuevo de `ocr.readHiddenLayer`, solo si el patch lo cambió (ADR-245 §5). */
+  readonly readHiddenLayer?: boolean;
+  /** El valor que tenía antes del patch, para volver a él si el pase se cancela (caso 58). */
+  readonly previousReadHiddenLayer: boolean;
 }
 
 function stringArraysEqual(a: ReadonlyArray<string>, b: ReadonlyArray<string>): boolean {
@@ -232,6 +311,43 @@ const CHECKPOINT_BLOCKED_STAGES: ReadonlySet<PipelineStage> = new Set([
   PipelineStage.Grouping,
 ]);
 
+/**
+ * Límite de cola del pool `convert` (ADR-239 §1): no es una clave nueva de
+ * `WorkerPoolConfig.maxQueuePerPool` (Contracts.md §6) —recibe un job por
+ * documento—, así que se pasa como literal, igual que `EXPORT_QUEUE_LIMIT` en
+ * `create-core.ts`. Funcionalmente inerte con `size: 1` y un solo documento activo.
+ */
+const CONVERT_QUEUE_LIMIT = 8;
+
+/** Los formatos que entran por el Convert Engine: los de su contrato (`ConvertImageInput`). */
+type ImageSourceFormat = ConvertImageInput["sourceFormat"];
+
+const IMAGE_SOURCE_FORMATS: ReadonlySet<SourceFormat> = new Set<SourceFormat>([
+  "png",
+  "jpeg",
+  "webp",
+  "gif",
+  "bmp",
+  "tiff",
+  "avif",
+]);
+
+/** ADR-238 §1: los siete formatos de imagen suelta, que entran por el Convert Engine (ADR-239). */
+function isImageSourceFormat(format: SourceFormat): format is ImageSourceFormat {
+  return IMAGE_SOURCE_FORMATS.has(format);
+}
+
+/** Los formatos de Office que entran por el Convert Engine: los de su contrato (`ConvertOfficeInput`). */
+type OfficeSourceFormat = ConvertOfficeInput["sourceFormat"];
+
+/** ADR-238 §1: Word, Excel y PowerPoint, que entran por el Convert Engine (ADR-240). */
+function isOfficeSourceFormat(format: SourceFormat): format is OfficeSourceFormat {
+  return format === "docx" || format === "xlsx" || format === "pptx";
+}
+
+/** Lo que reconoce `recognizeSourceFormat`: un formato, o un Office cifrado (ADR-242 §3, paso 1). */
+type RecognizedFormat = SourceFormat | "encrypted-office";
+
 export interface PipelineOrchestratorOptions {
   readonly bus: IEventBus;
   readonly logger: ILogger;
@@ -267,6 +383,26 @@ export class PipelineOrchestrator implements IPipelineOrchestrator {
 
   private readonly documents = new Map<string, Document>();
   private readonly retainedInputs = new Map<string, ImportDocumentInput>();
+  // ADR-238 §2: el formato reconocido por el contenido en la etapa Importing.
+  // Viaja a PdfEngineInput.sourceFormat; retryWithPassword lo reutiliza.
+  private readonly sourceFormatByDocument = new Map<string, SourceFormat>();
+  // ADR-243 §9, punto 1: lo que el Orchestrator retiene de un Word, además del
+  // PDF: el paquete limpio y la alineación (dos `ArrayBuffer`). El `.docx`
+  // original no se retiene. `textLength` y `figureText` salen de `convert-office`
+  // y solo se usan hasta `align-docx`.
+  private readonly stageBeforeExport = new Map<string, PipelineStage>();
+  private readonly wordByDocument = new Map<
+    string,
+    {
+      cleanPackage?: ArrayBuffer;
+      alignment?: ArrayBuffer;
+      readonly textLength: number;
+      readonly figureText: boolean;
+    }
+  >();
+  // ADR-242 §3: los Office cifrados que esperan `retryWithPassword`, todavía en
+  // `Importing`. Lo retenido de ellos son los bytes cifrados y nunca la contraseña.
+  private readonly awaitingOfficePassword = new Set<string>();
   // ADR-065 §8: las regiones de OCR (páginas CON texto nativo, una imagen sin
   // explicar) no viven en el modelo de datos — a diferencia de textlessPages,
   // que se recomputa en cualquier momento desde page.requiresOCR — así que se
@@ -287,6 +423,11 @@ export class PipelineOrchestrator implements IPipelineOrchestrator {
   // de `cancel()`, la cancelación de un reanalyze (vuelve a Ready, caso 22)
   // de la cancelación de un importDocument (va a Cancelled, caso 8).
   private readonly reanalyzeInFlight = new Set<string>();
+  // ADR-245 §5, casos 56 y 58: las páginas que un `reanalyze` con
+  // `readHiddenLayer: true` pasó de la capa en `words` al OCR (`applyHiddenLayerOption`
+  // junto con `fuseOcrPage`), mientras el pase está en la etapa de OCR. Si se
+  // cancela, esas páginas vuelven a la capa. Existe solo durante ese pase.
+  private readonly hiddenLayerFlipsByDocument = new Map<string, Set<number>>();
   // ADR-061 §5: literales agregados a mano por documento, durables — se
   // re-aplican tras cualquier re-detección que pueda haber descartado sus
   // ocurrencias (reapplyManualLiterals, invocado desde runReanalyzeOcrFlow).
@@ -355,13 +496,17 @@ export class PipelineOrchestrator implements IPipelineOrchestrator {
       ...(options.runtime?.workers?.render !== undefined
         ? { render: options.runtime.workers.render }
         : {}),
+      ...(options.runtime?.workers?.convert !== undefined
+        ? { convert: options.runtime.workers.convert }
+        : {}),
     };
 
     this.pools = new WorkerPoolManager({
       bus: this.bus,
       logger: this.logger,
       getPoolSize: (key) => this.poolSizeFor(key),
-      getMaxQueue: (key) => this.config.workerPool.maxQueuePerPool[key],
+      getMaxQueue: (key) =>
+        key === "convert" ? CONVERT_QUEUE_LIMIT : this.config.workerPool.maxQueuePerPool[key],
       getMaxRetries: (jobType) => this.config.workerPool.maxRetries[jobType],
       baseRetryDelayMs: this.config.workerPool.baseRetryDelayMs,
       maxRetryDelayMs: this.config.workerPool.maxRetryDelayMs,
@@ -396,20 +541,367 @@ export class PipelineOrchestrator implements IPipelineOrchestrator {
       sizeBytes: input.buffer.byteLength,
     });
     this.setStage(documentId, PipelineStage.Importing);
+
+    // ADR-238 §2: el formato se reconoce por el contenido, después de
+    // DOCUMENT_IMPORTED y antes de Extracting. Un archivo que no entra termina
+    // igual que PDF_INVALID (caso 4bis): PIPELINE_FAILED inmediato, sin despachar
+    // nada al pool pdf.
+    const recognized = await this.recognizeSourceFormat(input.buffer);
+    if (ctx.abortSignal.aborted || !this.state.has(documentId)) return;
+    if (recognized instanceof UnsupportedFormatError) {
+      this.failPipeline(documentId, recognized);
+      return;
+    }
+    if (recognized === "encrypted-office") {
+      // ADR-242 §3: lo retenido es el contenedor cifrado, sin contraseña. El
+      // primer intento es sin ella, salvo que el caller ya la haya mandado.
+      const { password, ...withoutPassword } = input;
+      this.retainedInputs.set(documentId, withoutPassword);
+      await this.importEncryptedOffice(documentId, withoutPassword, password, ctx);
+      return;
+    }
+    this.sourceFormatByDocument.set(documentId, recognized);
+
+    let pipelineInput = input;
+    if (isImageSourceFormat(recognized)) {
+      // ADR-239 §2: una imagen suelta se convierte todavía en `Importing`, antes
+      // del PDF Engine. Lo retenido pasa a ser el PDF intermedio, no la imagen.
+      const intermediate = await this.convertImage(documentId, input, recognized, ctx);
+      if (intermediate === undefined) return;
+      pipelineInput = { documentId, name: input.name, buffer: intermediate };
+      this.retainedInputs.set(documentId, pipelineInput);
+      // Los bytes de la imagen se sueltan: este marco ya no la referencia
+      // (el caller es dueño de su propia copia, ADR-239 §2).
+      input = pipelineInput;
+      if (ctx.abortSignal.aborted || !this.state.has(documentId)) return;
+    } else if (isOfficeSourceFormat(recognized)) {
+      const converted = await this.convertOfficeToIntermediate(documentId, input, recognized, ctx);
+      if (converted === undefined) return;
+      pipelineInput = converted;
+      input = converted;
+      if (ctx.abortSignal.aborted || !this.state.has(documentId)) return;
+    }
+
     this.setStage(documentId, PipelineStage.Extracting);
 
-    await this.runPipelineFrom(documentId, input, ctx);
+    await this.runPipelineFrom(documentId, pipelineInput, ctx);
+  }
+
+  /**
+   * ADR-240 §2 y §7 (`Orchestrator.md` §2, caso 4quater): despacha
+   * `convert-office` al pool `convert`, con una copia del buffer, y decodifica
+   * con `decodeConvertOfficeOutput`. El progreso va de 0 a 1: LibreOffice
+   * convierte el documento entero de una vez. Con éxito, con error o
+   * cancelado, **termina el pool**, que se lleva el conversor y su memoria
+   * (ADR-240 §2). Lo retenido pasa a ser el PDF intermedio: el `.docx`,
+   * `.xlsx` o `.pptx` se suelta. Devuelve `undefined` si el documento falló o
+   * se canceló (ya resuelto acá: sin despachar nada al pool `pdf`).
+   */
+  private async convertOfficeToIntermediate(
+    documentId: string,
+    input: ImportDocumentInput,
+    sourceFormat: OfficeSourceFormat,
+    ctx: EngineContext,
+  ): Promise<ImportDocumentInput | undefined> {
+    const payload: ConvertOfficeInput = { documentId, buffer: input.buffer.slice(0), sourceFormat };
+    this.emitProgress(documentId, 0, 1);
+    let keepPool = false;
+    try {
+      const raw = await this.pools.getPool("convert").dispatch<unknown>({
+        run: () => this.engines.convert.convertOffice(payload, ctx),
+        signal: ctx.abortSignal,
+        priority: 100,
+        payload,
+        jobType: "convert-office",
+        transferList: [payload.buffer],
+      });
+      const converted = decodeConvertOfficeOutput(raw);
+      this.emitProgress(documentId, 1, 1);
+      const intermediate: ImportDocumentInput = {
+        documentId,
+        name: input.name,
+        buffer: converted.pdf,
+      };
+      this.retainedInputs.set(documentId, intermediate);
+      if (converted.cleanPackage !== undefined) {
+        // ADR-243 §7: un Word deja vivo el pool `convert` hasta `align-docx`.
+        this.wordByDocument.set(documentId, {
+          cleanPackage: converted.cleanPackage,
+          textLength: converted.docxTextLength ?? 0,
+          figureText: converted.docxFigureText === true,
+        });
+        keepPool = true;
+      }
+      return intermediate;
+    } catch (err: unknown) {
+      if (this.handleCancellationIfAny(documentId, err)) return undefined;
+      this.failPipeline(documentId, err);
+      return undefined;
+    } finally {
+      if (!keepPool) this.pools.disposePool("convert");
+    }
+  }
+
+  /**
+   * ADR-243 §7 y §9 (`Orchestrator.md` §2, caso 4sexies): con un Word, después de
+   * que el PDF Engine leyó las páginas, despacha `align-docx` en el mismo
+   * Worker, suma las páginas del texto que no se ve al final con
+   * `origin: "unseen-text"` y retiene la alineación. Por encima de
+   * `docxMaxChars`, o si `align-docx` falla, el documento entra sin el Word
+   * limpio (`docxUnavailable`), sin `PIPELINE_FAILED`. Siempre termina el pool.
+   * Devuelve `undefined` si el documento se canceló.
+   */
+  private async alignWord(
+    documentId: string,
+    output: PdfEngineOutput,
+    ctx: EngineContext,
+  ): Promise<PdfEngineOutput | undefined> {
+    const word = this.wordByDocument.get(documentId);
+    if (word === undefined || word.cleanPackage === undefined) return output;
+    const base: Document = {
+      ...output.document,
+      ...(word.figureText ? { figureText: true as const } : {}),
+    };
+    const unavailable = (reason: "too-large" | "align-failed"): PdfEngineOutput => {
+      this.wordByDocument.delete(documentId);
+      return { ...output, document: { ...base, docxUnavailable: reason } };
+    };
+    if (word.textLength > ctx.config.convert.docxMaxChars) {
+      this.pools.disposePool("convert");
+      return unavailable("too-large");
+    }
+    const retained = this.retainedInputs.get(documentId);
+    if (retained === undefined) {
+      this.pools.disposePool("convert");
+      return unavailable("align-failed");
+    }
+    try {
+      const payload: AlignDocxInput = {
+        documentId,
+        cleanPackage: word.cleanPackage.slice(0),
+        intermediatePdf: retained.buffer.slice(0),
+        pages: base.pages.map((page) => page.words),
+        drawnImages: output.drawnImages ?? [],
+      };
+      const raw = await this.pools.getPool("convert").dispatch<unknown>({
+        run: () => this.engines.convert.alignDocx(payload, ctx),
+        signal: ctx.abortSignal,
+        priority: 100,
+        payload,
+        jobType: "align-docx",
+        transferList: [payload.cleanPackage, payload.intermediatePdf],
+      });
+      const aligned = decodeAlignDocxOutput(raw);
+      let document = base;
+      if (
+        aligned.extraPageCount > 0 &&
+        aligned.extraPdf !== undefined &&
+        aligned.mergedPdf !== undefined
+      ) {
+        const extraPayload: PdfParsePayload = {
+          documentId,
+          buffer: aligned.extraPdf,
+          sourceFormat: "docx",
+          readHiddenLayer: ctx.config.ocr.readHiddenLayer === true,
+          pageIndexOffset: base.pageCount,
+          pageOrigin: "unseen-text",
+        };
+        const extra = decodePdfEngineOutput(
+          await this.pools.getPool("pdf").dispatch<unknown>({
+            run: () => this.engines.pdf.process(extraPayload, ctx),
+            signal: ctx.abortSignal,
+            priority: 100,
+            payload: extraPayload,
+            transferList: [extraPayload.buffer],
+          }),
+        );
+        const pages = [...base.pages, ...extra.document.pages];
+        document = { ...base, pages, pageCount: pages.length };
+        this.retainedInputs.set(documentId, {
+          documentId,
+          name: retained.name,
+          buffer: aligned.mergedPdf,
+        });
+      }
+      word.alignment = aligned.alignment;
+      return { ...output, document };
+    } catch (err: unknown) {
+      if (this.handleCancellationIfAny(documentId, err)) return undefined;
+      // ADR-243 §9, punto 5: no se propaga. El documento sigue sin páginas extra.
+      this.logger.warn("align-docx falló: el documento entra sin el Word limpio.", {
+        documentId,
+        code: isEngineErrorCode(err, EngineErrorCode.CONVERT_TIMEOUT)
+          ? "CONVERT_TIMEOUT"
+          : "OFFICE_CONVERT_FAILED",
+      });
+      return unavailable("align-failed");
+    } finally {
+      this.pools.disposePool("convert");
+    }
+  }
+
+  /**
+   * ADR-242 §3 (`Orchestrator.md` §2, caso 4quinquies): despacha `decrypt-office`
+   * y, con el paquete en claro, sigue como cualquier Office. Sin contraseña (o
+   * con una que no es) el motor lanza `OFFICE_PASSWORD_REQUIRED`: el documento
+   * queda en `Importing` esperando `retryWithPassword`. **La contraseña es un
+   * argumento de esta llamada y nada más**: no entra a `retainedInputs` ni a
+   * ningún otro estado, y los bytes cifrados se sueltan al terminar.
+   */
+  private async importEncryptedOffice(
+    documentId: string,
+    encrypted: ImportDocumentInput,
+    password: string | undefined,
+    ctx: EngineContext,
+  ): Promise<void> {
+    const decrypted = await this.decryptOffice(documentId, encrypted.buffer, password, ctx);
+    if (decrypted === undefined) return;
+
+    // Con el paquete en claro, el reconocimiento corre sobre él (ADR-242 §3,
+    // paso 5): un `.docm` cifrado termina en `office-variant`.
+    const recognized = await this.recognizeSourceFormat(decrypted);
+    if (ctx.abortSignal.aborted || !this.state.has(documentId)) return;
+    if (recognized instanceof UnsupportedFormatError) {
+      this.failPipeline(documentId, recognized);
+      return;
+    }
+    if (recognized === "encrypted-office" || !isOfficeSourceFormat(recognized)) {
+      // Un paquete en claro que no es Word, Excel ni PowerPoint no tiene camino.
+      this.failPipeline(documentId, new UnsupportedFormatError("unknown"));
+      return;
+    }
+    this.sourceFormatByDocument.set(documentId, recognized);
+
+    const pipelineInput = await this.convertOfficeToIntermediate(
+      documentId,
+      { documentId, name: encrypted.name, buffer: decrypted },
+      recognized,
+      ctx,
+    );
+    if (pipelineInput === undefined) return;
+    if (ctx.abortSignal.aborted || !this.state.has(documentId)) return;
+
+    this.setStage(documentId, PipelineStage.Extracting);
+    await this.runPipelineFrom(documentId, pipelineInput, ctx);
+  }
+
+  /** Despacha `decrypt-office`. Devuelve el paquete en claro, o `undefined` si espera la contraseña, falló o se canceló. */
+  private async decryptOffice(
+    documentId: string,
+    encrypted: ArrayBuffer,
+    password: string | undefined,
+    ctx: EngineContext,
+  ): Promise<ArrayBuffer | undefined> {
+    const payload: DecryptOfficeInput = {
+      documentId,
+      buffer: encrypted.slice(0),
+      ...(password !== undefined ? { password } : {}),
+    };
+    try {
+      const raw = await this.pools.getPool("convert").dispatch<unknown>({
+        run: () => this.engines.convert.decryptOffice(payload, ctx),
+        signal: ctx.abortSignal,
+        priority: 100,
+        payload,
+        jobType: "decrypt-office",
+        transferList: [payload.buffer],
+      });
+      const { package: decrypted } = decodeDecryptOfficeOutput(raw);
+      this.awaitingOfficePassword.delete(documentId);
+      return decrypted;
+    } catch (err: unknown) {
+      // Por `code`, no por `instanceof`: con un worker real el error llega
+      // deserializado (ADR-049 §5).
+      if (isEngineErrorCode(err, EngineErrorCode.OFFICE_PASSWORD_REQUIRED)) {
+        this.awaitingOfficePassword.add(documentId);
+        return undefined;
+      }
+      if (this.handleCancellationIfAny(documentId, err)) return undefined;
+      this.awaitingOfficePassword.delete(documentId);
+      this.failPipeline(documentId, err);
+      return undefined;
+    } finally {
+      // El descifrado no carga el conversor, pero el worker no se deja vivo
+      // esperando la contraseña ni entre un intento y el siguiente.
+      this.pools.disposePool("convert");
+    }
+  }
+
+  /**
+   * ADR-239 §2 (`Orchestrator.md` §2, caso 4ter): despacha `convert-image` al
+   * pool `convert` con una copia del buffer y decodifica el resultado con
+   * `decodeConvertOutput` (ADR-055). El progreso por página llega por
+   * `CONVERSION_PAGE_FINISHED` (`handleConversionPageFinished`). Con éxito, con
+   * error o cancelado, **termina el pool** sin esperar `idleDisposeMs`, para que
+   * su memoria vuelva antes del OCR (ADR-192). Devuelve el PDF intermedio, o
+   * `undefined` si el documento falló o se canceló (ya resuelto acá: sin despachar
+   * nada al pool `pdf`).
+   */
+  private async convertImage(
+    documentId: string,
+    input: ImportDocumentInput,
+    sourceFormat: ImageSourceFormat,
+    ctx: EngineContext,
+  ): Promise<ArrayBuffer | undefined> {
+    // Una copia (`slice(0)`): el buffer retenido nunca sale del Orchestrator, y
+    // con un worker real la copia es lo que se transfiere (v1.2.1, caso 23).
+    const payload: ConvertImageInput = { documentId, buffer: input.buffer.slice(0), sourceFormat };
+    try {
+      // `<unknown>` a propósito (ADR-055 §10): del otro lado de `run()` puede haber
+      // cruzado un `postMessage`, y el compilador obliga a pasar por el decoder.
+      const raw = await this.pools.getPool("convert").dispatch<unknown>({
+        run: () => this.engines.convert.convertImage(payload, ctx),
+        signal: ctx.abortSignal,
+        priority: 100,
+        payload,
+        transferList: [payload.buffer],
+      });
+      return decodeConvertOutput(raw).pdf;
+    } catch (err: unknown) {
+      if (this.handleCancellationIfAny(documentId, err)) return undefined;
+      this.failPipeline(documentId, err);
+      return undefined;
+    } finally {
+      this.pools.disposePool("convert");
+    }
+  }
+
+  /**
+   * ADR-238 §2 y §6. Devuelve el formato que entra o el error que lo rechaza.
+   *
+   * La regla de transición de ADR-238 §6 ya no rige: con ADR-240 y ADR-242 todos
+   * los formatos admitidos tienen su camino de entrada, Office y Office cifrado
+   * incluidos. Lo que no entra en la 1.2 sigue con su `reason`.
+   */
+  private async recognizeSourceFormat(
+    buffer: ArrayBuffer,
+  ): Promise<RecognizedFormat | UnsupportedFormatError> {
+    const detection = await detectSourceFormat(buffer);
+    if (detection.kind === "unsupported") return new UnsupportedFormatError(detection.reason);
+    if (detection.kind === "encrypted-office") return "encrypted-office";
+    return detection.format;
   }
 
   async retryWithPassword(documentId: string, password: string): Promise<void> {
     this.assertNotDisposed();
     const retained = this.retainedInputs.get(documentId);
-    if (retained === undefined || !this.state.has(documentId)) {
+    const awaitingOffice = this.awaitingOfficePassword.has(documentId);
+    if (
+      retained === undefined ||
+      !this.state.has(documentId) ||
+      (!awaitingOffice && !this.sourceFormatByDocument.has(documentId))
+    ) {
       throw new InvalidInputError(`No hay un import en curso para ${documentId}.`, { documentId });
     }
 
     const controller = this.abortRegistry.get(documentId) ?? this.abortRegistry.create(documentId);
     const ctx = this.ctxFor(controller.signal, documentId);
+    if (awaitingOffice) {
+      // ADR-242 §3, paso 4: un Office cifrado vuelve a despachar `decrypt-office`
+      // con la contraseña, que no se retiene (a diferencia del PDF, ADR-050).
+      await this.importEncryptedOffice(documentId, retained, password, ctx);
+      return;
+    }
     const retryInput: ImportDocumentInput = { ...retained, password };
     // ADR-050 §4: reescribe `retainedInputs` con el input que incluye el
     // password — `ensureRenderDocumentLoaded` lee este mismo mapa más
@@ -452,8 +944,13 @@ export class PipelineOrchestrator implements IPipelineOrchestrator {
     const ocrChanged =
       patch.ocr !== undefined &&
       !stringArraysEqual(currentEffective.ocr.languages, nextEffective.ocr.languages);
+    // ADR-245 §5: `readHiddenLayer` ausente ≡ la vigente, así que solo cambia si viene.
+    const previousReadHiddenLayer = currentEffective.ocr.readHiddenLayer === true;
+    const hiddenLayerChanged =
+      patch.ocr?.readHiddenLayer !== undefined &&
+      patch.ocr.readHiddenLayer !== previousReadHiddenLayer;
 
-    if (!nerChanged && !ocrChanged) {
+    if (!nerChanged && !ocrChanged && !hiddenLayerChanged) {
       // Caso 21: patch idéntico a la config efectiva vigente -> no-op sin eventos.
       return;
     }
@@ -469,10 +966,16 @@ export class PipelineOrchestrator implements IPipelineOrchestrator {
 
     this.reanalyzeInFlight.add(documentId);
     try {
-      if (ocrChanged) {
+      if (ocrChanged || hiddenLayerChanged) {
         // Caso 20/patch combinado (caso "4" de ADR-038 §5): OCR primero, la
         // config NER final decide si además re-corre NER en las páginas re-OCR.
-        await this.runReanalyzeOcrFlow(documentId, ctx, nextEffective);
+        // Casos 56 a 59 (ADR-245 §5): la opción de la capa invisible viaja por
+        // el mismo flujo, en un solo pase con los idiomas si cambian los dos.
+        await this.runReanalyzeOcrFlow(documentId, ctx, nextEffective, {
+          languagesChanged: ocrChanged,
+          previousReadHiddenLayer,
+          ...(hiddenLayerChanged ? { readHiddenLayer: nextEffective.ocr.readHiddenLayer } : {}),
+        });
       } else if (nextEffective.ner.enabled) {
         await this.runReanalyzeNerOnFlow(documentId, ctx); // Caso 18.
       } else {
@@ -792,6 +1295,33 @@ export class PipelineOrchestrator implements IPipelineOrchestrator {
     return { width: page.width, height: page.height };
   }
 
+  /**
+   * ADR-249 §1: el resumen que lee la interfaz al llegar a `Ready`. Copia
+   * campo por campo, para no exponer `words`, `text` ni `hiddenLayer`.
+   */
+  getDocumentOverview(documentId: string): DocumentOverview {
+    const document = this.documents.get(documentId);
+    if (document === undefined) {
+      throw new InvalidInputError(`Documento ${documentId} no disponible.`, { documentId });
+    }
+    const pages = document.pages.map(
+      (page): PageOverview => ({
+        width: page.width,
+        height: page.height,
+        ...(page.origin !== undefined ? { origin: page.origin } : {}),
+        ...(page.hiddenLayerInWords === true ? { hiddenLayerInWords: true as const } : {}),
+      }),
+    );
+    return {
+      pageCount: document.pageCount,
+      ...(document.docxUnavailable !== undefined
+        ? { docxUnavailable: document.docxUnavailable }
+        : {}),
+      ...(document.figureText === true ? { figureText: true as const } : {}),
+      pages,
+    };
+  }
+
   getPreviewInteractionRevision(documentId: string, pageIndex: number): number | null {
     const document = this.documents.get(documentId);
     const revisions = this.interactionRevisionsByDocument.get(documentId);
@@ -889,12 +1419,7 @@ export class PipelineOrchestrator implements IPipelineOrchestrator {
 
     this.progressByDocument.set(documentId, { total: document.pageCount, current: 0 });
 
-    const nerInputs: NerPageInput[] = document.pages.map((page) => ({
-      documentId,
-      pageIndex: page.index,
-      text: page.text,
-      words: page.words,
-    }));
+    const nerInputs = document.pages.flatMap((page) => nerInputsForPage(documentId, page));
 
     // ADR-046 §7: el Orchestrator deja de envolver `processPages` en
     // `pools.getPool("ner").dispatch({run})` — invoca el método del motor
@@ -922,11 +1447,25 @@ export class PipelineOrchestrator implements IPipelineOrchestrator {
    * `requiresOCR` solo — y si el OCR del documento fue **solo** por región,
    * la guarda de salida temprana volvería el `reanalyze` entero un no-op
    * silencioso (el test que fija la regresión más peligrosa del ADR).
+   *
+   * Casos 56 a 59 (ADR-245 §5): el mismo flujo pasa las páginas reconocidas
+   * como escaneo con capa invisible de un estado al otro cuando cambia
+   * `readHiddenLayer`, en un solo pase con los idiomas si cambian los dos.
+   *  - Prendida: las páginas con `hiddenLayerInWords` van al OCR de página entera
+   *    con su capa todavía en `words`; `handleOcrPageFinished` las pasa a
+   *    `hiddenLayer` junto con su `fuseOcrPage`. No se descarta ninguna ocurrencia
+   *    hasta que el OCR terminó, así una cancelación en `OCRing` deja el documento
+   *    como estaba (caso 58).
+   *  - Apagada: las páginas con `hiddenLayer` vuelven a la capa con
+   *    `applyHiddenLayerOption(…, false)`, ya en `Detecting`, y no se OCR-ean.
+   * Después, `dropOccurrences` de esas páginas, Regex sobre el documento completo
+   * y NER sobre las páginas afectadas, cada uno sobre `text` y sobre `hiddenLayer`.
    */
   private async runReanalyzeOcrFlow(
     documentId: string,
     ctx: EngineContext,
     effectiveConfig: EngineConfig,
+    change: ReanalyzeOcrChange,
   ): Promise<void> {
     const document = this.documents.get(documentId);
     if (document === undefined) {
@@ -935,25 +1474,49 @@ export class PipelineOrchestrator implements IPipelineOrchestrator {
       });
     }
 
-    const requiresOcrPages = document.pages
-      .filter((page) => page.requiresOCR)
-      .map((page) => page.index);
-    const retainedRegions = this.ocrRegionsByDocument.get(documentId) ?? [];
+    // ADR-245 §5: las páginas que cambian de estado con la opción.
+    const flipOn =
+      change.readHiddenLayer === true
+        ? document.pages.filter((page) => page.hiddenLayerInWords === true).map((p) => p.index)
+        : [];
+    const flipOff =
+      change.readHiddenLayer === false
+        ? document.pages.filter((page) => page.hiddenLayer !== undefined).map((p) => p.index)
+        : [];
+    const flipped = new Set<number>([...flipOn, ...flipOff]);
+    const byIndex = (a: number, b: number): number => a - b;
+
+    // Las que cambian de estado no entran al OCR por idioma: las que vuelven a la
+    // capa no se OCR-ean (caso 59) y las que van al OCR ya están en `flipOn`.
+    const requiresOcrPages = change.languagesChanged
+      ? document.pages
+          .filter((page) => page.requiresOCR && !flipped.has(page.index))
+          .map((page) => page.index)
+      : [];
+    const allRegions = this.ocrRegionsByDocument.get(documentId) ?? [];
+    const retainedRegions = change.languagesChanged
+      ? allRegions.filter((region) => !flipped.has(region.pageIndex))
+      : [];
     // ADR-065 §4: los dos conjuntos son disjuntos por contrato — la unión
     // los combina sin necesidad de dedupe.
-    const affectedPages = new Set<number>([
+    const languagePages = new Set<number>([
       ...requiresOcrPages,
       ...retainedRegions.map((region) => region.pageIndex),
     ]);
+    const affectedPages = new Set<number>([...languagePages, ...flipped]);
 
     if (affectedPages.size === 0) {
       // Sin páginas OCR ni regiones: los idiomas de OCR no afectan texto
       // nativo, nada que re-detectar (la config efectiva ya quedó
-      // actualizada arriba).
+      // actualizada arriba). Lo mismo con una opción de la capa invisible sin
+      // ninguna página reconocida (caso 56).
       return;
     }
 
-    this.setStage(documentId, PipelineStage.OCRing);
+    const ocrPages = [...new Set<number>([...requiresOcrPages, ...flipOn])].sort(byIndex);
+    const needsOcr = ocrPages.length > 0 || retainedRegions.length > 0;
+
+    this.setStage(documentId, needsOcr ? PipelineStage.OCRing : PipelineStage.Detecting);
     this.engines.grouping.reopenSession(documentId, {
       expectRegex: true,
       expectNer: effectiveConfig.ner.enabled,
@@ -963,17 +1526,61 @@ export class PipelineOrchestrator implements IPipelineOrchestrator {
     // el documento completo y NER sobre las páginas re-OCR, así que se
     // vuelven a detectar (visible: una edición manual sobre esa página se
     // pierde igual que en cualquier página re-OCR-eada).
-    this.engines.grouping.dropOccurrences(documentId, {
-      pageIndices: [...affectedPages].sort((a, b) => a - b),
-    });
+    if (languagePages.size > 0) {
+      this.engines.grouping.dropOccurrences(documentId, {
+        pageIndices: [...languagePages].sort(byIndex),
+      });
+    }
 
-    await this.runOcrStage(documentId, requiresOcrPages, retainedRegions, ctx);
+    if (needsOcr) {
+      // ADR-245 §5: una página que pasa a OCR de página entera deja de tener una
+      // región retenida (disjuntos, ADR-065 §4); si el pase se cancela, vuelve.
+      if (flipOn.length > 0) {
+        this.ocrRegionsByDocument.set(
+          documentId,
+          allRegions.filter((region) => !flipOn.includes(region.pageIndex)),
+        );
+        this.hiddenLayerFlipsByDocument.set(documentId, new Set());
+      }
+      try {
+        await this.runOcrStage(documentId, ocrPages, retainedRegions, ctx);
+      } catch (err: unknown) {
+        // Caso 58: las páginas de este pase que ya pasaron vuelven a la capa y la
+        // config efectiva vuelve a la opción de antes; no se descartó ninguna ocurrencia.
+        if (flipOn.length > 0) {
+          this.revertHiddenLayerFlips(documentId, allRegions, change.previousReadHiddenLayer);
+        }
+        throw err;
+      } finally {
+        this.hiddenLayerFlipsByDocument.delete(documentId);
+      }
+      this.setStage(documentId, PipelineStage.Detecting);
+    }
 
-    this.setStage(documentId, PipelineStage.Detecting);
-    const updatedDocument = this.documents.get(documentId);
+    let updatedDocument = this.documents.get(documentId);
     if (updatedDocument === undefined) {
       throw new InvalidInputError(`Documento ${documentId} no disponible tras re-OCR.`, {
         documentId,
+      });
+    }
+
+    if (flipped.size > 0) {
+      // Una página cuyo OCR falló sigue con la capa en `words`: pasa igual a
+      // `hiddenLayer`, como un escaneo cuyo OCR falla (06_Pipeline.md §6).
+      for (const index of flipOn) {
+        if (updatedDocument.pages[index]?.hiddenLayerInWords === true) {
+          updatedDocument = applyHiddenLayerOption(updatedDocument, index, true);
+          this.incrementInteractionRevision(documentId, index);
+        }
+      }
+      // Caso 57: la capa vuelve a `words` y se descartan las palabras del OCR.
+      for (const index of flipOff) {
+        updatedDocument = applyHiddenLayerOption(updatedDocument, index, false);
+        this.incrementInteractionRevision(documentId, index);
+      }
+      this.documents.set(documentId, updatedDocument);
+      this.engines.grouping.dropOccurrences(documentId, {
+        pageIndices: [...flipped].sort(byIndex),
       });
     }
 
@@ -992,11 +1599,11 @@ export class PipelineOrchestrator implements IPipelineOrchestrator {
       return;
     }
 
-    const nerInputs: NerPageInput[] = updatedDocument.pages
+    const nerInputs = updatedDocument.pages
       .filter((page) => affectedPages.has(page.index))
-      .map((page) => ({ documentId, pageIndex: page.index, text: page.text, words: page.words }));
+      .flatMap((page) => nerInputsForPage(documentId, page));
 
-    this.progressByDocument.set(documentId, { total: nerInputs.length, current: 0 });
+    this.progressByDocument.set(documentId, { total: affectedPages.size, current: 0 });
 
     // ADR-046 §7 (mismo tratamiento que el call site de
     // `runReanalyzeNerOnFlow`, aplicado acá por consistencia: el motor ya no
@@ -1007,6 +1614,35 @@ export class PipelineOrchestrator implements IPipelineOrchestrator {
     // cerró la sesión para cuando este await resuelve (misma nota de
     // sincronía). ADR-061 §5: mismo motivo que la rama de arriba.
     await this.reapplyManualLiterals(documentId, ctx);
+  }
+
+  /**
+   * ADR-245 §5, caso 58: deshace el pase de `readHiddenLayer: true` cancelado
+   * (o fallado) en `OCRing`. Las páginas que ya habían pasado vuelven a la capa
+   * con `applyHiddenLayerOption(…, false)`, que descarta sus palabras de OCR;
+   * las regiones retenidas vuelven; y la config efectiva recupera la opción de
+   * antes. Nada de esto toca las ocurrencias: en `OCRing` no se descartó ninguna.
+   */
+  private revertHiddenLayerFlips(
+    documentId: string,
+    regions: ReadonlyArray<OcrRegion>,
+    previousReadHiddenLayer: boolean,
+  ): void {
+    let document = this.documents.get(documentId);
+    const flips = this.hiddenLayerFlipsByDocument.get(documentId);
+    if (document !== undefined && flips !== undefined) {
+      for (const index of [...flips].sort((a, b) => a - b)) {
+        document = applyHiddenLayerOption(document, index, false);
+        this.incrementInteractionRevision(documentId, index);
+      }
+      this.documents.set(documentId, document);
+    }
+    this.ocrRegionsByDocument.set(documentId, regions);
+    const effective = this.effectiveConfigFor(documentId);
+    this.effectiveConfigByDocument.set(documentId, {
+      ...effective,
+      ocr: { ...effective.ocr, readHiddenLayer: previousReadHiddenLayer },
+    });
   }
 
   /**
@@ -1061,6 +1697,9 @@ export class PipelineOrchestrator implements IPipelineOrchestrator {
     this.renderLoadedDocuments.delete(documentId);
     this.documents.delete(documentId);
     this.retainedInputs.delete(documentId);
+    this.sourceFormatByDocument.delete(documentId);
+    this.wordByDocument.delete(documentId);
+    this.awaitingOfficePassword.delete(documentId);
     // ADR-065 §8: las regiones retenidas se descartan junto al resto del
     // estado por documento — no viven en el modelo de datos, así que no hay
     // otra copia de la que recuperarlas.
@@ -1070,6 +1709,7 @@ export class PipelineOrchestrator implements IPipelineOrchestrator {
     this.progressByDocument.delete(documentId);
     this.effectiveConfigByDocument.delete(documentId);
     this.reanalyzeInFlight.delete(documentId);
+    this.hiddenLayerFlipsByDocument.delete(documentId);
     // ADR-061 §5: mismo patrón que el resto del estado por documento.
     this.manualLiteralsByDocument.delete(documentId);
     // ADR-172 §1: ídem — los puntos de restauración (los de Grouping y esta
@@ -1113,6 +1753,9 @@ export class PipelineOrchestrator implements IPipelineOrchestrator {
     this.state.clear();
     this.documents.clear();
     this.retainedInputs.clear();
+    this.sourceFormatByDocument.clear();
+    this.wordByDocument.clear();
+    this.awaitingOfficePassword.clear();
     this.ocrRegionsByDocument.clear();
     this.renderLoadedDocuments.clear();
     this.exportQueues.clear();
@@ -1120,6 +1763,7 @@ export class PipelineOrchestrator implements IPipelineOrchestrator {
     this.progressByDocument.clear();
     this.effectiveConfigByDocument.clear();
     this.reanalyzeInFlight.clear();
+    this.hiddenLayerFlipsByDocument.clear();
     this.manualLiteralsByDocument.clear();
     // ADR-172 §1: ídem closeDocument — los checkpoints de Grouping ya se
     // limpian solos vía `this.engines.grouping.dispose()` más abajo; esta
@@ -1146,6 +1790,7 @@ export class PipelineOrchestrator implements IPipelineOrchestrator {
       this.engines.grouping.dispose(),
       this.engines.render.dispose(),
       this.engines.export.dispose(),
+      this.engines.convert.dispose(),
     ]);
   }
 
@@ -1157,6 +1802,12 @@ export class PipelineOrchestrator implements IPipelineOrchestrator {
     ctx: EngineContext,
   ): Promise<void> {
     let pdfOutput: PdfEngineOutput;
+    const sourceFormat = this.sourceFormatByDocument.get(documentId);
+    if (sourceFormat === undefined) {
+      throw new InvalidInputError(`No hay un formato reconocido para ${documentId}.`, {
+        documentId,
+      });
+    }
     try {
       // v1.2.1 (bug #6, Orchestrator.md nota de cabecera / §12 / caso 23): el
       // motor puede dejar detached el buffer que recibe (pdfjs-dist lo
@@ -1171,6 +1822,9 @@ export class PipelineOrchestrator implements IPipelineOrchestrator {
         documentId,
         buffer: input.buffer.slice(0),
         ...(input.password !== undefined ? { password: input.password } : {}),
+        sourceFormat,
+        // ADR-245 §3: de la config efectiva del documento.
+        readHiddenLayer: ctx.config.ocr.readHiddenLayer === true,
       };
 
       // Frontera de transporte (ADR-042): WorkerOutbound.COMPLETED.result es
@@ -1210,9 +1864,17 @@ export class PipelineOrchestrator implements IPipelineOrchestrator {
         }),
       );
     } catch (err: unknown) {
+      // El Word que falla acá ya no llega a `align-docx`: el pool `convert` se termina.
+      this.pools.disposePool("convert");
+      this.wordByDocument.delete(documentId);
       this.handleExtractionFailure(documentId, err);
       return;
     }
+
+    // ADR-243: un Word se alinea acá, todavía en `Extracting` y antes de cargar Render.
+    const withExtras = await this.alignWord(documentId, pdfOutput, ctx);
+    if (withExtras === undefined) return;
+    pdfOutput = withExtras;
 
     this.documents.set(documentId, pdfOutput.document);
     this.interactionRevisionsByDocument.set(
@@ -1482,12 +2144,8 @@ export class PipelineOrchestrator implements IPipelineOrchestrator {
     // documento, no por página).
     this.progressByDocument.set(documentId, { total: document.pageCount, current: 0 });
 
-    const nerInputs: NerPageInput[] = document.pages.map((page) => ({
-      documentId,
-      pageIndex: page.index,
-      text: page.text,
-      words: page.words,
-    }));
+    // ADR-245 §4: una página con `hiddenLayer` suma un segundo input con su capa.
+    const nerInputs = document.pages.flatMap((page) => nerInputsForPage(documentId, page));
 
     // ADR-046 §7: el Orchestrator deja de envolver `processPages` en
     // `pools.getPool("ner").dispatch({run})` — invoca el método del motor
@@ -1584,13 +2242,26 @@ export class PipelineOrchestrator implements IPipelineOrchestrator {
 
       const provider = this.makeRenderPageProvider(documentId, options, ctx);
 
+      // ADR-243 §5 y §9: con `output: "docx"`, copias del paquete limpio y de la alineación.
+      const word = this.wordByDocument.get(documentId);
+      const docx =
+        options.output === "docx" &&
+        word?.cleanPackage !== undefined &&
+        word.alignment !== undefined
+          ? { cleanPackage: word.cleanPackage.slice(0), alignment: word.alignment.slice(0) }
+          : undefined;
       const exportInput: ExportEngineInput = {
         documentId,
         document,
+        ...(docx !== undefined ? { docx } : {}),
         groups: snapshot.groups,
         rules: snapshot.rules,
         options,
         renderPageProvider: provider,
+        // ADR-244 §7: solo con pdf-text, la relectura del PDF ya armado (PDF Engine).
+        ...(options.output === "pdf-text"
+          ? { exportedPdfReader: this.makeExportedPdfReader(ctx) }
+          : {}),
         // ADR-219 §6: los guardados y los del documento, en ese orden, para
         // nombrar sus filas de la hoja de referencia.
         userTypes: [
@@ -1599,11 +2270,20 @@ export class PipelineOrchestrator implements IPipelineOrchestrator {
         ],
       };
 
+      this.stageBeforeExport.set(
+        documentId,
+        this.state.get(documentId)?.stage ?? PipelineStage.Ready,
+      );
       this.setStage(documentId, PipelineStage.Exporting);
 
       await this.engines.export.export(exportInput, ctx);
     } catch (err: unknown) {
       if (err instanceof CancelledError) return; // caso 9: se descarta, sin más acción.
+      // ADR-243 §9, punto 8: un Word limpio que no sale no traba el documento.
+      if (this.isReturnableExportError(err)) {
+        this.returnFromExport(documentId);
+        return;
+      }
       // Cubre tanto el caso "EXPORT_FAILED ya emitido" (handleExportFailed ya
       // falló el pipeline; failPipeline es idempotente) como errores previos a
       // cualquier emisión (p. ej. loadDocument, buffer retenido ausente,
@@ -1612,45 +2292,106 @@ export class PipelineOrchestrator implements IPipelineOrchestrator {
     }
   }
 
+  /**
+   * ADR-244 §7: la relectura del PDF exportado, sobre `PdfEngine.readExportedText` por el
+   * PdfPool (el Export Engine no tiene pdfjs, P-1). El buffer se **clona** antes de
+   * mandarlo: el Export Engine todavía lo tiene que entregar, y pdfjs lo toma.
+   */
+  private makeExportedPdfReader(ctx: EngineContext): ExportedPdfReader {
+    return {
+      readText: async (buffer, abortSignal) => {
+        const readCtx: EngineContext = { ...ctx, abortSignal };
+        const payload: ReadExportedTextPayload = {
+          readExportedText: true,
+          buffer: buffer.slice(0),
+        };
+        // ADR-055: el resultado cruzó (o pudo cruzar) un postMessage; se decodifica con el guard del motor.
+        return decodeExportedText(
+          await this.pools.getPool("pdf").dispatch<unknown>({
+            run: () => this.engines.pdf.readExportedText(payload.buffer, readCtx),
+            signal: abortSignal,
+            priority: 100,
+            payload,
+            transferList: [payload.buffer],
+          }),
+        );
+      },
+    };
+  }
+
   private makeRenderPageProvider(
     documentId: string,
     options: ExportOptions,
     ctx: EngineContext,
   ): RenderPageProvider {
-    return {
+    // El render del export de una página: lo comparten `renderFull` y, con la prueba de
+    // visibilidad del PDF con texto (ADR-244 §3), `renderFullWithText`.
+    const renderExportPage = async (
+      pageIndex: number,
+      replacements: ReadonlyArray<Replacement>,
+      visibilityWords: ReadonlyArray<Word> | undefined,
+      abortSignal: AbortSignal,
+    ): Promise<{
+      readonly image: EncodedPageImage;
+      readonly textVisibility: TextVisibility | undefined;
+    }> => {
+      const pageCtx: EngineContext = { ...ctx, abortSignal };
       // ADR-043 §2: el Orchestrator deja de envolver `renderPage` en
       // `pool.dispatch({run})` — invoca el método del motor directo;
       // `RenderEngine` despacha internamente contra su propia `RenderPool`
       // con prioridad 1000 para `mode: "full"` (05_Worker_Architecture.md
       // §6.2, ver `render.engine.ts#renderPageInternal`).
+      // ADR-058 §5 / Orchestrator.md v1.7.1 ítem 22b: mismo cálculo que
+      // `renderMediatedPreview` (misma función pura, mismo criterio), pero
+      // repetido acá en vez de compartido — `RenderPageProvider` no gana un
+      // método nuevo para esto (`Export_Engine.md` §6 queda literal: Export
+      // no tiene por qué conocer `lineWords`, es un derivado host-side del
+      // `Document` retenido) y todo lo necesario ya está en este scope
+      // (`documentId` del closure, `pageIndex`/`replacements` propios). Es
+      // el punto que hace que el repintado de línea exista también en el
+      // PDF exportado, no solo en el preview.
+      const pageWords = this.documents.get(documentId)?.pages[pageIndex]?.words ?? [];
+      const lineWords = selectLineWords(pageWords, replacements);
+      const renderInput: RenderPageInput = {
+        documentId,
+        pageIndex,
+        kind: "anonymized",
+        mode: "full",
+        replacements,
+        imageFormat: options.imageFormat,
+        ...(lineWords !== undefined ? { lineWords } : {}),
+        ...(visibilityWords !== undefined ? { visibilityWords } : {}),
+      };
+      const output = await this.engines.render.renderPage(renderInput, pageCtx);
+      if (output.encoded === undefined) {
+        // No debería pasar: renderPage siempre produce `encoded` en mode "full" (ADR-034 §3).
+        throw new RenderFailedError(documentId, "renderPage en mode 'full' no produjo encoded.");
+      }
+      return { image: output.encoded, textVisibility: output.textVisibility };
+    };
+
+    return {
       renderFull: async (pageIndex, replacements, abortSignal) => {
-        const pageCtx: EngineContext = { ...ctx, abortSignal };
-        // ADR-058 §5 / Orchestrator.md v1.7.1 ítem 22b: mismo cálculo que
-        // `renderMediatedPreview` (misma función pura, mismo criterio), pero
-        // repetido acá en vez de compartido — `RenderPageProvider` no gana un
-        // método nuevo para esto (`Export_Engine.md` §6 queda literal: Export
-        // no tiene por qué conocer `lineWords`, es un derivado host-side del
-        // `Document` retenido) y todo lo necesario ya está en este scope
-        // (`documentId` del closure, `pageIndex`/`replacements` propios). Es
-        // el punto que hace que el repintado de línea exista también en el
-        // PDF exportado, no solo en el preview.
-        const pageWords = this.documents.get(documentId)?.pages[pageIndex]?.words ?? [];
-        const lineWords = selectLineWords(pageWords, replacements);
-        const renderInput: RenderPageInput = {
-          documentId,
+        const { image } = await renderExportPage(pageIndex, replacements, undefined, abortSignal);
+        return image;
+      },
+      // ADR-244 §3: la imagen del export y la prueba de visibilidad, del mismo trabajo
+      // render-page: `renderPage` con `visibilityWords`, el mismo `lineWords` que
+      // `renderFull` y la misma imagen.
+      renderFullWithText: async (pageIndex, replacements, words, abortSignal) => {
+        const { image, textVisibility } = await renderExportPage(
           pageIndex,
-          kind: "anonymized",
-          mode: "full",
           replacements,
-          imageFormat: options.imageFormat,
-          ...(lineWords !== undefined ? { lineWords } : {}),
-        };
-        const output = await this.engines.render.renderPage(renderInput, pageCtx);
-        if (output.encoded === undefined) {
-          // No debería pasar: renderPage siempre produce `encoded` en mode "full" (ADR-034 §3).
-          throw new RenderFailedError(documentId, "renderPage en mode 'full' no produjo encoded.");
+          words,
+          abortSignal,
+        );
+        if (textVisibility === undefined) {
+          throw new RenderFailedError(
+            documentId,
+            "renderPage en mode 'full' con visibilityWords no produjo textVisibility.",
+          );
         }
-        return output.encoded;
+        return { image, textVisibility } satisfies RenderedPageWithText;
       },
       // ADR-059 §5: mediación de la leyenda -- Export no puede importar
       // render-engine (P-1), así que este componente (que ya importa ambos)
@@ -1660,6 +2401,9 @@ export class PipelineOrchestrator implements IPipelineOrchestrator {
       // document.pages[0], el mismo criterio que export.engine.ts usa del otro
       // lado del puerto para armar legendPageWidthPt/legendPageHeightPt de
       // ExportSavePayload.
+      // ADR-243 §9, punto 4: tapar una parte de imagen del Word con el Render Engine.
+      coverImagePart: (input, abortSignal) =>
+        this.engines.render.coverImagePart(input, { ...ctx, abortSignal }),
       renderLegend: async (rows, abortSignal) => {
         const legendCtx: EngineContext = { ...ctx, abortSignal };
         const firstPage = this.documents.get(documentId)?.pages[0];
@@ -1693,6 +2437,11 @@ export class PipelineOrchestrator implements IPipelineOrchestrator {
         this.handlePdfPasswordRequired(p),
       ),
       this.bus.on(EventChannel.Pdf, EngineEvents.PDF_INVALID, (p) => this.handlePdfInvalid(p)),
+
+      // ADR-239 §2: el progreso de la conversión de una imagen.
+      this.bus.on(EventChannel.Convert, EngineEvents.CONVERSION_PAGE_FINISHED, (p) =>
+        this.handleConversionPageFinished(p),
+      ),
 
       this.bus.on(EventChannel.Ocr, EngineEvents.OCR_STARTED, () => undefined),
       this.bus.on(EventChannel.Ocr, EngineEvents.OCR_PAGE_FINISHED, (p) =>
@@ -1793,6 +2542,14 @@ export class PipelineOrchestrator implements IPipelineOrchestrator {
     // (ver handleExtractionFailure → failPipeline). Suscripción para la matriz.
   }
 
+  /**
+   * ADR-239 §2: `CONVERSION_PAGE_FINISHED` → `PIPELINE_PROGRESS` con el stage
+   * vigente (`Importing`), `current: pageIndex + 1` y `total: pageCount`.
+   */
+  private handleConversionPageFinished(payload: ConversionPageFinished): void {
+    this.emitProgress(payload.documentId, payload.pageIndex + 1, payload.pageCount);
+  }
+
   private handleOcrPageFinished(payload: OcrPageFinished): void {
     // Progreso granular OCR (spec Orchestrator.md §8): total fijado en
     // runOcrStage; current incrementa una vez por cada OCR_PAGE_FINISHED,
@@ -1847,11 +2604,24 @@ export class PipelineOrchestrator implements IPipelineOrchestrator {
       // The incoming OCR words replace interaction-source geometry. Invalidate
       // any map built against the previous words before publishing the new page.
       this.incrementInteractionRevision(payload.documentId, payload.pageIndex);
+      const flips = this.hiddenLayerFlipsByDocument.get(payload.documentId);
+      // ADR-245 §5, caso 56: la página que `reanalyze` manda al OCR con su capa
+      // todavía en `words` pasa a `hiddenLayer` junto con su fusión, así nunca
+      // queda sin palabras ni con las del OCR a medias.
+      const layerAside =
+        region === undefined &&
+        flips !== undefined &&
+        document.pages[payload.pageIndex]?.hiddenLayerInWords === true;
       const updatedDocument =
         region !== undefined
           ? fuseOcrRegion(document, payload.pageIndex, region.bbox, words)
-          : fuseOcrPage(document, payload.pageIndex, words);
+          : fuseOcrPage(
+              layerAside ? applyHiddenLayerOption(document, payload.pageIndex, true) : document,
+              payload.pageIndex,
+              words,
+            );
       this.documents.set(payload.documentId, updatedDocument);
+      if (layerAside) flips?.add(payload.pageIndex);
     } catch (err: unknown) {
       this.logger.warn("fuseOcrPage/fuseOcrRegion falló para una página OCR.", {
         documentId: payload.documentId,
@@ -2270,8 +3040,33 @@ export class PipelineOrchestrator implements IPipelineOrchestrator {
     this.setStage(payload.documentId, PipelineStage.Done);
   }
 
+  /** Los errores de export que devuelven el documento a su etapa en lugar de fallar el pipeline (ADR-243 §5, ADR-244 §7). */
+  private isReturnableExportError(err: unknown): boolean {
+    // Por `code`, no por `instanceof`: el error del payload de EXPORT_FAILED llega serializado (ADR-049).
+    const code = typeof err === "object" && err !== null && "code" in err ? err.code : undefined;
+    return (
+      code === EngineErrorCode.EXPORT_DOCX_UNLOCATED ||
+      code === EngineErrorCode.EXPORT_DOCX_VERIFY_FAILED ||
+      // ADR-244 §7: un PDF con texto que no se verificó vuelve a su etapa; el PDF imagen sigue ahí.
+      code === EngineErrorCode.EXPORT_PDF_TEXT_VERIFY_FAILED
+    );
+  }
+
+  private returnFromExport(documentId: string): void {
+    if (!this.state.has(documentId)) return;
+    const previous = this.stageBeforeExport.get(documentId) ?? PipelineStage.Ready;
+    this.stageBeforeExport.delete(documentId);
+    if (this.state.get(documentId)?.stage === PipelineStage.Exporting)
+      this.setStage(documentId, previous);
+  }
+
   private handleExportFailed(payload: ExportFailed): void {
     if (!this.state.has(payload.documentId)) return;
+    // ADR-243 §9, punto 8: el documento vuelve a su etapa; la UI lee el error del payload.
+    if (this.isReturnableExportError(payload.error)) {
+      this.returnFromExport(payload.documentId);
+      return;
+    }
     this.state.addError(payload.documentId, {
       stage: PipelineStage.Exporting,
       code: payload.error.code,
@@ -2315,6 +3110,9 @@ export class PipelineOrchestrator implements IPipelineOrchestrator {
         return this.config.workerPool.nerPoolSize;
       case "render":
         return this.config.workerPool.renderPoolSize;
+      case "convert":
+        // ADR-239 §1: tamaño fijo 1, un job por documento; no es un campo de config.
+        return 1;
     }
   }
 

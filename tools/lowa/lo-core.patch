@@ -1,0 +1,12 @@
+diff --git a/solenv/gbuild/platform/EMSCRIPTEN_INTEL_GCC.mk b/solenv/gbuild/platform/EMSCRIPTEN_INTEL_GCC.mk
+index 17bc0ba3f..7771d7d53 100644
+--- a/solenv/gbuild/platform/EMSCRIPTEN_INTEL_GCC.mk
++++ b/solenv/gbuild/platform/EMSCRIPTEN_INTEL_GCC.mk
+@@ -58,6 +58,7 @@ endif
+ gb_LinkTarget_LDFLAGS += $(gb_EMSCRIPTEN_LDFLAGS) $(gb_EMSCRIPTEN_CPPFLAGS) \
+     $(gb_EMSCRIPTEN_EXCEPT) -sEXPORT_EXCEPTION_HANDLING_HELPERS
+ 
++gb_LinkTarget_LDFLAGS += $(EXTRA_LO_WASM_LDFLAGS)
+ # Depending on emsdk version being used, might enable standard library features that would otherwise
+ # be hidden:
+ gb_LinkTarget_CXXFLAGS += -fexperimental-library

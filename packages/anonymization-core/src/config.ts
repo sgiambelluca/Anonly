@@ -18,7 +18,7 @@ import type {
   UserEntityTypeDefinition,
   WorkerJobType,
 } from "@anonly/shared";
-import { DEFAULT_DETECTION_CONFIG } from "@anonly/shared";
+import { DEFAULT_DETECTION_CONFIG, IMAGE_MAX_PIXELS, IMAGE_MAX_SIDE } from "@anonly/shared";
 
 const DEFAULT_TIMEOUTS: Readonly<Record<WorkerJobType, number>> = {
   "pdf-parse": 30_000,
@@ -27,6 +27,10 @@ const DEFAULT_TIMEOUTS: Readonly<Record<WorkerJobType, number>> = {
   "ner-page": 20_000,
   "render-page": 10_000,
   "export-page": 30_000,
+  "convert-image": 30_000,
+  "convert-office": 120_000,
+  "decrypt-office": 60_000,
+  "align-docx": 60_000,
 };
 
 const DEFAULT_MAX_RETRIES: Readonly<Record<WorkerJobType, number>> = {
@@ -36,6 +40,10 @@ const DEFAULT_MAX_RETRIES: Readonly<Record<WorkerJobType, number>> = {
   "ner-page": 1,
   "render-page": 1,
   "export-page": 1,
+  "convert-image": 0,
+  "convert-office": 0,
+  "decrypt-office": 0,
+  "align-docx": 0,
 };
 
 // ADR-034 §7: default 32 para PDF/Render, 8 para OCR/NER.
@@ -115,11 +123,20 @@ export function buildDefaultEngineConfig(hints?: DeviceHints): EngineConfig {
       languages: ["spa", "eng"],
       dpi: 300,
       maxLiveImageBytes: DEFAULT_OCR_MAX_LIVE_IMAGE_BYTES,
+      // ADR-245 §5, enmienda de §1 (2026-12-11): viene apagada, como en el cliente.
+      readHiddenLayer: false,
     },
     grouping: { similarityThreshold: 0.88, minAliasFrequency: 1 },
     render: { previewScale: 1, fullScale: 2.08, jpegQuality: 0.85, cachePages: 16 },
     export: { defaultDpi: 150, defaultImageFormat: "jpeg", defaultJpegQuality: 0.85 },
     detection: DEFAULT_DETECTION_CONFIG,
+    // ADR-239 §3: el tope de una imagen suelta.
+    convert: {
+      maxImagePixels: IMAGE_MAX_PIXELS,
+      maxImageSide: IMAGE_MAX_SIDE,
+      docxCloseWorkerChars: 0,
+      docxMaxChars: 4_000_000,
+    },
   };
 }
 
@@ -149,6 +166,7 @@ export function mergeEngineConfig(
     // inválidos los descarta `sanitizeDetectionConfig` (ADR-223 §2), que
     // `createCore` aplica después de este merge.
     detection: { ...base.detection, ...overrides.detection },
+    convert: { ...base.convert, ...overrides.convert },
   };
 }
 

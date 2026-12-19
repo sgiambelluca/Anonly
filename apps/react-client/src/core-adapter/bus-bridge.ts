@@ -27,6 +27,7 @@ import {
   EngineEvents,
   EventChannel,
   PipelineStage,
+  type DocumentOverview,
   type EntityGroup,
   type IEventBus,
   type Unsubscribe,
@@ -53,6 +54,20 @@ export interface Stores {
   readonly settings: typeof useSettingsStore;
   readonly unreadableInk: typeof useUnreadableInkStore;
   readonly getPreviewInteractionRevision?: (documentId: string, pageIndex: number) => number | null;
+  /** ADR-249: el resumen del documento; `null` si el Core no lo tiene. */
+  readonly getDocumentOverview?: (documentId: string) => DocumentOverview | null;
+}
+
+/**
+ * ADR-249 §2: guarda el resumen del documento vigente y pasa `pageCount` al
+ * suyo. Un documento que ya no es el abierto, o un Core sin el dato, no
+ * cambian nada.
+ */
+function readDocumentOverview(stores: Stores, documentId: string): void {
+  if (documentId !== stores.document.getState().id) return;
+  const overview = stores.getDocumentOverview?.(documentId) ?? null;
+  if (overview === null) return;
+  stores.document.setState({ overview, pageCount: overview.pageCount });
 }
 
 /**
@@ -211,6 +226,13 @@ export function subscribe(bus: IEventBus, stores: Stores): Unsubscribe {
           ? {}
           : { visitedStages: new Set([...visited, payload.stage]) }),
       });
+      // ADR-249 §2: al llegar a Ready (la primera vez y tras cada re-análisis)
+      // se lee el resumen del documento. Trae las páginas del texto que no se
+      // ve, que `DOCUMENT_PARSED.pageCount` no cuenta, y las leídas con el
+      // texto del escáner, que un re-análisis puede cambiar.
+      if (payload.stage === PipelineStage.Ready) {
+        readDocumentOverview(stores, payload.documentId);
+      }
     }),
   );
 
@@ -227,6 +249,8 @@ export function subscribe(bus: IEventBus, stores: Stores): Unsubscribe {
         groupCount: payload.groupCount,
         conflictCount: payload.conflictCount,
       });
+      // ADR-249 §2: por si el Ready llega solo por acá.
+      readDocumentOverview(stores, payload.documentId);
     }),
   );
 
@@ -281,7 +305,11 @@ export function subscribe(bus: IEventBus, stores: Stores): Unsubscribe {
 
   unsubs.push(
     bus.on(EventChannel.Pdf, EngineEvents.DOCUMENT_PARSED, (payload) => {
-      stores.document.setState({ pageCount: payload.pageCount, sourceKind: payload.sourceKind });
+      stores.document.setState({
+        pageCount: payload.pageCount,
+        sourceKind: payload.sourceKind,
+        sourceFormat: payload.sourceFormat,
+      });
     }),
   );
 
@@ -553,5 +581,19 @@ export function subscribePasswordRequired(
 ): Unsubscribe {
   return bus.on(EventChannel.Pdf, EngineEvents.PDF_PASSWORD_REQUIRED, (payload) => {
     handler(payload.documentId);
+  });
+}
+
+/**
+ * ADR-242 §3 y ADR-247 §2: un Office cifrado pide su contraseña con el mismo
+ * diálogo. A diferencia del PDF, el evento dice si la que llegó era la
+ * equivocada (`incorrect`), y el documento espera en `Importing`.
+ */
+export function subscribeOfficePasswordRequired(
+  bus: IEventBus,
+  handler: (documentId: string, incorrect: boolean) => void,
+): Unsubscribe {
+  return bus.on(EventChannel.Convert, EngineEvents.OFFICE_PASSWORD_REQUIRED, (payload) => {
+    handler(payload.documentId, payload.incorrect);
   });
 }

@@ -3,15 +3,18 @@
  * §3.3, rediseñada por ADR-169 §2-§4).
  *
  * **Grilla de columnas de ancho fijo** (`entityRowLayout.ts`, UX-10):
- * casilla · N.º · nombre · avisos · apariciones · género · reemplazo · ⋯. Solo
- * el nombre encoge; nada que aparezca en la fila corre a otra columna.
+ * casilla · N.º · nombre con sus avisos · ×N · género · modo · ⋯ (ADR-250 §3).
+ * Solo el nombre encoge; nada que aparezca en la fila corre a otra columna.
  *
  * - **N.º** es `indexInType` con dos dígitos, el mismo número del token
  *   (`[PERSONA 04]`). No se muestra hasta `Ready` (ADR-087 §6.1): durante el
  *   escaneo cada entidad nueva renumera, y la columna sería el único lugar
  *   donde eso se vería.
  * - **Avisos** (ADR-169 §3): conflicto, sugerida y espacio justo, cada uno con
- *   forma y color propios.
+ *   forma y color propios. Desde ADR-250 §3 van dentro de la celda del nombre,
+ *   alineados a su borde derecho con 4 px entre ellos: el último termina
+ *   siempre en el mismo lugar, y lo que se acorta es el nombre.
+ * - **×N**: las apariciones, con el globo «Aparece N veces».
  * - **Género** (ADR-169 §4): ranura siempre reservada; el botón aparece solo
  *   donde ADR-071 lo dice (`isPersonGenderToggleVisible`).
  * - **La fila con un menú abierto** (modo o ⋯) se resalta con fondo y
@@ -40,7 +43,7 @@ import { applyEnabled, restoreComputedValue } from "./applyEdits.js";
 import { ChangeTypeDialog } from "./ChangeTypeDialog.js";
 import { DegradedBadge } from "./DegradedBadge.js";
 import { EditReplacementDialog } from "./EditReplacementDialog.js";
-import { ENTITY_ROW_GRID, ENTITY_ROW_PADDING } from "./entityRowLayout.js";
+import { describeAppearances, ENTITY_ROW_GRID, ENTITY_ROW_PADDING } from "./entityRowLayout.js";
 import { isIndexInTypeVisible } from "./entityTree.js";
 import { describeEntityNumber, formatIndexInType } from "./entityTypeLabels.js";
 import { GroupContextMenu } from "./GroupContextMenu.js";
@@ -52,6 +55,7 @@ import { isPersonGenderToggleVisible } from "./personGenderVisibility.js";
 import { RemoveEntityDialog } from "./RemoveEntityDialog.js";
 import { ReplacementModeSelect } from "./ReplacementModeSelect.js";
 import { SplitDialog } from "./SplitDialog.js";
+import { UnseenOnlyTag } from "./UnseenOnlyTag.js";
 import { useUserTypes } from "./useUserTypes.js";
 
 /** Cuánto dura el resaltado de "Ver en la lista". */
@@ -132,8 +136,8 @@ function EntityGroupItemImpl({ group, nodeId, activeNodeId }: EntityGroupItemPro
       >
         {showIndex ? formatIndexInType(group.indexInType) : ""}
       </span>
-      <span className={`flex min-w-0 items-center gap-1.5 ${dim}`}>
-        <span className="truncate text-sm text-text-primary" title={group.canonicalValue}>
+      <span className="flex min-w-0 items-center gap-1.5">
+        <span className={`truncate text-sm text-text-primary ${dim}`} title={group.canonicalValue}>
           {group.canonicalValue}
         </span>
         {group.replacementValueUserSet ? (
@@ -141,30 +145,35 @@ function EntityGroupItemImpl({ group, nodeId, activeNodeId }: EntityGroupItemPro
             role="img"
             aria-label="Valor de reemplazo editado manualmente"
             title="Valor de reemplazo editado manualmente"
-            className="h-2 w-2 shrink-0 rounded-full bg-accent"
+            className={`h-2 w-2 shrink-0 rounded-full bg-accent ${dim}`}
           />
         ) : null}
-      </span>
-      {/* Avisos: columna de 52 px; dos juntos entran sin correr nada (UX-10). */}
-      <span className="flex min-w-0 items-center gap-1">
-        {conflict !== undefined ? (
-          <ConflictBadge groupId={group.id} />
-        ) : resolvedConflict !== undefined ? (
-          <ResolvedConflictBadge conflictId={resolvedConflict.id} />
-        ) : null}
+        {/* ADR-247 §3: el valor se acorta antes que la etiqueta. */}
+        <UnseenOnlyTag group={group} />
         {/*
+          ADR-250 §3: los avisos, alineados al borde derecho de la celda. Sin
+          avisos el grupo no ocupa nada; el nombre es lo que se acorta.
+        */}
+        <span className="ml-auto flex shrink-0 items-center gap-1">
+          {conflict !== undefined ? (
+            <ConflictBadge groupId={group.id} />
+          ) : resolvedConflict !== undefined ? (
+            <ResolvedConflictBadge conflictId={resolvedConflict.id} />
+          ) : null}
+          {/*
           ADR-094 §4 y ADR-062: los dos se montan siempre y deciden solos si
           hay algo que mostrar (sugerida por `needsReview`, espacio justo por
           el veredicto por página de `degraded.store`).
         */}
-        <NeedsReviewBadge group={group} />
-        <DegradedBadge group={group} onEditReplacement={() => setEditReplacementOpen(true)} />
+          <NeedsReviewBadge group={group} />
+          <DegradedBadge group={group} onEditReplacement={() => setEditReplacementOpen(true)} />
+        </span>
       </span>
       <span
-        className={`text-right text-sm tabular-nums text-text-secondary ${dim}`}
-        title="Apariciones en el documento"
+        className={`text-right text-xs tabular-nums text-text-secondary ${dim}`}
+        title={describeAppearances(group.members.length)}
       >
-        {group.members.length}
+        ×{group.members.length}
       </span>
       {/* Ranura de género siempre reservada (ADR-169 §4). */}
       <span className={`flex justify-center ${dim}`}>

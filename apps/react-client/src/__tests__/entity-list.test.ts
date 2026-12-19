@@ -7,6 +7,7 @@ import {
 } from "@anonly/anonymization-core";
 import { beforeEach, describe, expect, it } from "vitest";
 
+import { describeAppearances } from "../components/entities/entityRowLayout.js";
 import {
   isIndexInTypeVisible,
   sortGroups,
@@ -22,7 +23,8 @@ import {
 } from "../components/entities/entityTypeLabels.js";
 import {
   countEntitiesWithOwnMode,
-  describeDocumentBandNote,
+  describeEditedCount,
+  describeOwnModeTooltip,
 } from "../components/entities/modeLevels.js";
 import { useEntitiesStore } from "../store/entities.store.js";
 
@@ -44,6 +46,7 @@ function makeGroup(overrides: Partial<EntityGroup> = {}): EntityGroup {
       placeholder: "[PERSONA 01]",
       mask: "XXXX XXXXX",
       synthetic: "Pedro Gómez",
+      initials: "",
       placeholderLadder: ["[PERSONA 01]"],
     },
     needsReview: false,
@@ -183,12 +186,18 @@ describe("franja 'Todo el documento' (ADR-169 §5)", () => {
     expect(countEntitiesWithOwnMode(rules, groups)).toBe(3);
   });
 
-  it("la segunda línea existe siempre y solo cambia su texto", () => {
-    expect(describeDocumentBandNote(0)).toBe("Se aplica a todas las entidades.");
-    expect(describeDocumentBandNote(1)).toBe(
+  it("×N dice cuántas veces aparece la entidad (ADR-250 §3)", () => {
+    expect(describeAppearances(1)).toBe("Aparece 1 vez");
+    expect(describeAppearances(4)).toBe("Aparece 4 veces");
+  });
+
+  it("la tarjeta dice cuántas están editadas y el globo qué pasa al cambiar (ADR-250 §3)", () => {
+    expect(describeEditedCount(1)).toBe("1 editada");
+    expect(describeEditedCount(12)).toBe("12 editadas");
+    expect(describeOwnModeTooltip(1)).toBe(
       "1 entidad tiene modo propio: cambiar este modo la pisa.",
     );
-    expect(describeDocumentBandNote(12)).toBe(
+    expect(describeOwnModeTooltip(12)).toBe(
       "12 entidades tienen modo propio: cambiar este modo las pisa.",
     );
   });

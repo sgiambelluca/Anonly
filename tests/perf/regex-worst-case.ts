@@ -146,6 +146,10 @@ function buildConfig(): EngineContext["config"] {
         "ner-page": 20_000,
         "render-page": 10_000,
         "export-page": 30_000,
+        "convert-image": 30_000,
+        "convert-office": 120_000,
+        "decrypt-office": 60_000,
+        "align-docx": 60_000,
       },
       maxRetries: {
         "pdf-parse": 0,
@@ -154,6 +158,10 @@ function buildConfig(): EngineContext["config"] {
         "ner-page": 0,
         "render-page": 0,
         "export-page": 0,
+        "convert-image": 0,
+        "convert-office": 0,
+        "decrypt-office": 0,
+        "align-docx": 0,
       },
       baseRetryDelayMs: 0,
       maxRetryDelayMs: 0,
@@ -169,11 +177,22 @@ function buildConfig(): EngineContext["config"] {
       batchSize: 1,
       enabled: false,
     },
-    ocr: { languages: ["spa"], dpi: 300, maxLiveImageBytes: 128 * 1024 * 1024 },
+    ocr: {
+      languages: ["spa"],
+      dpi: 300,
+      maxLiveImageBytes: 128 * 1024 * 1024,
+      readHiddenLayer: false,
+    },
     grouping: { similarityThreshold: 0.88, minAliasFrequency: 1 },
     render: { previewScale: 0.5, fullScale: 2, jpegQuality: 80, cachePages: 16 },
     export: { defaultDpi: 300, defaultImageFormat: "png", defaultJpegQuality: 80 },
     detection: DEFAULT_DETECTION_CONFIG,
+    convert: {
+      maxImagePixels: 50_000_000,
+      maxImageSide: 16_384,
+      docxCloseWorkerChars: 0,
+      docxMaxChars: 4_000_000,
+    },
   };
 }
 
@@ -221,6 +240,7 @@ function documentFor(text: string, documentId: string, label: Label): Document {
     pages: [page],
     metadata: { pdfVersion: "1.7", encrypted: false, hasForms: false },
     sourceKind: "text",
+    sourceFormat: "pdf",
     importedAt: 0,
   };
 }

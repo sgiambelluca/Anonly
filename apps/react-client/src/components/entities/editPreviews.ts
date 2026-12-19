@@ -202,10 +202,16 @@ export interface TypeChangeSummary {
   readonly keepsSynthetic: boolean;
   /** ADR-229 §3: un tipo propio no tiene «Dato falso»; una entidad que lo usaba pasa a «Etiquetar». */
   readonly becomesLabel: boolean;
+  /** ADR-251 §5: «Iniciales» es solo para personas; una persona que deja de serlo pasa a «Etiquetar». */
+  readonly initialsBecomeLabel: boolean;
 }
 
 /** El aviso de que la entidad pasa a «Etiquetar» (ADR-229 §3, ADR-219 §3). */
 export const BECOMES_LABEL_NOTE = "Los tipos propios no tienen dato falso: pasa a «Etiquetar».";
+
+/** El aviso de que una persona en «Iniciales» que cambia de tipo pasa a «Etiquetar» (ADR-251 §5). */
+export const INITIALS_BECOME_LABEL_NOTE =
+  "Las iniciales son solo para personas: pasa a «Etiquetar».";
 
 /** El aviso de que la entidad conserva «Dato falso» en el tipo nuevo. */
 export const KEEPS_SYNTHETIC_NOTE = "Sigue en «Dato falso».";
@@ -228,6 +234,8 @@ export function summarizeTypeChange(
       !isUserEntityType(next.type) && group.replacementMode === ReplacementMode.Synthetic,
     becomesLabel:
       isUserEntityType(next.type) && group.replacementMode === ReplacementMode.Synthetic,
+    initialsBecomeLabel:
+      next.type !== EntityType.Person && group.replacementMode === ReplacementMode.Initials,
   };
 }
 

@@ -14,8 +14,10 @@
  *   diálogo abierto el foco está atrapado, así que `Ctrl+Z` hace lo mismo.
  * - **Nada desplaza el layout**: la barra de búsqueda es fija, los menús son
  *   flotantes y el error de guardado vive en una ranura de alto fijo.
- * - El generador (`FormatBuilderDialog`) se abre desde «Nuevo formato» y
- *   «Editar»: es la tanda 2 de F7.
+ * - **Un solo «Agregar ▾»** en el encabezado (ADR-250 §6, `Components.md`
+ *   §13d.5): «Tipo de entidad» abre `UserTypeDialog` y «Formato», el generador
+ *   con «Es un…» por elegir. El formato de un tipo propio también se suma desde
+ *   el ⋯ de su banda. «Importar…» y «Exportar…» van en el ⋯ del encabezado.
  */
 
 import { getCatalog, isUserEntityType, validateFormatsFile } from "@anonly/anonymization-core";
@@ -30,9 +32,11 @@ import {
   DownloadIcon,
   PencilIcon,
   PlusIcon,
+  PuzzleIcon,
   RotateCcwIcon,
   SearchIcon,
   ShieldCheckIcon,
+  TagIcon,
   Trash2Icon,
   TriangleAlertIcon,
   UploadIcon,
@@ -41,12 +45,13 @@ import { useEffect, useMemo, useRef, useState } from "react";
 
 import { useDetectionStore } from "../../store/detection.store.js";
 import type { DetectionChange } from "../../store/detectionState.js";
+import { AddMenu } from "../common/AddMenu.js";
 import { Button } from "../common/Button.js";
 import { ConfirmDialog } from "../common/ConfirmDialog.js";
 import { Dialog } from "../common/Dialog.js";
 import { showToast } from "../common/toast.js";
 
-import type { ActionsMenuItem } from "./ActionsMenu.js";
+import { ActionsMenu, type ActionsMenuItem } from "./ActionsMenu.js";
 import { DeleteUserTypeDialog } from "./DeleteUserTypeDialog.js";
 import { ExportFormatsDialog } from "./ExportFormatsDialog.js";
 import { FormatBuilderDialog, type FormatBuilderRequest } from "./FormatBuilderDialog.js";
@@ -76,11 +81,19 @@ import { UserTypeDialog } from "./UserTypeDialog.js";
 
 export const DETECTION_DIALOG_COPY = {
   title: "Formatos de detección",
-  description:
-    "Un tipo es qué dato es, como Teléfono. Un formato es una forma en que ese dato aparece escrito.",
   searchPlaceholder: "Buscar un tipo o un formato",
-  newTypeBand: "Nuevo tipo",
-  newTypeHint: "Para un dato que el catálogo no conoce, como un legajo o una historia clínica.",
+  /** Las dos opciones de «Agregar ▾» (ADR-250 §6). */
+  addType: "Tipo de entidad",
+  addTypeLine:
+    "Una categoría que el catálogo no tiene, como Legajo. Después le sumás sus formatos.",
+  addFormat: "Formato",
+  addFormatLine:
+    "Cómo se escribe un dato, pieza por pieza: «2 letras, un guion y 4 dígitos». Va dentro de un tipo.",
+  /** «Tus tipos» sin ninguno (ADR-250 §6). */
+  emptyOwnSection:
+    "Todavía no creaste ninguno. Sirven para datos que el catálogo no conoce, como un legajo.",
+  /** El ⋯ de la banda de un tipo propio: suma un formato en ese tipo. */
+  addFormatToType: "Agregar formato",
   emptyOwnType:
     "Todavía no tiene formatos: no detecta nada solo. Igual podés usarlo al agregar una entidad a mano.",
   footerTitle: "Se aplica al próximo documento que abras",
@@ -343,6 +356,11 @@ export function DetectionFormatsDialog({ open, onClose, onSaved }: DetectionForm
     if (!isUserEntityType(typeId)) return [];
     return [
       {
+        label: DETECTION_DIALOG_COPY.addFormatToType,
+        icon: PlusIcon,
+        onSelect: () => setBuilderRequest({ kind: "create", entityType: typeId }),
+      },
+      {
         label: "Editar tipo…",
         icon: PencilIcon,
         onSelect: () => setTypeDialog({ mode: "edit", typeId }),
@@ -386,25 +404,49 @@ export function DetectionFormatsDialog({ open, onClose, onSaved }: DetectionForm
         open={open}
         onClose={requestClose}
         title={DETECTION_DIALOG_COPY.title}
-        description={DETECTION_DIALOG_COPY.description}
         size="2xl"
         headerActions={
           <div className="flex items-center gap-1.5">
-            <Button variant="secondary" size="sm" onClick={() => fileInputRef.current?.click()}>
-              <UploadIcon className="mr-1 inline h-3.5 w-3.5" aria-hidden />
-              Importar…
-            </Button>
-            <Button
-              variant="secondary"
+            <AddMenu
               size="sm"
-              onClick={() => {
-                setExportPreselected(null);
-                setExportOpen(true);
-              }}
-            >
-              <DownloadIcon className="mr-1 inline h-3.5 w-3.5" aria-hidden />
-              Exportar…
-            </Button>
+              wide
+              menuLabel="Qué agregar"
+              options={[
+                {
+                  key: "type",
+                  icon: TagIcon,
+                  title: DETECTION_DIALOG_COPY.addType,
+                  description: DETECTION_DIALOG_COPY.addTypeLine,
+                  onSelect: () => setTypeDialog({ mode: "create" }),
+                },
+                {
+                  key: "format",
+                  icon: PuzzleIcon,
+                  title: DETECTION_DIALOG_COPY.addFormat,
+                  description: DETECTION_DIALOG_COPY.addFormatLine,
+                  onSelect: () => setBuilderRequest({ kind: "create", entityType: null }),
+                },
+              ]}
+            />
+            <ActionsMenu
+              framed
+              label="Importar o exportar"
+              items={[
+                {
+                  label: "Importar…",
+                  icon: UploadIcon,
+                  onSelect: () => fileInputRef.current?.click(),
+                },
+                {
+                  label: "Exportar…",
+                  icon: DownloadIcon,
+                  onSelect: () => {
+                    setExportPreselected(null);
+                    setExportOpen(true);
+                  },
+                },
+              ]}
+            />
           </div>
         }
         footer={
@@ -507,23 +549,11 @@ export function DetectionFormatsDialog({ open, onClose, onSaved }: DetectionForm
                   </button>
                   {sectionFolded ? null : (
                     <div className="flex flex-col gap-2">
-                      {section.id === "own" && !searching ? (
-                        // Todo lo que crea un tipo es punteado (`UX_Guidelines.md` §11b.3).
-                        <button
-                          type="button"
-                          onClick={() => setTypeDialog({ mode: "create" })}
-                          className="flex items-center gap-3 rounded-xl border-2 border-dashed border-border px-3 py-2.5 text-left hover:border-accent hover:bg-accent/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
-                        >
-                          <PlusIcon className="h-4 w-4 shrink-0 text-accent" aria-hidden />
-                          <span className="flex min-w-0 flex-col">
-                            <span className="text-sm font-semibold text-accent">
-                              {DETECTION_DIALOG_COPY.newTypeBand}
-                            </span>
-                            <span className="text-sm text-text-secondary">
-                              {DETECTION_DIALOG_COPY.newTypeHint}
-                            </span>
-                          </span>
-                        </button>
+                      {section.id === "own" && section.bands.length === 0 && !searching ? (
+                        <p className="flex items-center gap-2 rounded-xl border border-border px-3.5 py-2.5 text-sm text-text-secondary">
+                          <TagIcon className="h-4 w-4 shrink-0" aria-hidden />
+                          {DETECTION_DIALOG_COPY.emptyOwnSection}
+                        </p>
                       ) : null}
                       {section.bands.map((band) => (
                         <FormatTypeBand
@@ -531,9 +561,6 @@ export function DetectionFormatsDialog({ open, onClose, onSaved }: DetectionForm
                           band={band}
                           folded={!searching && foldedBands.has(band.key)}
                           onToggleFold={() => toggleBand(band.key)}
-                          onNewFormat={() =>
-                            setBuilderRequest({ kind: "create", entityType: band.entityType })
-                          }
                           menuItems={bandMenu(band)}
                         >
                           {band.rows.length === 0 && band.isUser ? (
@@ -619,7 +646,6 @@ export function DetectionFormatsDialog({ open, onClose, onSaved }: DetectionForm
         {...(editingType !== undefined ? { initial: editingType } : {})}
         existing={state.userTypes.filter((type) => type.id !== editingType?.id)}
         country={state.country}
-        formatCount={editingType === undefined ? 0 : formatsOfType(state, editingType.id).length}
         onSubmit={(definition) => {
           apply(
             typeDialog?.mode === "edit"

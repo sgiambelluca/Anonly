@@ -18,7 +18,12 @@ vi.mock("pdfjs-dist", async (importOriginal) => {
   return { ...actual, getDocument: vi.fn() };
 });
 
-import { PdfEngine, decodePdfEngineOutput, fuseOcrRegion } from "../pdf.engine.js";
+import {
+  PdfEngine,
+  decodeExportedText,
+  decodePdfEngineOutput,
+  fuseOcrRegion,
+} from "../pdf.engine.js";
 import { PdfCorruptedError, PdfInvalidError, PdfPasswordRequiredError } from "../pdf.errors.js";
 import type { PdfEngineInput } from "../pdf.types.js";
 
@@ -50,11 +55,43 @@ describe("PdfEngine — edge case tests", () => {
     }
   });
 
+  it("readExportedText on bytes that are not a PDF throws without PDF_INVALID (ADR-244)", async () => {
+    vi.mocked(getDocument).mockReturnValue(
+      mockGetDocumentFailure(new Error("Invalid PDF structure.")),
+    );
+    await engine.init(ctx);
+    const busEmitSpy = vi.spyOn(ctx.bus, "emit");
+
+    await expect(
+      engine.readExportedText(new TextEncoder().encode("esto no es un PDF").buffer, ctx),
+    ).rejects.toBeInstanceOf(PdfCorruptedError);
+    expect(busEmitSpy).not.toHaveBeenCalledWith(
+      EventChannel.Pdf,
+      EngineEvents.PDF_INVALID,
+      expect.anything(),
+    );
+
+    // Cancelada antes de empezar, y el decoder del resultado que cruza el worker.
+    const aborted = new AbortController();
+    aborted.abort();
+    await expect(
+      engine.readExportedText(new ArrayBuffer(8), { ...ctx, abortSignal: aborted.signal }),
+    ).rejects.toBeInstanceOf(CancelledError);
+    expect(decodeExportedText([[], []])).toEqual([[], []]);
+    expect(() => decodeExportedText({ pages: [] })).toThrow(InvalidInputError);
+    expect(() => decodeExportedText([1])).toThrow(InvalidInputError);
+  });
+
   // No numerado en §13 (regla de §9 Restricciones: buffer.byteLength === 0).
   describe("Empty buffer", () => {
     it("throws PdfInvalidError on empty buffer", async () => {
       await engine.init(ctx);
-      const input: PdfEngineInput = { documentId: "doc-empty-buf", buffer: new ArrayBuffer(0) };
+      const input: PdfEngineInput = {
+        documentId: "doc-empty-buf",
+        buffer: new ArrayBuffer(0),
+        sourceFormat: "pdf",
+        readHiddenLayer: false,
+      };
 
       await expect(engine.process(input, ctx)).rejects.toThrow(PdfInvalidError);
       await expect(engine.process(input, ctx)).rejects.toThrow("Buffer vacío");
@@ -66,7 +103,12 @@ describe("PdfEngine — edge case tests", () => {
     it("throws PdfInvalidError on non-pdf buffer", async () => {
       await engine.init(ctx);
       const buffer = new Uint8Array([0x48, 0x65, 0x6c, 0x6c, 0x6f]).buffer;
-      const input: PdfEngineInput = { documentId: "doc-nonpdf", buffer };
+      const input: PdfEngineInput = {
+        documentId: "doc-nonpdf",
+        buffer,
+        sourceFormat: "pdf",
+        readHiddenLayer: false,
+      };
 
       await expect(engine.process(input, ctx)).rejects.toThrow(PdfInvalidError);
       await expect(engine.process(input, ctx)).rejects.toThrow("no comienza con %PDF-");
@@ -75,7 +117,12 @@ describe("PdfEngine — edge case tests", () => {
     it("throws PdfInvalidError on corrupt header", async () => {
       await engine.init(ctx);
       const buffer = new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x00, 0x0a]).buffer;
-      const input: PdfEngineInput = { documentId: "doc-corrupt-header", buffer };
+      const input: PdfEngineInput = {
+        documentId: "doc-corrupt-header",
+        buffer,
+        sourceFormat: "pdf",
+        readHiddenLayer: false,
+      };
       await expect(engine.process(input, ctx)).rejects.toThrow(PdfInvalidError);
     });
 
@@ -672,6 +719,8 @@ describe("PdfEngine — edge case tests", () => {
       const input: PdfEngineInput = {
         documentId: "doc-no-pwd-field",
         buffer: createValidInput("tmp").buffer,
+        sourceFormat: "pdf",
+        readHiddenLayer: false,
       };
       const output = await engine.process(input, ctx);
       expect(output.pageCount).toBe(1);

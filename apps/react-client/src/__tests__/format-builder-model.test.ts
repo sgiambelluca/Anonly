@@ -23,8 +23,10 @@ import {
   newPiece,
   parseCount,
   pieceAt,
+  describeOptionalInside,
   pieceCard,
-  pieceHeading,
+  pieceChip,
+  pieceHeadingParts,
   BUILDER_COPY,
   pieceCounter,
   removeAt,
@@ -277,6 +279,29 @@ describe("ajuste de un bloque", () => {
   });
 });
 
+describe("la ficha de una pieza en la tira (ADR-250 §7)", () => {
+  it("un glifo, qué es y un resumen corto", () => {
+    expect(pieceChip(D)).toEqual({ glyph: "0–9", title: "Dígitos", summary: "2" });
+    expect(pieceChip(L)).toEqual({ glyph: "Aa", title: "Letras", summary: "1 a 3" });
+    expect(pieceChip({ ...D, charClass: "upper" }).summary).toBe("2 · MAYÚS.");
+    expect(pieceChip({ ...D, charClass: "lower" }).summary).toBe("2 · minús.");
+    expect(pieceChip({ ...D, charClass: "alnum" })).toMatchObject({ glyph: "A1" });
+    expect(pieceChip(S)).toEqual({
+      glyph: "- /",
+      title: "Separador",
+      summary: "- . · puede faltar",
+    });
+    expect(pieceChip({ kind: "separator", chars: [], optional: false }).summary).toBe("ninguno");
+    expect(pieceChip(T)).toEqual({ glyph: "«»", title: "Texto fijo", summary: "«HC-»" });
+    expect(pieceChip({ kind: "text", value: "" }).summary).toBe("vacío");
+    expect(pieceChip(opt(D))).toEqual({
+      glyph: "( )",
+      title: "Parte opcional",
+      summary: "1 pieza",
+    });
+  });
+});
+
 describe("la ficha de una pieza", () => {
   it("dice qué es, cuánto o cuál, y un ejemplo", () => {
     expect(pieceCard(D)).toEqual({ title: "Dígitos", detail: "Exactamente 2", example: "12" });
@@ -399,6 +424,25 @@ describe("el borrador y el pedido", () => {
       variants: [[]],
       context: [],
     });
+    expect(setup?.typePending).toBe(false);
+  });
+
+  it("desde «Agregar ▾ › Formato», «Es un…» queda por elegir con un tipo de relleno", () => {
+    const setup = resolveBuilderSetup(
+      { kind: "create", entityType: null },
+      DEFAULT_DETECTION_STATE,
+      ids,
+    );
+    expect(setup?.typePending).toBe(true);
+    expect(setup?.typeLocked).toBe(false);
+    // El relleno es el primero de «Es un…»: un tipo propio si hay, si no uno del catálogo.
+    const legajo = userType(4, "Legajo");
+    const withOwn = resolveBuilderSetup(
+      { kind: "create", entityType: null },
+      stateWith({ userTypes: [legajo] }),
+      ids,
+    );
+    expect(withOwn?.draft.entityType).toBe(legajo.id);
   });
 
   it("editar uno propio conserva su id y su estado; una copia editada fija el tipo", () => {
@@ -469,6 +513,7 @@ describe("el borrador y el pedido", () => {
       id: definition.id,
       enabled: true,
       typeLocked: false,
+      typePending: false,
       notice: null,
     } as const;
     expect(submitChange({ ...base, mode: "create" }, definition).kind).toBe("createFormat");
@@ -498,9 +543,17 @@ describe("el borrador y el pedido", () => {
 describe("textos del ajuste de pieza (pasada de textos F7)", () => {
   const digits: FormatPiece = { kind: "chars", charClass: "digit", min: 2, max: 2 };
 
-  it("el título dice qué número de pieza es y de qué clase", () => {
-    expect(pieceHeading([1], 5, digits)).toBe("Pieza 2 de 5 · Dígitos");
-    expect(pieceHeading([1, 0], 5, digits)).toBe("Pieza 2.1 · Dígitos");
+  it("el título dice qué número de pieza es y de qué clase, como en el lienzo de ADR-250 §7", () => {
+    expect(pieceHeadingParts([1], digits)).toEqual({ title: "Pieza 2", name: "Dígitos" });
+    expect(pieceHeadingParts([1, 0], digits)).toEqual({
+      title: "Pieza 1 de la parte opcional",
+      name: "Dígitos",
+    });
+  });
+
+  it("la parte opcional dice qué tiene adentro", () => {
+    expect(describeOptionalInside([])).toBe("Todavía está vacía.");
+    expect(describeOptionalInside([digits])).toBe("Puede estar o no. Adentro: 2 dígitos.");
   });
 
   it("el estado vacío es el de UX_Guidelines.md §11b.15", () => {
@@ -516,8 +569,9 @@ describe("textos del ajuste de pieza (pasada de textos F7)", () => {
     expect(BUILDER_COPY.separatorOptional(".")).toContain("«12.345»");
   });
 
-  it("el verde dice que no se pisa con nada", () => {
-    expect(BUILDER_COPY.readyDetail).toBe("No se pisa con ningún formato prendido.");
+  it("el verde junta los ejemplos con comas y «y»", () => {
+    expect(BUILDER_COPY.ready(["AB-1234"])).toBe("Listo: detecta textos como AB-1234.");
+    expect(BUILDER_COPY.ready(["A", "B", "C"])).toBe("Listo: detecta textos como A, B y C.");
   });
 });
 

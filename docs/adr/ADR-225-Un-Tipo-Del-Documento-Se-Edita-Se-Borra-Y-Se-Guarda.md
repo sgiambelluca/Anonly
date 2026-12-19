@@ -10,6 +10,9 @@
   retenido en un choque, y la confirmación avisa de los choques sin
   resolver). **Precisado por el mantenedor el 2026-11-21** (§5: guardar
   también se ofrece al crear el tipo).
+- **Enmendado por ADR-250** (2026-12-18): §6, crear un tipo desde un
+  selector deja de ser una sola entrada con el agregado. El tipo se crea en
+  el cuadro flotante y es su propia entrada. Ver ADR-250 §5.
 - **Fecha**: 2026-11-16.
 - **Decidido por**: el mantenedor, a propuesta del planificador en lo técnico.
 - **Origen**: el diseño de la interfaz de la 1.1 (`Plan_1.1.md` §6, frente F7).
@@ -230,7 +233,9 @@ guardarlo después. Detalle en `Components.md` §13b.3 y §13b.7.
   aviso de las tres trae «Deshacer».
 - **«Crear y agregar» es una sola entrada.** Cuando el tipo se crea desde un
   selector, junto con el agregado o el cambio de tipo (ADR-229 §2), un
-  deshacer se lleva las dos cosas.
+  deshacer se lleva las dos cosas. *(Enmendado por ADR-250 §5, 2026-12-18:
+  el tipo se crea en un cuadro flotante, antes de agregar, y son dos
+  entradas.)*
 - **No hay evento nuevo.** Después de restaurar, la interfaz vuelve a leer
   `getDocumentEntityTypes`, igual que ya rehidrata las reglas (ADR-172 §2).
 - **Un tipo guardado durante este documento no se pierde por deshacer.** Si

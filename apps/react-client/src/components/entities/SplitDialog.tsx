@@ -26,6 +26,7 @@ import { useEntitiesStore } from "../../store/entities.store.js";
 import { Button } from "../common/Button.js";
 import { Checkbox } from "../common/Checkbox.js";
 import { Dialog } from "../common/Dialog.js";
+import { EntityTypeIcon } from "../common/EntityTypeIcon.js";
 import { DETECTION_SOURCE_LABEL } from "../conflicts/conflictLabels.js";
 
 import { applySplit } from "./applyEdits.js";
@@ -38,7 +39,6 @@ import {
 import { EntityLine } from "./EntityLine.js";
 import { findGroupById } from "./entityTree.js";
 import { validateSplit } from "./splitValidation.js";
-import { TypeDot } from "./TypeDot.js";
 import { useUserTypes } from "./useUserTypes.js";
 
 export interface SplitDialogProps {
@@ -236,7 +236,7 @@ function SplitCard({
     <div className="flex flex-col gap-1 rounded-lg border border-border bg-bg-primary px-3 py-2.5">
       <span className="text-text-secondary">{caption}</span>
       <span className="flex min-w-0 items-center gap-2">
-        <TypeDot type={type} />
+        <EntityTypeIcon type={type} />
         <b className="truncate font-semibold text-text-primary">{label}</b>
       </span>
       <span className="tabular-nums text-text-primary">

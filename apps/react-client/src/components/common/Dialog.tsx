@@ -78,7 +78,7 @@ export interface DialogProps {
    * Ancho máximo. `md` es el de siempre; `lg` es para diálogos con contenido
    * en columnas (`AboutDialog`, los diálogos de edición de ADR-169 §10).
    */
-  readonly size?: "md" | "lg" | "xl" | "2xl";
+  readonly size?: "md" | "lg" | "xl" | "builder" | "2xl";
   /**
    * `alertdialog` para una confirmación que interrumpe (rechazo de una
    * importación, borrar un tipo con sus formatos). Radix lo deja en `dialog` por
@@ -95,6 +95,12 @@ export interface DialogProps {
   readonly onEscapeKeyDown?: (event: KeyboardEvent) => void;
   /** Usa hasta el 92 % del alto de la ventana en vez del 85 % (el generador de formatos). */
   readonly tall?: boolean;
+  /**
+   * `"visible"`: el cuerpo no scrollea ni recorta, para que un panel flotante de
+   * adentro (las «Versiones cortas» de `UserTypeDialog`, ADR-250 §4) no quede
+   * cortado. Solo para cuerpos cortos que entran siempre. Por defecto, `"auto"`.
+   */
+  readonly bodyOverflow?: "auto" | "visible";
   /** La descripción va en la columna del título, sin un renglón propio debajo (el generador). */
   readonly descriptionInline?: boolean;
 }
@@ -103,6 +109,8 @@ const SIZE_CLASS: Readonly<Record<NonNullable<DialogProps["size"]>, string>> = {
   md: "max-w-md",
   lg: "max-w-xl",
   xl: "max-w-3xl",
+  // 880 px, el generador de formatos del lienzo de ADR-250 §7.
+  builder: "max-w-[55rem]",
   // 1140 px, el ancho del tablero de Formatos; con `w-[calc(100%-2rem)]` entra en 1280.
   "2xl": "max-w-[71.25rem]",
 };
@@ -122,9 +130,20 @@ export function Dialog({
   headerActions,
   onEscapeKeyDown,
   tall = false,
+  bodyOverflow = "auto",
   descriptionInline = false,
 }: DialogProps) {
   const [selectOpen, setSelectOpen] = useState(false);
+  // Un flotante de adentro que se cierra con su propio Escape (`data-escape-local`,
+  // p. ej. «Nuevo tipo de entidad», ADR-250 §5) no cierra el diálogo: Radix escucha
+  // Escape en el documento, en captura, antes que el flotante.
+  const handleEscapeKeyDown = (event: KeyboardEvent): void => {
+    if (event.target instanceof Element && event.target.closest("[data-escape-local]") !== null) {
+      event.preventDefault();
+      return;
+    }
+    onEscapeKeyDown?.(event);
+  };
   const zIndex = dialogZIndex(useDialogLayer(open));
   const handleSelectOpenChange = useCallback((next: boolean) => setSelectOpen(next), []);
 
@@ -169,7 +188,7 @@ export function Dialog({
               them only over this Dialog while its own Select is open. */}
           <RadixDialog.Content
             {...(role !== undefined ? { role } : {})}
-            {...(onEscapeKeyDown !== undefined ? { onEscapeKeyDown } : {})}
+            onEscapeKeyDown={handleEscapeKeyDown}
             style={{
               zIndex: zIndex.content,
               ...(selectOpen ? { pointerEvents: "auto" as const } : {}),
@@ -232,7 +251,11 @@ export function Dialog({
             que scrollea para que la barra quede pegada al borde del diálogo y
             no flotando en el medio del padding.
           */}
-            <div className="-mx-5 min-h-0 flex-1 overflow-y-auto px-5">{children}</div>
+            <div
+              className={`-mx-5 min-h-0 flex-1 px-5 ${bodyOverflow === "auto" ? "overflow-y-auto" : "overflow-visible"}`}
+            >
+              {children}
+            </div>
             {footer ? <div className="mt-4 shrink-0">{footer}</div> : null}
           </RadixDialog.Content>
         </RadixDialog.Portal>

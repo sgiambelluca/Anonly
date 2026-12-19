@@ -1,0 +1,80 @@
+/**
+ * El recodificador de imágenes del Word limpio (`core/OOXML.md` §6.2, ADR-243
+ * §1): decodifica con `createImageBitmap` (o `utif2` para un TIFF), aplica el
+ * recorte de verdad y vuelve a codificar desde los píxeles con
+ * `OffscreenCanvas`, sin EXIF, XMP ni perfil de color. Un JPEG sigue JPEG y lo
+ * demás sale PNG; un GIF o un WebP animado entrega su primer cuadro.
+ *
+ * Es, con `decode-native.ts`, el único módulo del paquete que toca el
+ * navegador: los tests de Node lo mockean.
+ */
+
+import type { ImageRecoder } from "@anonly/ooxml";
+
+import { readTiffIfds, decodeTiffPage } from "./tiff.js";
+
+const JPEG_QUALITY = 0.92;
+
+function rasterToImageData(raster: ReturnType<typeof decodeTiffPage>): ImageData {
+  const { width, height, channels, data } = raster;
+  const rgba = new Uint8ClampedArray(width * height * 4);
+  for (let i = 0; i < width * height; i += 1) {
+    const gray = channels === 1;
+    rgba[i * 4] = data[gray ? i : i * 3] ?? 0;
+    rgba[i * 4 + 1] = data[gray ? i : i * 3 + 1] ?? 0;
+    rgba[i * 4 + 2] = data[gray ? i : i * 3 + 2] ?? 0;
+    rgba[i * 4 + 3] = 255;
+  }
+  return new ImageData(rgba, width, height);
+}
+
+async function decodeBitmap(bytes: Uint8Array, mime: string): Promise<ImageBitmap> {
+  if (mime === "image/tiff") {
+    const buffer = bytes.buffer.slice(
+      bytes.byteOffset,
+      bytes.byteOffset + bytes.byteLength,
+    ) as ArrayBuffer;
+    const first = readTiffIfds(buffer)[0];
+    if (first === undefined) throw new Error("TIFF sin imágenes.");
+    return createImageBitmap(rasterToImageData(decodeTiffPage(buffer, first, 1)));
+  }
+  return createImageBitmap(new Blob([bytes as BlobPart], { type: mime }));
+}
+
+export function createNativeRecoder(): ImageRecoder {
+  return {
+    async recode(input) {
+      const bitmap = await decodeBitmap(input.bytes, input.mime);
+      try {
+        const { crop } = input;
+        const sx = crop === undefined ? 0 : Math.round(crop.l * bitmap.width);
+        const sy = crop === undefined ? 0 : Math.round(crop.t * bitmap.height);
+        const sw =
+          crop === undefined
+            ? bitmap.width
+            : Math.max(1, Math.round(bitmap.width * (1 - crop.l - crop.r)));
+        const sh =
+          crop === undefined
+            ? bitmap.height
+            : Math.max(1, Math.round(bitmap.height * (1 - crop.t - crop.b)));
+        const jpeg = input.mime === "image/jpeg";
+        const canvas = new OffscreenCanvas(sw, sh);
+        const context = canvas.getContext("2d");
+        if (context === null) throw new Error("OffscreenCanvas sin contexto 2d.");
+        if (jpeg) {
+          context.fillStyle = "#ffffff";
+          context.fillRect(0, 0, sw, sh);
+        }
+        context.drawImage(bitmap, sx, sy, sw, sh, 0, 0, sw, sh);
+        const type = jpeg ? "image/jpeg" : "image/png";
+        const blob = await canvas.convertToBlob(jpeg ? { type, quality: JPEG_QUALITY } : { type });
+        return {
+          bytes: new Uint8Array(await blob.arrayBuffer()),
+          mime: jpeg ? ("image/jpeg" as const) : ("image/png" as const),
+        };
+      } finally {
+        bitmap.close();
+      }
+    },
+  };
+}

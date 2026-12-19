@@ -2,63 +2,78 @@
 
 **Español** · [English](#anonly-english)
 
-> Anonimizá documentos PDF sin que salgan de tu computadora.
+> Anonimizá documentos sin que salgan de tu computadora.
 
-Anonly es una aplicación de escritorio, libre y gratuita, para Windows y macOS. Encuentra los datos personales de un PDF —nombres, DNI, CUIT, direcciones, teléfonos, emails—, te deja revisar cada reemplazo y exporta un PDF nuevo en el que el dato original no se puede recuperar. Todo el análisis corre en tu equipo: no hay cuenta, ni servidor, ni telemetría.
+Anonly es una aplicación libre y gratuita para Windows y macOS. Abre **PDF, Word, Excel, PowerPoint e imágenes**, detecta datos personales y te deja revisar cada reemplazo. Podés compartir una copia en PDF/A o, si abriste un Word compatible, seguir editando el documento anonimizado en Word.
 
-[**Descargar la última versión**](https://github.com/sgiambelluca/Anonly/releases/latest) · Windows: `Anonly-Setup-<versión>.exe` · macOS: `Anonly-<versión>-universal.dmg`
+[**Descargar la última versión estable**](https://github.com/sgiambelluca/Anonly/releases/latest) · [Novedades de la 1.2](./CHANGELOG.md#120) · [Privacidad](./PRIVACY.md)
 
-![Pantalla inicial de Anonly, con la zona para cargar un PDF y los tres pasos del proceso](./docs/assets/screenshots/01-inicio.png)
-
-## Para quién es
-
-Para quien trabaja con documentos confidenciales y necesita compartirlos sin exponer a las personas que nombran: estudios jurídicos, peritos, personal de salud, recursos humanos, auditoría, periodismo, docencia. También para quien quiere usar un documento con una herramienta de IA sin entregarle los datos reales.
-
-Los servicios en línea obligan a subir el documento a un servidor. Tapar con un rectángulo negro deja el texto adentro del archivo. Anonly no hace ninguna de las dos cosas.
+![Inicio de Anonly 1.2 con los cinco tipos de archivo y la lista de datos que puede detectar](./docs/assets/screenshots/01-inicio.png)
 
 ## Cómo funciona
 
-1. **Cargás el PDF.** Con texto o escaneado: si es una imagen, lo lee con OCR en tu computadora.
-2. **Revisás lo detectado.** Las apariciones de un mismo dato se agrupan en una sola entidad. Elegís cómo reemplazar cada una —un marcador como `[PERSONA 01]`, un valor ficticio, una máscara o un tachado—, corregís lo que haga falta y agregás a mano lo que se haya escapado.
-3. **Exportás la copia.** Un PDF nuevo, reconstruido desde cero como imagen, sin el texto ni los metadatos del original.
+1. **Abrí un documento.** Arrastralo a la ventana o pulsá **Elegir archivo**. Anonly lee el texto y usa reconocimiento óptico (OCR) en las páginas escaneadas sin texto.
+2. **Revisá los datos.** La lista agrupa las apariciones de cada nombre, DNI, CUIT, dirección, teléfono o correo. Seleccioná en el original lo que falte. En **Ver y editar los formatos** podés definir patrones propios.
+3. **Elegí cómo reemplazarlos.** Podés usar etiquetas, valores ficticios, máscaras o tachados. Para personas también podés usar **Iniciales**. Alterná entre **Original** y **Anonimizado** para comparar.
+4. **Exportá la copia.** Elegí la salida y el nombre del archivo. Abrí la copia y revisá todas las páginas antes de compartirla.
+
+En este acuerdo ficticio, el cambio de «María Fernández» a «M.F.» se aplica en las dos apariciones. Los DNI y los correos se reemplazan por etiquetas. El panel izquierdo conserva los valores originales para que puedas revisarlos.
 
 | Original | Anonimizado |
 |---|---|
-| ![El documento original en el visor](./docs/assets/screenshots/02-revisar-original.png) | ![El mismo documento con los datos reemplazados por marcadores](./docs/assets/screenshots/03-revisar-anonimizado.png) |
+| [![Word con los nombres, DNI y correos detectados](./docs/assets/screenshots/02-revisar-original.png)](./docs/assets/screenshots/02-revisar-original.png) | [![Vista previa con iniciales para los nombres y etiquetas para los demás datos](./docs/assets/screenshots/03-revisar-anonimizado.png)](./docs/assets/screenshots/03-revisar-anonimizado.png) |
 
-Las capturas usan un documento ficticio.
+## Formatos de entrada
+
+| Archivo | Qué vas a ver |
+|---|---|
+| PDF | Páginas con texto, escaneadas o una combinación de ambas. |
+| Word (`.docx`) | El texto con los cambios aceptados y sin comentarios. Si está disponible Word limpio, el texto que Anonly localiza fuera de las páginas visibles se reúne al final en una o más páginas de revisión. Esas páginas no se exportan al PDF. |
+| Excel (`.xlsx`) | Las páginas de impresión. Quedan fuera las hojas, filas y columnas ocultas. |
+| PowerPoint (`.pptx`) | Una página por diapositiva visible, sin las notas del orador. |
+| JPEG, PNG, TIFF, WebP, GIF, BMP y AVIF | Una página por imagen o por página del TIFF. En GIF y WebP animados se lee el primer cuadro. |
+
+No necesitás instalar Office. Si el documento tiene una contraseña de apertura compatible, Anonly te la pide. Para archivos de Google Docs, Sheets o Slides, descargá una copia en el formato de Office correspondiente o en PDF. Convertí los archivos `.doc`, `.xls` y `.ppt` a formatos actuales y las fotos HEIC a JPEG o PNG.
+
+## Qué salida elegir
+
+| Salida | Cuándo usarla |
+|---|---|
+| **PDF de imagen** (PDF/A-2B) | Para compartir las páginas como imágenes, sin texto seleccionable. |
+| **PDF con texto** (PDF/A-2U) | Para buscar y copiar el texto visible que quedó en la copia, incluidos los datos que no se reemplazaron. |
+| **Word limpio** (`.docx`) | Para seguir editando un Word compatible. Se eliminan comentarios, historial de cambios y datos del autor. Si esta opción no está disponible, elegí PDF. |
+
+![Selector de salida al exportar el acuerdo de Word con las opciones Word limpio, PDF de imagen y PDF con texto](./docs/assets/screenshots/04-exportar.png)
+
+**Si el escáner ya agregó texto**, Anonly usa ese texto por defecto y te avisa. Esas páginas salen como imagen incluso en **PDF con texto**. Para comprobar también la imagen, activá **Configuración → Leer también la imagen de los escaneos que ya traen texto** antes de abrir el archivo. Puede cambiar lo que se detecta en el mismo documento.
 
 ## Privacidad
 
-- **Tus documentos no salen de tu computadora.** Se procesan en memoria y no se guardan copias. El único archivo que la aplicación escribe es el PDF anonimizado, donde vos elegís.
-- **Una sola conexión a internet**: preguntarle a GitHub si hay una versión nueva. GitHub ve tu IP y la versión que tenés instalada, nada más. Se puede apagar desde Configuración → Actualizaciones → «No buscar».
-- **El motor de anonimización no tiene acceso a la red**, y un control automático del proyecto lo verifica sobre el código en cada cambio.
-- **Las actualizaciones se verifican** con una clave propia del proyecto antes de instalarse.
+El análisis y la conversión funcionan sin conexión, sin cuenta y sin telemetría. El motor procesa el documento en memoria. Vos elegís dónde guardar la copia. **La copia no hereda la contraseña del original.**
 
-El detalle está en [`PRIVACY.md`](./PRIVACY.md).
+Anonly consulta GitHub para buscar actualizaciones y las verifica antes de instalarlas. Podés desactivar la búsqueda automática en **Configuración → Actualizaciones → No buscar**. Consultá [qué se guarda en tu equipo](./PRIVACY.md).
 
 ## Instalación
 
-**Requisitos**: Windows 10 u 11 de 64 bits, o macOS (Apple Silicon o Intel). **8 GB de RAM** como mínimo: un documento escaneado largo puede usar unos 3 GB mientras se procesa. El instalador pesa entre 250 y 370 MB, según el sistema, porque lleva adentro los modelos de detección; después de instalar, la aplicación funciona sin conexión.
+Descargá el instalador de [GitHub Releases](https://github.com/sgiambelluca/Anonly/releases/latest) para Windows 10 u 11 de 64 bits (`Anonly-Setup-<versión>.exe`) o macOS con Apple Silicon o Intel (`Anonly-<versión>-universal.dmg`). Incluye los modelos de detección, el OCR y el conversor de Office.
 
-La primera vez, el sistema operativo va a mostrar una advertencia, porque la aplicación todavía no tiene certificados comerciales de firma:
+El mínimo es **8 GB de RAM**. Todavía falta validar en ese equipo las imágenes de 50 megapíxeles. En el [equipo de prueba de 15,8 GiB](./docs/roadmap/formatos/Cierre_1.2_2026-12-19.md) la vista previa de una imagen de ese tamaño llegó a usar unos 4 GB.
 
-- **Windows** muestra «editor desconocido» (SmartScreen). Elegí «Más información» y después «Ejecutar de todas formas».
-- **macOS** bloquea la primera apertura. Permitila desde Ajustes del Sistema → Privacidad y seguridad.
-
-Cada versión publica el SHA-256 de sus archivos y una atestación que ata cada instalador al commit que lo construyó. Cómo verificarlos: [`CODE_SIGNING.md`](./CODE_SIGNING.md).
+Windows puede mostrar «editor desconocido» y macOS puede bloquear la primera apertura. Antes de abrir el instalador, [verificá el archivo descargado](./CODE_SIGNING.md). Cada versión publica las sumas SHA-256 y las atestaciones de compilación.
 
 ## Limitaciones conocidas
 
-Ninguna herramienta automática encuentra todo. **Revisá siempre el documento anonimizado antes de compartirlo.**
+- **Revisá también lo que quedó visible.** Las iniciales y el contexto pueden identificar a una persona. Un dato omitido sigue visible incluso en el PDF de imagen.
+- Pueden pasar inadvertidos los nombres y direcciones poco frecuentes, los correos en escaneos borrosos y el texto girado. Los números de expediente judicial no se detectan automáticamente.
+- El límite por imagen es de 50 megapíxeles y 16.384 píxeles por lado.
+- La interfaz está en español. Los formatos incorporados se orientan a documentos argentinos.
 
-- En una página escaneada con muy poco texto y girada, la lectura puede fallar sin aviso.
-- En escaneos de baja resolución se pueden escapar direcciones de email.
-- Las direcciones postales y los nombres en formas poco comunes (todo en mayúsculas, apellido primero) pueden no detectarse.
-- El número de expediente judicial no se detecta automáticamente.
-- Solo PDF, por ahora. La interfaz está solo en español.
+### Qué revisar en archivos de Office
 
-La lista completa está en [`docs/roadmap/Version_1.0.md`](./docs/roadmap/Version_1.0.md), y lo que viene en [`docs/roadmap/Roadmap_1.x.md`](./docs/roadmap/Roadmap_1.x.md).
+- **Marcas de agua y WordArt.** Anonly los trata como figuras y no busca datos en su texto. Si contienen información personal, quitala en el archivo de origen y volvé a abrirlo en Anonly. El PDF muestra las figuras tal como se ven. El aviso sobre estas figuras solo aparece en Word.
+- **Chino, japonés y tailandés.** El conversor no incluye las fuentes necesarias. Esos caracteres no llegan al PDF y pueden quedar sin detectar en el Word editable. Revisá el Word exportado en un programa que los muestre.
+- **Árabe y hebreo.** El texto extraído pierde el espacio junto a un número o una palabra en alfabeto latino. Comprobá esas uniones.
+- **Diseño y páginas.** Las fuentes pueden cambiar la distribución. Revisá el área de impresión en Excel. Excel y PowerPoint se exportan solo a PDF.
 
 ## Para desarrollar
 
@@ -68,23 +83,16 @@ La lista completa está en [`docs/roadmap/Version_1.0.md`](./docs/roadmap/Versio
 pnpm install
 ```
 
-Los modelos y los binarios de OCR no se versionan: se bajan de sus orígenes fijados y se verifican por hash contra `assets.lock.json`. Sin este paso la aplicación arranca pero no detecta nombres ni lee escaneados.
+Descargá los modelos, el OCR y el conversor local de Office. El proyecto verifica los archivos contra `assets.lock.json`. Después iniciá la interfaz de desarrollo.
 
 ```bash
 pnpm assets:mirror
-```
-
-```bash
 pnpm dev
 ```
 
-Antes de abrir un PR:
+Antes de abrir un PR, corré `pnpm gates`. Para probar en Electron las entradas y salidas de la 1.2 y el menú de novedades, corré `pnpm test:e2e image-import office-import release-notes`.
 
-```bash
-pnpm lint && pnpm typecheck && pnpm test && pnpm test:contract && pnpm format:check
-```
-
-El repositorio es un monorepo de pnpm con tres partes: `packages/anonymization-core/` (el motor: siete módulos independientes que se comunican por eventos), `apps/react-client/` (la interfaz) y `apps/desktop-shell/` (el contenedor Electron y el actualizador). La tabla completa de comandos y gates está en [`docs/architecture/07_Performance_Strategy.md`](./docs/architecture/07_Performance_Strategy.md) §11.4.
+El monorepo reúne el [Core](./packages/anonymization-core/) con sus ocho motores, la [interfaz React](./apps/react-client/) y el [contenedor Electron](./apps/desktop-shell/). Los comandos de prueba se detallan en la [estrategia de rendimiento](./docs/architecture/07_Performance_Strategy.md) §11.4.
 
 ### Contribuir
 
@@ -122,59 +130,71 @@ El léxico usado para sugerir el género de los reemplazos de personas incorpora
 
 [Español](#anonly) · **English**
 
-> Anonymize PDF documents without them ever leaving your computer.
+> Anonymize documents on your computer, even when you're offline.
 
-Anonly is a free, open source desktop application for Windows and macOS. It finds the personal data in a PDF (names, national ID and tax numbers, addresses, phone numbers, emails), lets you review every replacement, and exports a new PDF in which the original data cannot be recovered. All the analysis runs on your machine: there is no account, no server and no telemetry.
+Anonly is a free, open source desktop app for Windows and macOS. Open **PDFs, Word documents, Excel workbooks, PowerPoint presentations and images**, review the personal information Anonly finds and choose how to replace it. Export a PDF/A or keep editing a compatible Word document.
 
-[**Download the latest version**](https://github.com/sgiambelluca/Anonly/releases/latest) · Windows: `Anonly-Setup-<version>.exe` · macOS: `Anonly-<version>-universal.dmg`
+[**Download the latest stable release**](https://github.com/sgiambelluca/Anonly/releases/latest) · [Screenshots](#cómo-funciona) · [Privacy](./PRIVACY.md#privacy-english)
 
-**The interface is in Spanish only for now**, and the built-in patterns target Argentine document formats (DNI, CUIT, local phone numbers and license plates).
-
-## Who it is for
-
-People who handle confidential documents and need to share them without exposing the individuals they name: law firms, court experts, health staff, HR, auditing, journalism, teaching. It also helps when you want to use a document with an AI tool without handing over the real data.
-
-Online services require uploading the document to a server. Covering text with a black rectangle leaves it inside the file. Anonly does neither.
+The interface is in Spanish. Built-in patterns focus on Argentine documents, including national ID numbers (DNI), tax IDs (CUIT), phone numbers and license plates.
 
 ## How it works
 
-1. **Load the PDF.** Text-based or scanned: images are read with OCR on your computer.
-2. **Review what was found.** Every occurrence of the same value is grouped into one entity. You choose how to replace each one (a marker such as `[PERSONA 01]`, a fictitious value, a mask or a redaction), correct what needs correcting, and add by hand anything that was missed.
-3. **Export the copy.** A new PDF, rebuilt from scratch as images, without the text or the metadata of the original.
+1. **Open a document.** Drop it onto the window or click **Elegir archivo**. Anonly reads the text and uses optical character recognition (OCR) for scans without a text layer.
+2. **Review the matches.** The sidebar groups repeated names, IDs, addresses and other values. Select missed text in the original to add it. You can define your own patterns in **Ver y editar los formatos**.
+3. **Choose replacements.** Use labels, fictional values, masks or black bars. For names, you can also choose **Iniciales**. In the [sample agreement](#cómo-funciona), both instances of María Fernández become M.F. The sidebar still shows the original values for review. All sample data is fictional.
+4. **Export a copy.** Compare **Original** and **Anonimizado**, then click **Exportar**. Open the saved copy and check every page before sharing.
 
-See the screenshots [above](#cómo-funciona); they use a fictitious document.
+## Supported files
+
+| File | What you can review |
+|---|---|
+| PDF | Text, scans or a mix of both. |
+| Word (`.docx`) | Tracked changes are accepted and comments removed. When Word export is available, text Anonly finds outside the visible pages appears on one or more extra review pages at the end. These pages are excluded from PDF exports. |
+| Excel (`.xlsx`) | The print layout, excluding hidden sheets, rows and columns. |
+| PowerPoint (`.pptx`) | One page per visible slide, without speaker notes. |
+| JPEG, PNG, TIFF, WebP, GIF, BMP and AVIF | One page per image or TIFF page. Animated GIF and WebP files use the first frame. |
+
+Office does not need to be installed. Anonly prompts for a password on supported protected files. Download Google Docs, Sheets and Slides as Office files or PDFs first. Convert older `.doc`, `.xls` and `.ppt` files to current formats and HEIC photos to JPEG or PNG.
+
+## Choosing an output
+
+The [export dialog](./docs/assets/screenshots/04-exportar.png) offers these options.
+
+| Spanish label | Output |
+|---|---|
+| **PDF de imagen** | Image-only PDF/A-2B with no selectable text. |
+| **PDF con texto** | PDF/A-2U with searchable, selectable text, including visible information you left unchanged. |
+| **Word limpio** | Editable `.docx` for compatible Word documents. Comments, revision history and author information are removed. If unavailable, choose PDF. |
+
+**Scans with an existing text layer** use the scanner's text by default. Anonly flags those pages and exports them as images even in a searchable PDF. To analyze the image as well, turn on **Configuración → Leer también la imagen de los escaneos que ya traen texto** before opening the file. This can change which values Anonly finds in the same document.
 
 ## Privacy
 
-- **Your documents never leave your computer.** They are processed in memory and no copies are kept. The only file the application writes is the anonymized PDF, wherever you choose.
-- **A single internet connection**: asking GitHub whether a new version exists. GitHub sees your IP address and the version you have installed, nothing else. You can turn it off under Configuración → Actualizaciones → «No buscar».
-- **The anonymization engine has no network access**, and an automated project check enforces that on the code with every change.
-- **Updates are verified** with a project key before they are installed.
+Analysis and conversion take place in memory on your computer, without an account or telemetry. You choose where to save the copy. **The exported file does not inherit the original password.**
 
-Details: [`PRIVACY.md`](./PRIVACY.md).
+Anonly checks GitHub for updates and verifies them before installing. Disable automatic checks under **Configuración → Actualizaciones → No buscar**. See [what stays on your computer](./PRIVACY.md#what-stays-on-your-computer).
 
 ## Installation
 
-**Requirements**: 64-bit Windows 10 or 11, or macOS (Apple Silicon or Intel). At least **8 GB of RAM**: a long scanned document can use around 3 GB while it is processed. The installer is between 250 and 370 MB, depending on the system, because it bundles the detection models; once installed, the application works offline.
+Download the [latest stable installer](https://github.com/sgiambelluca/Anonly/releases/latest) for 64-bit Windows 10 or 11 (`Anonly-Setup-<version>.exe`) or macOS on Apple Silicon or Intel (`Anonly-<version>-universal.dmg`). The installer includes detection models, OCR and the Office converter.
 
-On first launch the operating system shows a warning, because the application does not have commercial signing certificates yet:
+The minimum is **8 GB of RAM**. Testing 50-megapixel images on an 8 GB machine is still pending. Previewing one of these images used about 4 GB on the [15.8 GiB test machine](./docs/roadmap/formatos/Cierre_1.2_2026-12-19.md).
 
-- **Windows** shows an "unknown publisher" notice (SmartScreen). Choose "More info", then "Run anyway".
-- **macOS** blocks the first launch. Allow it under System Settings → Privacy & Security.
-
-Every release publishes the SHA-256 of its files and a build attestation that ties each installer to the commit that produced it. How to verify them: [`CODE_SIGNING.md`](./CODE_SIGNING.md).
+Windows may show an unknown publisher warning and macOS may block the first launch. [Verify your download](./CODE_SIGNING.md) before opening it. Releases include SHA-256 checksums and build attestations.
 
 ## Known limitations
 
-No automated tool finds everything. **Always review the anonymized document before sharing it.**
+- **Check what remains visible.** Initials and context can still identify someone. Missed values remain visible even in an image-only PDF.
+- Unusual names and addresses, email addresses in blurry scans, and rotated text can be missed. Court case numbers are not detected automatically.
+- Each image is limited to 50 megapixels and 16,384 pixels per side.
 
-- On a scanned page with very little text that is also rotated, reading can fail without a warning.
-- Email addresses can be missed in low-resolution scans.
-- Postal addresses and names in uncommon forms (all capitals, surname first) may go undetected.
-- Court case numbers are not detected automatically.
-- PDF only, for now.
+### What to check in Office files
 
-The full list is in [`docs/roadmap/Version_1.0.md`](./docs/roadmap/Version_1.0.md) and what comes next in [`docs/roadmap/Roadmap_1.x.md`](./docs/roadmap/Roadmap_1.x.md) (both in Spanish).
+- **Watermarks and WordArt.** Anonly treats them as graphics and does not scan their text for personal data. Remove sensitive information in the source file and reopen it in Anonly. The PDF shows these graphics as they appear on the page. Only Word documents trigger a warning about them.
+- **Chinese, Japanese and Thai.** The converter lacks the required fonts. These characters are missing from the PDF and can remain undetected in editable Word files. Check the exported Word file in an application that displays them.
+- **Arabic and Hebrew.** Extracted text loses the space next to a number or a word in Latin script. Check those boundaries.
+- **Layout and pages.** Font substitutions can change the layout. Check the print area in Excel. Excel and PowerPoint export only to PDF.
 
 ## Development
 
@@ -184,23 +204,16 @@ The full list is in [`docs/roadmap/Version_1.0.md`](./docs/roadmap/Version_1.0.m
 pnpm install
 ```
 
-Models and OCR binaries are not versioned: they are downloaded from pinned sources and verified by hash against `assets.lock.json`. Without this step the application starts but does not detect names or read scans.
+Download the models, OCR assets and local Office converter, then start the development interface. The project checks the downloaded files against `assets.lock.json`.
 
 ```bash
 pnpm assets:mirror
-```
-
-```bash
 pnpm dev
 ```
 
-Before opening a pull request:
+Run `pnpm gates` before opening a pull request. To test the new formats and release notes in Electron, run `pnpm test:e2e image-import office-import release-notes`.
 
-```bash
-pnpm lint && pnpm typecheck && pnpm test && pnpm test:contract && pnpm format:check
-```
-
-The repository is a pnpm monorepo with three parts: `packages/anonymization-core/` (the engine: seven independent modules that communicate through events), `apps/react-client/` (the interface) and `apps/desktop-shell/` (the Electron container and the updater).
+The pnpm monorepo contains the [Core](./packages/anonymization-core/) with eight engines, the [React interface](./apps/react-client/) and the [Electron shell](./apps/desktop-shell/).
 
 ### Contributing
 

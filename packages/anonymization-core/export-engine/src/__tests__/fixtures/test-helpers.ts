@@ -1,7 +1,7 @@
 /**
  * Mocks y builders compartidos por los tests de @anonly/export-engine.
  *
- * `vi.mock("pdf-lib", ...)` NO vive acá: por el hoisting de Vitest, cada
+ * `vi.mock("@cantoo/pdf-lib", ...)` NO vive acá: por el hoisting de Vitest, cada
  * archivo de test debe declarar su propio `vi.mock` en su propio módulo
  * (mismo motivo documentado en render-engine/src/__tests__/fixtures/test-helpers.ts
  * y pdf-engine/src/__tests__/fixtures/test-helpers.ts). Este archivo solo
@@ -13,10 +13,13 @@
  */
 import { inflateSync } from "node:zlib";
 
-import { DetectionSource, EntityType, ReplacementMode, type Document, type DocumentMetadata, type EntityGroup, type ExportOptions, type MarkerLegendRow, type Page, type Replacement } from "@anonly/shared";
+import { DetectionSource, EntityType, ReplacementMode, type Document, type DocumentMetadata, type EntityGroup, type ExportOptions, type MarkerLegendRow, type Page, type RenderedPageWithText, type Replacement, type TextVisibility, type Word } from "@anonly/shared";
+import type { ExportedPdfReader, ExportPagePayload, ExportSavePayload } from "@anonly/shared";
+import type { CoverImagePartInput, CoveredImagePart } from "@anonly/shared";
 import type { EngineConfig, EngineContext } from "@anonly/shared";
 import { createEngineContext as sharedCreateEngineContext, createMockConfig as sharedCreateMockConfig } from "@anonly/test-utils";
-import type { PDFDocument } from "pdf-lib";
+import type * as PdfLibModule from "@cantoo/pdf-lib";
+import type { PDFDocument } from "@cantoo/pdf-lib";
 import { vi, type Mock } from "vitest";
 
 
@@ -126,6 +129,7 @@ export function createMockPdfLibDocument(options?: MockPdfLibDocumentOptions): R
     setCreator: vi.fn(),
     setCreationDate: vi.fn(),
     setTitle: vi.fn(),
+    convertToPDFA: vi.fn(),
     save: vi.fn(() => {
       saveAttempts++;
       if (saveAttempts <= saveFailTimes) {
@@ -262,6 +266,9 @@ export interface MockRenderPageProviderOptions {
   // ADR-219 §6: una o más páginas de leyenda, en orden.
   readonly legendImages?: ReadonlyArray<EncodedPageImage>;
   readonly legendError?: Error;
+  // ─── ADR-244 §3 — renderFullWithText ───
+  // La prueba de visibilidad por página. Default: pasan todas las palabras.
+  readonly textVisibility?: (pageIndex: number, words: ReadonlyArray<Word>) => TextVisibility;
 }
 
 /**
@@ -273,6 +280,8 @@ export interface MockRenderPageProviderOptions {
 export type MockRenderPageProvider = RenderPageProvider & {
   readonly renderFull: Mock<RenderPageProvider["renderFull"]>;
   readonly renderLegend: Mock<RenderPageProvider["renderLegend"]>;
+  readonly coverImagePart: Mock<RenderPageProvider["coverImagePart"]>;
+  readonly renderFullWithText: Mock<RenderPageProvider["renderFullWithText"]>;
 };
 
 export function createMockRenderPageProvider(
@@ -314,7 +323,28 @@ export function createMockRenderPageProvider(
       );
     },
   );
-  return { renderFull, renderLegend };
+  const coverImagePart = vi.fn((input: CoverImagePartInput, _abortSignal: AbortSignal) =>
+    Promise.resolve<CoveredImagePart>({
+      bytes: input.bytes,
+      mime: input.mime === "image/jpeg" ? "image/jpeg" : "image/png",
+    }),
+  );
+  const renderFullWithText = vi.fn(
+    async (
+      pageIndex: number,
+      replacements: ReadonlyArray<Replacement>,
+      words: ReadonlyArray<Word>,
+      abortSignal: AbortSignal,
+    ): Promise<RenderedPageWithText> => {
+      const image = await renderFull(pageIndex, replacements, abortSignal);
+      const textVisibility: TextVisibility = options?.textVisibility?.(pageIndex, words) ?? {
+        status: "ok",
+        visibleWordIndices: words.map((_word, index) => index),
+      };
+      return { image, textVisibility };
+    },
+  );
+  return { renderFull, renderLegend, coverImagePart, renderFullWithText };
 }
 
 // ─── EngineContext / config mocks (mismo patrón que render-engine) ───
@@ -351,6 +381,7 @@ export function createDocument(overrides?: Partial<Document>): Document {
     pages: [createPage({ index: 0 })],
     metadata: createDocumentMetadata(),
     sourceKind: "text",
+    sourceFormat: "pdf",
     importedAt: Date.now(),
   };
   return { ...base, ...overrides };
@@ -392,6 +423,7 @@ export function createEntityGroup(overrides?: Partial<EntityGroup>): EntityGroup
       placeholder: "[DNI 01]",
       mask: "[DNI 01]",
       synthetic: "[DNI 01]",
+      initials: "",
       placeholderLadder: ["[DNI 01]"],
     },
     needsReview: false,
@@ -409,6 +441,8 @@ export function createExportOptions(overrides?: Partial<ExportOptions>): ExportO
     includeOriginalMetadata: false,
     filename: "anonimizado.pdf",
     includeMarkerLegend: false,
+    output: "pdf-image",
+    pdfA: false,
     ...overrides,
   };
 }
@@ -512,4 +546,76 @@ export function decodePng(bytes: ArrayBuffer): DecodedPng {
     pixels.set(raw.subarray(row * (stride + 1) + 1, (row + 1) * (stride + 1)), row * stride);
   }
   return { ...header, channels, pixels };
+}
+
+// ─── PDF con texto (ADR-244) y PDF/A (ADR-246): dobles para los tests de la capa ───
+
+/**
+ * Un pool que **no ejecuta** el ensamblador: registra cada payload que cruza el
+ * puerto y resuelve cada operación con lo mínimo (`null` para `append-page`, un
+ * `ArrayBuffer` para `save`). Sirve para los tests que miran **lo que el host
+ * decidió** (la capa de cada página, la conformidad de PDF/A), sin escribir
+ * ningún PDF. `echoReader` relee "lo escrito" desde esos mismos payloads: una
+ * palabra de la capa vuelve como la palabra releída, en la misma caja, así que la
+ * verificación de ADR-244 §7 da si y solo si el plan es coherente.
+ */
+export interface CapturingExportPool {
+  readonly dispatch: (params: ExportPoolDispatchParams<unknown>) => Promise<unknown>;
+  readonly appendPayloads: ExportPagePayload[];
+  readonly savePayloads: ExportSavePayload[];
+  /** `rereadPages` permite alterar lo releído de cada página (por defecto, la capa tal cual). */
+  echoReader(
+    alter?: (pageIndex: number, words: ReadonlyArray<Word>) => ReadonlyArray<Word>,
+  ): ExportedPdfReader & { readonly readText: Mock<ExportedPdfReader["readText"]> };
+}
+
+export function createCapturingExportPool(): CapturingExportPool {
+  const appendPayloads: ExportPagePayload[] = [];
+  const savePayloads: ExportSavePayload[] = [];
+  return {
+    appendPayloads,
+    savePayloads,
+    dispatch: (params: ExportPoolDispatchParams<unknown>): Promise<unknown> => {
+      const payload = params.payload;
+      if (typeof payload === "object" && payload !== null && "pageImage" in payload) {
+        appendPayloads.push(payload as ExportPagePayload);
+        return Promise.resolve(null);
+      }
+      savePayloads.push(payload as ExportSavePayload);
+      return Promise.resolve(new Uint8Array([0x25, 0x50, 0x44, 0x46]).buffer);
+    },
+    echoReader(alter) {
+      const readText = vi.fn((_buffer: ArrayBuffer, _signal: AbortSignal) => {
+        const pages = [...appendPayloads].sort((a, b) => a.pageIndex - b.pageIndex);
+        const reread = pages.map((page): ReadonlyArray<Word> => {
+          const words: Word[] = (page.textLayer ?? []).map((word) => ({
+            text: word.text,
+            bbox: word.bbox,
+            pageIndex: page.pageIndex,
+            confidence: 1,
+            source: "pdf" as const,
+          }));
+          return alter === undefined ? words : alter(page.pageIndex, words);
+        });
+        return Promise.resolve<ReadonlyArray<ReadonlyArray<Word>>>(reread);
+      });
+      return { readText };
+    },
+  };
+}
+
+/** Pone la librería **real** detrás de `PDFDocument.create`, que cada archivo de test mockea. */
+export async function useRealPdfLib(create: Mock<() => Promise<PDFDocument>>): Promise<void> {
+  const actual = await vi.importActual<typeof PdfLibModule>("@cantoo/pdf-lib");
+  create.mockImplementation(() => actual.PDFDocument.create());
+}
+
+/** Una palabra del documento de entrada, con la caja que se le da. */
+export function createWord(
+  text: string,
+  bbox: { readonly x: number; readonly y: number; readonly width: number; readonly height: number; readonly rotation?: 0 | 90 | 180 | 270 },
+  source: "pdf" | "ocr" = "pdf",
+  pageIndex = 0,
+): Word {
+  return { text, bbox, pageIndex, confidence: 1, source };
 }

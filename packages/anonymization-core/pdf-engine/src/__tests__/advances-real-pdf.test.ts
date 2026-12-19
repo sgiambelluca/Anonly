@@ -103,7 +103,10 @@ describe("PdfEngine — avances reales sobre un PDF de verdad (ADR-097)", () => 
   async function wordsOfFirstPage(): Promise<ReadonlyArray<Word>> {
     const buffer = (await readFile(QA_STAMP)).buffer as ArrayBuffer;
     await engine.init(ctx);
-    const output = await engine.process({ documentId: "qa-stamp-097", buffer }, ctx);
+    const output = await engine.process(
+      { documentId: "qa-stamp-097", buffer, sourceFormat: "pdf", readHiddenLayer: false },
+      ctx,
+    );
     return output.document.pages[0]!.words;
   }
 

@@ -10,14 +10,12 @@ import {
   CHANGE_TYPE_FIRST_HINT,
   createdTypeToast,
   CREATED_TYPE_HINT,
-  NEW_TYPE_ADD_FOOTNOTE,
-  NEW_TYPE_SAVED_FOOTNOTE,
-  newTypeToastNote,
   removedTypeHint,
   removeTypeLead,
   SAVED_CAPTION_TOOLTIP,
   SAVED_TYPE_HINT,
   SAVED_TYPE_TOOLTIP,
+  DOCUMENT_ONLY_TOOLTIP,
   updatedTypeHint,
   EMPTY_TYPE_ACTION,
   EMPTY_TYPE_TEXT,
@@ -154,27 +152,17 @@ describe("avisos de las acciones y estado vacío", () => {
     expect(removeTypeLead(2, 1)).toBe("Tiene 2 entidades con 1 aparición.");
   });
 
-  it("los tooltips de un tipo guardado", () => {
-    expect(SAVED_TYPE_TOOLTIP).toBe("Guardado en este equipo");
+  it("los globos de un tipo propio en el selector y en la banda (ADR-250 §5)", () => {
+    expect(SAVED_TYPE_TOOLTIP).toBe("Guardado en este equipo: aparece en todos los documentos.");
+    expect(DOCUMENT_ONLY_TOOLTIP).toBe("Solo en este documento: no se guarda.");
     expect(SAVED_CAPTION_TOOLTIP).toBe(
       "Tipo guardado en este equipo: aparece en los próximos documentos",
-    );
-    expect(NEW_TYPE_ADD_FOOTNOTE).toBe(
-      "Tipo nuevo, solo de este documento. Después lo editás o lo guardás desde ⋯ en el panel.",
-    );
-  });
-
-  it("el aviso de «Crear y cambiar» dice si el tipo nuevo quedó guardado (Components.md §3.8)", () => {
-    expect(newTypeToastNote(false)).toBe("Tipo nuevo, solo de este documento.");
-    expect(newTypeToastNote(true)).toBe(NEW_TYPE_SAVED_FOOTNOTE);
-    expect(NEW_TYPE_SAVED_FOOTNOTE).toBe(
-      "Tipo nuevo: queda guardado para los próximos documentos.",
     );
   });
 
   it("el estado vacío dice lo de UX_Guidelines.md §11b.15", () => {
     expect(EMPTY_TYPE_TEXT).toBe(
-      "Todavía no tiene entidades. Seleccioná el texto en el PDF o agregalo desde acá.",
+      "Todavía no tiene entidades. Seleccioná el texto en el documento o agregalo desde acá.",
     );
     expect(EMPTY_TYPE_ACTION).toBe("Agregar entidad");
   });

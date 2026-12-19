@@ -8,6 +8,7 @@
 - **Relacionado con**: ADR-011-Grouping-First
 - **Complementado por**: ADR-029 (la fila `Plate` de §"Formato por tipo para mask" tenía ambos formatos incorrectos y queda **superada**: Mercosur = `XX XXX XX`, vieja = `XXX XXX`; el formato por variante viaja en `Occurrence.maskFormat`)
 - **Modificado por**: ADR-057 (§"Formato para `placeholder`": `[<TYPE> <NN>]` deja de ser el único formato y pasa a ser el **nivel 0** de una escalera de tres; ADR-057 §2 ratifica además la tabla completa de los 13 tipos, de la que este ADR solo daba 4 ejemplos), ADR-060 (§"Formato para `placeholder`": para `Person`, el label depende además de `EntityGroup.personGender` — `MUJER`/`HOMBRE`; **no** se agrega un quinto `ReplacementMode`)
+- **Ampliado por**: ADR-251 (2026-12-17): un quinto modo, `initials` («Iniciales»), solo para `Person`. Los cuatro de este ADR no cambian.
 
 ## Contexto
 

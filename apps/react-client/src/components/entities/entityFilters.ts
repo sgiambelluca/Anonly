@@ -185,6 +185,7 @@ export function modeCounts(
 ): Readonly<Record<ReplacementMode, number>> {
   const counts: Record<ReplacementMode, number> = {
     [ReplacementMode.Placeholder]: 0,
+    [ReplacementMode.Initials]: 0,
     [ReplacementMode.Mask]: 0,
     [ReplacementMode.Synthetic]: 0,
     [ReplacementMode.Redact]: 0,
@@ -192,14 +193,6 @@ export function modeCounts(
   for (const group of groups) counts[group.replacementMode] += 1;
   return counts;
 }
-
-/** La muestra de cómo queda cada modo (ADR-229 §5); `"bar"` se dibuja como un bloque negro. */
-export const MODE_FILTER_SAMPLE: Readonly<Record<ReplacementMode, string>> = {
-  [ReplacementMode.Placeholder]: "[TIPO 01]",
-  [ReplacementMode.Mask]: "XX.XXX.XXX",
-  [ReplacementMode.Synthetic]: "Marta Quiroga",
-  [ReplacementMode.Redact]: "bar",
-};
 
 export const MODE_FILTER_ORDER: ReadonlyArray<ReplacementMode> = REPLACEMENT_MODE_ORDER;
 
@@ -243,7 +236,8 @@ export const NO_FILTER_RESULTS_TEXT = "Ninguna entidad cumple los filtros";
 
 /**
  * El nombre de un formato **del usuario** (ADR-226 §1): propio o copia editada
- * (`userFormats`), o —desde la 1.1.1— uno traído de otro país (`catalogRefs`).
+ * (`userFormats`), o —con los demás países (ADR-237)— uno traído de otro país
+ * (`catalogRefs`).
  * `undefined` si el id no es de uno: los formatos base no se pueden filtrar.
  */
 export function userFormatNameOf(state: DetectionState): (formatId: string) => string | undefined {

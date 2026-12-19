@@ -275,4 +275,35 @@ describe("migración de performancePreset (ADR-194 §5)", () => {
     useSettingsStore.getState().load();
     expect(useSettingsStore.getState().performancePreset).toBe("high");
   });
+
+  // ADR-245 §5 (enmienda de §1, 2026-12-11): la opción de leer la capa invisible.
+  it("readHiddenLayer comes off by default and is persisted (ADR-245)", () => {
+    const storage = stubLocalStorage();
+    useSettingsStore.setState({ readHiddenLayer: false });
+    expect(useSettingsStore.getState().readHiddenLayer).toBe(false);
+
+    useSettingsStore.setState({ readHiddenLayer: true });
+    useSettingsStore.getState().persist();
+
+    expect(JSON.parse(storage.written() ?? "{}")).toMatchObject({ readHiddenLayer: true });
+  });
+
+  it("readHiddenLayer is read back on load, and anything that is not a boolean is ignored (ADR-245)", () => {
+    stubLocalStorage(JSON.stringify({ readHiddenLayer: true }));
+    useSettingsStore.setState({ readHiddenLayer: false });
+    useSettingsStore.getState().load();
+    expect(useSettingsStore.getState().readHiddenLayer).toBe(true);
+
+    for (const bad of ["yes", 1, null, {}]) {
+      stubLocalStorage(JSON.stringify({ readHiddenLayer: bad }));
+      useSettingsStore.setState({ readHiddenLayer: false });
+      useSettingsStore.getState().load();
+      expect(useSettingsStore.getState().readHiddenLayer, JSON.stringify(bad)).toBe(false);
+    }
+
+    stubLocalStorage(JSON.stringify({ language: "en" }));
+    useSettingsStore.setState({ readHiddenLayer: false });
+    useSettingsStore.getState().load();
+    expect(useSettingsStore.getState().readHiddenLayer).toBe(false);
+  });
 });

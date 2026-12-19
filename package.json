@@ -36,6 +36,7 @@
     "test:leak": "pnpm assets:mirror && cross-env VITE_E2E=1 pnpm --filter @anonly/react-client build && pnpm --filter @anonly/desktop-shell build && playwright test --config=playwright.leak.config.ts",
     "test:cancel": "vitest run tests/cancel",
     "test:security": "vitest run tests/security",
+    "test:pdfa": "cross-env ANONLY_PDFA_GATE=1 vitest run tests/pdfa",
     "audit:security": "tsx scripts/security-audit.ts",
     "test:integration": "vitest run tests/integration",
     "test:quality": "tsx --tsconfig tests/tsconfig.json tests/quality/main.ts",
@@ -93,7 +94,11 @@
       "nanoid@<3.3.18": "3.3.18",
       "undici@^6": "^6.29.1",
       "undici@^7": "^7.30.1",
-      "undici@^8": "^8.12.2"
+      "undici@^8": "^8.12.2",
+      "cross-spawn@^7": "^7.1.2",
+      "tar@^7": "^8.1.7",
+      "postcss-selector-parser@^6": "^6.1.5",
+      "protobufjs@^7": "^7.6.6"
     },
     "patchedDependencies": {
       "braces@3.0.3": "patches/braces@3.0.3.patch"

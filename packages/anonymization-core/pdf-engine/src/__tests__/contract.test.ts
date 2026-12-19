@@ -72,6 +72,35 @@ describe("PdfEngine — contract tests", () => {
     await expect(engine.process(input, ctx)).rejects.toThrow(EngineDisposedError);
   });
 
+  it("readExportedText rereads every page without events (ADR-244)", async () => {
+    // Tres páginas: una con capa de texto, una sin texto y una con texto girado.
+    const pages = [
+      createMockPage(0, [{ str: "Hola", x: 50, y: 800, width: 40, height: 12 }]),
+      createMockPage(1, []),
+      createMockPage(2, [{ str: "giro", x: 50, y: 700, width: 30, height: 12 }]),
+    ];
+    const doc = createMockPdfDocument(3, (index) => pages[index] ?? createMockPage(index, []));
+    vi.mocked(getDocument).mockReturnValue(mockGetDocumentResult(doc));
+
+    await engine.init(ctx);
+    const busEmitSpy = vi.spyOn(ctx.bus, "emit");
+    const buffer = new TextEncoder().encode("%PDF-1.7 exportado").buffer;
+    const reread = await engine.readExportedText(buffer, ctx);
+
+    // Una entrada por página, en orden, con las palabras en su lugar.
+    expect(reread).toHaveLength(3);
+    expect(reread[0]?.map((word) => word.text)).toEqual(["Hola"]);
+    expect(reread[0]?.[0]?.pageIndex).toBe(0);
+    expect(reread[1]).toEqual([]);
+    expect(reread[2]?.map((word) => word.text)).toEqual(["giro"]);
+    expect(reread[2]?.[0]?.pageIndex).toBe(2);
+    // Sin eventos, y el documento se destruye.
+    expect(busEmitSpy).not.toHaveBeenCalled();
+    expect(doc["destroy"]).toHaveBeenCalledTimes(1);
+    // Sin contraseña y sin las opciones del documento del usuario.
+    expect(vi.mocked(getDocument).mock.calls[0]?.[0]).not.toHaveProperty("password");
+  });
+
   it("emits PAGE_PARSED for each page", async () => {
     const docId = "doc-parse-test";
     const pageCount = 3;
@@ -193,6 +222,45 @@ describe("PdfEngine — contract tests", () => {
     expect(updatedDoc.pages[1]!.ocrCompleted).toBe(false);
   });
 
+  it("fuseOcrPage keeps the hidden layer (ADR-245)", async () => {
+    vi.mocked(getDocument).mockReturnValue(
+      mockGetDocumentResult(createMockPdfDocument(1, { textless: true })),
+    );
+    await engine.init(ctx);
+    const output = await engine.process(createValidInput("doc-fuse-layer"), ctx);
+    const layer = {
+      words: [
+        {
+          text: "capa",
+          bbox: { x: 10, y: 10, width: 30, height: 12 },
+          pageIndex: 0,
+          confidence: 1,
+          source: "pdf" as const,
+        },
+      ],
+      text: "capa",
+    };
+    const withLayer = {
+      ...output.document,
+      pages: output.document.pages.map((p) => ({ ...p, hiddenLayer: layer })),
+    };
+    const ocrWords: Word[] = [
+      {
+        text: "ocr",
+        bbox: { x: 50, y: 800, width: 30, height: 12 },
+        pageIndex: 0,
+        confidence: 0.85,
+        source: "ocr",
+      },
+    ];
+
+    const fused = fuseOcrPage(withLayer, 0, ocrWords);
+
+    expect(fused.pages[0]!.words.map((w) => w.text)).toEqual(["ocr"]);
+    expect(fused.pages[0]!.text).toBe("ocr");
+    expect(fused.pages[0]!.hiddenLayer).toBe(layer);
+  });
+
   it("fuseOcrPage on non-OCR page throws InvalidInputError", async () => {
     const docId = "doc-fuse-guard";
 
@@ -293,5 +361,22 @@ describe("PdfEngine — contract tests", () => {
 
     expect(onSpy).not.toHaveBeenCalled();
     expect(onceSpy).not.toHaveBeenCalled();
+  });
+
+  it("copies input.sourceFormat to the document (ADR-238)", async () => {
+    await engine.init(ctx);
+    const busEmitSpy = vi.spyOn(ctx.bus, "emit");
+    for (const sourceFormat of ["pdf", "docx", "png"] as const) {
+      vi.mocked(getDocument).mockReturnValue(mockGetDocumentResult(createMockPdfDocument(1)));
+      const docId = `doc-format-${sourceFormat}`;
+      const output = await engine.process({ ...createValidInput(docId), sourceFormat }, ctx);
+
+      expect(output.document.sourceFormat).toBe(sourceFormat);
+      expect(busEmitSpy).toHaveBeenCalledWith(
+        EventChannel.Pdf,
+        EngineEvents.DOCUMENT_PARSED,
+        expect.objectContaining({ documentId: docId, sourceFormat }),
+      );
+    }
   });
 });

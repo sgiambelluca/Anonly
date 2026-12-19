@@ -199,23 +199,23 @@ describe("textos de formatos", () => {
   });
 
   it("los números salen de las constantes, y la variante y la pieza se cuentan desde 1", () => {
-    expect(text("too_many_variants")).toContain(
-      `hasta ${FORMAT_MAX_VARIANTS} variantes y este tiene 2`,
+    expect(text("too_many_variants")).toBe(
+      `El formato tiene 2 variantes y el máximo es ${FORMAT_MAX_VARIANTS}. Borrá alguna o creá otro.`,
     );
     expect(text("too_many_pieces", { variantIndex: 0 })).toBe(
-      `La variante 1 tiene 4 piezas y el máximo es ${FORMAT_MAX_PIECES}, contando las de las partes opcionales. Juntá bloques o borrá alguna.`,
+      `La variante 1 tiene 4 piezas contando las opcionales, y el máximo es ${FORMAT_MAX_PIECES}. Juntá bloques o borrá alguna.`,
     );
     expect(text("chars_range_invalid", { variantIndex: 0, pieceIndex: 0 })).toBe(
-      "En la pieza 1 de la variante 1, «Cuántos» va de 0 a 5: el mínimo tiene que ser 1 o más y no pasar del máximo. Corregí los números.",
+      "En la pieza 1 (variante 1), «Cuántos» va de 0 a 5: el mínimo tiene que ser 1 o más y no pasar del máximo. Corregí los números.",
     );
     expect(text("chars_repeat_too_large", { variantIndex: 0, pieceIndex: 3 })).toBe(
-      `En la pieza 4 de la variante 1, el máximo es 99 y un bloque admite hasta ${FORMAT_MAX_REPEAT}. Bajalo o partí el dato en dos bloques.`,
+      `En la pieza 4 (variante 1), «Cuántos» llega a 99 y un bloque admite hasta ${FORMAT_MAX_REPEAT}. Bajalo o partilo en dos bloques.`,
     );
     expect(text("text_too_long", { variantIndex: 0, pieceIndex: 1 })).toBe(
       `El texto fijo de la pieza 2 (variante 1) tiene 45 caracteres y el máximo es ${FORMAT_MAX_TEXT}. Acortalo.`,
     );
-    expect(text("too_many_context_words")).toContain(
-      `hasta ${FORMAT_MAX_CONTEXT} palabras de contexto y este tiene 3`,
+    expect(text("too_many_context_words")).toBe(
+      `Hay 3 palabras de contexto y el máximo es ${FORMAT_MAX_CONTEXT}. Sacá alguna.`,
     );
     expect(text("context_too_long")).toContain(`tiene ${"palabra".repeat(8).length} caracteres`);
     expect(text("name_too_long")).toContain("El nombre tiene 12 caracteres");
@@ -223,20 +223,22 @@ describe("textos de formatos", () => {
 
   it("nombra el dato que choca", () => {
     expect(text("name_taken")).toBe(
-      "Ya tenés un formato llamado «Legajo lar…». Elegí otro nombre para distinguirlos en la lista.",
+      "Ya tenés un formato llamado «Legajo lar…». Elegí otro nombre para distinguirlos.",
     );
     expect(text("variant_empty", { variantIndex: 1 })).toBe(
-      "La variante 2 no tiene piezas. Sumá una con «+ Pieza» o borrá la variante.",
+      "La variante 2 no tiene piezas. Sumá una con «+ Pieza» o borrala.",
     );
     expect(text("optional_empty", { variantIndex: 0 })).toContain("en la variante 1");
     expect(text("optional_nested", { variantIndex: 0 })).toContain("(variante 1)");
-    expect(text("separator_empty", { variantIndex: 0, pieceIndex: 2 })).toContain("pieza 3");
+    expect(text("separator_empty", { variantIndex: 0, pieceIndex: 2 })).toBe(
+      "El separador de la pieza 3 (variante 1) está vacío. Elegí al menos un carácter o borralo.",
+    );
     expect(text("text_empty", { variantIndex: 0, pieceIndex: 1 })).toContain("pieza 2");
     expect(text("no_variants")).toBe(
       "El formato no tiene ninguna variante. Sumá una con «+ Variante».",
     );
-    expect(text("variant_without_chars", { variantIndex: 0 })).toContain(
-      "La variante 1 tiene solo",
+    expect(text("variant_without_chars", { variantIndex: 0 })).toBe(
+      "La variante 1 no reconoce ningún dato. Sumale un bloque de letras o números.",
     );
   });
 
@@ -244,7 +246,7 @@ describe("textos de formatos", () => {
     expect(admittedTypesList()).toBe("DNI, CUIT, Teléfono, Matrícula, Patente");
     const email: FormatDefinition = { ...definition, entityType: EntityType.Email };
     expect(formatIssueText({ code: "type_not_admitted" }, email, [])).toBe(
-      "A «Email» no se le pueden sumar formatos propios. En «Es un…» elegí DNI, CUIT, Teléfono, Matrícula, Patente o uno de tus tipos.",
+      "«Email» no admite formatos propios. En «Es un…» elegí DNI, CUIT, Teléfono, Matrícula, Patente o un tipo tuyo.",
     );
     const own = userType(0, "Legajo");
     const ofOwn: FormatDefinition = { ...definition, entityType: own.id };
@@ -277,7 +279,7 @@ describe("textos de formatos", () => {
     expect(formatIssueText({ code: "context_too_long" }, noContext, [])).toContain("«»");
     expect(
       formatIssueText({ code: "too_many_context_words" }, userFormat(0, "Sin contexto"), []),
-    ).toContain("tiene 0");
+    ).toContain("Hay 0 palabras");
   });
 });
 

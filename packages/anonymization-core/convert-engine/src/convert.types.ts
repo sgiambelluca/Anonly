@@ -1,0 +1,82 @@
+import type { DrawnImage, Word } from "@anonly/shared";
+
+/**
+ * Tipos públicos del Convert Engine (`core/Convert_Engine.md` §6).
+ */
+
+/** Los siete formatos de imagen que entran (ADR-239). */
+export type ImageSourceFormat = "png" | "jpeg" | "webp" | "gif" | "bmp" | "tiff" | "avif";
+
+/** Los tres formatos de Office que entran (ADR-240). */
+export type OfficeSourceFormat = "docx" | "xlsx" | "pptx";
+
+export interface ConvertImageInput {
+  readonly documentId: string;
+  /** Los bytes de la imagen; se transfiere. */
+  readonly buffer: ArrayBuffer;
+  readonly sourceFormat: ImageSourceFormat;
+}
+
+export interface ConvertOutput {
+  /** El PDF intermedio. */
+  readonly pdf: ArrayBuffer;
+  /** === páginas del PDF. */
+  readonly pageCount: number;
+}
+
+/** ADR-242 §1. */
+export interface DecryptOfficeInput {
+  readonly documentId: string;
+  /** El contenedor OLE cifrado; se transfiere. */
+  readonly buffer: ArrayBuffer;
+  /** Ausente en el primer intento. Nunca se retiene ni se loguea. */
+  readonly password?: string;
+}
+
+export interface DecryptOfficeOutput {
+  /** El paquete OOXML en claro. */
+  readonly package: ArrayBuffer;
+}
+
+/** ADR-240 §2. */
+export interface ConvertOfficeInput {
+  readonly documentId: string;
+  /** El paquete OOXML (en claro); se transfiere. */
+  readonly buffer: ArrayBuffer;
+  readonly sourceFormat: OfficeSourceFormat;
+}
+
+export interface ConvertOfficeOutput extends ConvertOutput {
+  /**
+   * Solo con `sourceFormat: "docx"` (ADR-243 §1): el paquete limpio, que es lo
+   * que convirtió LibreOffice, y el largo de su texto en caracteres, que el
+   * Orchestrator compara con `docxMaxChars`.
+   */
+  readonly cleanPackage?: ArrayBuffer;
+  readonly docxTextLength?: number;
+  /** ADR-243 §10.2: `CleanDocxResult.figureText`. Solo con `sourceFormat: "docx"`. */
+  readonly docxFigureText?: boolean;
+}
+
+/** ADR-243 §7 y §9. */
+export interface AlignDocxInput {
+  readonly documentId: string;
+  /** Una copia del paquete limpio retenido; se transfiere. */
+  readonly cleanPackage: ArrayBuffer;
+  /** Una copia del PDF intermedio retenido; se transfiere. */
+  readonly intermediatePdf: ArrayBuffer;
+  /** Las palabras de cada página del documento, en orden. */
+  readonly pages: ReadonlyArray<ReadonlyArray<Word>>;
+  readonly drawnImages: ReadonlyArray<DrawnImage>;
+}
+
+export interface AlignDocxOutput {
+  /** El formato de `core/OOXML.md` §6.5. */
+  readonly alignment: ArrayBuffer;
+  /** 0 si no hay texto que LibreOffice no dibuja. */
+  readonly extraPageCount: number;
+  /** Solo las páginas extra; presente si `extraPageCount > 0`. */
+  readonly extraPdf?: ArrayBuffer;
+  /** El intermedio con las extra al final; presente si `extraPageCount > 0`. */
+  readonly mergedPdf?: ArrayBuffer;
+}

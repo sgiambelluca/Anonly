@@ -4,6 +4,7 @@
 
 - **Estado**: Aceptado por el mantenedor el 2026-11-16. ADR de interfaz de la pantalla de
   trabajo, como ADR-224 pide para cada pantalla.
+- **Enmendado por ADR-250** (2026-12-17, interfaz sin ruido): §1 («Agregar ▾» con «Tipo de entidad» y «Entidad»), §2 (tarjetas por sección y «Nuevo tipo de entidad» en un cuadro flotante) y §5 (íconos en lugar de puntos y de muestras en los filtros). Ver ADR-250 §3 y §5. Desde el 2026-12-18 enmienda también el deshacer de §2 y de «Cómo se verifica»: crear el tipo y aplicarlo son dos entradas (ADR-250 §5).
 - **Fecha**: 2026-11-16.
 - **Precisión del 2026-11-21** (mantenedor): el panel de filtros suma la
   sección «Tipos», con los tipos de base y los propios (§5).
@@ -79,7 +80,8 @@ entidad» y «Cambiar tipo».
 - una X descarta el tipo nuevo y vuelve a la celda.
 
 Crear el tipo y aplicarlo es **una sola acción y una sola entrada del
-deshacer** (ADR-225 §6).
+deshacer** (ADR-225 §6). *(Enmendado por ADR-250 §5, 2026-12-18: el tipo
+se crea en un cuadro flotante, antes de aplicarlo, y son dos entradas.)*
 
 Es el mismo patrón en los cuatro lugares. Cambia solo el tamaño: dos
 columnas en los globos (selección sobre el PDF y lupa) y tres en los
@@ -199,7 +201,8 @@ usuario no leyó la barra:
 - Sin tipos propios no aparece el cuadro «Tus tipos», y «Nuevo tipo» es una
   fila bajo el catálogo.
 - «Crear y agregar» crea el tipo auxiliar y agrega la entidad; un deshacer
-  se lleva las dos cosas.
+  se lleva las dos cosas. *(Enmendado por ADR-250 §5, 2026-12-18: son dos
+  entradas, y el primer deshacer quita la entidad.)*
 - Un nombre que repite la etiqueta de otro tipo no deja crear.
 - Ningún selector ofrece «Otro».
 - Abrir el panel de filtros no cambia la posición de ninguna fila.

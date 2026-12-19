@@ -340,7 +340,7 @@ export function createMockConfig(overrides?: Partial<EngineConfig>): EngineConfi
       batchSize: 256,
       enabled: true,
     },
-    ocr: { languages: ["spa", "eng"], dpi: 300, maxLiveImageBytes: 128 * 1024 * 1024 },
+    ocr: { languages: ["spa", "eng"], dpi: 300, maxLiveImageBytes: 128 * 1024 * 1024, readHiddenLayer: false },
     ...overrides,
   });
 }

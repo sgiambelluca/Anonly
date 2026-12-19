@@ -69,6 +69,7 @@ function group(members: ReadonlyArray<OccurrenceRef>): EntityGroup {
       placeholder: "[PERSONA 02]",
       mask: "x",
       synthetic: "y",
+      initials: "",
       placeholderLadder: ["[PERSONA 02]"],
     },
     needsReview: false,

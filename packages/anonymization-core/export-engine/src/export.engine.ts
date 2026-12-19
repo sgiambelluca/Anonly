@@ -129,6 +129,8 @@ import {
   EngineNotInitializedError,
   EntityType,
   EventChannel,
+  exportExtension,
+  exportOutputsFor,
   InvalidInputError,
   isUserEntityType,
   ReplacementMode,
@@ -136,22 +138,37 @@ import {
   type EntityGroup,
   type EntityTypeId,
   type ExportMetadata,
+  type CoverImagePartInput,
   type ExportPagePayload,
   type ExportSavePayload,
   type IEngine,
   type MarkerLegendEntry,
   type MarkerLegendRow,
+  type RenderedPageWithText,
   type Replacement,
   type UserEntityTypeDefinition,
+  type Word,
 } from "@anonly/shared";
 
-import { ExportFailedError, ExportTimeoutError } from "./export.errors.js";
+import {
+  ExportDocxUnlocatedError,
+  ExportDocxVerifyFailedError,
+  ExportFailedError,
+  ExportPdfTextVerifyFailedError,
+  ExportTimeoutError,
+} from "./export.errors.js";
 import type {
   EncodedPageImage,
   ExportEngineInput,
   ExportEngineOutput,
   RenderPageProvider,
 } from "./export.types.js";
+import {
+  emptyPageText,
+  planPageText,
+  verifyRereadPage,
+  type PlannedPageText,
+} from "./text-layer.js";
 import {
   discardState,
   EMPTY_ASSEMBLER_STATE,
@@ -180,6 +197,17 @@ let assemblerModule: ReturnType<typeof importAssembler> | undefined;
 function loadAssembler(): ReturnType<typeof importAssembler> {
   assemblerModule ??= importAssembler();
   return assemblerModule;
+}
+
+function importDocxPath() {
+  return import("./worker/docx-path.js");
+}
+
+let docxModule: ReturnType<typeof importDocxPath> | undefined;
+
+function loadDocxPath(): ReturnType<typeof importDocxPath> {
+  docxModule ??= importDocxPath();
+  return docxModule;
 }
 
 const DEFAULT_TIMEOUT_MS = 30_000; // spec §11/§12: "default 30 s por página".
@@ -566,14 +594,12 @@ async function renderLegendWithTimeout(
   }
 }
 
-async function renderPageWithTimeout(
-  provider: RenderPageProvider,
+async function renderWithTimeout<T>(
+  render: () => Promise<T>,
   pageIndex: number,
-  replacements: ReadonlyArray<Replacement>,
-  abortSignal: AbortSignal,
   documentId: string,
   timeoutMs: number,
-): Promise<EncodedPageImage> {
+): Promise<T> {
   let timeoutId: ReturnType<typeof setTimeout> | undefined;
   const timeoutPromise = new Promise<never>((_, reject) => {
     timeoutId = setTimeout(() => {
@@ -582,13 +608,55 @@ async function renderPageWithTimeout(
   });
 
   try {
-    return await Promise.race([
-      provider.renderFull(pageIndex, replacements, abortSignal),
-      timeoutPromise,
-    ]);
+    return await Promise.race([render(), timeoutPromise]);
   } finally {
     if (timeoutId !== undefined) clearTimeout(timeoutId);
   }
+}
+
+function renderPageWithTimeout(
+  provider: RenderPageProvider,
+  pageIndex: number,
+  replacements: ReadonlyArray<Replacement>,
+  abortSignal: AbortSignal,
+  documentId: string,
+  timeoutMs: number,
+): Promise<EncodedPageImage> {
+  return renderWithTimeout(
+    () => provider.renderFull(pageIndex, replacements, abortSignal),
+    pageIndex,
+    documentId,
+    timeoutMs,
+  );
+}
+
+/** ADR-244 §3: la imagen del export y la prueba de visibilidad, del mismo trabajo, con el plazo de `renderFull` (§11). */
+function renderPageWithTextWithTimeout(
+  provider: RenderPageProvider,
+  pageIndex: number,
+  replacements: ReadonlyArray<Replacement>,
+  words: ReadonlyArray<Word>,
+  abortSignal: AbortSignal,
+  documentId: string,
+  timeoutMs: number,
+): Promise<RenderedPageWithText> {
+  return renderWithTimeout(
+    () => provider.renderFullWithText(pageIndex, replacements, words, abortSignal),
+    pageIndex,
+    documentId,
+    timeoutMs,
+  );
+}
+
+/**
+ * ADR-246 §2 y §3: el nivel de PDF/A lo fija la salida y lo elige el host. 2B con
+ * `pdf-image` (no tiene texto: promete que se ve igual) y 2U con `pdf-text` (promete
+ * además que el texto se busca y se copia bien, que lo cumple el `ToUnicode` de la
+ * capa). Sin PDF/A no hay conformidad y el ensamblador no llama a `convertToPDFA`.
+ */
+function pdfAConformance(output: string, pdfA: boolean): "2B" | "2U" | undefined {
+  if (!pdfA) return undefined;
+  return output === "pdf-text" ? "2U" : "2B";
 }
 
 export class ExportEngine implements IEngine {
@@ -653,20 +721,28 @@ export class ExportEngine implements IEngine {
       );
     }
 
-    const totalPages = input.document.pageCount;
     const timeoutMs = ctx.config.workerPool.timeouts["export-page"] ?? DEFAULT_TIMEOUT_MS;
+    if (input.options.output === "docx") {
+      return this.exportDocx(input, ctx, timeoutMs, startedAt);
+    }
+    // ADR-243 §4: las páginas del texto que no se ve no salen en ningún PDF; van siempre al final.
+    const totalPages = input.document.pages.filter((page) => page.origin !== "unseen-text").length;
+    // ADR-244 §6 de Export_Engine.md §10.2: con pdf-text hay un paso más, el de la verificación.
+    const withText = input.options.output === "pdf-text";
+    const totalSteps = withText ? totalPages + 1 : totalPages;
+    const plannedText: PlannedPageText[] = [];
 
     for (let pageIndex = 0; pageIndex < totalPages; pageIndex++) {
       if (ctx.abortSignal.aborted) {
         throw new CancelledError(input.documentId);
       }
 
-      await this.exportPage(input, ctx, pageIndex, timeoutMs);
+      plannedText.push(await this.exportPage(input, ctx, pageIndex, timeoutMs));
 
       ctx.bus.emit(EventChannel.Export, EngineEvents.EXPORT_PROGRESS, {
         documentId: input.documentId,
         current: pageIndex + 1,
-        total: totalPages,
+        total: totalSteps,
       });
     }
 
@@ -684,7 +760,25 @@ export class ExportEngine implements IEngine {
     // save a medio camino ni un EXPORT_FINISHED sobre un PDF incompleto.
     const legend = await this.buildLegendPayload(input, ctx, timeoutMs);
 
-    const buffer = await this.saveWithRetry(input.documentId, ctx, metadata, timeoutMs, legend);
+    const buffer = await this.saveWithRetry(
+      input.documentId,
+      ctx,
+      metadata,
+      timeoutMs,
+      legend,
+      pdfAConformance(input.options.output, input.options.pdfA),
+    );
+
+    // ADR-244 §7: antes de entregar, se relee el PDF y se compara con lo planeado.
+    // Si algo no da, no hay archivo ni blob URL.
+    if (withText) {
+      await this.verifyPdfText(input, ctx, buffer, plannedText);
+      ctx.bus.emit(EventChannel.Export, EngineEvents.EXPORT_PROGRESS, {
+        documentId: input.documentId,
+        current: totalSteps,
+        total: totalSteps,
+      });
+    }
 
     const durationMs = Date.now() - startedAt;
     // ADR-047 §6: el blob URL se crea siempre en host, nunca en el worker
@@ -696,9 +790,151 @@ export class ExportEngine implements IEngine {
       blobUrl,
       sizeBytes: buffer.byteLength,
       durationMs,
+      output: input.options.output,
+      pdfA: input.options.pdfA,
     });
 
     return { documentId: input.documentId, buffer, sizeBytes: buffer.byteLength, durationMs };
+  }
+
+  /**
+   * El Word limpio (ADR-243 §5 y §6, `Export_Engine.md` §10.1): plan, tapas de
+   * imagen, escritura y verificación. Sin reintentos: es determinista.
+   */
+  private async exportDocx(
+    input: ExportEngineInput,
+    ctx: EngineContext,
+    timeoutMs: number,
+    startedAt: number,
+  ): Promise<ExportEngineOutput> {
+    const { documentId } = input;
+    const docx = input.docx;
+    if (docx === undefined)
+      throw new InvalidInputError('options.output "docx" necesita input.docx.', { documentId });
+    const covered = [...new Set(input.options.coveredPages ?? [])];
+    const replacements: Replacement[] = [];
+    for (let pageIndex = 0; pageIndex < input.document.pageCount; pageIndex += 1) {
+      replacements.push(...buildPageReplacements(pageIndex, input.groups));
+    }
+    // ADR-243 §9, punto 7: cada palabra de una página tapada es un reemplazo en modo redact.
+    for (const pageIndex of covered) {
+      const page = input.document.pages[pageIndex];
+      (page?.words ?? []).forEach((word, i) => {
+        replacements.push({
+          groupId: "covered-page",
+          occurrenceId: `covered-${pageIndex}-${i}`,
+          pageIndex,
+          bbox: word.bbox,
+          originalValue: word.text,
+          replacementValue: "",
+          mode: ReplacementMode.Redact,
+        });
+      });
+    }
+    // La hoja de referencia: las mismas filas que irían a `renderLegend` (ADR-243 §10.1).
+    let legendRows: ReadonlyArray<MarkerLegendRow> = [];
+    if (input.options.includeMarkerLegend) {
+      const entries = buildMarkerLegendEntries(input.groups, input.userTypes);
+      if (entries.length === 0) {
+        ctx.logger.warn(
+          "includeMarkerLegend activo pero ningún grupo placeholder habilitado; no se agrega la hoja de referencia.",
+          { documentId },
+        );
+      } else legendRows = buildMarkerLegend(entries, input.userTypes);
+    }
+    const { DocxPath } = await this.docxOps();
+    const guard = <T>(run: () => Promise<T>): Promise<T> =>
+      withDispatchTimeout(run, timeoutMs, () => new ExportTimeoutError(documentId, -1, timeoutMs));
+    const dispatch = (payload: unknown, run: () => Promise<unknown>): Promise<unknown> =>
+      guard(() =>
+        this.pool.dispatch({ run, signal: ctx.abortSignal, payload, maxRetriesOverride: 0 }),
+      );
+    try {
+      const planPayload = {
+        op: "plan-docx" as const,
+        documentId,
+        cleanPackage: docx.cleanPackage,
+        alignment: docx.alignment,
+        pages: input.document.pages,
+        replacements,
+        coveredPages: covered,
+      };
+      const plan = (await dispatch(planPayload, () => DocxPath.planDocx(planPayload))) as Awaited<
+        ReturnType<typeof DocxPath.planDocx>
+      >;
+      if (plan.unlocated.length > 0) throw new ExportDocxUnlocatedError(documentId, plan.unlocated);
+      const total = plan.imageCovers.length + 2;
+      ctx.bus.emit(EventChannel.Export, EngineEvents.EXPORT_PROGRESS, {
+        documentId,
+        current: 1,
+        total,
+      });
+      const coveredImages: {
+        partName: string;
+        bytes: ArrayBuffer;
+        mime: "image/png" | "image/jpeg";
+      }[] = [];
+      for (const [i, cover] of plan.imageCovers.entries()) {
+        if (ctx.abortSignal.aborted) throw new CancelledError(documentId);
+        const request: CoverImagePartInput = {
+          bytes: cover.bytes,
+          mime: cover.mime,
+          covers: cover.covers,
+        };
+        const result = await guard(() =>
+          input.renderPageProvider.coverImagePart(request, ctx.abortSignal),
+        );
+        coveredImages.push({ partName: cover.partName, bytes: result.bytes, mime: result.mime });
+        ctx.bus.emit(EventChannel.Export, EngineEvents.EXPORT_PROGRESS, {
+          documentId,
+          current: i + 2,
+          total,
+        });
+      }
+      const writePayload = { op: "write-docx" as const, documentId, coveredImages, legendRows };
+      const written = (await dispatch(writePayload, () =>
+        DocxPath.writeDocx(writePayload),
+      )) as Awaited<ReturnType<typeof DocxPath.writeDocx>>;
+      if (!written.ok) throw new ExportDocxVerifyFailedError(documentId, written.check);
+      ctx.bus.emit(EventChannel.Export, EngineEvents.EXPORT_PROGRESS, {
+        documentId,
+        current: total,
+        total,
+      });
+      const durationMs = Date.now() - startedAt;
+      const buffer = written.buffer;
+      const blobUrl = URL.createObjectURL(
+        new Blob([buffer], {
+          type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        }),
+      );
+      ctx.bus.emit(EventChannel.Export, EngineEvents.EXPORT_FINISHED, {
+        documentId,
+        blobUrl,
+        sizeBytes: buffer.byteLength,
+        durationMs,
+        output: input.options.output,
+        pdfA: input.options.pdfA,
+      });
+      return { documentId, buffer, sizeBytes: buffer.byteLength, durationMs };
+    } catch (err: unknown) {
+      if (err instanceof CancelledError) throw err;
+      const failure =
+        err instanceof ExportDocxUnlocatedError ||
+        err instanceof ExportDocxVerifyFailedError ||
+        err instanceof ExportTimeoutError
+          ? err
+          : this.toExportFailure(documentId, undefined, err);
+      ctx.bus.emit(EventChannel.Export, EngineEvents.EXPORT_FAILED, {
+        documentId,
+        error: failure.serialize(),
+      });
+      throw failure;
+    }
+  }
+
+  private async docxOps(): Promise<{ DocxPath: Awaited<ReturnType<typeof importDocxPath>> }> {
+    return { DocxPath: await loadDocxPath() };
   }
 
   dispose(): Promise<void> {
@@ -727,6 +963,7 @@ export class ExportEngine implements IEngine {
         documentId: input.documentId,
       });
     }
+    this.validateOutput(input);
     const { dpi, imageFormat, jpegQuality } = input.options;
     if (!(dpi > 0) || dpi > 600) {
       throw new InvalidInputError(`options.dpi debe estar en (0, 600]. Recibido: ${dpi}.`, {
@@ -771,12 +1008,60 @@ export class ExportEngine implements IEngine {
     }
   }
 
+  /**
+   * ADR-238 §5 (Export_Engine.md §9): la salida se valida antes de rasterizar
+   * ninguna página, con InvalidInputError.
+   */
+  private validateOutput(input: ExportEngineInput): void {
+    const { output, pdfA, filename } = input.options;
+    const { documentId } = input;
+    if (!exportOutputsFor(input.document.sourceFormat).includes(output)) {
+      throw new InvalidInputError(
+        `options.output "${String(output)}" no está admitida para el formato de origen ${input.document.sourceFormat}.`,
+        { documentId, output, sourceFormat: input.document.sourceFormat },
+      );
+    }
+    if (pdfA && output === "docx") {
+      throw new InvalidInputError('options.pdfA no puede ser true con options.output "docx".', {
+        documentId,
+        output,
+      });
+    }
+    if (output === "docx") {
+      // ADR-243 §7: sin Word limpio ofrecido, o sin lo que retiene el Orchestrator, no hay salida.
+      if (input.document.docxUnavailable !== undefined) {
+        throw new InvalidInputError('options.output "docx" no se ofrece para este documento.', {
+          documentId,
+          reason: input.document.docxUnavailable,
+        });
+      }
+      if (input.docx === undefined) {
+        throw new InvalidInputError('options.output "docx" necesita input.docx.', { documentId });
+      }
+    }
+    if (!filename.toLowerCase().endsWith(exportExtension(output))) {
+      throw new InvalidInputError(
+        `options.filename debe terminar en ${exportExtension(output)} para la salida ${output}.`,
+        { documentId, output },
+      );
+    }
+    // ADR-244 §7: sin la relectura no hay forma de verificar la capa; se rechaza antes de rasterizar.
+    if (output === "pdf-text" && input.exportedPdfReader == null) {
+      throw new InvalidInputError(
+        'options.output "pdf-text" necesita input.exportedPdfReader (ADR-244 §7).',
+        { documentId, output },
+      );
+    }
+    // La regla de transición de ADR-238 §5 quedó vacía: pdf-text (ADR-244), docx
+    // (ADR-243) y pdfA: true (ADR-246) tienen su camino.
+  }
+
   private async exportPage(
     input: ExportEngineInput,
     ctx: EngineContext,
     pageIndex: number,
     timeoutMs: number,
-  ): Promise<void> {
+  ): Promise<PlannedPageText> {
     const page = input.document.pages[pageIndex];
     if (page === undefined) {
       throw new InvalidInputError(
@@ -788,6 +1073,9 @@ export class ExportEngine implements IEngine {
     const replacements = buildPageReplacements(pageIndex, input.groups);
     // ADR-190 §5: índices duplicados se ignoran naturalmente por ser un Set.
     const isCovered = new Set(input.options.coveredPages ?? []).has(pageIndex);
+    // ADR-244 §1 y §4: salen sin capa las páginas tapadas y las de `hiddenLayerInWords`.
+    const carriesLayer =
+      input.options.output === "pdf-text" && !isCovered && page.hiddenLayerInWords !== true;
 
     let lastError: unknown;
     for (let attempt = 0; attempt <= MAX_RETRIES; attempt++) {
@@ -797,9 +1085,35 @@ export class ExportEngine implements IEngine {
       try {
         // ADR-190 §4-§5, caso 26 (Export_Engine.md §13): página tapada ->
         // rectángulo negro sintético, SIN pedir el render de la página.
-        const pageImage = isCovered
-          ? { bytes: BLACK_PIXEL_PNG_BYTES, format: "png" as const }
-          : await renderPageWithTimeout(
+        let planned = emptyPageText();
+        let pageImage: { readonly bytes: ArrayBuffer; readonly format: "png" | "jpeg" };
+        if (isCovered) {
+          pageImage = { bytes: BLACK_PIXEL_PNG_BYTES, format: "png" };
+        } else if (carriesLayer) {
+          // ADR-244 §3 (Export_Engine.md §10.2, paso 2): con palabras nativas, la imagen y
+          // la prueba salen del mismo trabajo; sin ninguna (un escaneo, o una página
+          // vacía), `renderFull` y pasan todas las palabras, que salen de la tinta.
+          const hasNativeWords = page.words.some((word) => word.source === "pdf");
+          let visibleWordIndices: ReadonlyArray<number>;
+          if (hasNativeWords) {
+            const rendered = await renderPageWithTextWithTimeout(
+              input.renderPageProvider,
+              pageIndex,
+              replacements,
+              page.words,
+              ctx.abortSignal,
+              input.documentId,
+              timeoutMs,
+            );
+            if (rendered.textVisibility.status === "unavailable") {
+              throw new ExportPdfTextVerifyFailedError(input.documentId, "visibility", pageIndex);
+            }
+            pageImage = rendered.image;
+            visibleWordIndices = rendered.textVisibility.visibleWordIndices.filter(
+              (index) => Number.isInteger(index) && index >= 0 && index < page.words.length,
+            );
+          } else {
+            pageImage = await renderPageWithTimeout(
               input.renderPageProvider,
               pageIndex,
               replacements,
@@ -807,6 +1121,25 @@ export class ExportEngine implements IEngine {
               input.documentId,
               timeoutMs,
             );
+            visibleWordIndices = page.words.map((_word, index) => index);
+          }
+          planned = planPageText({
+            pageWidth: page.width,
+            pageHeight: page.height,
+            words: page.words,
+            visibleWordIndices,
+            replacements,
+          });
+        } else {
+          pageImage = await renderPageWithTimeout(
+            input.renderPageProvider,
+            pageIndex,
+            replacements,
+            ctx.abortSignal,
+            input.documentId,
+            timeoutMs,
+          );
+        }
 
         if (ctx.abortSignal.aborted) {
           throw new CancelledError(input.documentId);
@@ -825,6 +1158,7 @@ export class ExportEngine implements IEngine {
           imageFormat: pageImage.format,
           pageWidthPt: page.width,
           pageHeightPt: page.height,
+          ...(planned.layer.length > 0 ? { textLayer: planned.layer } : {}),
         };
 
         // ADR-055: `dispatch()` devuelve `Promise<unknown>`, pero acá nunca se
@@ -844,9 +1178,11 @@ export class ExportEngine implements IEngine {
           () => new ExportTimeoutError(input.documentId, pageIndex, timeoutMs),
         );
 
-        return;
+        return planned;
       } catch (err: unknown) {
         if (err instanceof CancelledError) throw err;
+        // ADR-244 §3: una prueba que no se pudo correr falla cerrado, sin reintento.
+        if (err instanceof ExportPdfTextVerifyFailedError) this.failExport(input, ctx, err);
         lastError = normalizeExportError(err, input.documentId, timeoutMs, pageIndex);
       }
     }
@@ -954,10 +1290,12 @@ export class ExportEngine implements IEngine {
     metadata: ExportMetadata,
     timeoutMs: number,
     legend: LegendPayloadFields | undefined,
+    pdfA: "2B" | "2U" | undefined,
   ): Promise<ArrayBuffer> {
     const payload: ExportSavePayload = {
       documentId,
       metadata,
+      ...(pdfA !== undefined ? { pdfA } : {}),
       ...(legend !== undefined
         ? {
             legendImages: legend.legendImages,
@@ -1006,6 +1344,63 @@ export class ExportEngine implements IEngine {
       error: failure.serialize(),
     });
     throw failure;
+  }
+
+  /** Emite `EXPORT_FAILED` con el error ya serializado y lo lanza. Sin reintento. */
+  private failExport(input: ExportEngineInput, ctx: EngineContext, failure: EngineError): never {
+    ctx.bus.emit(EventChannel.Export, EngineEvents.EXPORT_FAILED, {
+      documentId: input.documentId,
+      error: failure.serialize(),
+    });
+    throw failure;
+  }
+
+  /**
+   * ADR-244 §7 (Export_Engine.md §10.2, paso 6): relee el PDF ya armado por
+   * `input.exportedPdfReader` y lo compara con lo planeado, página por página
+   * del PDF exportado (también las de la hoja de referencia, que no llevan
+   * capa). Es independiente de quien escribió la capa. Si algo no da, lanza
+   * `EXPORT_PDF_TEXT_VERIFY_FAILED` sin el texto ni el valor; si la relectura
+   * misma falla, `EXPORT_FAILED`, sin reintento.
+   */
+  private async verifyPdfText(
+    input: ExportEngineInput,
+    ctx: EngineContext,
+    buffer: ArrayBuffer,
+    planned: ReadonlyArray<PlannedPageText>,
+  ): Promise<void> {
+    const reader = input.exportedPdfReader;
+    if (reader == null) {
+      throw new InvalidInputError('options.output "pdf-text" necesita input.exportedPdfReader.', {
+        documentId: input.documentId,
+      });
+    }
+    let reread: ReadonlyArray<ReadonlyArray<Word>>;
+    try {
+      reread = await reader.readText(buffer, ctx.abortSignal);
+    } catch (err: unknown) {
+      if (err instanceof CancelledError) throw err;
+      const reason = err instanceof Error ? err.message : String(err);
+      this.failExport(
+        input,
+        ctx,
+        new ExportFailedError(input.documentId, `No se pudo releer el PDF con texto: ${reason}`),
+      );
+    }
+    const pageCount = Math.max(planned.length, reread.length);
+    for (let pageIndex = 0; pageIndex < pageCount; pageIndex++) {
+      const check = verifyRereadPage(
+        planned[pageIndex] ?? emptyPageText(),
+        reread[pageIndex] ?? [],
+      );
+      if (check !== null) {
+        this.failExport(
+          input,
+          ctx,
+          new ExportPdfTextVerifyFailedError(input.documentId, check, pageIndex),
+        );
+      }
+    }
   }
 
   /** `run()` del fallback in-process para `save`: invoca el ensamblador directo, reasigna el estado local (vacío tras éxito, ADR-047 §4) y devuelve el `ArrayBuffer` final. */

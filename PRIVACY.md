@@ -8,7 +8,7 @@ automático. El proyecto no recibe ningún dato tuyo.
 
 ## Qué sale de tu computadora
 
-Una sola cosa: **la consulta de actualizaciones**. Al abrirse, la app le
+La única conexión automática es **la consulta de actualizaciones**. Al abrirse, la app le
 pregunta a GitHub Releases si hay una versión nueva y, si la hay, la
 descarga. En macOS, mientras la app sigue abierta, repite la consulta una vez
 por día. También podés pedirlo a mano desde _Configuración → Actualizaciones
@@ -37,12 +37,19 @@ consulta no se puede apagar desde la app, y la única forma de cortarla es
 bloquear Anonly en el firewall del sistema.
 
 Al abrir un enlace externo desde la app (por ejemplo, el repositorio), se abre
-en tu navegador, fuera de Anonly.
+en tu navegador, fuera de Anonly. Si elegís escribir al desarrollador,
+se abre tu aplicación de correo. No adjuntes documentos ni datos reales.
 
 ## Qué queda en tu computadora
 
-- **Tus documentos**: Anonly los procesa en memoria y no guarda copias. El
-  único archivo que escribe es el PDF anonimizado, donde vos elegís.
+- **Documentos y contraseñas.** La lectura, el OCR y la conversión de Office
+  se hacen en memoria. Anonly no guarda una copia del original ni conserva
+  la contraseña al cerrar el documento. Si abrís un archivo protegido,
+  **el PDF o Word que exportes no lleva contraseña**.
+- **Archivos que elegís guardar.** Anonly guarda la copia en PDF/A o Word
+  en la ubicación que elijas. También podés exportar tus tipos y formatos
+  de detección a un archivo aparte. Revisá su contenido antes de compartirlo,
+  especialmente si escribiste nombres o valores propios en las reglas.
 - **Tu configuración** (las opciones del diálogo _Configuración_ y los
   avisos que cerraste): en la carpeta de datos de la app, dentro de tu perfil de usuario — en
   Windows bajo `%APPDATA%`, en macOS bajo `~/Library/Application Support`.
@@ -75,7 +82,7 @@ reporting. The project receives no data from you.
 
 ## What leaves your computer
 
-One thing only: **the update check**. When it starts, the app asks GitHub
+The only automatic connection is **the update check**. When it starts, the app asks GitHub
 Releases whether a new version exists and, if so, downloads it. On macOS,
 while the app stays open, it repeats the check once a day. You can also
 trigger it from _Configuración → Actualizaciones → Buscar actualizaciones
@@ -106,12 +113,19 @@ check cannot be turned off from the app, and the only way to stop it is to
 block Anonly in your system firewall.
 
 Links opened from the app (for example, to the repository) open in your web
-browser, outside Anonly.
+browser, outside Anonly. Choosing to email the developer opens your mail
+app. Please do not attach real documents or personal data.
 
 ## What stays on your computer
 
-- **Your documents**: Anonly processes them in memory and keeps no copies.
-  The only file it writes is the anonymized PDF, wherever you choose.
+- **Documents and passwords.** Reading, OCR and Office conversion take
+  place in memory. Anonly keeps no copy of the original and does not retain
+  the password after you close the document. If you open a protected file,
+  **the exported PDF or Word document has no password**.
+- **Files you choose to save.** You choose where to save the PDF/A or Word
+  copy. You can also export your custom detection types and patterns to a
+  separate file. Check it before sharing, especially if you included names
+  or other personal values in your rules.
 - **Your settings** (the options of the _Configuración_ dialog and the hints
   you dismissed): in the app's data
   folder inside your user profile — under `%APPDATA%` on Windows and

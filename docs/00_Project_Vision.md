@@ -1,4 +1,4 @@
-<!-- CONTEXT: scope=producto | dependencias=ninguna | audiencia=humanos+IA | fase=0 -->
+<!-- CONTEXT: scope=producto | dependencias=roadmap/Plan_1.2.md | audiencia=humanos+IA | fase=0 -->
 
 # Anonly — Visión del Proyecto
 
@@ -8,7 +8,9 @@
 
 ## 1. Objetivo
 
-Construir **Anonly**, una plataforma de **anonimización documental** que opera **100% en la computadora del usuario**, como aplicación de escritorio (ADR-130), sin enviar jamás el contenido de los documentos a ningún servidor. El producto detecta, agrupa y reemplaza información personal y sensible dentro de un PDF, y produce un **PDF completamente nuevo** donde la información original no puede ser recuperada ni por inspección del archivo resultante.
+**Anonly** es una aplicación de escritorio para anonimizar documentos en la computadora del usuario (ADR-130). Detecta y agrupa datos personales para que el usuario revise los reemplazos antes de compartir una copia. La lectura, la conversión y la exportación se hacen localmente.
+
+En la [versión 1.2](./roadmap/Plan_1.2.md) se pueden abrir PDF, imágenes, Word, Excel y PowerPoint. Todos admiten salida en PDF/A de imagen o con texto. Un Word compatible también puede salir como documento editable. El usuario revisa qué quedó visible y decide si es seguro compartirlo.
 
 La unidad mínima de operación es el **grupo de ocurrencias**: todas las apariciones de un mismo dato sensible se tratan como una sola entidad de reemplazo. No se anonimiza ocurrencia por ocurrencia.
 
@@ -20,7 +22,7 @@ La unidad mínima de operación es el **grupo de ocurrencias**: todas las aparic
 |---|---|
 | **Local-first** | El procesamiento ocurre en el dispositivo del usuario. Ningún byte del documento sale de la computadora. |
 | **Core desacoplado del cliente** | React es solo un cliente. El `anonymization-core` no conoce React ni ningún framework de UI. |
-| **Reconstrucción, no parche** | El PDF exportado se regenera desde cero (Canvas + pdf-lib). Nunca se redacta in-place sobre el original. |
+| **Copia independiente** | El PDF se reconstruye desde las páginas anonimizadas. El Word se genera a partir de un paquete limpio con los reemplazos aplicados. Cada salida tiene su propia verificación. |
 | **Agrupación obligatoria** | Toda operación de reemplazo se define a nivel de grupo, nunca de ocurrencia individual. |
 | **Transparencia incremental** | El usuario ve resultados a medida que se procesan, no al final. |
 | **Determinismo donde sea posible** | Regex y agrupación son deterministas. NER y síntesis de valores usan seed configurable para reproducibilidad. |
@@ -88,7 +90,7 @@ No es público objetivo: anonimización en volumen masivo (millones de documento
 
 ### 6.2 Fuera de alcance (MVP y v1.0)
 
-- Formatos distintos a PDF (Word, imágenes, Excel, PowerPoint) — previstos para la 1.3 (`roadmap/Roadmap_1.x.md` §6).
+- Formatos distintos a PDF (Word, imágenes, Excel, PowerPoint) — incorporados en la [1.2](./roadmap/Plan_1.2.md).
 - Backend de procesamiento. No existe. Los datos no salen del dispositivo.
 - Persistencia de documentos en servidor. No se almacena nada remotamente.
 - Cuentas de usuario, autenticación ni multi-tenant en el MVP.

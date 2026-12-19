@@ -3,6 +3,27 @@ import tseslint from "typescript-eslint";
 import importPlugin from "eslint-plugin-import";
 import prettier from "eslint-config-prettier";
 
+/*
+ * ADR-246 §1: el código de `packages/` no importa `pdf-lib`; usa
+ * `@cantoo/pdf-lib`, el fork mantenido que lo reemplaza. Tests incluidos.
+ * `pdf-lib` 1.17.1 queda como devDependency de la raíz solo para los arneses de
+ * `tests/` y los generadores de fixtures. Es una restricción por **nombre**
+ * (`paths`), no por patrón: un patrón `pdf-lib` también casaría con
+ * `@cantoo/pdf-lib`. Cada bloque de `packages/` que redeclara
+ * `no-restricted-imports` la suma (la regla no se mergea entre bloques).
+ */
+const PDF_LIB_PATHS = [
+  {
+    name: "pdf-lib",
+    message:
+      "Usá `@cantoo/pdf-lib`, el fork que reemplaza a `pdf-lib` en packages/. Ver ADR-246 §1.",
+  },
+];
+const PDF_LIB_SUBPATH_PATTERN = {
+  group: ["pdf-lib/*"],
+  message: "Usá `@cantoo/pdf-lib`, el fork que reemplaza a `pdf-lib` en packages/. Ver ADR-246 §1.",
+};
+
 export default tseslint.config(
   {
     ignores: [
@@ -41,6 +62,12 @@ export default tseslint.config(
       // bundles de terceros descargados tal cual, no código propio.
       "apps/react-client/public/wasm/**",
       "apps/react-client/public/models/**",
+      // ADR-240 §6: LibreOffice mirroreado, más el `office-host.js` que arma
+      // `vite.office-host.config.ts` (un bundle generado, no código propio).
+      "apps/react-client/public/lowa/**",
+      // ADR-240 §1: la receta del conversor es shell y un script de Node
+      // suelto que se corre a mano, fuera de todo tsconfig.
+      "tools/lowa/**",
       // ADR-039 §3: los dos archivos de onnxruntime-web movidos a src/assets/
       // (Vite los procesa como módulos vía `?url`) siguen siendo vendor, no
       // código propio — mismo criterio que los de public/ de arriba.
@@ -191,7 +218,9 @@ export default tseslint.config(
       "no-restricted-imports": [
         "error",
         {
+          paths: PDF_LIB_PATHS,
           patterns: [
+            PDF_LIB_SUBPATH_PATTERN,
             {
               group: ["react", "react-dom", "react/jsx-runtime"],
               message: "El Core no puede importar React. Ver ai/Code_Standards.md P-1.",
@@ -244,7 +273,9 @@ export default tseslint.config(
       "no-restricted-imports": [
         "error",
         {
+          paths: PDF_LIB_PATHS,
           patterns: [
+            PDF_LIB_SUBPATH_PATTERN,
             {
               group: ["react", "react-dom", "react/jsx-runtime"],
               message: "El Core no puede importar React. Ver ai/Code_Standards.md P-1.",
@@ -274,7 +305,9 @@ export default tseslint.config(
       "no-restricted-imports": [
         "error",
         {
+          paths: PDF_LIB_PATHS,
           patterns: [
+            PDF_LIB_SUBPATH_PATTERN,
             {
               group: ["react", "react-dom", "react/jsx-runtime"],
               message: "El Core no puede importar React. Ver ai/Code_Standards.md P-1.",
@@ -305,7 +338,9 @@ export default tseslint.config(
       "no-restricted-imports": [
         "error",
         {
+          paths: PDF_LIB_PATHS,
           patterns: [
+            PDF_LIB_SUBPATH_PATTERN,
             {
               group: ["react", "react-dom", "react/jsx-runtime"],
               message: "El Core no puede importar React. Ver ai/Code_Standards.md P-1.",

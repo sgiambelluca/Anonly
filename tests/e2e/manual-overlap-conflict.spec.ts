@@ -35,7 +35,7 @@ test("agregar a mano una entidad que choca con una detectada abre el diálogo y 
 
   // Lupa → «Agregar» → Teléfono: el mismo texto que el DNI detectado.
   await page.getByRole("searchbox", { name: "Buscar en el documento" }).fill("34.567.891");
-  const addFromSearch = page.getByRole("button", { name: "Agregar", exact: true });
+  const addFromSearch = page.getByTitle("Agregar lo que buscaste como entidad");
   await expect(addFromSearch).toBeEnabled({ timeout: 15_000 });
   await addFromSearch.click();
 

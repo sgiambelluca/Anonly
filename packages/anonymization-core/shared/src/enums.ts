@@ -13,6 +13,7 @@ export enum EngineId {
   Grouping = "grouping",
   Render = "render",
   Export = "export",
+  Convert = "convert", // ADR-239 §1: todo formato de origen que no es PDF
 }
 
 export enum EventChannel {
@@ -26,6 +27,7 @@ export enum EventChannel {
   Render = "render",
   Export = "export",
   Workers = "workers",
+  Convert = "convert", // ADR-239 §2
 }
 
 export enum EngineEvents {
@@ -43,6 +45,13 @@ export enum EngineEvents {
   DOCUMENT_PARSED = "DOCUMENT_PARSED",
   PDF_PASSWORD_REQUIRED = "PDF_PASSWORD_REQUIRED",
   PDF_INVALID = "PDF_INVALID",
+
+  // Convert (ADR-239 §2): una página convertida; el Orchestrator lo traduce a
+  // PIPELINE_PROGRESS en la etapa Importing.
+  CONVERSION_PAGE_FINISHED = "CONVERSION_PAGE_FINISHED",
+  // ADR-242 §3: un Office cifrado necesita contraseña, o la que llegó no es la
+  // correcta. El Orchestrator espera retryWithPassword, como con el PDF.
+  OFFICE_PASSWORD_REQUIRED = "OFFICE_PASSWORD_REQUIRED",
 
   // OCR
   OCR_STARTED = "OCR_STARTED",
@@ -126,6 +135,8 @@ export enum ReplacementMode {
   Synthetic = "synthetic",
   Placeholder = "placeholder",
   Redact = "redact",
+  // ADR-251: solo `Person`. "Martina Ferreyra" → "M.F."; dos iguales → "M.F. 1", "M.F. 2".
+  Initials = "initials",
 }
 
 export enum DetectionSource {
@@ -191,7 +202,11 @@ export type WorkerJobType =
   | "ocr-orient"
   | "ner-page"
   | "render-page"
-  | "export-page";
+  | "export-page"
+  | "convert-image" // ADR-239 §1: pool propio de un worker
+  | "convert-office" // ADR-240 §2: convierte un Office, en el pool convert
+  | "decrypt-office" // ADR-242 §1: descifra sin cargar el conversor, en el pool convert
+  | "align-docx"; // ADR-243 §7: alinea y convierte las páginas del texto que no se ve
 
 /**
  * Códigos de error canónicos del Core.
@@ -210,6 +225,17 @@ export enum EngineErrorCode {
   // texto nativo — ese camino va entero por OCR, cuyo ráster ya está rotado.
   PDF_PAGE_ROTATED = "PDF_PAGE_ROTATED",
   PDF_TIMEOUT = "PDF_TIMEOUT",
+  // Formato (ADR-238 §4): el archivo no se reconoce, o se reconoce como un
+  // formato que no se admite. Lo lanza el Orchestrator, con engineId "core";
+  // details.reason es un UnsupportedFormatReason.
+  FORMAT_UNSUPPORTED = "FORMAT_UNSUPPORTED",
+  // Convert (ADR-239 §6), engineId "convert", retryable false
+  IMAGE_TOO_LARGE = "IMAGE_TOO_LARGE", // details: { reason: "pixels" | "side" | "pages", width?, height?, pageIndex?, pageCount? }
+  IMAGE_DECODE_FAILED = "IMAGE_DECODE_FAILED", // details: { pageIndex }
+  CONVERT_TIMEOUT = "CONVERT_TIMEOUT", // details: { pageIndex? }; con pageIndex en una imagen (plazo por página), {} en un Office (plazo por documento, ADR-240 §8)
+  // Convert, Office (ADR-240 §8, ADR-242 §4), engineId "convert", retryable false
+  OFFICE_CONVERT_FAILED = "OFFICE_CONVERT_FAILED", // details: { phase: "decrypt" | "clean" | "load" | "preprocess" | "export" | "align" }
+  OFFICE_PASSWORD_REQUIRED = "OFFICE_PASSWORD_REQUIRED", // details: { incorrect: boolean }; no lo reintenta el pool (ADR-049 §4)
   // OCR
   OCR_PAGE_FAILED = "OCR_PAGE_FAILED",
   OCR_TIMEOUT = "OCR_TIMEOUT",
@@ -236,6 +262,15 @@ export enum EngineErrorCode {
   // metadata de un warn (mismo patrón que EXPORT_NO_ENABLED_GROUPS, ADR-032
   // §3): sin clase de error ni evento.
   EXPORT_UNRESOLVED_CONFLICTS = "EXPORT_UNRESOLVED_CONFLICTS",
+  // ADR-243 §5 y §7, el Word limpio, retryable false. Ninguno de los dos lleva
+  // un valor original en details.
+  EXPORT_DOCX_UNLOCATED = "EXPORT_DOCX_UNLOCATED", // details: { replacements: ReadonlyArray<{ pageIndex: number; bbox: BoundingBox }> }
+  EXPORT_DOCX_VERIFY_FAILED = "EXPORT_DOCX_VERIFY_FAILED", // details: { check: "value" | "part" | "structure" }
+  // ADR-244 §3 y §7, el PDF con texto, retryable false. La prueba de
+  // visibilidad no se pudo correr ("visibility"), una palabra del original
+  // quedó bajo una tapa ("covered") o el texto releído no es el planeado
+  // ("text"). Sin el valor ni el texto en details.
+  EXPORT_PDF_TEXT_VERIFY_FAILED = "EXPORT_PDF_TEXT_VERIFY_FAILED", // details: { check: "visibility" | "covered" | "text"; pageIndex: number }
   // Generic
   ENGINE_NOT_INITIALIZED = "ENGINE_NOT_INITIALIZED",
   ENGINE_DISPOSED = "ENGINE_DISPOSED",

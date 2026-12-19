@@ -9,6 +9,18 @@
 
 // Constantes nombradas (Contracts.md §6)
 export {
+  IMAGE_MAX_PIXELS,
+  IMAGE_MAX_SIDE,
+  DOCX_CLOSE_WORKER_CHARS,
+  DOCX_MAX_CHARS,
+  HIDDEN_LAYER_MIN_IMAGE_COVERAGE,
+  TEXT_VISIBILITY_LUMA_DELTA,
+  TEXT_VISIBILITY_MIN_AREA_RATIO,
+  TEXT_VISIBILITY_MIN_HEIGHT_PT,
+  TEXT_VISIBILITY_MIN_PIXELS,
+  TEXT_VISIBILITY_OWN_AREA_MARGIN_PX,
+  HIDDEN_LAYER_COVERING_IMAGE_COVERAGE,
+  HIDDEN_LAYER_FUSION_MIN_OVERLAP,
   MAX_RENDER_SCALE,
   PREVIEW_CACHE_MAX_BYTES,
   REPLACEMENT_FONT_HEIGHT_RATIO,
@@ -26,6 +38,9 @@ export {
   FORMAT_ADMITTING_BASE_TYPES,
   DEFAULT_DETECTION_CONFIG,
 } from "./constants.js";
+
+// ADR-238 §6: la tabla de salidas por formato de origen.
+export { exportOutputsFor, defaultExportOutput, exportExtension } from "./source-format.js";
 
 // ADR-219 §1: estrecha un EntityTypeId a un tipo propio.
 export { isUserEntityType } from "./user-entity-type.js";
@@ -87,6 +102,7 @@ export type {
   WordSpan,
   Word,
   Page,
+  HiddenLayer,
   OcrRegion,
   DocumentMetadata,
   Document,
@@ -132,6 +148,20 @@ export type {
   NerKernelProgress,
   ExportOptions,
   ExportMetadata,
+  // Formato de origen y salida (Contracts.md §5.3, ADR-238)
+  SourceFormat,
+  UnsupportedFormatReason,
+  ExportOutput,
+  DocxUnavailableReason,
+  DrawnImage,
+  CoverImagePartInput,
+  CoveredImagePart,
+  CoverImagePartPayload,
+  TextVisibility,
+  RenderedPageWithText,
+  TextLayerWord,
+  ExportedPdfReader,
+  ReadExportedTextPayload,
   WorkerCapabilities,
   EncodedPageImage,
   // Tipos propios, formatos y catálogos por país (Contracts.md §5.2)
@@ -183,6 +213,7 @@ export type {
   GroupingConfig,
   RenderConfig,
   ExportConfig,
+  ConvertConfig,
   WorkerLike,
   WorkerFactory,
   WorkerEntryKind,
@@ -199,6 +230,7 @@ export {
   EngineNotInitializedError,
   EngineDisposedError,
   InvalidInputError,
+  UnsupportedFormatError,
   WorkerCrashedError,
   CancelledError,
   isEngineErrorCode,
@@ -222,6 +254,8 @@ export type {
   DocumentParsed,
   PdfPasswordRequired,
   PdfInvalid,
+  ConversionPageFinished,
+  OfficePasswordRequired,
   // OCR
   OcrStarted,
   OcrPageFinished,

@@ -36,7 +36,10 @@ async function parsePages(buffer: ArrayBuffer, documentId: string): Promise<Read
   const ctx = createEngineContext();
   try {
     await engine.init(ctx);
-    const output = await engine.process({ documentId, buffer }, ctx);
+    const output = await engine.process(
+      { documentId, buffer, sourceFormat: "pdf", readHiddenLayer: false },
+      ctx,
+    );
     return output.document.pages;
   } finally {
     await engine.dispose().catch(() => {});

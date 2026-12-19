@@ -20,6 +20,12 @@
  * pipeline nunca llega a `Ready`/`Failed`/`Cancelled`, esa promesa podría no
  * resolver nunca mientras el usuario reintenta.
  *
+ * **1.2 (ADR-242 §3, ADR-247 §2):** también pide la contraseña de un Office
+ * cifrado, por `OFFICE_PASSWORD_REQUIRED` (canal `convert`). Ese documento
+ * espera en `Importing`, no en `Extracting`, así que el diálogo recuerda en
+ * qué etapa se abrió y se cierra cuando el pipeline sale de ella. Los textos
+ * son los del lienzo de la 1.2, iguales para el PDF y el Office.
+ *
  * Seguridad (`architecture/08_Security_Model.md` §7): el input nunca se
  * loguea ni persiste — vive solo en estado de React, `type="password"`, sin
  * autocompletado, y se descarta apenas se llama a `retryWithPassword`.
@@ -29,8 +35,12 @@ import { PipelineStage } from "@anonly/anonymization-core";
 import { useEffect, useRef, useState } from "react";
 
 import { actions } from "../../core-adapter/actions.js";
-import { subscribePasswordRequired } from "../../core-adapter/bus-bridge.js";
+import {
+  subscribeOfficePasswordRequired,
+  subscribePasswordRequired,
+} from "../../core-adapter/bus-bridge.js";
 import { subscribeToLiveCore } from "../../core-adapter/index.js";
+import { useDocumentStore } from "../../store/document.store.js";
 import { usePipelineStore } from "../../store/pipeline.store.js";
 import { Button } from "../common/Button.js";
 import { ConfirmDialog } from "../common/ConfirmDialog.js";
@@ -44,7 +54,10 @@ export function PasswordDialog() {
   const [wrongPassword, setWrongPassword] = useState(false);
   const [confirmCloseOpen, setConfirmCloseOpen] = useState(false);
   const hasSubmittedRef = useRef(false);
+  // La etapa en la que espera el documento: Extracting un PDF, Importing un Office.
+  const [waitingStage, setWaitingStage] = useState<PipelineStage>(PipelineStage.Extracting);
   const stage = usePipelineStore((state) => state.stage);
+  const fileName = useDocumentStore((state) => state.name);
 
   useEffect(() => {
     // `subscribeToLiveCore`, no `initCore()` (PR17.3): este componente solo
@@ -53,8 +66,9 @@ export function PasswordDialog() {
     // derivado de `settings.store` (PR16.5). Y sigue al Core vivo (ADR-194
     // §9): cada Core tiene su propio bus, y tras una recreación el evento del
     // Core nuevo no llegaría a una suscripción hecha al montar.
-    return subscribeToLiveCore((bus) =>
-      subscribePasswordRequired(bus, () => {
+    return subscribeToLiveCore((bus) => {
+      const offPdf = subscribePasswordRequired(bus, () => {
+        setWaitingStage(PipelineStage.Extracting);
         if (hasSubmittedRef.current) {
           // El evento se re-emitió para el mismo documentId: el reintento
           // anterior falló (core/Orchestrator.md §13 caso 3).
@@ -63,20 +77,34 @@ export function PasswordDialog() {
         } else {
           setOpen(true);
         }
-      }),
-    );
+      });
+      const offOffice = subscribeOfficePasswordRequired(bus, (_documentId, incorrect) => {
+        // Caso 4quinquies del Orchestrator: `incorrect` dice si la que llegó
+        // no era la correcta; el primer aviso llega con `false`.
+        setWaitingStage(PipelineStage.Importing);
+        setOpen(true);
+        if (incorrect) {
+          setWrongPassword(true);
+          setPassword("");
+        }
+      });
+      return () => {
+        offPdf();
+        offOffice();
+      };
+    });
   }, []);
 
   // La contraseña fue aceptada (o el documento falló por otra razón): el
-  // pipeline dejó de estar en Extracting mientras el diálogo esperaba.
+  // pipeline dejó la etapa en la que esperaba mientras el diálogo estaba abierto.
   useEffect(() => {
-    if (open && stage !== PipelineStage.Extracting) {
+    if (open && stage !== waitingStage) {
       setOpen(false);
       setPassword("");
       setWrongPassword(false);
       hasSubmittedRef.current = false;
     }
-  }, [open, stage]);
+  }, [open, stage, waitingStage]);
 
   function handleSubmit(): void {
     if (password.length === 0) return;
@@ -97,8 +125,8 @@ export function PasswordDialog() {
       <Dialog
         open={open}
         onClose={handleOfferClose}
-        title="El documento requiere contraseña"
-        description="Ingresá la contraseña del PDF para continuar procesándolo."
+        title="El documento tiene contraseña"
+        description={`Escribí la contraseña de ${fileName ?? "este documento"} para abrirlo. Anonly la usa solo para abrir el archivo y no la guarda.`}
         hideCloseButton
       >
         <form
@@ -126,7 +154,7 @@ export function PasswordDialog() {
             <FieldHint
               id="pdf-password-hint"
               help="Distingue mayúsculas de minúsculas."
-              error={wrongPassword ? "Contraseña incorrecta." : null}
+              error={wrongPassword ? "La contraseña no es correcta. Probá de nuevo." : null}
             />
           </div>
           <div className="flex justify-end gap-2 pt-1">
@@ -134,7 +162,7 @@ export function PasswordDialog() {
               Cancelar
             </Button>
             <Button type="submit" variant="primary" disabled={password.length === 0}>
-              Continuar
+              Abrir
             </Button>
           </div>
         </form>

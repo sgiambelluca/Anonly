@@ -43,7 +43,7 @@ Conflict                            (discrepancia entre detectores)
 
 ## 2. `Document`
 
-Representa el PDF cargado, ya parseado por el PDF Engine y (opcionalmente) completado por OCR.
+Representa el documento cargado, ya parseado por el PDF Engine y (opcionalmente) completado por OCR. Desde la 1.2 puede venir de otro formato: el PDF Engine lee entonces el PDF intermedio de la conversión (ADR-238, ADR-239).
 
 ```ts
 export interface Document {
@@ -53,6 +53,9 @@ export interface Document {
   readonly pages: ReadonlyArray<Page>;
   readonly metadata: DocumentMetadata;       // solo metadata no sensible
   readonly sourceKind: "text" | "scanned" | "mixed";
+  readonly sourceFormat: SourceFormat;       // ADR-238 §3; core/Contracts.md §5.3
+  readonly docxUnavailable?: DocxUnavailableReason; // ADR-243 §7; solo con sourceFormat "docx"
+  readonly figureText?: true;                // ADR-243 §10.2; solo con sourceFormat "docx"
   readonly importedAt: number;               // epoch ms
 }
 ```
@@ -66,11 +69,15 @@ export interface Document {
 | `pageCount` | `number` | ≥ 0. Coincide con `pages.length`. |
 | `pages` | `ReadonlyArray<Page>` | Páginas en orden. |
 | `metadata` | `DocumentMetadata` | Solo metadata **no sensible**. Ver §3. |
-| `sourceKind` | `"text" \| "scanned" \| "mixed"` | `mixed` si al menos una página requirió OCR. |
+| `sourceKind` | `"text" \| "scanned" \| "mixed"` | `mixed` si al menos una página requirió OCR. Una imagen suelta es `scanned`. |
+| `sourceFormat` | `SourceFormat` | El formato del archivo que eligió el usuario, no el del PDF intermedio (ADR-238 §1). Lo copia el PDF Engine de su entrada. |
+| `docxUnavailable` | `"too-large" \| "align-failed"` | Solo en un Word que entró sin el Word limpio como salida: su texto pasa el techo, o la alineación falló (ADR-243 §7). Ausente, el Word limpio se ofrece. Lo pone el Orchestrator. |
+| `figureText` | `true` | Solo en un Word cuyo paquete limpio tiene una marca de agua o un WordArt con texto (ADR-243 §10.2). Un dato escrito ahí no se detecta, y la revisión lo avisa (ADR-247 §3). Ausente, no tiene ninguna. Lo pone el Orchestrator desde `ConvertOfficeOutput.docxFigureText`. Solo informa: no cambia la detección ni el export. |
 | `importedAt` | `number` | Para UX y métricas. |
 
 **Invariantes**
-- `pageCount === pages.length`.
+- `pageCount === pages.length`. Incluye las páginas de `origin: "unseen-text"` (§4).
+- Las páginas de `origin: "unseen-text"` van todas al final, solo en un Word, y nunca con `docxUnavailable` presente: si la alineación no se hizo, no hay páginas extra (ADR-243 §7).
 - `pages[i].index === i` para todo `i`.
 - `id` es único dentro de la sesión.
 - `metadata` no contiene texto del documento, ni autor original, ni XMP sensible (ver `08_Security_Model.md`).
@@ -84,13 +91,14 @@ export interface DocumentMetadata {
   readonly title?: string;       // sanitizado, no sensible
   readonly producer?: string;    // software que generó el PDF
   readonly creationTool?: string;
-  readonly pdfVersion: string;
+  readonly pdfVersion?: string;  // ADR-238 §3: solo con sourceFormat "pdf"
   readonly encrypted: boolean;
   readonly hasForms: boolean;
 }
 ```
 
 **Invariantes**
+- Con `sourceFormat: "pdf"`, `pdfVersion` está siempre. Con otro formato, `pdfVersion`, `title`, `producer` y `creationTool` no están, porque serían del PDF intermedio y no del archivo del usuario, y `encrypted` y `hasForms` valen `false` (ADR-238 §3).
 - `author`, `creator` con nombres reales y campos XMP sensibles **no** se exponen. Se descartan en el PDF Engine y jamás llegan al export.
 - El export genera metadata propia mínima (ver `core/Export_Engine.md`).
 
@@ -109,8 +117,36 @@ export interface Page {
   readonly ocrCompleted: boolean;            // true si OCR ya completó esta página
   readonly dpi?: number;                     // si fue OCR-ada
   readonly ocrDpiCap?: number;               // cap seguro derivado del único ráster fuente (ADR-163)
+  readonly origin?: "unseen-text";           // ADR-243 §4; ausente ≡ página del documento
+  readonly hiddenLayer?: HiddenLayer;        // ADR-245 §3; escaneo con capa invisible, opción prendida
+  readonly hiddenLayerInWords?: true;        // ADR-245 §3; la misma página, opción apagada
+}
+
+export interface HiddenLayer {               // ADR-245 §3
+  readonly words: ReadonlyArray<Word>;
+  readonly text: string;
 }
 ```
+
+**`origin`** (ADR-243 §4): una página que la app suma al final de un Word, con
+el texto del paquete limpio que LibreOffice no dibuja (un cuadro, una forma,
+una celda girada…). Los detectores la leen como a cualquier página, y el
+usuario tapa ahí como en cualquier página. Lo tapado se reemplaza en su lugar
+del Word limpio. **Ninguna salida PDF la lleva**: el PDF sale de las páginas
+del documento, que no tienen ese texto. Un `Page` sin `origin` es una página
+del documento, así que todo `Page` previo sigue valiendo.
+
+**`hiddenLayer` y `hiddenLayerInWords`** (ADR-245 §3): un escaneo que ya trae
+una capa de texto invisible, que el PDF Engine reconoce con la regla de
+ADR-245 §2. Con `OcrConfig.readHiddenLayer` prendida (viene apagada desde la enmienda de ADR-245 §1, 2026-12-11), la
+página va por el OCR de página entera como un escaneo sin capa: `words` y
+`text` son las del OCR, y la capa queda en `hiddenLayer`. La leen solo el
+Regex Engine y el NER Engine, que buscan datos en las dos fuentes. Ningún otro
+consumidor la lee: ni la vista previa, ni la lupa, ni la búsqueda, ni el
+export. Con la opción apagada, la capa sigue en `words`, como hasta la 1.1, y
+la página lleva `hiddenLayerInWords: true`, que sirve para avisar y para que
+el PDF con texto la saque sin texto (ADR-244 §4). Un `Page` sin ninguno de los
+dos es una página como las de siempre.
 
 **Invariantes**
 - `words` está **agrupado en renglones** y, dentro de cada renglón, ordenado por `bbox.x` asc (ADR-110 §1). No hay una clave escalar con tolerancia: un word entra al renglón vigente si su centro vertical cae dentro de la banda de ese renglón (mediana de sus centros ± 0,5 × la mediana de sus altos), y si no, abre uno nuevo. Hasta ADR-110 el orden salía de un comparador con tolerancia, que **no es transitivo** — sobre un escaneo eso rompía uno de cada tres pares de palabras consecutivos. **ADR-067**: los words con `bbox.rotation` 90/180/270 se agrupan en *runs* —misma coordenada transversal (tolerancia 1) y contiguos sobre el eje de avance (hueco ≤ 2 cuerpos)—, cada run se ordena en su dirección de avance, y los runs se emiten **enteros y contiguos, en una pasada aparte después de todo el texto horizontal** (nunca intercalados: intercalarlos parte una línea horizontal al medio, porque el comparador con tolerancia no es transitivo). Para `rotation` ausente o `0` el orden es literalmente el de la primera oración, en **cualquier** página tenga o no texto rotado.
@@ -122,6 +158,9 @@ export interface Page {
   densidad; ausente significa conservar `OcrConfig.dpi`. No es el `dpi` al que
   ya se ejecutó OCR.
 - `text` es la concatenación de `words.map(w => w.text).join(" ")` con normalización NFC.
+- `hiddenLayer` y `hiddenLayerInWords` nunca están juntos, y ninguno está en una página con `origin` (ADR-245 §3).
+- `hiddenLayer` presente implica `requiresOCR === true` y `hiddenLayer.words.length > 0`. Sus `words` tienen `source: "pdf"` y el `pageIndex` de la página, van agrupadas en renglones como `words`, y `hiddenLayer.text` se arma con ellas con la misma regla que `text`.
+- `hiddenLayerInWords` presente implica `requiresOCR === false`.
 
 ### 4.1 `OcrRegion`
 
@@ -201,6 +240,7 @@ export interface Occurrence {
   readonly wordSpan?: WordSpan;              // referencia a palabras del Document, opcional
   readonly formatId?: string;                // ADR-222 §2: formato o patrón que matcheó; solo source Regex
   readonly formatOrigin?: "base" | "user";   // ADR-222 §2: "user" = propio, copia editada o referencia de otro país
+  readonly fromHiddenLayer?: true;           // ADR-245 §4: encontrada en Page.hiddenLayer; wordSpan apunta a sus words
 }
 
 export interface WordSpan {
@@ -215,6 +255,7 @@ export interface WordSpan {
 - `entityType` debe estar dentro de los tipos que el `source` puede emitir (ver `core/Regex_Engine.md` y `core/NER_Engine.md`). NER emite solo tipos base; Regex emite un tipo propio solo desde un formato del generador (ADR-220); `Manual` puede traer cualquier tipo, incluido uno del documento (ADR-219 §5).
 - `formatId` y `formatOrigin` (ADR-222 §2) van juntos y solo en `source: Regex`: los dos presentes o los dos ausentes. `formatOrigin: "base"` es un formato del catálogo del país activo; `"user"`, un formato propio, una copia editada (ADR-220 §4) o una referencia a otro país (ADR-221 §5).
 - `maskFormat` de un formato propio bajo un tipo base es `maskByCharacters(value)`; bajo un tipo propio no se emite (ADR-220 §5).
+- `fromHiddenLayer` (ADR-245 §4) solo en una ocurrencia de una página con `hiddenLayer`, encontrada en `hiddenLayer.text` por el Regex Engine (también por `findLiteral`) o por el NER Engine. Su `wordSpan`, `bbox` y `fragments`, y la frase alrededor si la lleva (ADR-105), salen de `hiddenLayer.words`. Un dato no empieza en una fuente y termina en la otra. El Grouping Engine funde las dos fuentes con este campo (`core/Grouping_Engine.md`) y no lo copia a `OccurrenceRef` (§8).
 
 **`bbox` y `fragments`** (ADR-074 §1). Una entidad puede cruzar un salto de línea: `"Diego Ramos Vargas"` con `Diego` al final de un renglón y `Ramos Vargas` al principio del siguiente. La unión de esas palabras es la **envolvente**, un rectángulo que abarca las dos líneas enteras — correcto como región, destructivo como censura (medido: 557,2 × 18,2 pt, casi el ancho útil de la página).
 
@@ -304,7 +345,7 @@ export type PersonGender = "f" | "m";
 | `aliases` | Variantes de valor unificadas (ej. `"J. Pérez"` y `"Juan Pérez"` en el mismo grupo). |
 | `replacementValueUserSet` | `true` si el `replacementValue` lo escribió el usuario. Es lo que hace visible en la UI (`ui/UX_Guidelines.md` §3.3) una edición manual que, de otro modo, es indistinguible de un valor calculado — el caso que **no** aplica a `personGender`, cuyo valor sí delata su procedencia, y por eso `personGenderUserSet` sigue siendo interno (ADR-078 §2). |
 | `personGender` | Solo `type === Person` (ADR-060 §2). `"f"`/`"m"` cambian el label resuelto del `placeholder` (`MUJER`/`HOMBRE` en vez de `PERSONA`); ausente = sin determinar → label neutro y marca en el árbol de entidades. Inferido de un léxico first-party (ADR-069 §6: al asignar/cambiar `canonicalValue` y en `finishSession`) o puesto por el usuario, que gana siempre. **La ausencia tiene dos orígenes que el dato público no distingue** —nunca se infirió, o el usuario eligió `"neutral"` (ADR-069 §4)— y el motor los separa con bookkeeping interno (`personGenderUserSet`, `Grouping_Engine.md` §13 caso 34) para que una re-inferencia no pise la elección. Ese flag **no** es parte de `EntityGroup` ni de ningún evento. |
-| `replacementPreviews` | ADR-170 §1: lo que valdría `replacementValue` en `placeholder`, `mask` y `synthetic` (y los niveles de la escalera de ADR-057), calculado por Grouping con la misma función e ignorando `replacementValueUserSet`. Existe para que la UI muestre valores exactos sin reimplementar la lógica del motor (P-1, U-3). No lo leen Render ni Export. |
+| `replacementPreviews` | ADR-170 §1: lo que valdría `replacementValue` en `placeholder`, `mask`, `synthetic` e `initials` (ADR-251; `""` fuera de `Person`) (y los niveles de la escalera de ADR-057), calculado por Grouping con la misma función e ignorando `replacementValueUserSet`. Existe para que la UI muestre valores exactos sin reimplementar la lógica del motor (P-1, U-3). No lo leen Render ni Export. |
 | `formatId` | ADR-224 §2: el `formatId` del primer miembro, en orden documental (ADR-028), que salió de un formato **del tipo actual del grupo**. Ausente si ningún miembro cumple: grupos del modelo, agregados a mano, o reclasificados a un tipo distinto del de su formato. Lo calcula Grouping; la UI no lo deriva (U-3). |
 | `createdAt`, `updatedAt` | Epoch ms. Para UX y merge de ediciones. |
 
@@ -318,7 +359,8 @@ export type PersonGender = "f" | "m";
 - `personGender` solo puede estar presente si `type === EntityType.Person` (ADR-060 §2).
 - Si `type` es un tipo propio: `replacementMode !== synthetic` y `replacementPreviews.synthetic === ""` (ADR-219 §3).
 - Si `formatId` está presente, algún miembro tiene ese `formatId` y el formato pertenece a `type` (ADR-224 §2).
-- Si `replacementMode ∈ {placeholder, mask, synthetic}` y `replacementValueUserSet === false`, entonces `replacementPreviews[replacementMode] === replacementValue` (ADR-170 §1).
+- Si `type` no es `Person`: `replacementMode !== initials` y `replacementPreviews.initials === ""` (ADR-251 §1).
+- Si `replacementMode ∈ {placeholder, mask, synthetic, initials}` y `replacementValueUserSet === false`, entonces `replacementPreviews[replacementMode] === replacementValue` (ADR-170 §1, ADR-251 §1).
 - `replacementPreviews.placeholderLadder` contiene a `replacementPreviews.placeholder` y no tiene repetidos.
 
 ---
@@ -366,6 +408,7 @@ export enum ReplacementMode {
   Synthetic = "synthetic",    // valor aleatorio válido, determinista por seed
   Placeholder = "placeholder",// "[DNI 01]"
   Redact = "redact",          // bloque negro sólido sobre bbox (render)
+  Initials = "initials",      // ADR-251, solo Person: "M.F."
 }
 ```
 
@@ -377,10 +420,13 @@ export enum ReplacementMode {
 | `synthetic` | valor sintético válido que preserva formato (`39.123.456`) | texto sintético sobre bbox |
 | `placeholder` | `[<LABEL> <NN>]` en uno de **tres niveles** de abreviatura (ADR-057 §1): `[PERSONA 01]` / `[PERS 01]` / `[PRS-01]` | texto placeholder sobre bbox |
 | `redact` | `""` (cadena vacía) | bloque negro sólido sobre bbox |
+| `initials` | las iniciales de `canonicalValue`: `M.F.`; con dos personas iguales, `M.F. 1` y `M.F. 2` (ADR-251 §2 y §3) | texto sobre bbox |
 
 Default: `placeholder`. Justificación en `adr/ADR-012-Replacement-Modes.md`.
 
 **Tipos propios** (ADR-219 §3): tienen `placeholder`, `mask` y `redact`, y **no** tienen `synthetic`. Su `placeholder` es `[<ETIQUETA> <NN>]`, con la etiqueta de `userTypeLabel(name)` y sus versiones cortas. Su `mask` es `maskByCharacters(canonicalValue)`, que conserva espacios y separadores. Un `synthetic` que llega por el modo por defecto, por una regla global o por reclasificar se resuelve como `placeholder`; pedido por patch o por regla de tipo, se rechaza (`GROUPING_INVALID_PATCH`).
+
+**`initials` solo existe en `Person`** (ADR-251 §4), con la misma forma: en otro tipo, un `initials` que llega por una regla global o por reclasificar se resuelve como `placeholder`, y pedido por patch o por regla de tipo se rechaza (`GROUPING_INVALID_PATCH`).
 
 **Nivel de abreviatura del `placeholder` (ADR-057)**. El nivel se elige **por grupo**, no por ocurrencia: se toma el primer nivel cuyo token entra —estimado— en **todos** los `members` del grupo, y se aplica a todos. La estimación usa `estimateTokenWidth` (`core/Contracts.md` §6) sobre `bbox.width`/`bbox.height`, magnitudes cuya razón es invariante a la escala, así que el nivel no depende del zoom al que se renderice después. Es una **optimización**: la garantía de que el texto no se derrama vive en el render (ADR-058 §1), no acá. `<NN>` nunca se abrevia. Un `replacementValue` editado a mano por el usuario gana siempre y la escalera no lo toca (ADR-057 §7).
 
@@ -592,7 +638,14 @@ export type WorkerJobType =
   | "ocr-orient" // ADR-164: servicio de orientación serial separado
   | "ner-page"
   | "render-page"
-  | "export-page";
+  | "export-page"
+  // Pool convert (1.2): sus payloads son los inputs de core/Convert_Engine.md §6
+  // (ConvertImageInput y los de Office), que el ConvertWorker valida; no entran
+  // en WorkerJobPayload porque /shared no conoce los tipos del motor.
+  | "convert-image" // ADR-239
+  | "convert-office" // ADR-240
+  | "decrypt-office" // ADR-242
+  | "align-docx"; // ADR-243
 ```
 
 Payloads concretos por job (forma exacta de `shared/src/types.ts`; `05_Worker_Architecture.md` §2.1 los tipa `unknown` a nivel de transporte y cada worker los afina a estos — ADR-019; documentados acá por P-10, ADR-034 §7):
@@ -614,6 +667,20 @@ export interface PdfParsePayload {
   readonly buffer: ArrayBuffer;
   readonly password?: string;
   readonly pageRange?: ReadonlyArray<number>;
+  readonly sourceFormat: SourceFormat; // ADR-238 §3: PdfEngineInput.sourceFormat, que el motor copia al Document (06_Pipeline.md §2)
+  readonly readHiddenLayer: boolean; // ADR-245 §3: OcrConfig.readHiddenLayer de la config efectiva; el entry-point lo pasa a PdfEngineInput.readHiddenLayer (precisión del 2026-12-15)
+  readonly pageIndexOffset?: number;  // ADR-243 §9, punto 2: las páginas extra de un Word; juntos con pageOrigin o ninguno
+  readonly pageOrigin?: "unseen-text";
+}
+
+// ADR-244 §7: la relectura del PDF con texto, bajo jobType "pdf-parse" y sin
+// WorkerJobType nuevo. El entry-point del PdfWorker la distingue de
+// PdfParsePayload por forma (tiene `readExportedText`). El buffer es una
+// copia del PDF exportado. Devuelve una entrada de Word por página, sin
+// eventos (core/PDF_Engine.md §6).
+export interface ReadExportedTextPayload {
+  readonly readExportedText: true;
+  readonly buffer: ArrayBuffer;
 }
 
 export interface OcrPagePayload {
@@ -670,13 +737,17 @@ export interface RenderPagePayload {
   // normal y nunca es un error: sin ellas el kernel cae al shrink-to-fit de
   // ADR-058 §1. Incluye palabras de OCR (source: "ocr") igual que las de PDF.
   readonly lineWords?: ReadonlyArray<Word>;
+  // ADR-244 §3: solo kind "anonymized" + mode "full", con output "pdf-text".
+  // Las Page.words de la página; el kernel devuelve textVisibility en el
+  // resultado del mismo job (core/Render_Engine.md §6).
+  readonly visibilityWords?: ReadonlyArray<Word>;
 }
 
 // ADR-047 §3: la forma previa ({ documentId, pageIndex, pageImage, metadata })
 // era inejecutable — sin `imageFormat` el worker no sabe si llamar embedJpg o
 // embedPng, y sin las dimensiones en puntos PDF no puede crear la página. La
-// `metadata` se mueve a ExportSavePayload, que es donde pdf-lib la aplica (una
-// vez, al final) en vez de viajar repetida en cada página.
+// `metadata` se mueve a ExportSavePayload, que es donde la librería de PDF la
+// aplica (una vez, al final) en vez de viajar repetida en cada página.
 export interface ExportPagePayload {
   readonly documentId: string;
   readonly pageIndex: number;
@@ -684,6 +755,11 @@ export interface ExportPagePayload {
   readonly imageFormat: "png" | "jpeg";
   readonly pageWidthPt: number;             // document.pages[i].width
   readonly pageHeightPt: number;            // document.pages[i].height
+  // ADR-244 §6: solo con output "pdf-text". La capa de texto invisible de la
+  // página, ya decidida por el Export Engine, en el orden de lectura. Ausente
+  // o vacía, la página sale sin capa. El worker la escribe con la fuente sin
+  // glifos y suma sus caracteres al ToUnicode del documento, que escribe save.
+  readonly textLayer?: ReadonlyArray<TextLayerWord>;
 }
 ```
 
@@ -734,6 +810,17 @@ export interface RenderLegendPayload {
   readonly imageFormat?: "png" | "jpeg";
 }
 
+// ADR-243 §9, punto 4: tapar una parte de imagen del Word. Viaja bajo jobType
+// "render-page", sin WorkerJobType nuevo, y es el SEXTO caso de la
+// discriminación por forma del entry-point (ADR-043 §4): se reconoce por
+// `"covers" in payload`. Sin documentId, con el mismo perfil que
+// RenderLegendPayload. Los bytes se clonan. Responde CoveredImagePart.
+export interface CoverImagePartPayload {
+  readonly bytes: ArrayBuffer;
+  readonly mime: string;
+  readonly covers: CoverImagePartInput["covers"];
+}
+
 // ADR-219 §6: el kernel dibuja una página por job, con las filas que entran
 // enteras desde startRow (siempre al menos una), y dice cuántas dibujó. El host
 // repite hasta dibujarlas todas.
@@ -762,6 +849,10 @@ export interface ExportSavePayload {
   readonly legendImages?: ReadonlyArray<EncodedPageImage>;
   readonly legendPageWidthPt?: number;
   readonly legendPageHeightPt?: number;
+  // ADR-246 §3: la conformidad PDF/A, que el host elige según la salida
+  // ("2B" con pdf-image, "2U" con pdf-text). Ausente sin PDF/A. El ensamblador
+  // llama a convertToPDFA({ conformance }) antes de save, y no ve ExportOptions.
+  readonly pdfA?: "2B" | "2U";
 }
 
 // ADR-059 §3: la entrada de la leyenda NO tiene ningún campo capaz de transportar
@@ -845,12 +936,24 @@ export interface ExportOptions {
   readonly filename: string;                // default "anonimizado.pdf"
   // ADR-059 §1: página final con la referencia `prefijo → tipo` de los marcadores
   // que ADR-057 pudo abreviar. Default false: sin el flag, el export no cambia en
-  // nada. Con el flag, el PDF tiene document.pageCount + 1 páginas.
+  // nada. Con el flag, el PDF suma al final las páginas de la referencia (una
+  // o más, ADR-219 §6), después de las del documento que salen en un PDF: las
+  // de origin "unseen-text" no salen (ADR-243 §4). ADR-243 §10.1: con output
+  // "docx", la referencia va como una tabla al final del Word limpio.
   readonly includeMarkerLegend: boolean;    // default false
   // ADR-190 §5: páginas que se exportan enteramente negras, con sus mismas
   // dimensiones, sin pedir su render. Fuera de rango → InvalidInputError;
   // duplicados se ignoran; ausente o vacío → export idéntico al previo.
   readonly coveredPages?: ReadonlyArray<number>;
+  // ADR-238 §5: la salida, obligatoria. Qué salidas admite cada formato de
+  // origen: exportOutputsFor (core/Contracts.md §5.3).
+  readonly output: ExportOutput;
+  // ADR-238 §5: variante PDF/A de una salida PDF. true con output "docx" →
+  // InvalidInputError. ADR-246 §2: el nivel lo fija la salida, PDF/A-2B con
+  // pdf-image y PDF/A-2U con pdf-text; el usuario no lo elige. Enmienda de
+  // ADR-246 §2 (2026-12-11): el cliente manda siempre true con pdf-image y
+  // pdf-text; false sigue siendo válido para el Core.
+  readonly pdfA: boolean;
 }
 
 export interface ExportMetadata {
@@ -861,7 +964,15 @@ export interface ExportMetadata {
 }
 ```
 
-Sin `author`, `subject`, `keywords` ni XMP del original (`08_Security_Model.md` §5).
+Sin `author`, `subject`, `keywords` ni XMP del original (`08_Security_Model.md` §5). Con `pdfA: true`, el fork escribe un XMP de cero, copiado de estos campos, más la parte y el nivel (ADR-246 §4).
+
+**Validación de la salida** (ADR-238 §5), en el Export Engine, con `InvalidInputError` y sin exportar:
+- un `output` que no está en `exportOutputsFor(document.sourceFormat)`;
+- `pdfA: true` con `output: "docx"`;
+- `output: "docx"` con `document.docxUnavailable` presente (ADR-243 §7);
+- un `filename` que no termina en `exportExtension(output)`, sin importar mayúsculas.
+
+`filename` sigue siendo el nombre completo; la UI lo arma con el nombre y la extensión elegida. Qué significa cada salida lo fija su ADR: `pdf-image` es el export de ADR-009, sin cambios; `pdf-text` es el de ADR-244; `docx` es el Word limpio de ADR-243; y `pdfA: true` es la variante PDF/A de ADR-246. Hasta que su frente de `Plan_1.2.md` §9 las implementa, el Export Engine rechaza `pdf-text`, `docx` y `pdfA: true` con `InvalidInputError` (regla de transición de ADR-238 §5, `core/Export_Engine.md` §9). Es un estado de la branch de trabajo.
 
 ---
 

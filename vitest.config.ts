@@ -177,6 +177,19 @@ export default defineConfig({
         find: /^@anonly\/render-engine$/,
         replacement: resolve(rootDir, "packages/anonymization-core/render-engine/src/index.ts"),
       },
+      // El paquete puro `@anonly/ooxml` (1.2, ADR-243 §2) lo importan el Convert
+      // Engine y el Export Engine, y los tests de `tests/`. No es un motor: sin
+      // subpath `./worker`, así que alcanza un `find` string, como `shared`.
+      {
+        find: "@anonly/ooxml",
+        replacement: resolve(rootDir, "packages/anonymization-core/ooxml/src/index.ts"),
+      },
+      // El Convert Engine (1.2, ADR-239) tiene el mismo subpath "./worker" que
+      // export-engine y render-engine: RegExp anclado, por el mismo motivo.
+      {
+        find: /^@anonly\/convert-engine$/,
+        replacement: resolve(rootDir, "packages/anonymization-core/convert-engine/src/index.ts"),
+      },
     ],
   },
   test: {
@@ -191,7 +204,15 @@ export default defineConfig({
       "tests/**/*.test.ts",
       "apps/**/src/__tests__/**/*.test.ts",
     ],
-    exclude: ["node_modules/**", "**/node_modules/**", "dist/**", "tests/e2e/**"],
+    // `tests/pdfa/` necesita veraPDF y Java: es un gate aparte (`pnpm test:pdfa`, ADR-246 §6),
+    // que prende ANONLY_PDFA_GATE. Con `pnpm test` no corre.
+    exclude: [
+      "node_modules/**",
+      "**/node_modules/**",
+      "dist/**",
+      "tests/e2e/**",
+      ...(process.env["ANONLY_PDFA_GATE"] === "1" ? [] : ["tests/pdfa/**"]),
+    ],
     globals: false,
     reporters: ["default"],
     deps: {
@@ -327,6 +348,18 @@ export default defineConfig({
           functions: 80,
         },
         "packages/anonymization-core/export-engine/src/**": {
+          lines: 85,
+          statements: 85,
+          branches: 80,
+          functions: 80,
+        },
+        "packages/anonymization-core/ooxml/src/**": {
+          lines: 85,
+          statements: 85,
+          branches: 80,
+          functions: 80,
+        },
+        "packages/anonymization-core/convert-engine/src/**": {
           lines: 85,
           statements: 85,
           branches: 80,

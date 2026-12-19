@@ -213,7 +213,9 @@ function resolveStaticComponent(component: StaticComponent): LicenseEntry {
       version: resolveStaticVersion(component.version, null),
       license: component.license,
       ...note,
-      licenseFiles: [{ name: basename(path), text: readFileSync(path, "utf8") }],
+      licenseFiles: [path, ...(source.more ?? []).map((extra) => join(REPO_ROOT, extra))].map(
+        (file) => ({ name: basename(file), text: readFileSync(file, "utf8") }),
+      ),
       noticeFiles: [],
     };
   }

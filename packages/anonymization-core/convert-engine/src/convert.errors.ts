@@ -1,0 +1,99 @@
+import { EngineError, EngineErrorCode, EngineId } from "@anonly/shared";
+
+/**
+ * `details` de `IMAGE_TOO_LARGE` (ADR-239 §6, `Convert_Engine.md` §11).
+ * Nunca lleva contenido de la imagen: solo medidas.
+ */
+export interface ImageTooLargeDetails {
+  readonly reason: "pixels" | "side" | "pages";
+  readonly width?: number;
+  readonly height?: number;
+  readonly pageIndex?: number;
+  readonly pageCount?: number;
+}
+
+/** La imagen, o una página de un TIFF, pasa el tope de §9 (se mide en la cabecera, sin decodificar). */
+export class ImageTooLargeError extends EngineError {
+  readonly code = EngineErrorCode.IMAGE_TOO_LARGE;
+  readonly engineId = EngineId.Convert;
+
+  constructor(details: ImageTooLargeDetails) {
+    super("La imagen es demasiado grande para abrirla.", false, { ...details });
+  }
+}
+
+/**
+ * La cabecera no es válida o no coincide con `sourceFormat`; `createImageBitmap`
+ * o `utif2` fallan; un JPEG aritmético; un TIFF que `utif2` no lee.
+ * `details` es solo `{ pageIndex }` (ADR-239 §6): la causa va en el mensaje.
+ */
+export class ImageDecodeFailedError extends EngineError {
+  readonly code = EngineErrorCode.IMAGE_DECODE_FAILED;
+  readonly engineId = EngineId.Convert;
+
+  constructor(pageIndex: number, cause: string) {
+    super(`No se pudo decodificar la imagen: ${cause}.`, false, { pageIndex });
+  }
+}
+
+/**
+ * Un trabajo pasa su plazo (`Convert_Engine.md` §11).
+ *
+ * - Una imagen: `workerPool.timeouts["convert-image"]`, **por página**, con
+ *   `details: { pageIndex }` (ADR-239 §6).
+ * - Un Office: `timeouts["convert-office"]` o `["decrypt-office"]`, **por
+ *   documento**, con `details: {}` (ADR-240 §8).
+ */
+export class ConvertTimeoutError extends EngineError {
+  readonly code = EngineErrorCode.CONVERT_TIMEOUT;
+  readonly engineId = EngineId.Convert;
+
+  constructor(pageIndex: number | undefined, timeoutMs: number) {
+    super(
+      pageIndex === undefined
+        ? `La conversión pasó el plazo de ${timeoutMs} ms.`
+        : `La conversión de la página ${pageIndex} pasó el plazo de ${timeoutMs} ms.`,
+      false,
+      pageIndex === undefined ? {} : { pageIndex },
+    );
+  }
+}
+
+/**
+ * Las fases de `OFFICE_CONVERT_FAILED.details.phase` que esta implementación
+ * produce (ADR-240 §8, ADR-242 §4 y ADR-243 §7).
+ */
+export type OfficeConvertPhase = "decrypt" | "clean" | "load" | "preprocess" | "export" | "align";
+
+/**
+ * Un Office no se pudo abrir o convertir (ADR-240 §8, ADR-242 §4). `details` es
+ * solo `{ phase }`: la causa va en el mensaje y nunca lleva contenido del
+ * documento ni la contraseña.
+ */
+export class OfficeConvertFailedError extends EngineError {
+  readonly code = EngineErrorCode.OFFICE_CONVERT_FAILED;
+  readonly engineId = EngineId.Convert;
+
+  constructor(phase: OfficeConvertPhase, cause: string) {
+    super(`No se pudo abrir el archivo de Office (${phase}): ${cause}.`, false, { phase });
+  }
+}
+
+/**
+ * Un Office cifrado necesita contraseña, o la que llegó no es la correcta
+ * (ADR-242 §3). No la reintenta el pool (ADR-049 §4): `retryable: false`.
+ */
+export class OfficePasswordRequiredError extends EngineError {
+  readonly code = EngineErrorCode.OFFICE_PASSWORD_REQUIRED;
+  readonly engineId = EngineId.Convert;
+
+  constructor(incorrect: boolean) {
+    super(
+      incorrect
+        ? "La contraseña del documento de Office no es correcta."
+        : "El documento de Office está protegido con contraseña.",
+      false,
+      { incorrect },
+    );
+  }
+}

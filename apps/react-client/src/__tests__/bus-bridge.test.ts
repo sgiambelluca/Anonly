@@ -18,7 +18,12 @@ import {
 import { beforeEach, describe, expect, it } from "vitest";
 import { create } from "zustand";
 
-import { subscribe, subscribePasswordRequired, type Stores } from "../core-adapter/bus-bridge.js";
+import {
+  subscribe,
+  subscribeOfficePasswordRequired,
+  subscribePasswordRequired,
+  type Stores,
+} from "../core-adapter/bus-bridge.js";
 import { selectGroupIsDegraded, useDegradedStore } from "../store/degraded.store.js";
 import { useDocumentStore } from "../store/document.store.js";
 import { useEntitiesStore } from "../store/entities.store.js";
@@ -67,6 +72,7 @@ function makeGroup(overrides: Partial<EntityGroup> = {}): EntityGroup {
       placeholder: "[PERSON 01]",
       mask: "[PERSON 01]",
       synthetic: "[PERSON 01]",
+      initials: "",
       placeholderLadder: ["[PERSON 01]"],
     },
     needsReview: false,
@@ -144,6 +150,7 @@ describe("bus-bridge", () => {
       pageCount: 12,
       textlessPages: [],
       sourceKind: "text",
+      sourceFormat: "pdf",
     });
 
     expect(useDocumentStore.getState()).toMatchObject({
@@ -902,6 +909,8 @@ describe("bus-bridge", () => {
       blobUrl: "blob:export-1",
       sizeBytes: 1024,
       durationMs: 500,
+      output: "pdf-image",
+      pdfA: false,
     });
     expect(usePipelineStore.getState().exportResult).toEqual({
       blobUrl: "blob:export-1",
@@ -1131,6 +1140,35 @@ describe("bus-bridge", () => {
 
       expect(usePipelineStore.getState().failedJobs).toEqual({});
       unsubscribe();
+    });
+  });
+
+  describe("subscribeOfficePasswordRequired (ADR-242 §3)", () => {
+    it("passes the documentId and whether the last password was wrong", () => {
+      const bus = createEventBus({ logger: createTestLogger() });
+      const received: Array<[string, boolean]> = [];
+      const unsubscribe = subscribeOfficePasswordRequired(bus, (documentId, incorrect) => {
+        received.push([documentId, incorrect]);
+      });
+
+      bus.emit(EventChannel.Convert, EngineEvents.OFFICE_PASSWORD_REQUIRED, {
+        documentId: "doc-1",
+        incorrect: false,
+      });
+      bus.emit(EventChannel.Convert, EngineEvents.OFFICE_PASSWORD_REQUIRED, {
+        documentId: "doc-1",
+        incorrect: true,
+      });
+      unsubscribe();
+      bus.emit(EventChannel.Convert, EngineEvents.OFFICE_PASSWORD_REQUIRED, {
+        documentId: "doc-1",
+        incorrect: true,
+      });
+
+      expect(received).toEqual([
+        ["doc-1", false],
+        ["doc-1", true],
+      ]);
     });
   });
 

@@ -11,6 +11,7 @@
  */
 
 import { EngineErrorCode, type EngineId } from "./enums.js";
+import type { UnsupportedFormatReason } from "./types.js";
 
 export interface SerializedEngineError {
   readonly code: EngineErrorCode;
@@ -126,6 +127,20 @@ export class EngineDisposedError extends EngineError {
     super(`Engine ${engineId} fue dispuesto. No se puede usar después de dispose().`, false, {
       engineId,
     });
+  }
+}
+
+/**
+ * ADR-238 §4: el archivo no se reconoce o se reconoce como un formato que no se
+ * admite. Lo lanza el Orchestrator. Se discrimina por `code` (ADR-049); la UI
+ * valida `details.reason` con un guard propio porque `details` cruza sin tipo.
+ */
+export class UnsupportedFormatError extends EngineError {
+  readonly code = EngineErrorCode.FORMAT_UNSUPPORTED;
+  readonly engineId = "core" as const;
+
+  constructor(reason: UnsupportedFormatReason) {
+    super(`Formato de archivo no admitido: ${reason}.`, false, { reason });
   }
 }
 

@@ -1,10 +1,13 @@
 import {
+  type DrawnImage,
   CancelledError,
   EngineDisposedError,
   EngineEvents,
   EngineId,
   EngineNotInitializedError,
   EventChannel,
+  HIDDEN_LAYER_COVERING_IMAGE_COVERAGE,
+  HIDDEN_LAYER_MIN_IMAGE_COVERAGE,
   InvalidInputError,
   type BoundingBox,
   type Document,
@@ -14,6 +17,7 @@ import {
   type ILogger,
   type OcrRegion,
   type Page,
+  type SourceFormat,
   type PdfEngineConfig,
   type Word,
 } from "@anonly/shared";
@@ -1789,6 +1793,26 @@ function buildAnnotationTextRun(
   };
 }
 
+/**
+ * ADR-245 §2: lo que el recorrido junta para decidir si la página es un
+ * escaneo con capa invisible. `hiddenByWriting` es la condición 2 en sus dos
+ * primeras formas (modo de dibujo, opacidad); las corridas de glifos y los
+ * pintados de imagen de página alcanzan para la tercera (el texto dibujado
+ * antes de una imagen que lo tapa).
+ */
+interface HiddenLayerSignals {
+  readonly hiddenByWriting: boolean;
+  readonly glyphRuns: ReadonlyArray<{
+    readonly start: number;
+    readonly end: number;
+    readonly opIndex: number;
+  }>;
+  readonly pageImagePlacements: ReadonlyArray<{
+    readonly opIndex: number;
+    readonly rect: BoundingBox;
+  }>;
+}
+
 interface AnnotationsAndImages {
   readonly imageRects: ReadonlyArray<BoundingBox>;
   readonly rasterCandidates: ReadonlyArray<{
@@ -1797,12 +1821,60 @@ interface AnnotationsAndImages {
     readonly ctm: Matrix2D;
   }>;
   readonly hasAdditionalPainting: boolean;
+  /** ADR-243 §9: cada pintado de imagen (no máscara), con su índice de operador y su CTM. */
+  readonly imagePaints: ReadonlyArray<{ readonly opIndex: number; readonly ctm: Matrix2D }>;
   readonly annotationWords: ReadonlyArray<Word>;
   // ADR-068: origen real de los runs de PÁGINA cuyo `transform` de
   // `getTextContent` viene desplazado por el word spacing.
   readonly originCorrections: ReadonlyArray<TextOriginCorrection>;
   // ADR-102 §1: flujo continuo de glifos de la página, en orden de dibujo.
   readonly pageGlyphs: ReadonlyArray<PageGlyph>;
+  readonly hiddenLayerSignals: HiddenLayerSignals;
+}
+
+/** ADR-245 §2: estado gráfico que decide si el texto se ve (Tr, ca, CA). */
+interface TextVisibilityState {
+  readonly renderMode: number;
+  readonly fillAlpha: number;
+  readonly strokeAlpha: number;
+}
+
+const INITIAL_TEXT_VISIBILITY: TextVisibilityState = {
+  renderMode: 0,
+  fillAlpha: 1,
+  strokeAlpha: 1,
+};
+
+/*
+ * ADR-245 §2, condición 2: un glifo no se ve por cómo está escrito si el modo
+ * de dibujo es invisible (3) o de solo recorte (7); si la opacidad de relleno
+ * es 0 y el modo rellena (0, 2, 4, 6); o si la opacidad de trazo es 0 y el
+ * modo es de solo trazo (1).
+ */
+function isWrittenInvisible(state: TextVisibilityState): boolean {
+  const { renderMode, fillAlpha, strokeAlpha } = state;
+  if (renderMode === 3 || renderMode === 7) return true;
+  if (
+    fillAlpha <= 0 &&
+    (renderMode === 0 || renderMode === 2 || renderMode === 4 || renderMode === 6)
+  )
+    return true;
+  return strokeAlpha <= 0 && renderMode === 1;
+}
+
+/** Aplica las parejas [clave, valor] de un `setGState` que importan acá (`ca` y `CA`). */
+function applyGStateAlpha(state: TextVisibilityState, args: unknown): TextVisibilityState {
+  const pairs: unknown = Array.isArray(args) ? (args as ReadonlyArray<unknown>)[0] : undefined;
+  if (!Array.isArray(pairs)) return state;
+  let { fillAlpha, strokeAlpha } = state;
+  for (const pair of pairs as ReadonlyArray<unknown>) {
+    if (!Array.isArray(pair)) continue;
+    const [key, value] = pair as ReadonlyArray<unknown>;
+    if (typeof value !== "number" || !Number.isFinite(value)) continue;
+    if (key === "ca") fillAlpha = value;
+    else if (key === "CA") strokeAlpha = value;
+  }
+  return { ...state, fillAlpha, strokeAlpha };
 }
 
 /*
@@ -1829,9 +1901,20 @@ function walkOperatorListForAnnotationsAndImages(
     readonly ctm: Matrix2D;
   }> = [];
   let hasAdditionalPainting = false;
+  const imagePaints: { opIndex: number; ctm: Matrix2D }[] = [];
   const annotationWords: Word[] = [];
   const originCorrections: TextOriginCorrection[] = [];
   const pageGlyphs: PageGlyph[] = [];
+  // ADR-245 §2: lo que el mismo recorrido junta para la regla del escaneo con
+  // capa invisible. No agrega una pasada ni cambia lo que ya se calcula.
+  let visibility: TextVisibilityState = INITIAL_TEXT_VISIBILITY;
+  const visibilityStack: TextVisibilityState[] = [];
+  let visibilityBeforeAnnotation:
+    | { readonly state: TextVisibilityState; readonly stack: ReadonlyArray<TextVisibilityState> }
+    | undefined;
+  let hiddenByWriting = false;
+  const glyphRuns: { start: number; end: number; opIndex: number }[] = [];
+  const pageImagePlacements: { opIndex: number; rect: BoundingBox }[] = [];
 
   const text = new TextState();
   // El cuerpo y el escalado horizontal son estado gráfico: `save`/`restore` los
@@ -1846,13 +1929,31 @@ function walkOperatorListForAnnotationsAndImages(
     const fn = fnArray[i];
     const args = argsArray[i];
 
+    // ADR-245 §2: estas cuatro cosas solo alimentan la visibilidad del texto y
+    // NO consumen el operador: siguen su camino de siempre (los dos primeros,
+    // como operadores desconocidos que cuentan como pintado).
+    if (fn === OPS.setTextRenderingMode) {
+      const mode = Array.isArray(args) ? (args as ReadonlyArray<unknown>)[0] : undefined;
+      if (typeof mode === "number" && Number.isFinite(mode)) {
+        visibility = { ...visibility, renderMode: mode };
+      }
+    } else if (fn === OPS.setGState) {
+      visibility = applyGStateAlpha(visibility, args);
+    } else if (fn === OPS.paintFormXObjectBegin) {
+      visibilityStack.push(visibility);
+    } else if (fn === OPS.paintFormXObjectEnd) {
+      visibility = visibilityStack.pop() ?? visibility;
+    }
+
     if (fn === OPS.save) {
       ctm.save();
       textStateStack.push(text.snapshotGraphicsState());
+      visibilityStack.push(visibility);
     } else if (fn === OPS.restore) {
       ctm.restore();
       const restored = textStateStack.pop();
       if (restored !== undefined) text.restoreGraphicsState(restored);
+      visibility = visibilityStack.pop() ?? visibility;
     } else if (fn === OPS.transform) {
       if (isNumberArray(args) && args.length >= 6) {
         ctm.transform(toMatrix2D(args));
@@ -1875,12 +1976,22 @@ function walkOperatorListForAnnotationsAndImages(
       text.fontSize = 1;
       text.horizontalScale = 1;
       textStateStack.length = 0;
+      // ADR-245 §2: la anotación tiene su propio estado gráfico, y al terminar
+      // la página vuelve al que tenía.
+      visibilityBeforeAnnotation = { state: visibility, stack: [...visibilityStack] };
+      visibilityStack.length = 0;
     } else if (fn === OPS.endAnnotation) {
       ctm.endAnnotation();
       currentAnnotationRect = undefined;
       currentAnnotationId = "";
       text.beginText();
       textStateStack.length = 0;
+      if (visibilityBeforeAnnotation !== undefined) {
+        visibility = visibilityBeforeAnnotation.state;
+        visibilityStack.length = 0;
+        visibilityStack.push(...visibilityBeforeAnnotation.stack);
+        visibilityBeforeAnnotation = undefined;
+      }
     } else if (fn === OPS.beginText) {
       text.beginText();
     } else if (fn === OPS.setTextMatrix) {
@@ -1951,17 +2062,32 @@ function walkOperatorListForAnnotationsAndImages(
       // y —ADR-102 §1— los glifos del run, al flujo continuo de la página.
       const correction = buildOriginCorrection(args, text, ctm.current);
       if (correction !== undefined) originCorrections.push(correction);
+      const glyphStart = pageGlyphs.length;
       appendRunGlyphs(pageGlyphs, args, text, ctm.current);
+      // ADR-245 §2: un espacio escrito invisible no cuenta; hace falta un glifo
+      // visible por escrito que no se vea.
+      glyphRuns.push({ start: glyphStart, end: pageGlyphs.length, opIndex: i });
+      if (!hiddenByWriting && isWrittenInvisible(visibility)) {
+        for (let g = glyphStart; g < pageGlyphs.length; g++) {
+          if (!isBlankGlyph(pageGlyphs[g])) {
+            hiddenByWriting = true;
+            break;
+          }
+        }
+      }
     } else if (fn !== undefined && IMAGE_PAINT_OPS.has(fn)) {
       // ADR-066 §5: `ctm.current` ya aplica beginAnnotation.transform cuando
       // la imagen está dentro de una anotación — corrige el defecto latente
       // de ADR-065, Contexto §4.
-      imageRects.push(imageRectFromCTM(ctm.current));
+      const paintedRect = imageRectFromCTM(ctm.current);
+      imageRects.push(paintedRect);
+      if (!ctm.isInsideAnnotation) pageImagePlacements.push({ opIndex: i, rect: paintedRect });
       if (fn === OPS.paintImageMaskXObject) {
         // A mask is not a demonstrably self-contained raster for this ADR.
         hasAdditionalPainting = true;
         continue;
       }
+      imagePaints.push({ opIndex: i, ctm: ctm.current });
       const imageArgs = Array.isArray(args) ? (args as ReadonlyArray<unknown>) : [];
       const inlineDimensions =
         fn === OPS.paintInlineImageXObject && isRecord(imageArgs[0]) ? imageArgs[0] : undefined;
@@ -1989,10 +2115,139 @@ function walkOperatorListForAnnotationsAndImages(
     imageRects,
     rasterCandidates,
     hasAdditionalPainting,
+    imagePaints,
     annotationWords,
     originCorrections,
     pageGlyphs,
+    hiddenLayerSignals: { hiddenByWriting, glyphRuns, pageImagePlacements },
   };
+}
+
+/** Fracción de la página que cubre un rectángulo, recortado a la página. */
+function pageCoverageOf(rect: BoundingBox, pageWidth: number, pageHeight: number): number {
+  const pageArea = pageWidth * pageHeight;
+  if (pageArea <= 0) return 0;
+  const width = Math.min(rect.x + rect.width, pageWidth) - Math.max(rect.x, 0);
+  const height = Math.min(rect.y + rect.height, pageHeight) - Math.max(rect.y, 0);
+  if (width <= 0 || height <= 0) return 0;
+  return (width * height) / pageArea;
+}
+
+/*
+ * ADR-245 §2: una página con palabras nativas es un escaneo con capa invisible
+ * si (1) una imagen cubre al menos HIDDEN_LAYER_MIN_IMAGE_COVERAGE de la página,
+ * por rectángulo y nunca sumando imágenes, y (2) al menos un glifo que no es un
+ * espacio no se ve por cómo está escrito: por su modo de dibujo o su opacidad
+ * (`hiddenByWriting`), o porque se dibujó antes de una imagen que cubre al menos
+ * HIDDEN_LAYER_COVERING_IMAGE_COVERAGE y tapa el punto donde empieza. No usa la
+ * prueba de visibilidad ni ningún dibujo de la página.
+ */
+function isScanWithInvisibleLayer(
+  signals: HiddenLayerSignals,
+  glyphs: ReadonlyArray<PageGlyph>,
+  pageWidth: number,
+  pageHeight: number,
+): boolean {
+  const covers = signals.pageImagePlacements.map((placement) => ({
+    opIndex: placement.opIndex,
+    rect: placement.rect,
+    coverage: pageCoverageOf(placement.rect, pageWidth, pageHeight),
+  }));
+  if (!covers.some((c) => c.coverage >= HIDDEN_LAYER_MIN_IMAGE_COVERAGE)) return false;
+  if (signals.hiddenByWriting) return true;
+
+  const covering = covers.filter((c) => c.coverage >= HIDDEN_LAYER_COVERING_IMAGE_COVERAGE);
+  if (covering.length === 0) return false;
+  for (const run of signals.glyphRuns) {
+    for (const cover of covering) {
+      if (cover.opIndex <= run.opIndex) continue;
+      const { x, y, width, height } = cover.rect;
+      for (let g = run.start; g < run.end; g++) {
+        const glyph = glyphs[g];
+        if (glyph === undefined || isBlankGlyph(glyph)) continue;
+        if (glyph.x >= x && glyph.x <= x + width && glyph.y >= y && glyph.y <= y + height) {
+          return true;
+        }
+      }
+    }
+  }
+  return false;
+}
+
+const THUMB_SIDE = 16;
+
+/** Una miniatura de 16 × 16 RGBA, promediando los píxeles de la imagen decodificada por pdfjs. */
+function thumbnailOf(image: unknown): Uint8Array | undefined {
+  if (!isRecord(image)) return undefined;
+  const { width, height } = image;
+  if (typeof width !== "number" || typeof height !== "number" || width < 1 || height < 1)
+    return undefined;
+  let rgba: ArrayLike<number> | undefined;
+  let channels = 4;
+  if (image.data instanceof Uint8Array || image.data instanceof Uint8ClampedArray) {
+    const kind = image.kind;
+    if (kind === 3) channels = 4;
+    else if (kind === 2) channels = 3;
+    else return undefined;
+    rgba = image.data;
+  } else if (typeof OffscreenCanvas !== "undefined" && image.bitmap !== undefined) {
+    const canvas = new OffscreenCanvas(width, height);
+    const context = canvas.getContext("2d");
+    if (context === null) return undefined;
+    context.drawImage(image.bitmap as ImageBitmap, 0, 0);
+    rgba = context.getImageData(0, 0, width, height).data;
+  }
+  if (rgba === undefined || rgba.length < width * height * channels) return undefined;
+  const out = new Uint8Array(THUMB_SIDE * THUMB_SIDE * 4);
+  for (let ty = 0; ty < THUMB_SIDE; ty += 1) {
+    const y0 = Math.floor((ty * height) / THUMB_SIDE);
+    const y1 = Math.max(y0 + 1, Math.floor(((ty + 1) * height) / THUMB_SIDE));
+    for (let tx = 0; tx < THUMB_SIDE; tx += 1) {
+      const x0 = Math.floor((tx * width) / THUMB_SIDE);
+      const x1 = Math.max(x0 + 1, Math.floor(((tx + 1) * width) / THUMB_SIDE));
+      const sum = [0, 0, 0, 0];
+      let count = 0;
+      for (let y = y0; y < y1; y += 1) {
+        for (let x = x0; x < x1; x += 1) {
+          const at = (y * width + x) * channels;
+          sum[0] = (sum[0] ?? 0) + (rgba[at] ?? 0);
+          sum[1] = (sum[1] ?? 0) + (rgba[at + 1] ?? 0);
+          sum[2] = (sum[2] ?? 0) + (rgba[at + 2] ?? 0);
+          sum[3] = (sum[3] ?? 0) + (channels === 4 ? (rgba[at + 3] ?? 255) : 255);
+          count += 1;
+        }
+      }
+      const to = (ty * THUMB_SIDE + tx) * 4;
+      for (let c = 0; c < 4; c += 1) out[to + c] = Math.round((sum[c] ?? 0) / count);
+    }
+  }
+  return out;
+}
+
+/** Las miniaturas de las imágenes que pinta la página, por índice de operador; se leen antes del `cleanup()`. */
+function collectThumbnails(
+  pageProxy: PDFPageProxy,
+  operatorList: OperatorListLike,
+): Map<number, Uint8Array> {
+  const out = new Map<number, Uint8Array>();
+  for (let i = 0; i < operatorList.fnArray.length; i += 1) {
+    const fn = operatorList.fnArray[i];
+    const args = operatorList.argsArray[i];
+    let image: unknown;
+    try {
+      if (fn === OPS.paintImageXObject && Array.isArray(args) && typeof args[0] === "string") {
+        const id = args[0];
+        image = pageProxy.objs.has(id) ? pageProxy.objs.get(id) : pageProxy.commonObjs.get(id);
+      } else if (fn === OPS.paintInlineImageXObject && Array.isArray(args)) {
+        image = args[0];
+      } else continue;
+    } catch {
+      continue;
+    }
+    const thumbnail = thumbnailOf(image);
+    if (thumbnail !== undefined) out.set(i, thumbnail);
+  }
+  return out;
 }
 
 function deriveOcrDpiCap(
@@ -2282,6 +2537,23 @@ function detectOcrRegionFromImageRects(
 interface ParsePageResult {
   readonly page: Page;
   readonly ocrRegionBbox?: BoundingBox;
+  readonly drawnImages?: ReadonlyArray<DrawnImage>;
+}
+
+/** ADR-243 §9: el índice final de la página, su origen y si se leen las imágenes que dibuja. */
+interface ParsePageOptions {
+  readonly finalIndex: number;
+  readonly origin?: "unseen-text";
+  readonly collectImages: boolean;
+  // ADR-245 §3: OcrConfig.readHiddenLayer de la config efectiva del documento.
+  readonly readHiddenLayer: boolean;
+  /**
+   * ADR-244 §7: la relectura del PDF exportado (`readExportedText`) solo quiere las
+   * palabras que arma esta función. Con `true` devuelve la página apenas armada:
+   * sin la regla del escaneo con capa, sin las compuertas de OCR por región y sin
+   * imágenes dibujadas.
+   */
+  readonly wordsOnly?: boolean;
 }
 
 /*
@@ -2300,6 +2572,7 @@ async function parsePage(
   pageIndex: number,
   timeoutMs: number,
   logger: ILogger,
+  options: ParsePageOptions,
 ): Promise<ParsePageResult> {
   const pageNum = pageIndex + 1;
 
@@ -2325,12 +2598,15 @@ async function parsePage(
 
   let textContent: TextContentLike;
   let operatorList: OperatorListLike;
+  let thumbnails = new Map<number, Uint8Array>();
   try {
     textContent = await parsePageTextWithTimeout(pageProxy, documentId, pageIndex, timeoutMs);
     // Cast de frontera contra pdfjs-dist (Code_Standards.md §2/§10, mismo
     // criterio que `TextContentLike` arriba): `PDFOperatorList.argsArray`
     // tipa `Array<any>`; narrowing a la forma local evita propagar `any`.
     operatorList = (await pageProxy.getOperatorList()) as OperatorListLike;
+    // ADR-243 §9, punto 3: las miniaturas se leen de `pageProxy.objs` ANTES del cleanup.
+    if (options.collectImages) thumbnails = collectThumbnails(pageProxy, operatorList);
     // ADR-230: pdf.js decodifica las imágenes de la página para armar el
     // operator list y las deja en `pageProxy.objs`; `PDFDocumentProxy` retiene
     // cada página hasta `destroy()`. El recorrido de abajo solo lee operadores
@@ -2352,12 +2628,14 @@ async function parsePage(
     imageRects,
     rasterCandidates,
     hasAdditionalPainting,
+    imagePaints,
     annotationWords,
     originCorrections,
     pageGlyphs,
+    hiddenLayerSignals,
   } = walkOperatorListForAnnotationsAndImages(
     operatorList,
-    pageIndex,
+    options.finalIndex,
     viewportMatrix,
     documentId,
     logger,
@@ -2365,7 +2643,7 @@ async function parsePage(
 
   const { words: contentWords, joinStats } = convertTextItemsToWords(
     textContent,
-    pageIndex,
+    options.finalIndex,
     viewportMatrix,
     originCorrections,
     pageGlyphs,
@@ -2419,8 +2697,8 @@ async function parsePage(
   const requiresOCR = sortedWords.length === 0;
   const ocrDpiCap = deriveOcrDpiCap(requiresOCR, rasterCandidates, hasAdditionalPainting);
 
-  const page: Page = {
-    index: pageIndex,
+  const parsedPage: Page = {
+    index: options.finalIndex,
     width: pageWidth,
     height: pageHeight,
     words: sortedWords,
@@ -2428,16 +2706,47 @@ async function parsePage(
     requiresOCR,
     ocrCompleted: false,
     ...(ocrDpiCap !== undefined ? { ocrDpiCap } : {}),
+    ...(options.origin !== undefined ? { origin: options.origin } : {}),
   };
+  // ADR-244 §7: la relectura del PDF exportado no aplica la regla del escaneo con capa.
+  if (options.wordsOnly === true) return { page: parsedPage };
+  // ADR-245 §2-§3: un escaneo con capa invisible se arma como hasta la 1.1 y
+  // lleva la marca; con la opción prendida, el mismo paso que
+  // applyHiddenLayerOption la manda a OCR de página entera con la capa aparte.
+  // Una página de texto que la app suma a un Word (origin) no entra en la regla.
+  const recognized =
+    !requiresOCR &&
+    options.origin === undefined &&
+    isScanWithInvisibleLayer(hiddenLayerSignals, pageGlyphs, pageWidth, pageHeight);
+  const markedPage: Page = recognized ? { ...parsedPage, hiddenLayerInWords: true } : parsedPage;
+  const page: Page = recognized
+    ? pageWithHiddenLayerOption(markedPage, options.readHiddenLayer)
+    : markedPage;
+  const drawnImages: DrawnImage[] = options.collectImages
+    ? imagePaints.flatMap((paint) => {
+        const thumbnail = thumbnails.get(paint.opIndex);
+        return thumbnail === undefined
+          ? []
+          : [
+              {
+                pageIndex: options.finalIndex,
+                bbox: imageRectFromCTM(paint.ctm),
+                transform: paint.ctm,
+                thumbnail,
+              },
+            ];
+      })
+    : [];
 
   // ADR-065 §1/§4: las compuertas de OCR por región solo corren para páginas
   // que SÍ tienen texto nativo (ahora incluyendo el de anotaciones). Una
   // página textless va entera por fuseOcrPage; correr las compuertas ahí
   // violaría trivialmente el invariante de disjunción con textlessPages
   // (grilla de palabras vacía = "toda la imagen es hueco", falso positivo
-  // garantizado).
-  if (requiresOCR) {
-    return { page };
+  // garantizado). ADR-245 §3: una página reconocida con la opción prendida ya
+  // es `requiresOCR` acá, así que tampoco lleva región (ADR-065 §4).
+  if (page.requiresOCR) {
+    return options.collectImages ? { page, drawnImages } : { page };
   }
 
   const ocrRegionBbox = detectOcrRegionFromImageRects(
@@ -2447,7 +2756,11 @@ async function parsePage(
     sortedWords,
   );
 
-  return ocrRegionBbox !== undefined ? { page, ocrRegionBbox } : { page };
+  return {
+    page,
+    ...(ocrRegionBbox !== undefined ? { ocrRegionBbox } : {}),
+    ...(options.collectImages ? { drawnImages } : {}),
+  };
 }
 
 // EngineError.details es Readonly<Record<string, unknown>>; `reason` es un
@@ -2465,6 +2778,9 @@ function reasonFromCorruptedError(err: PdfCorruptedError): string {
  * el guard de ADR-020 §6 (requiresOCR) y la normalización NFC (ADR-020 §2).
  * Reemplaza al método PdfEngine.fuseOcrPage; el caso "documento no
  * encontrado" desaparece porque el caller siempre provee el Document.
+ *
+ * ADR-245 §3: conserva `Page.hiddenLayer` tal cual (el spread de la página);
+ * solo reemplaza `words` y `text`.
  */
 export function fuseOcrPage(
   document: Document,
@@ -2513,6 +2829,80 @@ export function fuseOcrPage(
   return {
     ...document,
     pages: updatedPages,
+  };
+}
+
+/*
+ * ADR-245 §3 y §5: pasa una página reconocida como escaneo con capa invisible
+ * al estado que pide la opción. Lo comparten `parsePage` y
+ * `applyHiddenLayerOption`, para que el parseo y `reanalyze` dejen la misma
+ * página. Una página que ya está en el estado pedido vuelve tal cual.
+ *
+ *  - Prendida: las palabras y el texto nativos pasan a `hiddenLayer`; la página
+ *    queda sin palabras, `requiresOCR` y sin `dpi`.
+ *  - Apagada: la capa vuelve a `words` y `text`, se descartan las palabras del
+ *    OCR, y la página queda sin `dpi` ni `ocrDpiCap`, con `hiddenLayerInWords`.
+ *
+ * Lanza InvalidInputError si la página no lleva ninguno de los dos campos.
+ */
+function pageWithHiddenLayerOption(page: Page, readHiddenLayer: boolean): Page {
+  if (readHiddenLayer) {
+    if (page.hiddenLayer !== undefined) return page;
+    if (page.hiddenLayerInWords !== true) throw notRecognizedPageError(page);
+    const { hiddenLayerInWords: _inWords, dpi: _dpi, ...rest } = page;
+    return {
+      ...rest,
+      words: [],
+      text: "",
+      requiresOCR: true,
+      ocrCompleted: false,
+      hiddenLayer: { words: page.words, text: page.text },
+    };
+  }
+  if (page.hiddenLayerInWords === true) return page;
+  if (page.hiddenLayer === undefined) throw notRecognizedPageError(page);
+  const { hiddenLayer, hiddenLayerInWords: _inWords, dpi: _dpi, ocrDpiCap: _cap, ...rest } = page;
+  return {
+    ...rest,
+    words: hiddenLayer.words,
+    text: hiddenLayer.text,
+    requiresOCR: false,
+    ocrCompleted: false,
+    hiddenLayerInWords: true,
+  };
+}
+
+function notRecognizedPageError(page: Page): InvalidInputError {
+  return new InvalidInputError(
+    `La página ${page.index} no es un escaneo con capa invisible (sin hiddenLayer ni hiddenLayerInWords); ` +
+      "applyHiddenLayerOption solo aplica a una página reconocida.",
+    { pageIndex: page.index },
+  );
+}
+
+/*
+ * ADR-245 §3 y §5: función pura y síncrona, del mismo perfil que fuseOcrPage
+ * (ADR-041). El Orchestrator la llama en `reanalyze`; `parsePage` hace el mismo
+ * paso sobre la página que arma, con la opción de la entrada. Pedir el estado
+ * que la página ya tiene devuelve el mismo Document.
+ */
+export function applyHiddenLayerOption(
+  document: Document,
+  pageIndex: number,
+  readHiddenLayer: boolean,
+): Document {
+  const existingPage = document.pages[pageIndex];
+  if (pageIndex < 0 || pageIndex >= document.pageCount || existingPage === undefined) {
+    throw new InvalidInputError(
+      `pageIndex ${pageIndex} fuera de rango para documento con ${document.pageCount} páginas.`,
+      { pageIndex },
+    );
+  }
+  const updatedPage = pageWithHiddenLayerOption(existingPage, readHiddenLayer);
+  if (updatedPage === existingPage) return document;
+  return {
+    ...document,
+    pages: document.pages.map((p) => (p.index === pageIndex ? updatedPage : p)),
   };
 }
 
@@ -2700,11 +3090,48 @@ export function decodePdfEngineOutput(value: unknown): PdfEngineOutput {
   );
 }
 
+function isExportedText(value: unknown): value is ReadonlyArray<ReadonlyArray<Word>> {
+  return Array.isArray(value) && value.every((page: unknown): boolean => Array.isArray(page));
+}
+
+/**
+ * Decodifica lo que cruzó la frontera del `PdfWorker` para `readExportedText`
+ * (ADR-055 §1, ADR-244 §7): un arreglo con una entrada por página, cada una un
+ * arreglo de palabras. Verificación superficial, como `decodePdfEngineOutput`:
+ * la forma de cada página, sin recorrer las palabras. Cualquier otra forma
+ * lanza; devolver un default en silencio (`[]`: "ninguna página tiene texto")
+ * es exactamente el modo de falla que la regla prohíbe.
+ */
+export function decodeExportedText(value: unknown): ReadonlyArray<ReadonlyArray<Word>> {
+  if (isExportedText(value)) return value;
+  throw new InvalidInputError(
+    "El resultado de readExportedText no tiene la forma esperada: un arreglo con un arreglo de " +
+      "palabras por página. Devolver un default en silencio está prohibido (ADR-055 §3).",
+    { engineId: EngineId.Pdf, receivedShape: describeDispatchResultShape(value) },
+  );
+}
+
 /*
  * `_pdfInfo` es una propiedad pública en la clase PDFDocumentProxy
  * (tipo `any`), usada para acceder a isEncrypted y pdfVersion que no
  * están en la interfaz pública de TypeScript.
  */
+/**
+ * Las opciones de `getDocument()` de la extracción de texto (ver el comentario de
+ * `process()`, ADR-053 §5): las comparten `process` y `readExportedText`.
+ */
+const PDFJS_TEXT_EXTRACTION_OPTIONS = {
+  useWorkerFetch: false,
+  cMapUrl: PDF_ENGINE_PDFJS_CMAP_URL,
+  cMapPacked: true,
+  standardFontDataUrl: PDF_ENGINE_PDFJS_STANDARD_FONT_DATA_URL,
+  CMapReaderFactory: PdfEngineCMapReaderFactory,
+  StandardFontDataFactory: PdfEngineStandardFontDataFactory,
+} as const;
+
+/** El `documentId` de los errores de `readExportedText`: el PDF exportado no es un documento del usuario. */
+const EXPORTED_PDF_DOCUMENT_ID = "exported-pdf";
+
 export class PdfEngine implements IEngine {
   readonly id = EngineId.Pdf;
 
@@ -2734,7 +3161,21 @@ export class PdfEngine implements IEngine {
       throw new InvalidInputError("Input es null o undefined.", { engineId: EngineId.Pdf });
     }
 
-    const { documentId, buffer, password } = input;
+    const { documentId, buffer, password, sourceFormat, pageIndexOffset, pageOrigin } = input;
+    if ((pageIndexOffset === undefined) !== (pageOrigin === undefined)) {
+      throw new InvalidInputError("pageIndexOffset y pageOrigin van juntos o ninguno.", {
+        documentId,
+      });
+    }
+    if (
+      pageIndexOffset !== undefined &&
+      (!Number.isInteger(pageIndexOffset) || pageIndexOffset < 0)
+    ) {
+      throw new InvalidInputError("pageIndexOffset no es un entero no negativo.", { documentId });
+    }
+    const offset = pageIndexOffset ?? 0;
+    const collectImages = sourceFormat === "docx" && pageOrigin === undefined;
+    const drawnImages: DrawnImage[] = [];
 
     if (buffer.byteLength === 0) {
       operationCtx.bus.emit(EventChannel.Pdf, EngineEvents.PDF_INVALID, {
@@ -2786,12 +3227,7 @@ export class PdfEngine implements IEngine {
       const loadingTask = getDocument({
         data: buffer,
         password,
-        useWorkerFetch: false,
-        cMapUrl: PDF_ENGINE_PDFJS_CMAP_URL,
-        cMapPacked: true,
-        standardFontDataUrl: PDF_ENGINE_PDFJS_STANDARD_FONT_DATA_URL,
-        CMapReaderFactory: PdfEngineCMapReaderFactory,
-        StandardFontDataFactory: PdfEngineStandardFontDataFactory,
+        ...PDFJS_TEXT_EXTRACTION_OPTIONS,
       });
       pdfDocument = await loadingTask.promise;
     } catch (err: unknown) {
@@ -2851,6 +3287,12 @@ export class PdfEngine implements IEngine {
           pageIndex,
           timeoutMs,
           operationCtx.logger,
+          {
+            finalIndex: offset + pageIndex,
+            ...(pageOrigin !== undefined ? { origin: pageOrigin } : {}),
+            collectImages,
+            readHiddenLayer: input.readHiddenLayer === true,
+          },
         );
       } catch (err: unknown) {
         void pdfDocument.destroy();
@@ -2867,6 +3309,7 @@ export class PdfEngine implements IEngine {
       }
 
       const { page, ocrRegionBbox } = parsed;
+      if (parsed.drawnImages !== undefined) drawnImages.push(...parsed.drawnImages);
 
       if (page.requiresOCR) {
         textlessPages.push(page.index);
@@ -2889,7 +3332,7 @@ export class PdfEngine implements IEngine {
     ocrRegions.sort((a, b) => a.pageIndex - b.pageIndex);
     const sourceKind = this.determineSourceKind(textlessPages, pageCount);
 
-    const metadata = await this.extractMetadata(pdfDocument);
+    const metadata = await this.extractMetadata(pdfDocument, sourceFormat);
     void pdfDocument.destroy();
 
     const document: Document = {
@@ -2899,15 +3342,20 @@ export class PdfEngine implements IEngine {
       pages,
       metadata,
       sourceKind,
+      sourceFormat,
       importedAt: Date.now(),
     };
 
-    operationCtx.bus.emit(EventChannel.Pdf, EngineEvents.DOCUMENT_PARSED, {
-      documentId,
-      pageCount,
-      textlessPages,
-      sourceKind,
-    });
+    // ADR-243 §9: las páginas extra de un Word no emiten un segundo DOCUMENT_PARSED.
+    if (pageOrigin === undefined) {
+      operationCtx.bus.emit(EventChannel.Pdf, EngineEvents.DOCUMENT_PARSED, {
+        documentId,
+        pageCount,
+        textlessPages,
+        sourceKind,
+        sourceFormat,
+      });
+    }
 
     operationCtx.logger.info(`Documento parseado: ${documentId}`, {
       pageCount,
@@ -2921,9 +3369,61 @@ export class PdfEngine implements IEngine {
       textlessPages,
       sourceKind,
       ocrRegions,
+      ...(collectImages ? { drawnImages } : {}),
     };
 
     return output;
+  }
+
+  /**
+   * ADR-244 §7: relee el PDF que armó el Export Engine, para su verificación. Una
+   * entrada por página, en orden, con las `Word` que arma `parsePage` de esa
+   * página, también el empalme de ítems de ADR-142: la verificación compara
+   * contra lo que pdfjs lee, no contra lo que se escribió. Sin eventos, sin las
+   * compuertas de OCR por región, sin la regla del escaneo con capa y sin
+   * anotaciones; no arma un `Document` y no retiene nada.
+   *
+   * El buffer llega **clonado** (el Export Engine todavía lo tiene que
+   * entregar). Se lee sin contraseña y el documento se destruye al terminar,
+   * también si falla. Un archivo que pdfjs no lee lanza `PdfCorruptedError`, sin
+   * emitir `PDF_INVALID`: no es el documento del usuario.
+   */
+  async readExportedText(
+    buffer: ArrayBuffer,
+    operationCtx: EngineContext,
+  ): Promise<ReadonlyArray<ReadonlyArray<Word>>> {
+    this.assertNotDisposed();
+    this.assertInitialized();
+    if (operationCtx.abortSignal.aborted) throw new CancelledError(EXPORTED_PDF_DOCUMENT_ID);
+
+    let pdfDocument: PDFDocumentProxy;
+    try {
+      pdfDocument = await getDocument({ data: buffer, ...PDFJS_TEXT_EXTRACTION_OPTIONS }).promise;
+    } catch (err: unknown) {
+      const message = err instanceof Error ? err.message : String(err);
+      throw new PdfCorruptedError(EXPORTED_PDF_DOCUMENT_ID, message);
+    }
+
+    try {
+      const timeoutMs =
+        operationCtx.config.workerPool.timeouts["pdf-parse"] ?? DEFAULT_TIMEOUT_MS_PER_PAGE;
+      const pages: Word[][] = [];
+      for (let pageIndex = 0; pageIndex < pdfDocument.numPages; pageIndex++) {
+        if (operationCtx.abortSignal.aborted) throw new CancelledError(EXPORTED_PDF_DOCUMENT_ID);
+        const { page } = await parsePage(
+          pdfDocument,
+          EXPORTED_PDF_DOCUMENT_ID,
+          pageIndex,
+          timeoutMs,
+          operationCtx.logger,
+          { finalIndex: pageIndex, collectImages: false, readHiddenLayer: false, wordsOnly: true },
+        );
+        pages.push([...page.words]);
+      }
+      return pages;
+    } finally {
+      void pdfDocument.destroy();
+    }
   }
 
   dispose(): Promise<void> {
@@ -2954,7 +3454,10 @@ export class PdfEngine implements IEngine {
     return "mixed";
   }
 
-  private async extractMetadata(pdfDocument: PDFDocumentProxy): Promise<DocumentMetadata> {
+  private async extractMetadata(
+    pdfDocument: PDFDocumentProxy,
+    sourceFormat: SourceFormat,
+  ): Promise<DocumentMetadata> {
     let title: string | undefined;
     let producer: string | undefined;
     let creationTool: string | undefined;
@@ -2988,6 +3491,13 @@ export class PdfEngine implements IEngine {
       }
     } catch {
       // no se pudo determinar isEncrypted ni pdfVersion
+    }
+
+    // ADR-238 §3: con un formato que no es PDF, estos datos son del PDF
+    // intermedio y no del archivo del usuario: pdfVersion, title, producer y
+    // creationTool quedan afuera, y encrypted y hasForms valen false.
+    if (sourceFormat !== "pdf") {
+      return { encrypted: false, hasForms: false };
     }
 
     const md: DocumentMetadata = {

@@ -10,7 +10,8 @@
  *
  * - La entidad arriba (punto de color, nombre, "Persona N.º 06 · N
  *   apariciones").
- * - `EntityTypePicker` con el tipo actual marcado "Actual" y no seleccionable.
+ * - `EntityTypePicker` con el tipo actual marcado "Actual" y no seleccionable,
+ *   y «Nuevo tipo de entidad», que crea el tipo y lo deja elegido (ADR-250 §5).
  * - Una caja **"Cómo queda"** de alto fijo con el token antes → después
  *   (`[PERSONA 06]` → `[ORGANIZACION 03]`), calculado por el Core
  *   (`previewEdit({ kind: "type" })`), y —si deja de ser Persona— *"El género
@@ -20,7 +21,7 @@
  * es no-op (el motor no emite nada, ADR-082 §1); el picker ni lo ofrece.
  */
 
-import { ReplacementMode, type EntityGroup } from "@anonly/anonymization-core";
+import type { EntityGroup } from "@anonly/anonymization-core";
 import { ArrowRightIcon } from "lucide-react";
 import { useEffect, useMemo } from "react";
 
@@ -29,16 +30,15 @@ import { Button } from "../common/Button.js";
 import { Dialog } from "../common/Dialog.js";
 
 import { applyTypeChange } from "./applyEdits.js";
-import { NEW_TYPE_CHANGE_FOOTNOTE } from "./documentTypeCopy.js";
 import {
   BECOMES_LABEL_NOTE,
+  INITIALS_BECOME_LABEL_NOTE,
   KEEPS_SYNTHETIC_NOTE,
   summarizeTypeChange,
   typePreviewRequest,
 } from "./editPreviews.js";
 import { EntityLine } from "./EntityLine.js";
 import { EntityTypePicker } from "./EntityTypePicker.js";
-import { NEW_TYPE_HINT_ID, previewOfNewType } from "./newTypeInline.js";
 import { useTypeChoice } from "./useTypeChoice.js";
 import { useUserTypes } from "./useUserTypes.js";
 
@@ -55,35 +55,23 @@ export function ChangeTypeDialog({ group, open, onClose }: ChangeTypeDialogProps
   const choice = useTypeChoice(currentType);
   const resetChoice = choice.reset;
   const userTypes = useUserTypes();
-  const nextType = choice.state.value;
+  const nextType = choice.value;
 
   useEffect(() => {
     if (open) resetChoice(currentType);
   }, [open, currentType, resetChoice]);
 
-  // Con «Nuevo tipo» el tipo todavía no existe: el Core no puede previsualizar el cambio.
   const preview = useMemo(() => {
-    if (!open || nextType === "new") return null;
+    if (!open) return null;
     const request = typePreviewRequest(group, nextType);
     return request === null ? null : actions.previewEdit(request);
   }, [open, group, nextType]);
   const summary = summarizeTypeChange(group, preview, userTypes);
-  const canApply = nextType !== currentType && choice.canConfirm;
+  const canApply = nextType !== currentType;
 
   function handleApply(): void {
     if (!canApply) return;
-    const resolved = choice.resolve();
-    if (resolved === null) return;
-    if (
-      !applyTypeChange(
-        group,
-        resolved.entityType,
-        preview?.groups[0],
-        resolved.newType,
-        resolved.saveNewType === true,
-      )
-    )
-      return;
+    if (!applyTypeChange(group, nextType, preview?.groups[0])) return;
     onClose();
   }
 
@@ -107,8 +95,7 @@ export function ChangeTypeDialog({ group, open, onClose }: ChangeTypeDialogProps
             disabled={!canApply}
             onClick={handleApply}
           >
-            {/* «Crear y cambiar» (ADR-229 §2): el contenedor decide el botón. */}
-            {choice.creating ? "Crear y cambiar" : "Cambiar tipo"}
+            Cambiar tipo
           </Button>
         </div>
       }
@@ -131,7 +118,6 @@ export function ChangeTypeDialog({ group, open, onClose }: ChangeTypeDialogProps
             {...choice.pickerProps}
             current={currentType}
             columns={3}
-            onNewTypeSubmit={handleApply}
             aria-labelledby="change-type-pick"
           />
         </div>
@@ -142,27 +128,7 @@ export function ChangeTypeDialog({ group, open, onClose }: ChangeTypeDialogProps
           className="flex h-[10.5rem] flex-col gap-2 rounded-lg border border-accent/35 bg-accent/5 px-3.5 py-3"
         >
           <span className="font-semibold text-text-primary">Cómo queda</span>
-          {choice.creating ? (
-            // Línea de pie del contenedor: el error del nombre y, si es válido, lo que se crea.
-            <>
-              <span
-                id={NEW_TYPE_HINT_ID}
-                // Si no entra en sus renglones, el texto completo queda en `title` (UX §11b.17).
-                title={choice.error ?? undefined}
-                className={`line-clamp-3 ${choice.error !== null ? "text-error" : "text-text-secondary"}`}
-              >
-                {choice.error ??
-                  (choice.state.newType !== null && choice.canConfirm
-                    ? choice.state.newType.save === true
-                      ? `Se crea el tipo «${choice.state.newType.name.trim()}», queda guardado para los próximos documentos, y la entidad pasa a ser ${previewOfNewType(choice.state.newType)}.`
-                      : `Se crea el tipo «${choice.state.newType.name.trim()}» solo para este documento y la entidad pasa a ser ${previewOfNewType(choice.state.newType)}. ${NEW_TYPE_CHANGE_FOOTNOTE}`
-                    : "Escribí el nombre del tipo nuevo.")}
-              </span>
-              <span className="h-5 text-text-secondary">
-                {group.replacementMode === ReplacementMode.Synthetic ? BECOMES_LABEL_NOTE : ""}
-              </span>
-            </>
-          ) : summary !== null ? (
+          {summary !== null ? (
             <>
               <span className="flex min-w-0 items-center gap-2">
                 <span className="max-w-[10rem] truncate rounded-md bg-bg-tertiary px-1.5 py-0.5 font-mono text-text-primary">
@@ -180,9 +146,11 @@ export function ChangeTypeDialog({ group, open, onClose }: ChangeTypeDialogProps
               <span className="h-5 text-text-secondary">
                 {summary.becomesLabel
                   ? BECOMES_LABEL_NOTE
-                  : summary.keepsSynthetic
-                    ? KEEPS_SYNTHETIC_NOTE
-                    : ""}
+                  : summary.initialsBecomeLabel
+                    ? INITIALS_BECOME_LABEL_NOTE
+                    : summary.keepsSynthetic
+                      ? KEEPS_SYNTHETIC_NOTE
+                      : ""}
               </span>
             </>
           ) : (

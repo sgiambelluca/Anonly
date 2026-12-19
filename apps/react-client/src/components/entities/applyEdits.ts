@@ -19,7 +19,6 @@ import type {
   EntityTypeId,
   PersonGenderChoice,
   ReplacementMode,
-  UserEntityTypeDefinition,
 } from "@anonly/anonymization-core";
 
 import { actions } from "../../core-adapter/actions.js";
@@ -27,8 +26,7 @@ import { useEntitiesStore } from "../../store/entities.store.js";
 import { showToast } from "../common/toast.js";
 import { removedGroupOverlapReveal } from "../conflicts/conflictResolution.js";
 
-import { newTypeToastNote, TYPE_ACTION_FAILED_TOAST } from "./documentTypeCopy.js";
-import { discardLastEdit, editToast, recordEdit } from "./editHistory.js";
+import { editToast, recordEdit } from "./editHistory.js";
 import { typeChangeToastText } from "./editPreviews.js";
 import { typeSingular } from "./entityTypeLabels.js";
 import {
@@ -130,42 +128,22 @@ export function applyLeaveVisible(group: EntityGroup): void {
 
 /**
  * "Cambiar tipo…" (ADR-082 §6). `next` es la vista previa del Core, para el toast.
- *
- * Con `newType` es «Crear y cambiar» (ADR-229 §2): **una sola** entrada del
- * deshacer, después `defineDocumentEntityType` y después el cambio de tipo
- * (`React_Client.md` §3.9). `type` es entonces el id del tipo nuevo.
+ * Un tipo nuevo se crea antes, en el cuadro «Nuevo tipo de entidad» del
+ * selector (ADR-250 §5): acá el tipo ya existe.
  */
 export function applyTypeChange(
   group: EntityGroup,
   type: EntityTypeId,
   next: EditPreviewGroup | undefined,
-  newType?: UserEntityTypeDefinition,
-  saveNewType = false,
 ): boolean {
   const text = typeChangeToastText(
     group.canonicalValue,
-    newType?.name ?? typeSingular(type, currentUserTypes()),
+    typeSingular(type, currentUserTypes()),
     next,
   );
   const recorded = recordEdit(text.title);
-  if (newType !== undefined) {
-    try {
-      actions.defineDocumentType(newType);
-    } catch {
-      if (recorded) discardLastEdit();
-      showToast({ title: TYPE_ACTION_FAILED_TOAST, tone: "error" });
-      return false;
-    }
-    // «Guardarlo», tildada en el campo «Nuevo tipo» (ADR-225 §5, precisión del 2026-11-21).
-    if (saveNewType) actions.saveDocumentType(newType.id);
-  }
   actions.updateGroup(group.id, { type });
-  // Con un tipo nuevo el Core no previsualizó el cambio (el tipo todavía no
-  // existía): el toast nombra el tipo desde la definición recién creada y dice
-  // si quedó guardado, como el pie del selector (`Components.md` §3.8 y §13b.7).
-  const description =
-    newType !== undefined ? { ...text, description: newTypeToastNote(saveNewType) } : text;
-  showToast(editToast(description, recorded));
+  showToast(editToast(text, recorded));
   return true;
 }
 

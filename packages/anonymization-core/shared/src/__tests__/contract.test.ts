@@ -35,14 +35,24 @@ import {
   FORMAT_MAX_STATES,
   FORMAT_MAX_TEXT,
   FORMAT_MAX_VARIANTS,
+  HIDDEN_LAYER_COVERING_IMAGE_COVERAGE,
+  HIDDEN_LAYER_FUSION_MIN_OVERLAP,
+  HIDDEN_LAYER_MIN_IMAGE_COVERAGE,
   InvalidInputError,
   isEngineErrorCode,
+  IMAGE_MAX_PIXELS,
+  IMAGE_MAX_SIDE,
   isUserEntityType,
   maskByCharacters,
   WorkerCrashedError,
   makeTransferable,
   MAX_EDIT_CHECKPOINTS,
   MAX_RENDER_SCALE,
+  TEXT_VISIBILITY_LUMA_DELTA,
+  TEXT_VISIBILITY_MIN_AREA_RATIO,
+  TEXT_VISIBILITY_MIN_HEIGHT_PT,
+  TEXT_VISIBILITY_MIN_PIXELS,
+  TEXT_VISIBILITY_OWN_AREA_MARGIN_PX,
   normalizeForComparison,
   PREVIEW_CACHE_MAX_BYTES,
   REPLACEMENT_FONT_HEIGHT_RATIO,
@@ -103,6 +113,7 @@ import type {
   ExportSavePayload,
   GroupRemoveRequested,
   GroupUpdateRequested,
+  HiddenLayer,
   EventPayloadMap,
   ICache,
   IEngine,
@@ -122,6 +133,7 @@ import type {
   PersonGender,
   PersonGenderChoice,
   PreviewUpdated,
+  ReanalyzeConfigPatch,
   RenderLegendPayload,
   RenderLegendPageResult,
   WorkerJob,
@@ -161,7 +173,7 @@ function isValidCuit(cuit: string): boolean {
 
 describe("@anonly/shared — Contracts", () => {
   describe("EngineId", () => {
-    it("tiene los 7 engines del TAD", () => {
+    it("tiene los 8 engines del TAD", () => {
       expect(EngineId.Pdf).toBe("pdf");
       expect(EngineId.Ocr).toBe("ocr");
       expect(EngineId.Regex).toBe("regex");
@@ -169,15 +181,16 @@ describe("@anonly/shared — Contracts", () => {
       expect(EngineId.Grouping).toBe("grouping");
       expect(EngineId.Render).toBe("render");
       expect(EngineId.Export).toBe("export");
+      expect(EngineId.Convert).toBe("convert"); // ADR-239 §1
     });
 
-    it("tiene exactamente 7 valores", () => {
-      expect(Object.values(EngineId)).toHaveLength(7);
+    it("tiene exactamente 8 valores", () => {
+      expect(Object.values(EngineId)).toHaveLength(8);
     });
   });
 
   describe("EventChannel", () => {
-    it("tiene los 10 canales definidos", () => {
+    it("tiene los 11 canales definidos", () => {
       expect(EventChannel.Pipeline).toBe("pipeline");
       expect(EventChannel.UI).toBe("ui");
       expect(EventChannel.Pdf).toBe("pdf");
@@ -188,7 +201,8 @@ describe("@anonly/shared — Contracts", () => {
       expect(EventChannel.Render).toBe("render");
       expect(EventChannel.Export).toBe("export");
       expect(EventChannel.Workers).toBe("workers");
-      expect(Object.values(EventChannel)).toHaveLength(10);
+      expect(EventChannel.Convert).toBe("convert"); // ADR-239 §2
+      expect(Object.values(EventChannel)).toHaveLength(11);
     });
   });
 
@@ -214,12 +228,13 @@ describe("@anonly/shared — Contracts", () => {
   });
 
   describe("ReplacementMode", () => {
-    it("tiene los 4 modos de ADR-012", () => {
+    it("tiene los 4 modos de ADR-012 y el de ADR-251", () => {
       expect(ReplacementMode.Mask).toBe("mask");
       expect(ReplacementMode.Synthetic).toBe("synthetic");
       expect(ReplacementMode.Placeholder).toBe("placeholder");
       expect(ReplacementMode.Redact).toBe("redact");
-      expect(Object.values(ReplacementMode)).toHaveLength(4);
+      expect(ReplacementMode.Initials).toBe("initials");
+      expect(Object.values(ReplacementMode)).toHaveLength(5);
     });
   });
 
@@ -264,6 +279,9 @@ describe("@anonly/shared — Contracts", () => {
         "DOCUMENT_PARSED",
         "PDF_PASSWORD_REQUIRED",
         "PDF_INVALID",
+        // Convert (2)
+        "CONVERSION_PAGE_FINISHED", // ADR-239 §2
+        "OFFICE_PASSWORD_REQUIRED", // ADR-242 §3
         // OCR (4)
         "OCR_STARTED",
         "OCR_PAGE_FINISHED",
@@ -331,6 +349,14 @@ describe("@anonly/shared — Contracts", () => {
         "PDF_CORRUPTED",
         "PDF_PAGE_ROTATED", // ADR-140
         "PDF_TIMEOUT",
+        // Formato (1)
+        "FORMAT_UNSUPPORTED", // ADR-238 §4
+        // Convert (5)
+        "IMAGE_TOO_LARGE", // ADR-239 §6
+        "IMAGE_DECODE_FAILED",
+        "CONVERT_TIMEOUT",
+        "OFFICE_CONVERT_FAILED", // ADR-240 §8
+        "OFFICE_PASSWORD_REQUIRED", // ADR-242 §3
         // OCR (3)
         "OCR_PAGE_FAILED",
         "OCR_TIMEOUT",
@@ -354,6 +380,9 @@ describe("@anonly/shared — Contracts", () => {
         "EXPORT_NO_ENABLED_GROUPS",
         "EXPORT_TIMEOUT",
         "EXPORT_UNRESOLVED_CONFLICTS", // ADR-176 §1
+        "EXPORT_DOCX_UNLOCATED", // ADR-243 §5
+        "EXPORT_DOCX_VERIFY_FAILED", // ADR-243 §6
+        "EXPORT_PDF_TEXT_VERIFY_FAILED", // ADR-244 §3 y §7
         // Generic (5)
         "ENGINE_NOT_INITIALIZED",
         "ENGINE_DISPOSED",
@@ -485,6 +514,7 @@ describe("@anonly/shared — Contracts", () => {
           placeholder: "[DNI 01]",
           mask: "[DNI 01]",
           synthetic: "[DNI 01]",
+          initials: "",
           placeholderLadder: ["[DNI 01]"],
         },
         needsReview: false,
@@ -520,6 +550,7 @@ describe("@anonly/shared — Contracts", () => {
           hasForms: false,
         },
         sourceKind: "text",
+        sourceFormat: "pdf",
         importedAt: 0,
       };
       const mutate = (): void => {
@@ -567,6 +598,7 @@ describe("@anonly/shared — Contracts", () => {
         placeholder: "[PERSONA 01]",
         mask: "[PERSONA 01]",
         synthetic: "[PERSONA 01]",
+        initials: "",
         placeholderLadder: ["[PERSONA 01]"],
       },
       needsReview: false,
@@ -623,6 +655,7 @@ describe("@anonly/shared — Contracts", () => {
       placeholder: "[PERSONA 01]",
       mask: "XX.XXX.XXX",
       synthetic: "María Gómez",
+      initials: "J.P.",
       placeholderLadder: ["[PERSONA 01]", "[PERS 01]", "[PRS-01]"],
     };
 
@@ -664,10 +697,11 @@ describe("@anonly/shared — Contracts", () => {
       void missingPreviews;
     });
 
-    it("tipa placeholder/mask/synthetic/placeholderLadder", () => {
+    it("tipa placeholder/mask/synthetic/initials/placeholderLadder", () => {
       expect(baseGroup.replacementPreviews.placeholder).toBe("[PERSONA 01]");
       expect(baseGroup.replacementPreviews.mask).toBe("XX.XXX.XXX");
       expect(baseGroup.replacementPreviews.synthetic).toBe("María Gómez");
+      expect(baseGroup.replacementPreviews.initials).toBe("J.P.");
       expect(baseGroup.replacementPreviews.placeholderLadder).toEqual([
         "[PERSONA 01]",
         "[PERS 01]",
@@ -675,8 +709,9 @@ describe("@anonly/shared — Contracts", () => {
       ]);
     });
 
-    it("no tiene entrada para redact: solo placeholder/mask/synthetic/placeholderLadder", () => {
+    it("no tiene entrada para redact: solo placeholder/mask/synthetic/initials/placeholderLadder", () => {
       expect(Object.keys(baseGroup.replacementPreviews).sort()).toEqual([
+        "initials",
         "mask",
         "placeholder",
         "placeholderLadder",
@@ -877,6 +912,7 @@ describe("@anonly/shared — Contracts", () => {
           placeholder: "[PERSONA 01]",
           mask: "[PERSONA 01]",
           synthetic: "[PERSONA 01]",
+          initials: "",
           placeholderLadder: ["[PERSONA 01]"],
         },
         needsReview: false,
@@ -945,6 +981,8 @@ describe("@anonly/shared — Contracts", () => {
           includeOriginalMetadata: false,
           filename: "out.pdf",
           includeMarkerLegend: false,
+          output: "pdf-image",
+          pdfA: false,
         },
       };
       expect(payload.options.includeOriginalMetadata).toBe(false);
@@ -1006,6 +1044,55 @@ describe("@anonly/shared — Contracts", () => {
   describe("Constantes nombradas (ADR-037 §2/§3)", () => {
     it("MAX_RENDER_SCALE es 4 (Contracts.md §6)", () => {
       expect(MAX_RENDER_SCALE).toBe(4);
+    });
+
+    it("IMAGE_MAX_PIXELS e IMAGE_MAX_SIDE son los topes de ADR-239 §3 (Contracts.md §6)", () => {
+      expect(IMAGE_MAX_PIXELS).toBe(50_000_000);
+      expect(IMAGE_MAX_SIDE).toBe(16_384);
+    });
+
+    it("las constantes del escaneo con capa invisible son las de ADR-245 (Contracts.md §6)", () => {
+      expect(HIDDEN_LAYER_MIN_IMAGE_COVERAGE).toBe(0.6);
+      expect(HIDDEN_LAYER_COVERING_IMAGE_COVERAGE).toBe(0.5);
+      expect(HIDDEN_LAYER_FUSION_MIN_OVERLAP).toBe(0.5);
+    });
+
+    it("las constantes de la prueba de visibilidad son las de ADR-244 §3 (Contracts.md §6)", () => {
+      expect(TEXT_VISIBILITY_LUMA_DELTA).toBe(6);
+      expect(TEXT_VISIBILITY_MIN_PIXELS).toBe(2);
+      expect(TEXT_VISIBILITY_MIN_AREA_RATIO).toBe(0.01);
+      expect(TEXT_VISIBILITY_MIN_HEIGHT_PT).toBe(2);
+      expect(TEXT_VISIBILITY_OWN_AREA_MARGIN_PX).toBe(2);
+    });
+
+    it("Page, Occurrence y el patch de reanalyze llevan los campos de ADR-245 (Contracts.md §5)", () => {
+      const word: Word = {
+        text: "x",
+        bbox: { x: 0, y: 0, width: 1, height: 1 },
+        pageIndex: 0,
+        confidence: 1,
+        source: "pdf",
+      };
+      const layer: HiddenLayer = { words: [word], text: "x" };
+      const scanned: Page = {
+        index: 0,
+        width: 1,
+        height: 1,
+        words: [],
+        text: "",
+        requiresOCR: true,
+        ocrCompleted: false,
+        hiddenLayer: layer,
+      };
+      const native: Page = { ...scanned, requiresOCR: false, hiddenLayerInWords: true };
+      const occurrence: Pick<Occurrence, "fromHiddenLayer"> = { fromHiddenLayer: true };
+      const patch: ReanalyzeConfigPatch = { ocr: { languages: ["spa"], readHiddenLayer: true } };
+      const languagesOnly: ReanalyzeConfigPatch = { ocr: { languages: ["spa"] } };
+      expect(scanned.hiddenLayer?.words).toHaveLength(1);
+      expect(native.hiddenLayerInWords).toBe(true);
+      expect(occurrence.fromHiddenLayer).toBe(true);
+      expect(patch.ocr?.readHiddenLayer).toBe(true);
+      expect(languagesOnly.ocr?.readHiddenLayer).toBeUndefined();
     });
 
     it("PREVIEW_CACHE_MAX_BYTES es 200 MB (Contracts.md §6)", () => {
@@ -1808,6 +1895,8 @@ describe("@anonly/shared — Contracts", () => {
         includeOriginalMetadata: false,
         filename: "anonimizado.pdf",
         includeMarkerLegend: false,
+        output: "pdf-image",
+        pdfA: false,
       };
       expect(options.includeMarkerLegend).toBe(false);
     });
@@ -1820,6 +1909,8 @@ describe("@anonly/shared — Contracts", () => {
         includeOriginalMetadata: false,
         filename: "anonimizado.pdf",
         includeMarkerLegend: true,
+        output: "pdf-image",
+        pdfA: false,
       };
       expect(options.includeMarkerLegend).toBe(true);
     });
@@ -1959,6 +2050,10 @@ describe("@anonly/shared — Contracts", () => {
             "ner-page": 20000,
             "render-page": 10000,
             "export-page": 30000,
+            "convert-image": 30000,
+            "convert-office": 120000,
+            "decrypt-office": 60000,
+            "align-docx": 60000,
           },
           maxRetries: {
             "pdf-parse": 1,
@@ -1967,6 +2062,10 @@ describe("@anonly/shared — Contracts", () => {
             "ner-page": 1,
             "render-page": 1,
             "export-page": 1,
+            "convert-image": 0,
+            "convert-office": 0,
+            "decrypt-office": 0,
+            "align-docx": 0,
           },
           baseRetryDelayMs: 250,
           maxRetryDelayMs: 2000,
@@ -1986,6 +2085,7 @@ describe("@anonly/shared — Contracts", () => {
           languages: ["spa", "eng"],
           dpi: 300,
           maxLiveImageBytes: 128 * 1024 * 1024,
+          readHiddenLayer: false,
         },
         grouping: {
           similarityThreshold: 0.88,
@@ -2003,6 +2103,12 @@ describe("@anonly/shared — Contracts", () => {
           defaultJpegQuality: 0.85,
         },
         detection: DEFAULT_DETECTION_CONFIG,
+        convert: {
+          maxImagePixels: IMAGE_MAX_PIXELS,
+          maxImageSide: IMAGE_MAX_SIDE,
+          docxCloseWorkerChars: 0,
+          docxMaxChars: 4_000_000,
+        },
       };
       expect(_check).toBeDefined();
     });
@@ -2191,6 +2297,7 @@ describe("@anonly/shared — Contracts", () => {
             placeholder: "[T 01]",
             mask: "XXXX-XXXX XX",
             synthetic: "",
+            initials: "",
             placeholderLadder: ["[T 01]"],
           },
           formatId: "fmt:1",

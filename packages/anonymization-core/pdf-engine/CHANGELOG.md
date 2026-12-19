@@ -1,5 +1,11 @@
 # @anonly/pdf-engine
 
+## 1.2.0
+
+### Patch Changes
+
+- @anonly/shared@1.2.0
+
 ## 1.1.0
 
 ### Patch Changes

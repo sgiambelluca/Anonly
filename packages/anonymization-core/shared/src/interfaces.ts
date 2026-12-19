@@ -32,6 +32,21 @@ export interface PdfEngineConfig {
   readonly maxPageCount: number;
 }
 
+// ADR-239 §3: tope de una imagen suelta, por imagen o por página de un TIFF,
+// medido en la cabecera antes de decodificar.
+export interface ConvertConfig {
+  readonly maxImagePixels: number; // default IMAGE_MAX_PIXELS
+  readonly maxImageSide: number; // default IMAGE_MAX_SIDE
+  // ADR-243 §3 y §9: los dos números del Word limpio, en caracteres del texto
+  // del paquete limpio. Provisorios hasta la medición de memoria (ADR-243 §11).
+  readonly docxCloseWorkerChars: number; // default DOCX_CLOSE_WORKER_CHARS (0): el Worker se cierra siempre antes de alinear
+  readonly docxMaxChars: number; // default DOCX_MAX_CHARS (4 000 000); por encima, docxUnavailable: "too-large"
+  // ADR-240 §6: prefijo same-origin de soffice.js, soffice.wasm y soffice.data,
+  // que sirve el host desde app://, nunca un CDN. Solo un string (EngineConfig
+  // viaja al worker en INIT). Ausente → "/lowa/".
+  readonly officeAssetsBase?: string;
+}
+
 export interface EngineConfig {
   readonly workerPool: WorkerPoolConfig;
   readonly pdf: PdfEngineConfig;
@@ -42,6 +57,8 @@ export interface EngineConfig {
   readonly export: ExportConfig;
   /** ADR-223 §2: país, formatos y tipos del usuario (Contracts.md §5.2). */
   readonly detection: DetectionConfig;
+  /** ADR-239 §3: el tope de una imagen (Contracts.md §6). */
+  readonly convert: ConvertConfig;
 }
 
 // Overrides parciales de dos niveles (ADR-039): cada sección de EngineConfig
@@ -143,6 +160,11 @@ export interface OcrConfig {
   // OcrEngine.processSession produce a la vez. Un descriptor que lo supera
   // por sí solo falla la página, no se encoge en silencio (ADR-143 §4).
   readonly maxLiveImageBytes: number; // OCR_MAX_LIVE_IMAGE_BYTES, default 128 MiB
+  // ADR-245 §5: leer con OCR un escaneo con capa invisible. Default false
+  // (enmienda de ADR-245 §1, 2026-12-11). La pasa el Orchestrator al PDF
+  // Engine (PdfEngineInput.readHiddenLayer) y la cambia reanalyze. Un
+  // consumidor que no la conoce recibe el default por mergeConfig.
+  readonly readHiddenLayer: boolean;
 }
 
 /**
@@ -156,7 +178,13 @@ export interface OcrConfig {
  */
 export interface ReanalyzeConfigPatch {
   readonly ner?: { readonly enabled: boolean };
-  readonly ocr?: { readonly languages: ReadonlyArray<string> };
+  // ADR-245 §5: `readHiddenLayer` es opcional para que un patch de solo idiomas
+  // siga valiendo; ausente ≡ el valor de la config efectiva. `languages` sigue
+  // obligatorio: el cliente manda los idiomas vigentes cuando solo cambia la opción.
+  readonly ocr?: {
+    readonly languages: ReadonlyArray<string>;
+    readonly readHiddenLayer?: boolean;
+  };
 }
 
 export interface GroupingConfig {
@@ -201,8 +229,16 @@ export interface WorkerLike {
 
 export type WorkerFactory = () => WorkerLike;
 
-// "export" refiere al ExportWorker único (sin pool propio, ADR-036 §1).
-export type WorkerEntryKind = "pdf" | "ocr" | "ocr-orientation" | "ner" | "render" | "export";
+// "export" refiere al ExportWorker único (sin pool propio, ADR-036 §1);
+// "convert", al ConvertWorker único (ADR-239 §1, 05_Worker_Architecture.md §1.1).
+export type WorkerEntryKind =
+  | "pdf"
+  | "ocr"
+  | "ocr-orientation"
+  | "ner"
+  | "render"
+  | "export"
+  | "convert";
 
 export interface CoreRuntimeOptions {
   readonly workers?: Partial<Readonly<Record<WorkerEntryKind, WorkerFactory>>>;

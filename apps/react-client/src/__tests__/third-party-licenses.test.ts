@@ -7,6 +7,7 @@ import { describe, expect, it } from "vitest";
 import {
   ALLOWED_LICENSES,
   ASSET_FAMILIES,
+  LIBREOFFICE_NOTE,
   BACKUP_LICENSES,
   EMBEDDING_HOSTS,
   SPARKLE_VERSION,
@@ -367,6 +368,92 @@ describe("licenses/SOURCES.txt (ADR-196 §2bis)", () => {
   });
 });
 
+describe("licenses/lowa/SOURCES.txt (ADR-196, ADR-240 §6)", () => {
+  const dir = "apps/react-client/licenses/lowa";
+  const sources = readFileSync(fromRepo(`${dir}/SOURCES.txt`), "utf-8");
+  // Un bloque por archivo: el nombre en la primera columna y su `sha256:` con dos espacios.
+  const blocks = sources
+    .split(/\n{2,}/)
+    .map((block) => ({
+      file: /^(\S+\.txt)\n/.exec(block)?.[1],
+      sha256: /^ {2}sha256: {2}([0-9a-f]{64})$/m.exec(block)?.[1],
+      tarballSha256: /^ {2}tarball-sha256: ([0-9a-f]{64})$/m.exec(block)?.[1],
+      block,
+    }))
+    .filter((entry) => entry.file !== undefined);
+
+  const lowaComponents = ASSET_FAMILIES.filter((family) => family.family === "lowa-*").flatMap(
+    (family) => family.components,
+  );
+  const referenced = new Set(
+    lowaComponents.flatMap((component) =>
+      component.source.kind === "repo-file"
+        ? [component.source.file, ...(component.source.more ?? [])]
+        : [],
+    ),
+  );
+
+  it("cada texto de licenses/lowa figura con el sha256 vigente de su copia", () => {
+    expect(blocks.length).toBeGreaterThanOrEqual(40);
+    for (const { file, sha256 } of blocks) {
+      expect(sha256, `${file ?? ""}: sha256`).toBeDefined();
+      const actual = createHash("sha256")
+        .update(readFileSync(fromRepo(`${dir}/${file ?? ""}`)))
+        .digest("hex");
+      expect(actual, `${file ?? ""}: sha256`).toBe(sha256);
+    }
+  });
+
+  it("todo texto que viene de un tarball registra el hash del tarball", () => {
+    for (const { file, tarballSha256, block } of blocks) {
+      if (/^ {2}tarball: /m.test(block)) {
+        expect(tarballSha256, `${file ?? ""}: tarball-sha256`).toMatch(/^[0-9a-f]{64}$/);
+      }
+    }
+  });
+
+  it("no queda ningún texto commiteado sin registrar", () => {
+    const listed = new Set(blocks.map((entry) => entry.file));
+    for (const name of readdirSync(fromRepo(dir)).filter((file) => file.endsWith(".txt"))) {
+      if (name === "SOURCES.txt") continue;
+      expect(listed.has(name), `${name} falta en lowa/SOURCES.txt`).toBe(true);
+    }
+  });
+
+  it("todo texto de licenses/lowa llega al aviso por la tabla de la familia lowa-*", () => {
+    for (const name of readdirSync(fromRepo(dir)).filter((file) => file.endsWith(".txt"))) {
+      if (name === "SOURCES.txt") continue;
+      expect(referenced.has(`${dir}/${name}`), `${name} no entra al aviso`).toBe(true);
+    }
+    // Y todo lo que la tabla cita existe y no está vacío.
+    for (const file of referenced) {
+      expect(readFileSync(fromRepo(file), "utf-8").trim().length, file).toBeGreaterThan(0);
+    }
+  });
+
+  it("el aviso lleva Caladea, las bibliotecas enlazadas y zetajs, y ya no dice que falten", () => {
+    const names = lowaComponents.map((component) => component.name);
+    for (const expected of [
+      "Caladea",
+      "ICU",
+      "FreeType",
+      "HarfBuzz",
+      "OpenSSL",
+      "libxml2",
+      "zetajs",
+    ]) {
+      expect(
+        names.some((name) => name.includes(expected)),
+        expected,
+      ).toBe(true);
+    }
+    expect(LIBREOFFICE_NOTE).not.toMatch(/todavía no|no verificad|falta/i);
+    // DejaVu Math TeX Gyre está en el mismo texto que DejaVu.
+    const dejavu = readFileSync(fromRepo(`${dir}/DejaVu-fonts-LICENSE.txt`), "utf-8");
+    expect(dejavu).toContain("TeX Gyre DJV Math");
+  });
+});
+
 describe("sortAndDedupe (ADR-196 §2quater)", () => {
   const base = { license: "MIT", licenseFiles: [], noticeFiles: [] };
 
@@ -522,6 +609,8 @@ describe("tabla de familias (ADR-196 §2.3)", () => {
     expect(familyForAssetId("onnxruntime-wasm-simd-threaded-asyncify-wasm")?.family).toBe(
       "onnxruntime-*",
     );
+    expect(familyForAssetId("lowa-soffice-wasm")?.family).toBe("lowa-*");
+    expect(familyForAssetId("lowa-soffice-data-metadata")?.family).toBe("lowa-*");
     expect(familyForAssetId("otra-cosa")).toBeNull();
   });
 
@@ -546,6 +635,11 @@ describe("tabla de familias (ADR-196 §2.3)", () => {
     for (const file of [
       "apps/react-client/licenses/AFL-3.0.txt",
       `apps/react-client/licenses/Sparkle-${SPARKLE_VERSION}-LICENSE.txt`,
+      "apps/react-client/licenses/LibreOffice-26.8.3.1-COPYING.MPL.txt",
+      "apps/react-client/licenses/lowa/Liberation-fonts-LICENSE.txt",
+      "apps/react-client/licenses/lowa/Carlito-LICENSE.txt",
+      "apps/react-client/licenses/lowa/DejaVu-fonts-LICENSE.txt",
+      "apps/react-client/licenses/lowa/Noto-OFL.txt",
     ]) {
       expect(readFileSync(fromRepo(file), "utf-8").trim().length, file).toBeGreaterThan(0);
     }
@@ -594,7 +688,10 @@ describe("dist/licenses/THIRD_PARTY_LICENSES.txt", () => {
     lucide: /^lucide-react \S+$/m,
     zustand: /^zustand \S+$/m,
     pdfjs: /^pdfjs-dist \S+$/m,
-    "pdf-lib": /^pdf-lib \S+$/m,
+    "cantoo-pdf-lib": /^@cantoo\/pdf-lib \S+$/m,
+    utif2: /^utif2 \S+$/m,
+    libreoffice: /^LibreOffice \S+$/m,
+    zetajs: /^zetajs \S+$/m,
     tesseract: /^tesseract\.js-core \S+$/m,
     "tesseract-data": /^tessdata /m,
     sparkle: /^Sparkle \S+$/m,

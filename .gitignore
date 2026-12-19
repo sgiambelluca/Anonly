@@ -57,6 +57,9 @@ tests/fixtures/*.bin
 # ADR-039, ort-wasm-simd-threaded.{mjs,wasm} son los únicos hoy.
 apps/react-client/public/wasm/
 apps/react-client/public/models/
+# LibreOffice (ADR-240 §6): lo que baja `pnpm assets:mirror` más el `office-host.js` que arma el build
+# (`vite.office-host.config.ts`). Se sirve desde el origen propio, nunca desde un CDN.
+apps/react-client/public/lowa/
 apps/react-client/src/assets/onnxruntime/
 
 # cmaps/ y standard_fonts/ de pdfjs-dist, copiados de node_modules por

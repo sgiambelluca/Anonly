@@ -106,6 +106,7 @@ exports[`PdfEngine — snapshot > DocumentModel snapshot stable (3-page determin
         "words": [],
       },
     ],
+    "sourceFormat": "pdf",
     "sourceKind": "mixed",
   },
   "ocrRegions": [],

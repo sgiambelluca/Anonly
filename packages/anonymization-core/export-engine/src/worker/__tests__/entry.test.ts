@@ -26,12 +26,18 @@ import {
   type WorkerInbound,
   type WorkerOutbound,
 } from "@anonly/shared";
-import { PDFDocument } from "pdf-lib";
+import type * as PdfLibModule from "@cantoo/pdf-lib";
+import { PDFDocument } from "@cantoo/pdf-lib";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 // Por el hoisting de Vitest, cada archivo de test declara su propio vi.mock
 // (ver comentario en ../../__tests__/fixtures/test-helpers.ts).
-vi.mock("pdf-lib", () => ({ PDFDocument: { create: vi.fn() } }));
+vi.mock("@cantoo/pdf-lib", async (importOriginal) => {
+  // La librería real, salvo `PDFDocument.create`: los tests de PDF con texto y de PDF/A la
+  // activan con `useRealPdfLib`; el resto sigue con el doble estructural.
+  const actual = await importOriginal<typeof PdfLibModule>();
+  return { ...actual, PDFDocument: { create: vi.fn() } };
+});
 
 import { asPdfDocument, createMockPdfLibDocument } from "../../__tests__/fixtures/test-helpers.js";
 
@@ -174,6 +180,60 @@ describe("ExportWorker entry-point — ensamblador con estado (ADR-047 §3/§4)"
     expect(saveCompleted?.result).toBeInstanceOf(ArrayBuffer);
     expect((saveCompleted?.result as ArrayBuffer).byteLength).toBeGreaterThan(0);
     expect(mockDoc["save"]).toHaveBeenCalledTimes(1);
+  });
+
+  it("savePdf converts to PDF/A before saving", async () => {
+    // ADR-246 §3 y Export_Engine.md §10.3, punto 3: los metadatos, `convertToPDFA` con la
+    // conformidad que eligió el host y sin ninguna otra opción, y recién después `save`.
+    const run = async (
+      documentId: string,
+      pdfA?: "2B" | "2U",
+    ): Promise<Record<string, unknown>> => {
+      const mockDoc = createMockPdfLibDocument();
+      vi.mocked(PDFDocument.create).mockResolvedValue(asPdfDocument(mockDoc));
+      fakeSelf.emitMessage({
+        type: "RUN",
+        jobId: `append-${documentId}`,
+        signalId: `append-${documentId}`,
+        jobType: "export-page",
+        payload: appendPagePayload({ documentId }),
+      });
+      await vi.waitFor(() =>
+        expect(
+          outboundsOfType(fakeSelf, "COMPLETED").some((m) => m.jobId === `append-${documentId}`),
+        ).toBe(true),
+      );
+      fakeSelf.emitMessage({
+        type: "RUN",
+        jobId: `save-${documentId}`,
+        signalId: `save-${documentId}`,
+        jobType: "export-page",
+        payload: savePagePayload({ documentId, ...(pdfA !== undefined ? { pdfA } : {}) }),
+      });
+      await vi.waitFor(() =>
+        expect(
+          outboundsOfType(fakeSelf, "COMPLETED").some((m) => m.jobId === `save-${documentId}`),
+        ).toBe(true),
+      );
+      return mockDoc;
+    };
+
+    const withPdfA = await run("doc-pdfa", "2U");
+    const convert = withPdfA["convertToPDFA"] as ReturnType<typeof vi.fn>;
+    const save = withPdfA["save"] as ReturnType<typeof vi.fn>;
+    const setProducer = withPdfA["setProducer"] as ReturnType<typeof vi.fn>;
+    expect(convert).toHaveBeenCalledTimes(1);
+    expect(convert).toHaveBeenCalledWith({ conformance: "2U" });
+    expect(setProducer.mock.invocationCallOrder[0]).toBeLessThan(
+      convert.mock.invocationCallOrder[0] ?? 0,
+    );
+    expect(convert.mock.invocationCallOrder[0]).toBeLessThan(save.mock.invocationCallOrder[0] ?? 0);
+    expect(save).toHaveBeenCalledWith({ useObjectStreams: true });
+
+    // Sin `pdfA` en el payload no se llama a convertToPDFA.
+    const without = await run("doc-plain");
+    expect(without["convertToPDFA"]).not.toHaveBeenCalled();
+    expect(without["save"]).toHaveBeenCalledTimes(1);
   });
 
   it("entry-point discriminates append-page vs save by payload shape (ADR-047 §3)", async () => {

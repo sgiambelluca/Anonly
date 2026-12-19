@@ -1,6 +1,6 @@
 ---
 name: implementador
-description: Implementa un motor del Core de Anonly a partir de su spec en docs/core/. Usar cuando la tarea sea implementar, extender o corregir un motor (pdf-engine, ocr-engine, regex-engine, ner-engine, grouping-engine, render-engine, export-engine) o el façade/Orchestrator. Traduce specs a código sin decidir arquitectura.
+description: Implementa un motor del Core de Anonly a partir de su spec en docs/core/. Usar cuando la tarea sea implementar, extender o corregir un motor (pdf-engine, ocr-engine, regex-engine, ner-engine, grouping-engine, render-engine, export-engine, convert-engine) o el façade/Orchestrator. Traduce specs a código sin decidir arquitectura.
 model: sonnet
 tools: Read, Edit, Write, Bash, PowerShell, Grep, Glob
 experimental:

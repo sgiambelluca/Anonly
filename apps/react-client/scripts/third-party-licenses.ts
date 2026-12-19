@@ -348,7 +348,12 @@ export type StaticTextSource =
       /** Rutas dentro del paquete. Sin ellas, los `LICENSE*` y `NOTICE*` de su raíz. */
       readonly files?: ReadonlyArray<string>;
     }
-  | { readonly kind: "repo-file"; readonly file: string };
+  | {
+      readonly kind: "repo-file";
+      readonly file: string;
+      /** Más textos que van con el principal (por ejemplo un `NOTICE` o la segunda licencia a elección). */
+      readonly more?: ReadonlyArray<string>;
+    };
 
 export interface StaticComponent {
   readonly name: string;
@@ -385,6 +390,58 @@ export const TESSERACT_CORE_NOTE =
   "Sus cadenas nombran Leptonica, libjpeg, libtiff y libwebp. " +
   "El proyecto no publica avisos de terceros. " +
   "Sus versiones y licencias no se pudieron verificar desde el binario, y no se afirman.";
+
+/** La versión de LibreOffice que compila `tools/lowa` (ADR-240 §1). */
+export const LIBREOFFICE_VERSION = "26.8.3.1";
+
+/**
+ * Nota de LibreOffice (ADR-240 §6): lo que este archivo cubre del conversor. Las
+ * bibliotecas son las que figuran en la línea de enlace de `soffice.js` y el
+ * código de encabezados que sus objetos incluyen; el criterio y el origen de cada
+ * texto están en `licenses/lowa/SOURCES.txt`.
+ */
+export const LIBREOFFICE_NOTE =
+  "Conversor de Word, Excel y PowerPoint, compilado a WebAssembly sin interfaz gráfica (sin Qt). " +
+  "Va el texto de la MPL 2.0 de LibreOffice, el de cada biblioteca de terceros que el WebAssembly lleva compilada " +
+  "y el de las fuentes que quedan en soffice.data. " +
+  "Va también, completo, el LICENSE que LibreOffice distribuye para su código de terceros embebido. " +
+  "OpenSymbol es una fuente de LibreOffice y no trae un texto propio: va bajo su MPL 2.0.";
+
+/** Los importadores de formatos y orcus: todos bajo la MPL 2.0, con el mismo texto que el de LibreOffice. */
+export const LOWA_MPL_LIBRARIES =
+  "libabw 0.1.4, libcdr 0.1.9, libe-book 0.1.4, libetonyek 0.1.13, libfreehand 0.1.4, libmspub 0.1.5, " +
+  "libpagemaker 0.0.4, libqxp 0.0.3, libvisio 0.1.11, libzmf 0.0.2, libmwaw 0.3.23, libodfgen 0.1.8, " +
+  "librevenge 0.0.6, libstaroffice 0.0.8, libwpd 0.10.3, libwpg 0.3.4, libwps 0.4.14 y liborcus 0.21.0.";
+
+const LOWA = `${APP}/licenses/lowa`;
+const MPL2_TEXT = `${APP}/licenses/LibreOffice-26.8.3.1-COPYING.MPL.txt`;
+
+/**
+ * Una biblioteca que el WebAssembly de LibreOffice lleva compilada
+ * (ADR-240 §6): su texto sale de `licenses/lowa/` (o, si va bajo la MPL 2.0 de
+ * LibreOffice, de `licenses/`), y `more` suma los textos que van con el principal.
+ */
+function lowaLib(
+  name: string,
+  version: string,
+  license: string,
+  file: string,
+  note?: string,
+  more?: ReadonlyArray<string>,
+): StaticComponent {
+  const path = file === MPL2_TEXT ? file : `${LOWA}/${file}`;
+  return {
+    name,
+    version: { literal: version },
+    license,
+    source: {
+      kind: "repo-file",
+      file: path,
+      ...(more === undefined ? {} : { more: more.map((extra) => `${LOWA}/${extra}`) }),
+    },
+    ...(note === undefined ? {} : { note }),
+  };
+}
 
 /** Tabla de ADR-196 §2.3: una entrada por familia de lo que no pasa por el bundle. */
 export const ASSET_FAMILIES: ReadonlyArray<AssetFamily> = [
@@ -454,6 +511,200 @@ export const ASSET_FAMILIES: ReadonlyArray<AssetFamily> = [
           from: NER,
           via: ["@huggingface/transformers"],
         },
+      },
+    ],
+  },
+  {
+    // ADR-240 §6: el conversor de Office se compila en tools/lowa. Esta familia
+    // lleva la MPL 2.0 de LibreOffice, las licencias de las bibliotecas que el
+    // WebAssembly enlaza (la línea de enlace de soffice.js, más el código de
+    // encabezados que sus objetos incluyen), las de las fuentes que quedan en el
+    // soffice.data recortado (ADR-240 §4) y el puente zetajs (ADR-248).
+    // El origen de cada texto y el criterio están en licenses/lowa/SOURCES.txt.
+    family: "lowa-*",
+    matchesAssetId: (id) => id.startsWith("lowa-"),
+    components: [
+      {
+        name: "LibreOffice",
+        version: { literal: LIBREOFFICE_VERSION },
+        license: "MPL-2.0",
+        source: {
+          kind: "repo-file",
+          file: MPL2_TEXT,
+          more: [`${LOWA}/LibreOffice-instdir-LICENSE.txt`],
+        },
+        note: LIBREOFFICE_NOTE,
+      },
+      {
+        name: "zetajs",
+        version: { fromPackage: true },
+        license: "MIT",
+        source: { kind: "package", pkg: "zetajs", from: APP },
+        note: "El puente entre la app y LibreOffice (ADR-248). zeta.js y zetaHelper.js viajan tal cual junto al conversor.",
+      },
+      lowaLib(
+        "Importadores de formatos de documento y liborcus",
+        "ver la nota",
+        "MPL-2.0",
+        MPL2_TEXT,
+        `Bibliotecas enlazadas, todas bajo la MPL 2.0 (varias, a elección, también bajo la LGPL): ${LOWA_MPL_LIBRARIES} ` +
+          "Su texto es el de la MPL 2.0 de LibreOffice.",
+      ),
+      lowaLib("curl (libcurl)", "8.23.0", "curl", "curl-COPYING.txt"),
+      lowaLib("libxml2", "2.15.4", "MIT", "libxml2-Copyright.txt"),
+      lowaLib("libxslt (con libexslt)", "1.1.45", "MIT", "libxslt-Copyright.txt"),
+      lowaLib("Fontconfig", "2.18.3", "MIT-Modern-Variant", "fontconfig-COPYING.txt"),
+      lowaLib(
+        "FreeType",
+        "2.15.0",
+        "FreeType License (FTL) o GPL 2, a elección",
+        "FreeType-LICENSE.txt",
+        "Va con la FTL, que es la licencia que LICENSE.TXT remite a docs/FTL.TXT.",
+        ["FreeType-FTL.txt"],
+      ),
+      lowaLib("HarfBuzz", "14.2.1", "MIT (Old MIT)", "HarfBuzz-COPYING.txt"),
+      lowaLib(
+        "Graphite 2",
+        "1.3.15",
+        "LGPL-2.1+, MPL-2.0, GPL-2.0+ o MIT, a elección",
+        "Graphite-LICENSE.txt",
+      ),
+      lowaLib(
+        "ICU",
+        "78.3",
+        "Unicode License v3",
+        "ICU-LICENSE.txt",
+        "El archivo incluye los avisos de terceros de ICU.",
+      ),
+      lowaLib("Little CMS 2", "2.20", "MIT", "lcms2-LICENSE.txt"),
+      lowaLib(
+        "Hunspell",
+        "1.7.6",
+        "MPL-1.1, GPL-2.0+ o LGPL-2.1+, a elección",
+        "Hunspell-license.txt",
+        "El texto de la MPL 1.1 va acá y es el mismo que traen los tarballs de Hyphen y de cairo.",
+        ["MPL-1.1.txt"],
+      ),
+      lowaLib(
+        "Hyphen",
+        "2.8.9",
+        "GPL-2.0+, LGPL-2.1+ o MPL-1.1, a elección",
+        "Hyphen-COPYING.txt",
+        "El texto de la MPL 1.1 va con Hunspell.",
+      ),
+      lowaLib("MyThes", "1.2.6", "BSD", "mythes-COPYING.txt"),
+      lowaLib(
+        "libnumbertext",
+        "1.0.11",
+        "BSD-2-Clause, LGPL-3.0+ o MPL-2.0, a elección",
+        "libnumbertext-COPYING.txt",
+      ),
+      lowaLib(
+        "liblangtag",
+        "0.6.8",
+        "LGPL-3.0+ o MPL-2.0, a elección",
+        "liblangtag-COPYING.txt",
+        "El COPYING del tarball es la LGPL 3; el texto de la MPL 2.0 es el de LibreOffice.",
+      ),
+      lowaLib(
+        "Raptor 2",
+        "2.0.16",
+        "LGPL-2.1+, GPL-2.0+ o Apache-2.0, a elección",
+        "Raptor-LICENSE.txt",
+        "La Apache 2.0 y el NOTICE de Redland van acá y son los mismos que traen Rasqal y Redland.",
+        ["Apache-2.0.txt", "Redland-NOTICE.txt"],
+      ),
+      lowaLib(
+        "Rasqal",
+        "0.9.33",
+        "LGPL-2.1+, GPL-2.0+ o Apache-2.0, a elección",
+        "Rasqal-LICENSE.txt",
+        "La Apache 2.0 y el NOTICE van con Raptor.",
+      ),
+      lowaLib(
+        "Redland (librdf)",
+        "1.0.17",
+        "LGPL-2.1+, GPL-2.0+ o Apache-2.0, a elección",
+        "Redland-LICENSE.txt",
+        "La Apache 2.0 y el NOTICE van con Raptor.",
+      ),
+      lowaLib("libtiff", "4.7.2", "libtiff", "libtiff-LICENSE.txt"),
+      lowaLib("libwebp (con sharpyuv)", "1.6.0", "BSD-3-Clause", "libwebp-COPYING.txt"),
+      lowaLib(
+        "libjpeg-turbo",
+        "3.1.4.1",
+        "IJG y BSD-3-Clause",
+        "libjpeg-turbo-LICENSE.txt",
+        "LICENSE.md remite a README.ijg para la licencia del IJG.",
+        ["libjpeg-turbo-README.ijg.txt"],
+      ),
+      lowaLib("libpng", "1.6.59", "PNG Reference Library License v2", "libpng-LICENSE.txt"),
+      lowaLib("zlib", "1.4", "zlib", "zlib-LICENSE.txt"),
+      lowaLib("Zstandard", "1.5.7", "BSD-3-Clause (o GPL-2.0, a elección)", "zstd-LICENSE.txt"),
+      lowaLib("Expat", "2.10.0", "MIT", "expat-COPYING.txt"),
+      lowaLib("pixman", "0.46.4", "MIT", "pixman-COPYING.txt"),
+      lowaLib(
+        "cairo",
+        "1.18.4",
+        "LGPL-2.1 o MPL-1.1, a elección",
+        "cairo-COPYING.txt",
+        "El texto de la MPL 1.1 va con Hunspell.",
+      ),
+      lowaLib("OpenSSL", "3.5.9", "Apache-2.0", "OpenSSL-LICENSE.txt"),
+      lowaLib("XML Security Library (xmlsec1)", "1.3.12", "MIT", "xmlsec-Copyright.txt"),
+      lowaLib("Argon2", "20190702", "CC0-1.0 o Apache-2.0, a elección", "argon2-LICENSE.txt"),
+      lowaLib("zxcvbn-c", "2.6", "MIT", "zxcvbn-c-LICENSE.txt"),
+      lowaLib("Box2D", "3.1.1", "MIT", "box2d-LICENSE.txt"),
+      lowaLib("md4c", "0.6.0", "MIT", "md4c-LICENSE.txt"),
+      // Solo código de encabezados: no se enlazan, pero sus objetos los incluyen.
+      lowaLib(
+        "Boost",
+        "1.91.0",
+        "BSL-1.0",
+        "Boost-LICENSE_1_0.txt",
+        "Se enlazan boost_filesystem, boost_iostreams y boost_locale; el resto es código de encabezados. " +
+          "Dragonbox 1.1.3 (Apache-2.0 con la excepción de LLVM, o BSL-1.0, a elección) va con este mismo texto.",
+      ),
+      lowaLib("mdds", "3.2.1", "MIT", "mdds-LICENSE.txt", "Código de encabezados."),
+      lowaLib("frozen", "1.2.0", "Apache-2.0", "frozen-LICENSE.txt", "Código de encabezados."),
+      lowaLib(
+        "fast_float",
+        "8.2.10",
+        "Apache-2.0, MIT o BSL-1.0, a elección",
+        "fast_float-LICENSE-MIT.txt",
+        "Código de encabezados.",
+      ),
+      {
+        name: "Liberation Fonts",
+        version: { literal: "2.1.5" },
+        license: "SIL OFL 1.1",
+        source: { kind: "repo-file", file: `${LOWA}/Liberation-fonts-LICENSE.txt` },
+      },
+      {
+        name: "Carlito",
+        version: { literal: "20130920" },
+        license: "SIL OFL 1.1",
+        source: { kind: "repo-file", file: `${LOWA}/Carlito-LICENSE.txt` },
+      },
+      lowaLib(
+        "Caladea",
+        "20130214",
+        "Apache-2.0",
+        "Caladea-LICENSE.txt",
+        "El tarball trae solo las fuentes; el aviso y el texto salen del propio árbol de LibreOffice (instdir/LICENSE).",
+      ),
+      {
+        name: "DejaVu Fonts (con DejaVu Math TeX Gyre)",
+        version: { literal: "2.37" },
+        license: "Bitstream Vera Fonts Copyright (con los cambios de DejaVu en dominio público)",
+        source: { kind: "repo-file", file: `${LOWA}/DejaVu-fonts-LICENSE.txt` },
+        note: "El mismo texto cubre DejaVu Math TeX Gyre (DejaVuMathTeXGyre.ttf) y el aviso de AMSFonts.",
+      },
+      {
+        name: "Noto Sans y Noto Serif",
+        version: { literal: "2.015" },
+        license: "SIL OFL 1.1",
+        source: { kind: "repo-file", file: `${LOWA}/Noto-OFL.txt` },
       },
     ],
   },

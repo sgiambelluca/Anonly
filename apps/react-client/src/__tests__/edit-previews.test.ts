@@ -21,6 +21,7 @@ import {
   splitSlotMessage,
   splitToastText,
   summarizeSplit,
+  INITIALS_BECOME_LABEL_NOTE,
   summarizeTypeChange,
   typeChangeToastText,
   typePreviewRequest,
@@ -64,6 +65,7 @@ function group(overrides: Partial<EntityGroup> = {}): EntityGroup {
       placeholder: "[HOMBRE 02]",
       mask: "XXXX XXXXX",
       synthetic: "Pedro Gómez",
+      initials: "J.P.",
       placeholderLadder: ["[HOMBRE 02]", "[HOMB 02]", "[HOM-02]"],
     },
     needsReview: false,
@@ -90,13 +92,14 @@ describe("selector de modo (ADR-169 §6)", () => {
   it("cada modo tiene su descripción fija", () => {
     expect(REPLACEMENT_MODE_ORDER.map((mode) => REPLACEMENT_MODE_DESCRIPTION[mode])).toEqual([
       "Tipo y número, para seguir quién es quién",
+      "La primera letra de cada nombre y apellido",
       "Tapa cada letra y conserva la forma",
       "Un dato inventado del mismo tipo",
       "Un bloque negro sobre el texto",
     ]);
   });
 
-  it("la vista previa sale de replacementPreviews, exacta para los cuatro", () => {
+  it("la vista previa sale de replacementPreviews, exacta para cada modo con texto", () => {
     const previews = group().replacementPreviews;
     expect(resolveModePreview(ReplacementMode.Placeholder, previews)).toEqual({
       kind: "text",
@@ -109,6 +112,10 @@ describe("selector de modo (ADR-169 §6)", () => {
     expect(resolveModePreview(ReplacementMode.Synthetic, previews)).toEqual({
       kind: "text",
       value: "Pedro Gómez",
+    });
+    expect(resolveModePreview(ReplacementMode.Initials, previews)).toEqual({
+      kind: "text",
+      value: "J.P.",
     });
     expect(resolveModePreview(ReplacementMode.Redact, previews)).toEqual({ kind: "bar" });
   });
@@ -243,8 +250,28 @@ describe("Cambiar tipo", () => {
       dropsGender: true,
       keepsSynthetic: false,
       becomesLabel: false,
+      initialsBecomeLabel: false,
     });
     expect(summarizeTypeChange(group(), null)).toBeNull();
+  });
+
+  it("una persona en «Iniciales» que deja de serlo pasa a «Etiquetar» (ADR-251 §5)", () => {
+    const initials = group({ replacementMode: ReplacementMode.Initials, replacementValue: "J.P." });
+    const toOrganization = summarizeTypeChange(initials, {
+      groups: [
+        previewGroup({ type: EntityType.Organization, replacementValue: "[ORGANIZACION 03]" }),
+      ],
+    });
+    expect(toOrganization?.initialsBecomeLabel).toBe(true);
+    expect(INITIALS_BECOME_LABEL_NOTE).toBe(
+      "Las iniciales son solo para personas: pasa a «Etiquetar».",
+    );
+    // En «Etiquetar» no hay nada que avisar.
+    expect(
+      summarizeTypeChange(group(), {
+        groups: [previewGroup({ type: EntityType.Organization })],
+      })?.initialsBecomeLabel,
+    ).toBe(false);
   });
 
   it("de un tipo que no es Persona, no hay aviso de género", () => {

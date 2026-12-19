@@ -10,6 +10,7 @@ import {
   MIN_EXPORT_DPI,
   MIN_JPEG_QUALITY,
   buildExportOptions,
+  defaultExportBasename,
   normalizeExportFilename,
 } from "../components/export/exportValidation.js";
 
@@ -21,30 +22,50 @@ import {
 
 describe("buildExportOptions", () => {
   it("arma las opciones con los valores fijos de ADR-087 §5", () => {
-    expect(buildExportOptions({ filename: "anonimizado.pdf", includeMarkerLegend: false })).toEqual(
-      {
-        imageFormat: "jpeg",
-        jpegQuality: 0.92,
-        dpi: 150,
-        includeOriginalMetadata: false,
-        filename: "anonimizado.pdf",
+    expect(
+      buildExportOptions({
+        output: "pdf-image",
+        filename: "anonimizado",
         includeMarkerLegend: false,
-      },
-    );
+      }),
+    ).toEqual({
+      imageFormat: "jpeg",
+      jpegQuality: 0.92,
+      dpi: 150,
+      includeOriginalMetadata: false,
+      filename: "anonimizado.pdf",
+      includeMarkerLegend: false,
+      output: "pdf-image",
+      pdfA: true,
+    });
+  });
+
+  it("manda la salida elegida y PDF/A solo con las salidas PDF (ADR-247 §5)", () => {
+    const pdfA = (output: "docx" | "pdf-image" | "pdf-text") =>
+      buildExportOptions({ output, filename: "x", includeMarkerLegend: false });
+    expect(pdfA("pdf-image")).toMatchObject({ output: "pdf-image", pdfA: true });
+    expect(pdfA("pdf-text")).toMatchObject({ output: "pdf-text", pdfA: true });
+    expect(pdfA("docx")).toMatchObject({ output: "docx", pdfA: false, filename: "x.docx" });
   });
 
   it("propaga el único control que queda", () => {
     expect(
-      buildExportOptions({ filename: "anonimizado.pdf", includeMarkerLegend: true })
-        .includeMarkerLegend,
+      buildExportOptions({
+        output: "pdf-image",
+        filename: "anonimizado",
+        includeMarkerLegend: true,
+      }).includeMarkerLegend,
     ).toBe(true);
   });
 
   it("nunca arrastra metadata del original, sea cual sea el input", () => {
     for (const includeMarkerLegend of [true, false]) {
       expect(
-        buildExportOptions({ filename: "anonimizado.pdf", includeMarkerLegend })
-          .includeOriginalMetadata,
+        buildExportOptions({
+          output: "pdf-image",
+          filename: "anonimizado",
+          includeMarkerLegend,
+        }).includeOriginalMetadata,
       ).toBe(false);
     }
   });
@@ -72,33 +93,51 @@ describe("los valores fijos respetan el contrato del motor", () => {
 });
 
 describe("normalizeExportFilename", () => {
-  it("conserva un nombre que ya termina en .pdf", () => {
-    expect(normalizeExportFilename("pericia-2026.pdf")).toBe("pericia-2026.pdf");
+  it("agrega la extensión de la salida: un archivo sin extensión no lo abre nada", () => {
+    expect(normalizeExportFilename("pericia-2026", "pdf-image")).toBe("pericia-2026.pdf");
+    expect(normalizeExportFilename("pericia-2026", "pdf-text")).toBe("pericia-2026.pdf");
+    expect(normalizeExportFilename("pericia-2026", "docx")).toBe("pericia-2026.docx");
   });
 
-  it("agrega la extensión si falta: un archivo sin extensión no lo abre nada", () => {
-    expect(normalizeExportFilename("pericia-2026")).toBe("pericia-2026.pdf");
+  it("saca la extensión que haya escrito el usuario, aunque venga en mayúsculas", () => {
+    expect(normalizeExportFilename("pericia-2026.pdf", "pdf-image")).toBe("pericia-2026.pdf");
+    expect(normalizeExportFilename("PERICIA.PDF", "docx")).toBe("PERICIA.docx");
+    expect(normalizeExportFilename("pericia.docx", "pdf-text")).toBe("pericia.pdf");
   });
 
-  it("no duplica la extensión aunque venga en mayúsculas", () => {
-    expect(normalizeExportFilename("PERICIA.PDF")).toBe("PERICIA.PDF");
+  it("no toca un punto que no es una extensión de salida", () => {
+    expect(normalizeExportFilename("informe.final", "docx")).toBe("informe.final.docx");
   });
 
   it("un nombre vacío o de solo espacios cae al default, no es un error", () => {
     // El campo arranca poblado: vaciarlo es "no me importa el nombre", no algo
     // que merezca frenar el export con un mensaje.
-    expect(normalizeExportFilename("")).toBe("anonimizado.pdf");
-    expect(normalizeExportFilename("   ")).toBe("anonimizado.pdf");
+    expect(normalizeExportFilename("", "pdf-image")).toBe("anonimizado.pdf");
+    expect(normalizeExportFilename("   ", "docx", "contrato-anonimizado")).toBe(
+      "contrato-anonimizado.docx",
+    );
+    expect(normalizeExportFilename(".pdf", "pdf-image")).toBe("anonimizado.pdf");
   });
 
   it("recorta los espacios de los bordes", () => {
-    expect(normalizeExportFilename("  pericia.pdf  ")).toBe("pericia.pdf");
+    expect(normalizeExportFilename("  pericia.pdf  ", "pdf-image")).toBe("pericia.pdf");
   });
 
   it("el nombre normalizado es el que viaja en las opciones", () => {
     expect(
-      buildExportOptions({ filename: "  pericia  ", includeMarkerLegend: false }).filename,
+      buildExportOptions({
+        output: "pdf-image",
+        filename: "  pericia  ",
+        includeMarkerLegend: false,
+      }).filename,
     ).toBe("pericia.pdf");
+  });
+
+  it("el nombre por defecto es el del archivo sin su extensión, más -anonimizado", () => {
+    expect(defaultExportBasename("contrato_locacion.docx")).toBe("contrato_locacion-anonimizado");
+    expect(defaultExportBasename("dni.frente.jpg")).toBe("dni.frente-anonimizado");
+    expect(defaultExportBasename(".oculto")).toBe(".oculto-anonimizado");
+    expect(defaultExportBasename(null)).toBe("anonimizado");
   });
 });
 

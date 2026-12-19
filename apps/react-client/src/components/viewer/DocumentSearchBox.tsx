@@ -36,13 +36,12 @@ import { actions } from "../../core-adapter/actions.js";
 import { useEntitiesStore } from "../../store/entities.store.js";
 import { useViewerStore } from "../../store/viewer.store.js";
 import { Button } from "../common/Button.js";
+import { EntityTypeIcon } from "../common/EntityTypeIcon.js";
 import { FieldHint } from "../common/FieldHint.js";
 import { addManualEntityWithFeedback } from "../entities/addManualEntity.js";
 import { describeEntityNumber } from "../entities/entityTypeLabels.js";
 import { EntityTypePicker } from "../entities/EntityTypePicker.js";
 import { observeMenuLayout, type MenuLayout } from "../entities/menuPlacement.js";
-import { NEW_TYPE_HINT_ID } from "../entities/newTypeInline.js";
-import { TypeDot } from "../entities/TypeDot.js";
 import { useTypeChoice } from "../entities/useTypeChoice.js";
 import { useUserTypes } from "../entities/useUserTypes.js";
 
@@ -219,7 +218,7 @@ export function DocumentSearchBox({ onActiveMatchChange }: DocumentSearchBoxProp
             setAddTarget({ kind: "query" });
           }}
           title="Agregar lo que buscaste como entidad"
-          className="inline-flex h-7 shrink-0 items-center gap-1 rounded-md bg-accent px-2.5 text-sm font-semibold text-accent-foreground hover:opacity-90 disabled:bg-bg-tertiary disabled:text-text-secondary disabled:opacity-100"
+          className="inline-flex h-7 shrink-0 items-center gap-1 rounded-md bg-accent px-2.5 text-sm font-semibold text-accent-foreground disabled:bg-bg-tertiary disabled:text-text-secondary disabled:opacity-100"
         >
           <PlusIcon className="h-3.5 w-3.5" aria-hidden />
           Agregar
@@ -345,7 +344,7 @@ function ResultItem({
           <span className="flex-1" />
           {status.kind === "hidden" ? (
             <span className="inline-flex items-center gap-1.5 rounded-md bg-bg-tertiary px-2 py-0.5 text-sm font-medium text-text-primary">
-              <TypeDot type={status.type} />
+              <EntityTypeIcon type={status.type} className="h-3.5 w-3.5" />
               Oculto como {describeEntityNumber(status.type, status.indexInType, userTypes)}
             </span>
           ) : (
@@ -367,7 +366,7 @@ function ResultItem({
           <button
             type="button"
             onClick={onStartAdd}
-            className="inline-flex h-7 items-center gap-1 rounded-md bg-accent px-2.5 text-sm font-semibold text-accent-foreground hover:opacity-90"
+            className="inline-flex h-7 items-center gap-1 rounded-md bg-accent px-2.5 text-sm font-semibold text-accent-foreground"
           >
             <PlusIcon className="h-3.5 w-3.5" aria-hidden />
             Agregar como…
@@ -435,14 +434,8 @@ function AddPopover({
   const [estimated] = useState(() => count ?? actions.findText(value).length);
 
   async function handleAdd(): Promise<void> {
-    const resolved = choice.resolve();
-    if (resolved === null) return;
     setSubmitting(true);
-    const feedback = await addManualEntityWithFeedback(
-      { value, entityType: resolved.entityType },
-      resolved.newType,
-      resolved.saveNewType === true,
-    );
+    const feedback = await addManualEntityWithFeedback({ value, entityType: choice.value });
     setSubmitting(false);
     if (feedback === "not-found") {
       setNotFound(true);
@@ -468,38 +461,26 @@ function AddPopover({
       <p className="truncate">
         Agregar <b className="font-semibold">«{value}»</b> como…
       </p>
-      <EntityTypePicker
-        {...choice.pickerProps}
-        onNewTypeSubmit={() => void handleAdd()}
-        aria-label="Tipo de entidad"
-      />
-      {/* La línea de pie: el error del nombre del tipo nuevo ocupa su lugar (ADR-229 §2).
-          Es una línea de ayuda (UX_Guidelines.md §11b.17, Components.md §13b.7): su segundo
-          renglón usa los 18 px que hay hasta los botones, y el campo la nombra con su id. */}
+      <EntityTypePicker {...choice.pickerProps} aria-label="Tipo de entidad" />
+      {/* La línea de ayuda (UX_Guidelines.md §11b.17): su segundo renglón usa los 18 px
+          que hay hasta los botones. */}
       <div className="mb-2">
         <FieldHint
-          id={NEW_TYPE_HINT_ID}
+          id="search-add-hint"
           help={
             estimated === 1
               ? "Se va a ocultar su única aparición en el documento."
               : `Se van a ocultar sus ${estimated} apariciones en el documento.`
           }
-          error={
-            choice.error ?? (notFound ? "No se encontró ese texto exacto en el documento." : null)
-          }
+          error={notFound ? "No se encontró ese texto exacto en el documento." : null}
         />
       </div>
       <div className="flex justify-end gap-2">
         <Button variant="secondary" onClick={onClose} disabled={submitting}>
           Cancelar
         </Button>
-        <Button
-          variant="primary"
-          loading={submitting}
-          disabled={!choice.canConfirm}
-          onClick={() => void handleAdd()}
-        >
-          {choice.creating ? "Crear y agregar" : "Agregar"}
+        <Button variant="primary" loading={submitting} onClick={() => void handleAdd()}>
+          Agregar
         </Button>
       </div>
     </div>

@@ -5941,3 +5941,264 @@ describe("GroupingEngine — tipos propios (ADR-219, ADR-225)", () => {
     expect(emitSpy).not.toHaveBeenCalled();
   });
 });
+
+describe("GroupingEngine — la capa invisible de un escaneo, edge (ADR-245 §4)", () => {
+  let engine: GroupingEngine;
+  let ctx: EngineContext;
+
+  beforeEach(async () => {
+    engine = new GroupingEngine();
+    ctx = createEngineContext();
+    await engine.init(ctx);
+    engine.startSession("doc-1");
+  });
+
+  afterEach(async () => {
+    if (!engine["disposed"]) {
+      await engine.dispose();
+    }
+  });
+
+  const emitFound = (occurrence: Occurrence): void => {
+    ctx.bus.emit(EventChannel.Regex, EngineEvents.ENTITY_FOUND, {
+      documentId: "doc-1",
+      occurrence,
+    });
+  };
+
+  const ocrAndLayer = (layerShift: number): void => {
+    // Mismas medidas y mismo valor: solo cambia cuánto se pisan las cajas.
+    emitFound(makeOccurrence({ id: "ocr", bbox: makeBBox(0, 100, 100, 10) }));
+    emitFound(
+      makeOccurrence({
+        id: "layer",
+        bbox: makeBBox(layerShift, 100, 100, 10),
+        fromHiddenLayer: true,
+      }),
+    );
+  };
+
+  it("hidden layer fusion needs half of the smaller box", async () => {
+    // 50 % justo: son el mismo dato, queda uno.
+    ocrAndLayer(50);
+    await engine.finishSession("doc-1");
+    expect(engine.getSnapshot("doc-1").groups.flatMap((g) => g.members)).toHaveLength(1);
+
+    // 49 %: se quedan las dos y siguen su camino de siempre (aquí, el mismo grupo).
+    engine.startSession("doc-1");
+    ocrAndLayer(51);
+    await engine.finishSession("doc-1");
+    const groups = engine.getSnapshot("doc-1").groups;
+    expect(groups).toHaveLength(1);
+    expect(groups[0]?.members.map((m) => m.occurrenceId)).toEqual(["ocr", "layer"]);
+  });
+
+  it("a different type across the two sources is still a conflict", async () => {
+    const detected = vi.spyOn(ctx.bus, "emit");
+    emitFound(
+      makeOccurrence({
+        id: "ocr-person",
+        source: DetectionSource.NER,
+        confidence: 0.95,
+        entityType: EntityType.Person,
+        value: "Casa Rosada",
+        normalizedValue: "casa rosada",
+        bbox: makeBBox(10, 100, 100, 12),
+      }),
+    );
+    emitFound(
+      makeOccurrence({
+        id: "layer-org",
+        source: DetectionSource.NER,
+        confidence: 0.8,
+        entityType: EntityType.Organization,
+        value: "Casa Rosada",
+        normalizedValue: "casa rosada",
+        bbox: makeBBox(10, 100, 100, 12),
+        fromHiddenLayer: true,
+      }),
+    );
+    await engine.finishSession("doc-1");
+
+    const conflicts = engine.getSnapshot("doc-1").conflicts;
+    expect(conflicts).toHaveLength(1);
+    expect(conflicts[0]?.reason).toBe("overlap");
+    expect(
+      detected.mock.calls.filter(([, event]) => event === EngineEvents.CONFLICT_DETECTED),
+    ).toHaveLength(1);
+  });
+
+  it("a hidden layer member from a previous pass leaves its group when the ocr one arrives", async () => {
+    // Primera pasada: solo la capa, así que se registra en su propio grupo.
+    emitFound(
+      makeOccurrence({
+        id: "layer",
+        value: "20.123.458",
+        normalizedValue: "20123458",
+        bbox: makeBBox(10, 100, 100, 12),
+        fromHiddenLayer: true,
+      }),
+    );
+    await engine.finishSession("doc-1");
+    const first = engine.getSnapshot("doc-1").groups;
+    expect(first).toHaveLength(1);
+    const layerGroupId = first[0]?.id;
+
+    // Segunda pasada: llega la del OCR, que pisa a la de la capa al 70 %.
+    engine.reopenSession("doc-1", { expectRegex: true, expectNer: false });
+    const emit = vi.spyOn(ctx.bus, "emit");
+    emitFound(
+      makeOccurrence({
+        id: "ocr",
+        value: "20.123.456",
+        normalizedValue: "20123456",
+        bbox: makeBBox(40, 100, 100, 12),
+      }),
+    );
+    await engine.finishSession("doc-1");
+
+    const groups = engine.getSnapshot("doc-1").groups;
+    expect(groups).toHaveLength(1);
+    expect(groups[0]?.members.map((m) => m.occurrenceId)).toEqual(["ocr"]);
+    const removed = emit.mock.calls.filter(
+      ([, event]) => event === EngineEvents.ENTITY_GROUP_REMOVED,
+    );
+    expect(removed).toHaveLength(1);
+    expect((removed[0]?.[2] as { groupId: string }).groupId).toBe(layerGroupId);
+  });
+});
+
+describe("GroupingEngine — Iniciales, bordes (ADR-251)", () => {
+  let engine: GroupingEngine;
+  let ctx: EngineContext;
+
+  function found(entityType: EntityType, value: string, y: number): Occurrence {
+    const occurrence = makeOccurrence({
+      entityType,
+      value,
+      normalizedValue: value.toLowerCase(),
+      bbox: makeBBox(10, y, 600, 12),
+    });
+    ctx.bus.emit(EventChannel.Regex, EngineEvents.ENTITY_FOUND, {
+      documentId: "doc-1",
+      occurrence,
+    });
+    return occurrence;
+  }
+
+  function groupOf(occurrence: Occurrence): EntityGroup {
+    const group = engine
+      .getSnapshot("doc-1")
+      .groups.find((g) => g.members.some((m) => m.occurrenceId === occurrence.id));
+    if (!group) throw new Error(`sin grupo para ${occurrence.id}`);
+    return group;
+  }
+
+  beforeEach(async () => {
+    engine = new GroupingEngine();
+    ctx = createEngineContext();
+    await engine.init(ctx);
+    engine.startSession("doc-1");
+  });
+
+  afterEach(async () => {
+    if (!engine["disposed"]) {
+      await engine.dispose();
+    }
+  });
+
+  // Caso 100 (§13)
+  it("a one-word name gives one initial and a value without letters falls back to placeholder", async () => {
+    const single = groupOf(found(EntityType.Person, "Ferreyra", 10));
+    expect(single.replacementPreviews.initials).toBe("F.");
+    const asInitials = await engine.applyGroupUpdate({
+      documentId: "doc-1",
+      groupId: single.id,
+      patch: { replacementMode: ReplacementMode.Initials },
+    });
+    expect(asInitials.replacementValue).toBe("F.");
+
+    const digits = groupOf(found(EntityType.Person, "123", 40));
+    const updated = await engine.applyGroupUpdate({
+      documentId: "doc-1",
+      groupId: digits.id,
+      patch: { replacementMode: ReplacementMode.Initials },
+    });
+    expect(updated.replacementValue).toBe(updated.replacementPreviews.placeholder);
+    expect(updated.replacementValue).not.toBe("");
+    expect(updated.replacementPreviews.initials).toBe(updated.replacementValue);
+  });
+
+  // Caso 103 (§13)
+  it("initials on a non-person group by patch or type rule is rejected with GROUPING_INVALID_PATCH", async () => {
+    const dni = groupOf(found(EntityType.DNI, "11111111", 10));
+    const person = groupOf(found(EntityType.Person, "Martina Ferreyra", 40));
+
+    await expect(
+      engine.applyGroupUpdate({
+        documentId: "doc-1",
+        groupId: dni.id,
+        patch: { replacementMode: ReplacementMode.Initials },
+      }),
+    ).rejects.toBeInstanceOf(GroupingInvalidPatchError);
+
+    await expect(
+      engine.applyGroupUpdate({
+        documentId: "doc-1",
+        groupId: person.id,
+        patch: { type: EntityType.Organization, replacementMode: ReplacementMode.Initials },
+      }),
+    ).rejects.toBeInstanceOf(GroupingInvalidPatchError);
+
+    await expect(
+      engine.applyRuleCreated({
+        documentId: "doc-1",
+        rule: makeRule("type", ReplacementMode.Initials, { entityType: EntityType.Organization }),
+      }),
+    ).rejects.toBeInstanceOf(GroupingInvalidPatchError);
+
+    const valid = makeRule("type", ReplacementMode.Redact, { entityType: EntityType.DNI });
+    await engine.applyRuleCreated({ documentId: "doc-1", rule: valid });
+    await expect(
+      engine.applyRuleUpdated({
+        documentId: "doc-1",
+        ruleId: valid.id,
+        patch: { mode: ReplacementMode.Initials },
+      }),
+    ).rejects.toBeInstanceOf(GroupingInvalidPatchError);
+
+    const after = engine.getSnapshot("doc-1");
+    expect(after.groups.find((g) => g.id === dni.id)?.replacementMode).not.toBe(
+      ReplacementMode.Initials,
+    );
+    expect(after.groups.find((g) => g.id === person.id)?.type).toBe(EntityType.Person);
+    expect(after.groups.find((g) => g.id === person.id)?.replacementMode).toBe(
+      ReplacementMode.Placeholder,
+    );
+  });
+
+  // Caso 104 (§13)
+  it("initials reaching a non-person group by global rule or retype resolves to placeholder", async () => {
+    const dni = groupOf(found(EntityType.DNI, "11111111", 10));
+    const person = groupOf(found(EntityType.Person, "Martina Ferreyra", 40));
+
+    await engine.applyRuleCreated({
+      documentId: "doc-1",
+      rule: makeRule("global", ReplacementMode.Initials),
+    });
+    const afterRule = engine.getSnapshot("doc-1");
+    const dniAfter = afterRule.groups.find((g) => g.id === dni.id);
+    expect(dniAfter?.replacementMode).toBe(ReplacementMode.Placeholder);
+    expect(dniAfter?.replacementPreviews.initials).toBe("");
+    expect(afterRule.groups.find((g) => g.id === person.id)?.replacementValue).toBe("M.F.");
+
+    const retyped = await engine.applyGroupUpdate({
+      documentId: "doc-1",
+      groupId: person.id,
+      patch: { type: EntityType.Organization },
+    });
+    expect(retyped.replacementMode).toBe(ReplacementMode.Placeholder);
+    expect(retyped.replacementPreviews.initials).toBe("");
+    expect(retyped.replacementValue).toBe(retyped.replacementPreviews.placeholder);
+  });
+});

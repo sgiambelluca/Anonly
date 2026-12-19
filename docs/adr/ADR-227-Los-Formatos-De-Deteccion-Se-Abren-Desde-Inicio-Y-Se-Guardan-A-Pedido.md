@@ -4,6 +4,7 @@
 
 - **Estado**: Aceptado por el mantenedor el 2026-11-16. ADR de interfaz de la pantalla de
   inicio y de «Formatos de detección», como ADR-224 pide para cada pantalla.
+- **Enmendado por ADR-250** (2026-12-17, interfaz sin ruido): §1 (inicio: sin «Cómo funciona», con «Qué encuentra» en lugar de la tarjeta de detección) y §2 (un solo «Agregar ▾»; Importar y Exportar en un ⋯). Ver ADR-250 §2 y §6.
 - **Fecha**: 2026-11-16.
 - **Decidido por**: el mantenedor, sobre el lienzo «Anonly 1.1 — UI final»,
   página *Inicio y formatos* (2026-11-15 y 2026-11-16).
@@ -171,7 +172,7 @@ archivo se llama **`formatos.anonly-formatos`**.
 - **el rechazo**, cuando no entra nada: archivo inválido, versión más nueva
   o un archivo que no es de Anonly. Dice el motivo y ofrece elegir otro.
 
-### 7. El país, en la 1.1.1
+### 7. El país, cuando lleguen los demás países (ADR-237)
 
 En la 1.1 no se ve: hay un solo país (ADR-221 §7).
 

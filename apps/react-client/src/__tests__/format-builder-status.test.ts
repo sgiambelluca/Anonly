@@ -14,6 +14,7 @@ import {
   identicalParts,
   initialPanelOffset,
   runFormatTest,
+  statusWithType,
   TEST_PANEL_SIZE,
 } from "../components/formats/formatBuilderStatus.js";
 import { describeOverlapWarning } from "../components/formats/formatsImport.js";
@@ -37,27 +38,45 @@ function format(overrides: Partial<FormatDefinition> = {}): FormatDefinition {
 }
 
 describe("evaluateBuilder", () => {
-  it("verde: listo para crear o para guardar", () => {
-    const create = evaluateBuilder(format(), DEFAULT_DETECTION_STATE, "create");
+  it("verde: dice qué textos detecta, con el ejemplo de cada variante (ADR-250 §7)", () => {
+    const create = evaluateBuilder(format(), DEFAULT_DETECTION_STATE);
     expect(create.status).toEqual({
       tone: "ready",
-      text: "Listo para crear. No se pisa con ningún formato prendido.",
-      headline: "Listo para crear.",
-      detail: "No se pisa con ningún formato prendido.",
+      text: "Listo: detecta textos como 1234Z.",
       canSubmit: true,
     });
-    expect(evaluateBuilder(format(), DEFAULT_DETECTION_STATE, "edit").status.headline).toBe(
-      "Listo para guardar.",
-    );
     expect(create.variantsWithIssues.size).toBe(0);
+    const two = evaluateBuilder(
+      format({
+        variants: [
+          [digits(4, 4), { kind: "text", value: "Z" }],
+          [digits(2, 2), { kind: "text", value: "Z" }],
+          [digits(4, 4), { kind: "text", value: "Z" }],
+        ],
+      }),
+      DEFAULT_DETECTION_STATE,
+    );
+    expect(two.status.text).toBe("Listo: detecta textos como 1234Z y 12Z.");
   });
 
   it("rojo: falta el nombre, con el texto de la tabla y sin dejar crear", () => {
-    const result = evaluateBuilder(format({ name: "" }), DEFAULT_DETECTION_STATE, "create");
+    const result = evaluateBuilder(format({ name: "" }), DEFAULT_DETECTION_STATE);
     expect(result.status.tone).toBe("error");
     expect(result.status.canSubmit).toBe(false);
-    expect(result.status.text).toContain("El formato necesita un nombre");
+    expect(result.status.text).toBe(
+      "Falta el nombre. Escribí uno que te ayude a reconocerlo en la lista.",
+    );
     expect(result.comparison).toBeNull();
+  });
+
+  it("con el nombre aparte, el estado no lo nombra: el aviso va debajo del campo al intentar crear", () => {
+    const result = evaluateBuilder(format({ name: "" }), DEFAULT_DETECTION_STATE, {
+      nameApart: true,
+    });
+    expect(result.status.text).not.toContain("Falta el nombre");
+    expect(result.status.tone).toBe("ready");
+    // El botón queda activo: el diálogo frena el envío y muestra el aviso (ADR-250 §7).
+    expect(result.status.canSubmit).toBe(true);
   });
 
   it("rojo: una variante sin dígitos ni letras marca su pestaña", () => {
@@ -66,7 +85,6 @@ describe("evaluateBuilder", () => {
         variants: [[digits(2, 2)], [{ kind: "text", value: "HC" }]],
       }),
       DEFAULT_DETECTION_STATE,
-      "create",
     );
     expect(result.status.tone).toBe("error");
     expect(result.status.text).toContain("variante 2");
@@ -84,7 +102,6 @@ describe("evaluateBuilder", () => {
         ]),
       }),
       DEFAULT_DETECTION_STATE,
-      "create",
     );
     expect(wide.status.canSubmit).toBe(false);
     expect(wide.status.text).toContain("demasiado complejo");
@@ -92,7 +109,7 @@ describe("evaluateBuilder", () => {
 
   it("rojo: el nombre ya lo usa otro formato", () => {
     const state = stateWith({ userFormats: [userFormat(2, "Mi formato")] });
-    const result = evaluateBuilder(format(), state, "create");
+    const result = evaluateBuilder(format(), state);
     expect(result.status.text).toContain("Ya tenés un formato llamado «Mi formato»");
   });
 
@@ -101,7 +118,7 @@ describe("evaluateBuilder", () => {
       variants: format().variants,
       enabled: false,
     });
-    const result = evaluateBuilder(format(), stateWith({ userFormats: [other] }), "create");
+    const result = evaluateBuilder(format(), stateWith({ userFormats: [other] }));
     const parts = identicalParts("Otro", true);
     expect(result.status).toEqual({
       tone: "error",
@@ -109,16 +126,16 @@ describe("evaluateBuilder", () => {
       ...parts,
       canSubmit: false,
     });
-    expect(parts.headline).toBe("Ya existe un formato igual.");
-    expect(parts.detail).toBe(
-      "Tiene la misma forma que «Otro», tuyo. Si querés cambiarlo, editá ese.",
+    expect(parts.headline).toBe("Ya existe un formato igual:");
+    expect(parts.detail).toBe("«Otro», tuyo. Para cambiarlo, editá ese.");
+    expect(identicalParts("DNI", false).detail).toBe(
+      "«DNI», del catálogo. Para cambiarlo, editá ese.",
     );
-    expect(identicalParts("DNI", false).detail).toContain("«DNI», del catálogo.");
   });
 
   it("editar un formato no se compara consigo mismo", () => {
     const own = format();
-    const result = evaluateBuilder(own, stateWith({ userFormats: [own] }), "edit");
+    const result = evaluateBuilder(own, stateWith({ userFormats: [own] }));
     expect(result.status.tone).toBe("ready");
   });
 
@@ -129,7 +146,7 @@ describe("evaluateBuilder", () => {
         [digits(2, 2), { kind: "separator", chars: ["."], optional: false }, digits(3, 3)],
       ],
     });
-    const result = evaluateBuilder(copy, DEFAULT_DETECTION_STATE, "copy");
+    const result = evaluateBuilder(copy, DEFAULT_DETECTION_STATE);
     expect(result.comparison?.identicalTo).toBeNull();
   });
 
@@ -138,12 +155,13 @@ describe("evaluateBuilder", () => {
       variants: [[digits(3, 6)]],
     });
     const mine = format({ variants: [[digits(4, 8)]] });
-    const result = evaluateBuilder(mine, stateWith({ userFormats: [other] }), "create");
+    const result = evaluateBuilder(mine, stateWith({ userFormats: [other] }));
     expect(result.status.tone).toBe("warning");
     expect(result.status.canSubmit).toBe(true);
     expect(result.status.headline).toContain("Comparte textos con «");
     expect(result.status.headline).toContain("«Teléfono interno»");
-    expect(result.status.detail).toContain(" reconocen, por ejemplo, ");
+    expect(result.status.headline).toMatch(/,$/);
+    expect(result.status.detail).toMatch(/^como /);
     expect(result.status.detail).toContain(
       "Si se pisan en un documento, elegís en el panel de conflicto.",
     );
@@ -153,9 +171,22 @@ describe("evaluateBuilder", () => {
     const result = evaluateBuilder(
       format({ entityType: `user:${userType(4, "x").id.slice(5)}` }),
       DEFAULT_DETECTION_STATE,
-      "create",
     );
     expect(result.status.text).toContain("ya no existe");
+  });
+});
+
+describe("«Es un…» por elegir (Components.md §13d.5)", () => {
+  it("sin tipo elegido no deja crear y lo pide, salvo que haya otro error antes", () => {
+    const ready = evaluateBuilder(format(), DEFAULT_DETECTION_STATE).status;
+    expect(statusWithType(ready, false)).toEqual({
+      tone: "error",
+      text: "Elegí en «Es un…» qué dato es.",
+      canSubmit: false,
+    });
+    expect(statusWithType(ready, true)).toBe(ready);
+    const noName = evaluateBuilder(format({ name: "" }), DEFAULT_DETECTION_STATE).status;
+    expect(statusWithType(noName, false)).toBe(noName);
   });
 });
 
@@ -186,12 +217,15 @@ describe("describeOverlap: el mismo aviso en el generador y al importar", () => 
       headline: "Comparte textos con «B».",
       detail: "Si se pisan en un documento, elegís en el panel de conflicto.",
     });
-    expect(describeOverlapParts([{ name: "B", example: "12" }]).detail).toBe(
-      "Los dos reconocen, por ejemplo, 12. Si se pisan en un documento, elegís en el panel de conflicto.",
-    );
-    expect(describeOverlapParts([{ name: "B" }, { name: "C", example: "12" }]).detail).toContain(
-      "«C» y este formato reconocen, por ejemplo, 12.",
-    );
+    expect(describeOverlapParts([{ name: "B", example: "12" }])).toEqual({
+      headline: "Comparte textos con «B»,",
+      detail: "como 12. Si se pisan en un documento, elegís en el panel de conflicto.",
+    });
+    // Con varios, el ejemplo dice de cuál es.
+    expect(describeOverlapParts([{ name: "B" }, { name: "C", example: "12" }])).toEqual({
+      headline: "Comparte textos con «B» y «C»,",
+      detail: "como 12 con «C». Si se pisan en un documento, elegís en el panel de conflicto.",
+    });
   });
 
   it("describeOverlapWarning usa el mismo texto, con ejemplos si los hay", () => {

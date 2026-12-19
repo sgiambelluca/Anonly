@@ -50,6 +50,7 @@ import {
   startWorkerEntry,
   type LoadDocumentPayload,
   type RasterizePagePayload,
+  type CoverImagePartPayload,
   type RenderLegendPayload,
   type RenderPagePayload,
   type UnloadDocumentPayload,
@@ -61,6 +62,7 @@ import {
   kernelDisposeAll,
   kernelLoadDocument,
   kernelRasterizePage,
+  kernelCoverImagePart,
   kernelRenderLegendPage,
   kernelRenderPage,
   kernelUnloadDocument,
@@ -100,6 +102,11 @@ function isRenderLegendPayload(payload: unknown): payload is RenderLegendPayload
   return typeof payload === "object" && payload !== null && "rows" in payload;
 }
 
+// ADR-243 §9, punto 4: sexto caso, sin `documentId` y reconocible por `covers`.
+function isCoverImagePartPayload(payload: unknown): payload is CoverImagePartPayload {
+  return typeof payload === "object" && payload !== null && "covers" in payload;
+}
+
 function isRenderPagePayload(payload: unknown): payload is RenderPagePayload {
   return typeof payload === "object" && payload !== null && "kind" in payload;
 }
@@ -137,6 +144,9 @@ startWorkerEntry({
     // de los 5 sin ninguno de esos 4 campos).
     if (isLoadDocumentPayload(payload)) {
       return kernelLoadDocument(payload);
+    }
+    if (isCoverImagePartPayload(payload)) {
+      return kernelCoverImagePart(payload, { abortSignal: ctx.abortSignal });
     }
     if (isRenderLegendPayload(payload)) {
       return kernelRenderLegendPage(payload, { jpegQuality: renderJpegQuality });

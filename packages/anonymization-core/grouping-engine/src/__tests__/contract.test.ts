@@ -16,6 +16,7 @@ import {
   type EntityGroupRemoved,
   type EntityGroupUpdated,
   type GroupingFinished,
+  type Occurrence,
   type UserEntityTypeDefinition,
 } from "@anonly/shared";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
@@ -1123,5 +1124,112 @@ describe("GroupingEngine — contract tests (tipos propios y país)", () => {
         EngineEvents.ENTITY_GROUP_REMOVED,
       ]),
     );
+  });
+});
+
+/*
+ * ADR-245 §4 (Grouping_Engine.md §6, «Fusión de las dos fuentes», casos 92-97).
+ * Las cajas de la capa y del OCR se arman a mano: una ocurrencia de la capa
+ * espera a finishSession y ahí se funde con la del OCR que la pisa.
+ */
+describe("GroupingEngine — la capa invisible de un escaneo (ADR-245 §4)", () => {
+  let engine: GroupingEngine;
+  let ctx: EngineContext;
+
+  beforeEach(async () => {
+    engine = new GroupingEngine();
+    ctx = createEngineContext();
+    await engine.init(ctx);
+  });
+
+  afterEach(async () => {
+    if (!engine["disposed"]) {
+      await engine.dispose();
+    }
+  });
+
+  const emitFound = (documentId: string, occurrence: Occurrence): void => {
+    ctx.bus.emit(EventChannel.Regex, EngineEvents.ENTITY_FOUND, { documentId, occurrence });
+  };
+
+  it("the ocr occurrence wins over the hidden layer one in either order", async () => {
+    for (const layerFirst of [true, false]) {
+      const documentId = `doc-order-${layerFirst ? "layer" : "ocr"}`;
+      engine.startSession(documentId);
+      // Las cajas se pisan al 80 %; la capa leyó mal el último dígito (caso 93).
+      const ocr = makeOccurrence({
+        id: "ocr",
+        value: "20.123.456",
+        normalizedValue: "20123456",
+        bbox: makeBBox(10, 100, 100, 12),
+      });
+      const layer = makeOccurrence({
+        id: "layer",
+        value: "20.123.458",
+        normalizedValue: "20123458",
+        bbox: makeBBox(30, 100, 100, 12),
+        fromHiddenLayer: true,
+      });
+      for (const occurrence of layerFirst ? [layer, ocr] : [ocr, layer]) {
+        emitFound(documentId, occurrence);
+      }
+      // La de la capa no se procesa al llegar.
+      expect(
+        engine
+          .getSnapshot(documentId)
+          .groups.flatMap((g) => g.members)
+          .some((m) => m.occurrenceId === "layer"),
+      ).toBe(false);
+
+      await engine.finishSession(documentId);
+
+      const { groups } = engine.getSnapshot(documentId);
+      expect(groups).toHaveLength(1);
+      expect(groups[0]?.members).toHaveLength(1);
+      expect(groups[0]?.members[0]?.occurrenceId).toBe("ocr");
+      expect(groups[0]?.members[0]?.value).toBe("20.123.456");
+      expect(groups[0]?.canonicalValue).toBe("20.123.456");
+      // fromHiddenLayer no se copia a OccurrenceRef.
+      expect(groups[0]?.members[0] && "fromHiddenLayer" in groups[0].members[0]).toBe(false);
+    }
+  });
+});
+
+describe("GroupingEngine — contract tests, Iniciales (ADR-251)", () => {
+  // Caso 105 (§13)
+  it('replacementPreviews.initials is "" outside Person and equals replacementValue in initials mode', async () => {
+    const engine = new GroupingEngine();
+    const ctx = createEngineContext();
+    await engine.init(ctx);
+    engine.startSession("doc-1");
+    const emit = (entityType: EntityType, value: string, y: number): void => {
+      ctx.bus.emit(EventChannel.Regex, EngineEvents.ENTITY_FOUND, {
+        documentId: "doc-1",
+        occurrence: makeOccurrence({
+          entityType,
+          value,
+          normalizedValue: value.toLowerCase(),
+          bbox: makeBBox(10, y, 600, 12),
+        }),
+      });
+    };
+    emit(EntityType.DNI, "11111111", 10);
+    emit(EntityType.Person, "Martina Ferreyra", 40);
+
+    const groups = engine.getSnapshot("doc-1").groups;
+    const dni = groups.find((g) => g.type === EntityType.DNI);
+    const person = groups.find((g) => g.type === EntityType.Person);
+    if (!dni || !person) throw new Error("faltan grupos");
+    expect(dni.replacementPreviews.initials).toBe("");
+    expect(person.replacementPreviews.initials).toBe("M.F.");
+
+    const updated = await engine.applyGroupUpdate({
+      documentId: "doc-1",
+      groupId: person.id,
+      patch: { replacementMode: ReplacementMode.Initials },
+    });
+    expect(updated.replacementMode).toBe(ReplacementMode.Initials);
+    expect(updated.replacementValue).toBe(updated.replacementPreviews.initials);
+    await engine.dispose();
   });
 });

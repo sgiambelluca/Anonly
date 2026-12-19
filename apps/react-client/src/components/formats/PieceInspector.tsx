@@ -1,34 +1,34 @@
 /**
  * `PieceInspector` — el ajuste de la pieza elegida (`Components.md` §13b.5,
- * ADR-228 §4). Vive en una caja que mide lo que su contenido, sin scroll
- * propio (ADR-228 §4, precisión del 2026-11-21; `UX_Guidelines.md` §11b.18).
+ * ADR-228 §4), como en el lienzo de ADR-250 §7.
  *
- * Arriba dice qué pieza es y tiene «Mover», a izquierda y a derecha (la
- * alternativa por teclado al arrastre, `UX_Guidelines.md` §11b.6) y «Borrar
- * pieza».
+ * Mide siempre 172 px: cambiar de pieza no mueve nada de lo que está debajo
+ * (`UX_Guidelines.md` §11b.18). Arriba dice qué pieza es («Pieza 2 · Separador»)
+ * y tiene ‹ y › para moverla (la alternativa por teclado al arrastre,
+ * `UX_Guidelines.md` §11b.6) y el tacho para borrarla, botones de ícono con su
+ * `aria-label` (`Components.md` §13d.6). Va pegado debajo de la tira, en la
+ * misma caja: una flechita lo une con la pieza elegida.
  */
 
 import { FORMAT_MAX_REPEAT, FORMAT_MAX_TEXT, type FormatPiece } from "@anonly/anonymization-core";
 import {
-  CaseSensitiveIcon,
   ChevronLeftIcon,
   ChevronRightIcon,
-  HashIcon,
+  InfoIcon,
   MinusIcon,
   PlusIcon,
-  TypeIcon,
+  Trash2Icon,
 } from "lucide-react";
 import type { ReactNode } from "react";
 
-import { Button } from "../common/Button.js";
 import { Checkbox } from "../common/Checkbox.js";
 
 import {
-  charsKindOf,
-  describeOptionalContent,
-  isExactly,
-  pieceHeading,
   BUILDER_COPY,
+  charsKindOf,
+  describeOptionalInside,
+  isExactly,
+  pieceHeadingParts,
   SEPARATOR_OPTIONS,
   stepExactly,
   stepMax,
@@ -43,7 +43,22 @@ import {
   type PiecePath,
 } from "./formatBuilderModel.js";
 
-export const SAVED_TEXT_NOTICE = "Queda guardado en este equipo: no escribas datos de un caso.";
+/** Lo que conviene escribir en un texto fijo (ADR-250 §7, `UX_Guidelines.md` §11b.9). */
+export const SAVED_TEXT_NOTICE = "Usá un texto general, como «HC-» o «LEG».";
+
+export const INSPECTOR_COPY = {
+  textRule: "Tiene que estar escrito igual. Se tapa junto con el dato.",
+  textPlaceholder: "Por ejemplo, LEG",
+  separatorsNone: "Elegí al menos uno.",
+  separatorsMany: "Podés elegir varios: cualquiera de ellos cuenta.",
+  optionalHint: "Sumale piezas con el «+» de adentro de la caja, o arrastralas hasta ella.",
+} as const;
+
+const ICON_BUTTON =
+  "flex h-7 w-7 items-center justify-center rounded-md text-text-secondary hover:bg-bg-tertiary hover:text-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:cursor-default disabled:opacity-40 disabled:hover:bg-transparent";
+
+/** Lo que el lienzo deja a la izquierda de los controles: 96 px de rótulo y 12 de espacio. */
+const INDENT = "pl-[108px]";
 
 export interface PieceInspectorProps {
   /** La pieza elegida; `null` = ninguna. */
@@ -61,27 +76,11 @@ export interface PieceInspectorProps {
 const KIND_OPTIONS: ReadonlyArray<{
   readonly kind: CharsKind;
   readonly label: string;
-  readonly hint: string;
-  readonly icon: ReactNode;
+  readonly glyph: string;
 }> = [
-  {
-    kind: "digit",
-    label: "Dígitos",
-    hint: "Solo números: 4821",
-    icon: <HashIcon className="h-4 w-4" aria-hidden />,
-  },
-  {
-    kind: "letter",
-    label: "Letras",
-    hint: "Solo letras: Gómez",
-    icon: <TypeIcon className="h-4 w-4" aria-hidden />,
-  },
-  {
-    kind: "alnum",
-    label: "Letras o dígitos",
-    hint: "Mezclados: A1B2C",
-    icon: <CaseSensitiveIcon className="h-4 w-4" aria-hidden />,
-  },
+  { kind: "digit", label: "Dígitos", glyph: "0–9" },
+  { kind: "letter", label: "Letras", glyph: "Aa" },
+  { kind: "alnum", label: "Letras o dígitos", glyph: "A1" },
 ];
 
 const CASE_OPTIONS: ReadonlyArray<{
@@ -93,31 +92,7 @@ const CASE_OPTIONS: ReadonlyArray<{
   { value: "lower", label: "Solo minúsculas" },
 ];
 
-function RadioCard({
-  checked,
-  onSelect,
-  children,
-}: {
-  readonly checked: boolean;
-  readonly onSelect: () => void;
-  readonly children: ReactNode;
-}) {
-  return (
-    <button
-      type="button"
-      role="radio"
-      aria-checked={checked}
-      onClick={onSelect}
-      className={`flex items-center gap-2 rounded-lg border px-2.5 py-1.5 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
-        checked ? "border-accent bg-accent/10" : "border-border hover:bg-bg-secondary"
-      }`}
-    >
-      {children}
-    </button>
-  );
-}
-
-/** Una fila del ajuste: la etiqueta a la izquierda y los controles a su derecha. */
+/** Una fila del ajuste: el rótulo de 96 px a la izquierda y los controles a su derecha. */
 function InspectorRow({
   label,
   children,
@@ -126,44 +101,53 @@ function InspectorRow({
   readonly children: ReactNode;
 }) {
   return (
-    <div className="flex min-h-8 items-center gap-3">
-      <span className="w-24 shrink-0 text-xs font-semibold text-text-secondary">{label}</span>
-      {children}
+    <div className="grid min-h-8 grid-cols-[96px_minmax(0,1fr)] items-center gap-x-3">
+      <span className="text-xs font-semibold text-text-secondary">{label}</span>
+      <div className="flex min-w-0 items-center gap-2">{children}</div>
     </div>
   );
 }
 
-/** Dos o tres opciones excluyentes en una tira (`role="group"` + `aria-pressed`). */
+interface SegmentOption {
+  readonly key: string;
+  readonly label: string;
+  readonly glyph?: string;
+  readonly on: boolean;
+  readonly onPick: () => void;
+}
+
+/** Opciones excluyentes en una tira gris, la elegida en blanco (`role="radiogroup"`). */
 function Segmented({
   label,
   options,
 }: {
   readonly label: string;
-  readonly options: ReadonlyArray<{
-    readonly key: string;
-    readonly label: string;
-    readonly on: boolean;
-    readonly onPick: () => void;
-  }>;
+  readonly options: ReadonlyArray<SegmentOption>;
 }) {
   return (
     <div
-      role="group"
+      role="radiogroup"
       aria-label={label}
-      className="flex shrink-0 rounded-lg border border-border bg-bg-tertiary p-0.5"
+      className="inline-flex shrink-0 gap-0.5 rounded-lg bg-bg-tertiary p-0.5"
     >
       {options.map((option) => (
         <button
           key={option.key}
           type="button"
-          aria-pressed={option.on}
+          role="radio"
+          aria-checked={option.on}
           onClick={option.onPick}
-          className={`h-7 rounded-md px-2.5 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
+          className={`inline-flex h-7 items-center gap-1.5 rounded-md px-2.5 text-[13px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
             option.on
-              ? "bg-bg-primary font-semibold text-text-primary shadow-sm"
+              ? "bg-bg-primary font-semibold text-text-primary shadow-[0_1px_2px_rgba(17,24,39,0.1)]"
               : "text-text-secondary hover:text-text-primary"
           }`}
         >
+          {option.glyph !== undefined ? (
+            <code aria-hidden className="font-mono text-[11px] font-semibold">
+              {option.glyph}
+            </code>
+          ) : null}
           {option.label}
         </button>
       ))}
@@ -171,7 +155,7 @@ function Segmented({
   );
 }
 
-/** Un número con sus botones − y +. */
+/** Un número con sus botones − y +, en una caja de 30 px. */
 function Stepper({
   value,
   minusLabel,
@@ -186,17 +170,27 @@ function Stepper({
   readonly onPlus: () => void;
 }) {
   const buttonClass =
-    "flex h-8 w-8 items-center justify-center text-text-secondary hover:bg-bg-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent";
+    "flex h-7 w-7 items-center justify-center text-text-secondary hover:bg-bg-tertiary hover:text-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent";
   return (
-    <span className="flex shrink-0 items-center overflow-hidden rounded-lg border border-border">
-      <button type="button" aria-label={minusLabel} onClick={onMinus} className={buttonClass}>
-        <MinusIcon className="h-4 w-4" aria-hidden />
+    <span className="inline-flex h-[30px] shrink-0 items-center rounded-lg border border-border bg-bg-primary">
+      <button
+        type="button"
+        aria-label={minusLabel}
+        onClick={onMinus}
+        className={`${buttonClass} rounded-l-[7px]`}
+      >
+        <MinusIcon className="h-3.5 w-3.5" aria-hidden />
       </button>
-      <span className="w-8 text-center text-sm font-semibold tabular-nums text-text-primary">
+      <span className="min-w-[26px] text-center text-[13px] font-semibold tabular-nums text-text-primary">
         {value}
       </span>
-      <button type="button" aria-label={plusLabel} onClick={onPlus} className={buttonClass}>
-        <PlusIcon className="h-4 w-4" aria-hidden />
+      <button
+        type="button"
+        aria-label={plusLabel}
+        onClick={onPlus}
+        className={`${buttonClass} rounded-r-[7px]`}
+      >
+        <PlusIcon className="h-3.5 w-3.5" aria-hidden />
       </button>
     </span>
   );
@@ -212,25 +206,18 @@ function CharsEditor({
   const kind = charsKindOf(piece.charClass);
   const exactly = isExactly(piece);
   return (
-    <div className="flex flex-col gap-1">
+    <>
       <InspectorRow label="Qué va">
-        <div role="radiogroup" aria-label="Qué va" className="grid flex-1 grid-cols-3 gap-2">
-          {KIND_OPTIONS.map((option) => (
-            <RadioCard
-              key={option.kind}
-              checked={kind === option.kind}
-              onSelect={() => onChange(withCharsKind(piece, option.kind))}
-            >
-              <span className="text-text-secondary">{option.icon}</span>
-              <span className="flex min-w-0 flex-col">
-                <span className="truncate text-sm font-medium text-text-primary">
-                  {option.label}
-                </span>
-                <span className="truncate text-xs text-text-secondary">{option.hint}</span>
-              </span>
-            </RadioCard>
-          ))}
-        </div>
+        <Segmented
+          label="Qué va"
+          options={KIND_OPTIONS.map((option) => ({
+            key: option.kind,
+            label: option.label,
+            glyph: option.glyph,
+            on: kind === option.kind,
+            onPick: () => onChange(withCharsKind(piece, option.kind)),
+          }))}
+        />
       </InspectorRow>
 
       <InspectorRow label="Cuántos">
@@ -268,7 +255,7 @@ function CharsEditor({
               onMinus={() => onChange(stepMin(piece, -1))}
               onPlus={() => onChange(stepMin(piece, 1))}
             />
-            <span className="text-sm text-text-secondary">y</span>
+            <span className="text-[13px] text-text-secondary">a</span>
             <Stepper
               value={piece.max}
               minusLabel="Máximo, uno menos"
@@ -293,7 +280,7 @@ function CharsEditor({
           />
         </InspectorRow>
       ) : null}
-    </div>
+    </>
   );
 }
 
@@ -307,63 +294,65 @@ export function PieceInspector({
   onDelete,
   onChange,
 }: PieceInspectorProps) {
+  const empty = piece === null || path === null;
   return (
     <section
       aria-label="Ajuste de la pieza"
-      // Mide lo que su contenido, sin scroll propio (`UX_Guidelines.md` §11b.18): un
-      // tope con scroll adentro dejaba dos barras anidadas por unos píxeles en
-      // «Letras». Si no entra, scrollea el cuerpo del diálogo.
-      className="flex shrink-0 flex-col gap-2.5 rounded-lg border border-border px-3 py-2.5"
+      // Sin borde propio: es la mitad de abajo de la caja de la tira (`FormatBuilderDialog`).
+      className="flex h-[172px] shrink-0 flex-col gap-2 rounded-b-[9px] bg-bg-primary px-3.5 py-3"
     >
-      {piece === null || path === null ? (
-        <p className="text-sm text-text-secondary">{BUILDER_COPY.noPieceSelected}</p>
+      {empty ? (
+        <p className="m-auto max-w-[36rem] text-center text-[13px] text-text-secondary">
+          {variantLength === 0 ? BUILDER_COPY.noPieces : BUILDER_COPY.noPieceSelected}
+        </p>
       ) : (
         <>
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-sm font-semibold text-text-primary">
-              {pieceHeading(path, variantLength, piece)}
+          <div className="flex h-7 shrink-0 items-center gap-2">
+            <span className="text-[13px] font-semibold text-text-primary">
+              {pieceHeadingParts(path, piece).title}
             </span>
-            <div className="flex items-center gap-1.5">
-              <span className="text-xs text-text-secondary">Mover</span>
-              <Button
-                variant="secondary"
-                size="sm"
-                aria-label="Mover a la izquierda"
-                disabled={!canMoveLeft}
-                onClick={() => onMove(-1)}
-              >
-                <ChevronLeftIcon className="h-4 w-4" aria-hidden />
-              </Button>
-              <Button
-                variant="secondary"
-                size="sm"
-                aria-label="Mover a la derecha"
-                disabled={!canMoveRight}
-                onClick={() => onMove(1)}
-              >
-                <ChevronRightIcon className="h-4 w-4" aria-hidden />
-              </Button>
-              <Button
-                variant="ghost"
-                size="sm"
-                className="!text-error hover:!bg-error/10"
-                onClick={onDelete}
-              >
-                Borrar pieza
-              </Button>
-            </div>
+            <span className="text-[13px] text-text-secondary">
+              {pieceHeadingParts(path, piece).name}
+            </span>
+            <span className="flex-1" />
+            <button
+              type="button"
+              aria-label="Mover a la izquierda"
+              title="Mover a la izquierda"
+              disabled={!canMoveLeft}
+              onClick={() => onMove(-1)}
+              className={ICON_BUTTON}
+            >
+              <ChevronLeftIcon className="h-4 w-4" aria-hidden />
+            </button>
+            <button
+              type="button"
+              aria-label="Mover a la derecha"
+              title="Mover a la derecha"
+              disabled={!canMoveRight}
+              onClick={() => onMove(1)}
+              className={ICON_BUTTON}
+            >
+              <ChevronRightIcon className="h-4 w-4" aria-hidden />
+            </button>
+            {/* El mismo nombre en las dos: «Borrar pieza» (`Components.md` §13d.9). */}
+            <button
+              type="button"
+              aria-label="Borrar pieza"
+              title="Borrar pieza"
+              onClick={onDelete}
+              className={`${ICON_BUTTON} hover:!text-error`}
+            >
+              <Trash2Icon className="h-4 w-4" aria-hidden />
+            </button>
           </div>
 
           {piece.kind === "chars" ? <CharsEditor piece={piece} onChange={onChange} /> : null}
 
           {piece.kind === "separator" ? (
-            <div className="flex flex-col gap-2">
+            <>
               <InspectorRow label="Cuáles admite">
-                <div
-                  role="group"
-                  aria-label="Cuáles admite"
-                  className="grid flex-1 grid-cols-4 gap-2"
-                >
+                <div role="group" aria-label="Cuáles admite" className="flex gap-1.5">
                   {SEPARATOR_OPTIONS.map((option) => {
                     const on = piece.chars.includes(option.char);
                     return (
@@ -374,60 +363,72 @@ export function PieceInspector({
                         onClick={() =>
                           onChange({ ...piece, chars: toggleSeparator(piece.chars, option.char) })
                         }
-                        className={`flex h-10 items-center gap-2.5 rounded-lg border px-3 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
-                          on ? "border-accent bg-accent/10" : "border-border hover:bg-bg-secondary"
+                        className={`inline-flex h-[30px] items-center gap-1.5 rounded-[7px] border px-2.5 text-[13px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
+                          on
+                            ? "border-accent bg-accent/10 text-accent"
+                            : "border-border bg-bg-primary text-text-primary hover:border-border-strong hover:bg-bg-secondary"
                         }`}
                       >
-                        <span
-                          aria-hidden
-                          className={`w-4 text-center font-mono text-lg font-semibold ${
-                            on ? "text-accent" : "text-text-secondary"
-                          }`}
-                        >
+                        <code aria-hidden className="font-mono text-[15px] font-semibold">
                           {option.char === " " ? "␣" : option.char}
-                        </span>
-                        <span className="truncate text-sm font-medium text-text-primary">
-                          {option.label}
-                        </span>
+                        </code>
+                        {option.label}
                       </button>
                     );
                   })}
                 </div>
               </InspectorRow>
-              <div className="pl-[6.75rem]">
+              <div className={INDENT}>
                 <Checkbox
                   checked={piece.optional}
                   onCheckedChange={(optional) => onChange({ ...piece, optional })}
                   label={BUILDER_COPY.separatorOptional(piece.chars[0] ?? "-")}
                 />
               </div>
-            </div>
+              <p
+                className={`${INDENT} text-xs ${piece.chars.length === 0 ? "text-error" : "text-text-secondary"}`}
+              >
+                {piece.chars.length === 0
+                  ? INSPECTOR_COPY.separatorsNone
+                  : INSPECTOR_COPY.separatorsMany}
+              </p>
+            </>
           ) : null}
 
           {piece.kind === "text" ? (
-            <label className="flex flex-col gap-1.5">
-              <span className="flex items-center gap-3">
-                <span className="w-24 shrink-0 text-xs font-semibold text-text-secondary">
-                  Texto
-                </span>
+            <>
+              <InspectorRow label="Texto">
                 <input
                   type="text"
                   value={piece.value}
                   maxLength={FORMAT_MAX_TEXT}
+                  aria-label="Texto fijo"
+                  placeholder={INSPECTOR_COPY.textPlaceholder}
                   onChange={(event) => onChange({ ...piece, value: event.target.value })}
-                  className="min-w-0 flex-1 rounded-lg border border-border bg-bg-primary px-3 py-1.5 text-sm text-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                  className="h-8 w-[220px] rounded-lg border border-border bg-bg-primary px-3 font-mono text-sm text-text-primary placeholder:text-text-secondary focus-visible:border-accent focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-accent/15"
                 />
-              </span>
-              <span className="pl-[6.75rem] text-xs text-text-secondary">{SAVED_TEXT_NOTICE}</span>
-            </label>
+                <span className="text-xs text-text-secondary">
+                  {piece.value.length}/{FORMAT_MAX_TEXT}
+                </span>
+              </InspectorRow>
+              <p className={`${INDENT} text-xs text-text-secondary`}>{INSPECTOR_COPY.textRule}</p>
+              <p className={`${INDENT} flex items-center gap-1.5 text-xs text-text-secondary`}>
+                <InfoIcon className="h-[13px] w-[13px] shrink-0" aria-hidden />
+                {SAVED_TEXT_NOTICE}
+              </p>
+            </>
           ) : null}
 
           {piece.kind === "optional" ? (
-            // Se suma con el «+» de adentro de la caja, en la tira (pasada de UI de
-            // la 1.1): ahí se ve dónde cae la pieza. Antes eran botones sueltos acá.
-            <span className="text-sm text-text-secondary">
-              {describeOptionalContent(piece.pieces.length)}
-            </span>
+            // Se suma con el «+» de adentro de la caja, en la tira: ahí se ve dónde cae.
+            <>
+              <p className="mt-1 text-[13px] leading-normal text-text-primary">
+                {describeOptionalInside(piece.pieces)}
+              </p>
+              <p className="text-[13px] leading-normal text-text-secondary">
+                {INSPECTOR_COPY.optionalHint}
+              </p>
+            </>
           ) : null}
         </>
       )}

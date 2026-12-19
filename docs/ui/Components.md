@@ -1,4 +1,4 @@
-<!-- CONTEXT: scope=componentes-ui | dependencias=ui/React_Client.md,ui/UX_Guidelines.md,adr/ADR-225-Un-Tipo-Del-Documento-Se-Edita-Se-Borra-Y-Se-Guarda.md,adr/ADR-226-El-Formato-Se-Nombra-Solo-Cuando-Es-Del-Usuario.md,adr/ADR-227-Los-Formatos-De-Deteccion-Se-Abren-Desde-Inicio-Y-Se-Guardan-A-Pedido.md,adr/ADR-228-El-Generador-Se-Arma-Con-Piezas-Que-Se-Arrastran.md,adr/ADR-229-La-Pantalla-De-Trabajo-En-La-1.1.md,ADR-001-Framework.md,adr/ADR-036-Auditoria-Pre-Hito10-React-Client-Workers.md,adr/ADR-037-Zoom-Rerender-RenderRequested-Scale.md,adr/ADR-054-Scroll-Independiente-Por-Panel.md,adr/ADR-038-Reanalisis-Parcial-Preservando-Ediciones.md,adr/ADR-056-RenderRequested-Kind-Por-Panel.md,adr/ADR-150-La-Pantalla-De-Escaneo-Dura-Lo-Que-Dura-El-Escaneo.md,adr/ADR-151-La-Primera-Pagina-Ya-Esta-Dibujada-Cuando-Se-Abre-El-Panel.md,adr/ADR-152-La-Pantalla-De-Escaneo-Dice-En-Que-Pagina-Va.md,adr/ADR-069-Lexico-De-Genero-Fuente-Unica-Y-Canal-Del-Usuario.md,adr/ADR-071-El-Genero-Se-Muestra-Solo-Donde-Se-Usa.md,adr/ADR-089-Buscar-No-Es-Agregar.md,adr/ADR-114-La-Seleccion-Del-Mouse-Es-De-Un-Renglon.md,adr/ADR-168-Pantallas-De-Carga-Y-Escaneo-Tras-Pruebas-De-Usuario.md,adr/ADR-169-La-Pantalla-De-Trabajo-Tras-Pruebas-De-Usuario.md,adr/ADR-170-Las-Vistas-Previas-De-Edicion-Las-Calcula-El-Core.md,adr/ADR-171-El-Usuario-Puede-Eliminar-Una-Entidad.md,adr/ADR-172-Deshacer-Y-Rehacer-Exactos.md,adr/ADR-174-Un-Agregado-Manual-Que-Choca-Se-Resuelve-En-El-Momento.md,adr/ADR-175-Un-Choque-Manual-No-Queda-Colgado.md,adr/ADR-176-Un-Choque-Pendiente-Bloquea-El-Export.md,adr/ADR-177-Una-Entidad-Eliminada-No-Ocupa-Lugar.md,adr/ADR-178-Lo-Contenido-Se-Oculta-Solo-Si-Su-Contenedor-Se-Elimina.md,adr/ADR-204-La-Interaccion-Anonimizada-Usa-La-Geometria-Visible.md,adr/ADR-205-El-Resultado-Exportado-Pertenece-A-Una-Revision.md,adr/ADR-206-Una-Busqueda-Omitida-No-Confirma-La-Version.md,adr/ADR-207-Los-Menus-De-Entidades-Se-Mantienen-Dentro-Del-Area-Visible.md | audiencia=IA-implementador-ui | fase=4 (reconciliado en fase 10 por ADR-036: PasswordDialog/SettingsDialog/ConfirmDialog agregados §2.6–2.7/§8.9, zoom §5.2, mapeo §12; §2.6/§5.2/§5.5/§12 reescritos por ADR-037 —zoom con re-render real— y ADR-038 —SettingsDialog dispara reanalyze, no recreación del core—; §2.1/§2.5/§13.9 ajustados 2026-07-22 por el bug #7 del Escenario 1 E2E: gate de visibilidad por stage vs. vida del diálogo hijo abierto; §5.2/§5.4 en fase 11 por ADR-056 —requestRender con kind por panel, canvas que no se borra—; §3.3/§3.4/§7.1/§12 en fase 10.5 por ADR-058 —marca de reemplazo degradado— y ADR-059 —checkbox de leyenda—; §3.3 por ADR-062 —el canal `PREVIEW_UPDATED.degraded` del que sale esa marca, y las tres reglas de su consumo; el checkbox de leyenda entra en el Hito 10.5 y la marca queda para después—; §3.3/§3.4b/§12 en fase 10.6 por ADR-060 —PersonGenderSelect y marca de género sin determinar— y ADR-069 —§3.4b actualizado: el patch usa `PersonGenderChoice`, "sin determinar" viaja como `"neutral"` explícito—; §3.3/§3.4b/§8.3/§12 reescritos en fase 10.6 por ADR-071 —`PersonGenderSelect` pasa a ser `PersonGenderToggle`: visible solo en `placeholder`/`synthetic`, botón cíclico de tres estados con SVG propios, la marca de "sin determinar" fusionada con el estado neutro, y `Select` sin apertura controlada—; §3.4c/§5.4b/§5.4c/§12 en fase 10.7 por ADR-061 —agregado manual, hit-test de selección y buscador—; §1/§2.6 en fase 10.6 por ADR-070 —sección "Acerca de" con la atribución CC-BY dentro del SettingsDialog, y `thirdPartyCredits.ts` como módulo de datos—; post-Hito 10.10: §3.3 por ADR-086 —la marca de degradado se enciende cuando el texto queda más angosto que `DEGRADED_FONT_RATIO` de su ancho natural, criterio y valor nuevos—); §1/§2/§3/§4/§5/§7 reescritos en el rediseño post-10.9 por **ADR-087** —tres momentos en vez de cuatro paneles: `SideBySideViewer`/`ScrollSyncToggle` y los cuatro componentes de `rules/` se retiran, aparecen `LoadScreen`/`ScanScreen`/`ViewerModeToggle`/`DocumentModeSelect`/`TypeModeSelect`, y `ExportDialog` queda con un solo control—; §5.4c en fase 11 por **ADR-089** —la lupa afloja el último sub-token por prefijo y "Agregar como…" no, porque barre el documento entero—; §5.4b en fase 11 por **ADR-114** —la selección del arrastre se recorta a un renglón y el resultado de `addManualEntity` se muestra—; §3.3/§3.4d en fase 11 por **ADR-094** —`NeedsReviewBadge`: el detector sugiere lo que duda, apagado y marcado, y la fila sugerida no se atenúa—; §2.10 en fase 11 por **ADR-150**/**ADR-151**/**ADR-152** — `ScanScreen` pierde el techo y suelta cuando el `stage` es terminal, precalienta y espera la página 1 antes de soltar, y muestra progreso real por etapa incluido el OCR -->
+<!-- CONTEXT: scope=componentes-ui | dependencias=adr/ADR-247-La-Interfaz-De-La-1.2-Carga-Revisa-Y-Exporta-Otros-Formatos.md,ui/React_Client.md,ui/UX_Guidelines.md,adr/ADR-225-Un-Tipo-Del-Documento-Se-Edita-Se-Borra-Y-Se-Guarda.md,adr/ADR-226-El-Formato-Se-Nombra-Solo-Cuando-Es-Del-Usuario.md,adr/ADR-227-Los-Formatos-De-Deteccion-Se-Abren-Desde-Inicio-Y-Se-Guardan-A-Pedido.md,adr/ADR-228-El-Generador-Se-Arma-Con-Piezas-Que-Se-Arrastran.md,adr/ADR-229-La-Pantalla-De-Trabajo-En-La-1.1.md,ADR-001-Framework.md,adr/ADR-036-Auditoria-Pre-Hito10-React-Client-Workers.md,adr/ADR-037-Zoom-Rerender-RenderRequested-Scale.md,adr/ADR-054-Scroll-Independiente-Por-Panel.md,adr/ADR-038-Reanalisis-Parcial-Preservando-Ediciones.md,adr/ADR-056-RenderRequested-Kind-Por-Panel.md,adr/ADR-150-La-Pantalla-De-Escaneo-Dura-Lo-Que-Dura-El-Escaneo.md,adr/ADR-151-La-Primera-Pagina-Ya-Esta-Dibujada-Cuando-Se-Abre-El-Panel.md,adr/ADR-152-La-Pantalla-De-Escaneo-Dice-En-Que-Pagina-Va.md,adr/ADR-069-Lexico-De-Genero-Fuente-Unica-Y-Canal-Del-Usuario.md,adr/ADR-071-El-Genero-Se-Muestra-Solo-Donde-Se-Usa.md,adr/ADR-089-Buscar-No-Es-Agregar.md,adr/ADR-114-La-Seleccion-Del-Mouse-Es-De-Un-Renglon.md,adr/ADR-168-Pantallas-De-Carga-Y-Escaneo-Tras-Pruebas-De-Usuario.md,adr/ADR-169-La-Pantalla-De-Trabajo-Tras-Pruebas-De-Usuario.md,adr/ADR-170-Las-Vistas-Previas-De-Edicion-Las-Calcula-El-Core.md,adr/ADR-171-El-Usuario-Puede-Eliminar-Una-Entidad.md,adr/ADR-172-Deshacer-Y-Rehacer-Exactos.md,adr/ADR-174-Un-Agregado-Manual-Que-Choca-Se-Resuelve-En-El-Momento.md,adr/ADR-175-Un-Choque-Manual-No-Queda-Colgado.md,adr/ADR-176-Un-Choque-Pendiente-Bloquea-El-Export.md,adr/ADR-177-Una-Entidad-Eliminada-No-Ocupa-Lugar.md,adr/ADR-178-Lo-Contenido-Se-Oculta-Solo-Si-Su-Contenedor-Se-Elimina.md,adr/ADR-204-La-Interaccion-Anonimizada-Usa-La-Geometria-Visible.md,adr/ADR-205-El-Resultado-Exportado-Pertenece-A-Una-Revision.md,adr/ADR-206-Una-Busqueda-Omitida-No-Confirma-La-Version.md,adr/ADR-207-Los-Menus-De-Entidades-Se-Mantienen-Dentro-Del-Area-Visible.md | audiencia=IA-implementador-ui | fase=4 (reconciliado en fase 10 por ADR-036: PasswordDialog/SettingsDialog/ConfirmDialog agregados §2.6–2.7/§8.9, zoom §5.2, mapeo §12; §2.6/§5.2/§5.5/§12 reescritos por ADR-037 —zoom con re-render real— y ADR-038 —SettingsDialog dispara reanalyze, no recreación del core—; §2.1/§2.5/§13.9 ajustados 2026-07-22 por el bug #7 del Escenario 1 E2E: gate de visibilidad por stage vs. vida del diálogo hijo abierto; §5.2/§5.4 en fase 11 por ADR-056 —requestRender con kind por panel, canvas que no se borra—; §3.3/§3.4/§7.1/§12 en fase 10.5 por ADR-058 —marca de reemplazo degradado— y ADR-059 —checkbox de leyenda—; §3.3 por ADR-062 —el canal `PREVIEW_UPDATED.degraded` del que sale esa marca, y las tres reglas de su consumo; el checkbox de leyenda entra en el Hito 10.5 y la marca queda para después—; §3.3/§3.4b/§12 en fase 10.6 por ADR-060 —PersonGenderSelect y marca de género sin determinar— y ADR-069 —§3.4b actualizado: el patch usa `PersonGenderChoice`, "sin determinar" viaja como `"neutral"` explícito—; §3.3/§3.4b/§8.3/§12 reescritos en fase 10.6 por ADR-071 —`PersonGenderSelect` pasa a ser `PersonGenderToggle`: visible solo en `placeholder`/`synthetic`, botón cíclico de tres estados con SVG propios, la marca de "sin determinar" fusionada con el estado neutro, y `Select` sin apertura controlada—; §3.4c/§5.4b/§5.4c/§12 en fase 10.7 por ADR-061 —agregado manual, hit-test de selección y buscador—; §1/§2.6 en fase 10.6 por ADR-070 —sección "Acerca de" con la atribución CC-BY dentro del SettingsDialog, y `thirdPartyCredits.ts` como módulo de datos—; post-Hito 10.10: §3.3 por ADR-086 —la marca de degradado se enciende cuando el texto queda más angosto que `DEGRADED_FONT_RATIO` de su ancho natural, criterio y valor nuevos—); §1/§2/§3/§4/§5/§7 reescritos en el rediseño post-10.9 por **ADR-087** —tres momentos en vez de cuatro paneles: `SideBySideViewer`/`ScrollSyncToggle` y los cuatro componentes de `rules/` se retiran, aparecen `LoadScreen`/`ScanScreen`/`ViewerModeToggle`/`DocumentModeSelect`/`TypeModeSelect`, y `ExportDialog` queda con un solo control—; §5.4c en fase 11 por **ADR-089** —la lupa afloja el último sub-token por prefijo y "Agregar como…" no, porque barre el documento entero—; §5.4b en fase 11 por **ADR-114** —la selección del arrastre se recorta a un renglón y el resultado de `addManualEntity` se muestra—; §3.3/§3.4d en fase 11 por **ADR-094** —`NeedsReviewBadge`: el detector sugiere lo que duda, apagado y marcado, y la fila sugerida no se atenúa—; §2.10 en fase 11 por **ADR-150**/**ADR-151**/**ADR-152** — `ScanScreen` pierde el techo y suelta cuando el `stage` es terminal, precalienta y espera la página 1 antes de soltar, y muestra progreso real por etapa incluido el OCR -->
 
 # Anonly — Catálogo de Componentes
 
@@ -133,6 +133,8 @@ apps/react-client/src/components/
 ### 2.6 `SettingsButton` + `SettingsDialog` (ADR-036 §7, vocabulario por ADR-087 §4)
 
 > **1.1 (ADR-229 §8):** `SettingsDialog` suma la sección «Atajos de teclado». Ver §13b.8.
+>
+> **1.2 (ADR-247 §6):** «Análisis» suma la casilla de los escaneos que ya traen texto. Ver §13c.5.
 
 > **Los campos no nombran el pipeline.** "Idiomas de OCR" pasa a "Idiomas del documento", y las
 > opciones pierden los códigos ISO ("Español (spa)" → "Español"), que son cómo se le pide el modelo
@@ -175,6 +177,8 @@ apps/react-client/src/components/
 
 ### 2.7 `PasswordDialog` (ADR-036 §7)
 
+> **1.2 (ADR-247 §2):** también pide la contraseña de un Office (ADR-242), con el mismo diálogo. Ver §13c.1.
+
 - **Se abre por**: `PDF_PASSWORD_REQUIRED` (suscripción **directa** de la UI al canal `pdf` — ADR-034 §4; el stage queda en `Extracting`). **La suscripción sigue al Core vivo** (ADR-194 §9): cada Core tiene su propio bus, así que tras una recreación (ADR-125, o al cerrar un documento con el perfil cambiado) el diálogo se suscribe al bus del Core nuevo y deja el anterior.
 - **Acción**: submit → `actions.retryWithPassword(password)` (`orchestrator.retryWithPassword`; **nunca** `engines.pdf.process` — Orchestrator.md §6). Si el evento vuelve a llegar, muestra "Contraseña incorrecta" y re-pide.
 - **Cancelar**: cierra el diálogo y ofrece cerrar el documento (`actions.closeDocument`).
@@ -194,6 +198,10 @@ apps/react-client/src/components/
 ---
 
 ### 2.9 `LoadScreen` (ADR-087 §1, momento ①)
+
+> **1.2, interfaz sin ruido (ADR-250):** ver §13d.1: sin antetítulo, sin `HowItWorks` ni `LoadGuarantees`; los tres pasos en una línea y «Qué encuentra» en la columna derecha.
+
+> **1.2 (ADR-247 §2):** la `DropZone` acepta todos los formatos y muestra los avisos de un archivo que no entra. Ver §13c.1.
 
 > **1.1 (ADR-227 §1):** las tres tarjetas de rasgos se reemplazan por `DetectionCard` y por las garantías debajo de la `DropZone`. Ver §13b.1. Donde esta sección dice «tres features» o «tres tarjetas de rasgos», vale §13b.1.
 
@@ -273,6 +281,8 @@ apps/react-client/src/components/
 
 ### 2.10 `ScanScreen` (ADR-087 §1/§6, momento ②a)
 
+> **1.2 (ADR-247 §2):** el paso «Abriendo» cambia su descripción según el formato. Ver §13c.2.
+
 - **Stores**: `pipeline` (stage y progreso), `entities` (el contador y los grupos que van
   apareciendo), `document` (nombre y `pageCount`).
 - **Se monta sin `Toolbar`** (`App.tsx`), igual que `LoadScreen`: trae estado, progreso y
@@ -317,6 +327,8 @@ apps/react-client/src/components/
 
 ### 3.1 `EntitiesPanel`
 
+> **1.2, interfaz sin ruido (ADR-250):** ver §13d.2: «Agregar ▾», orden «Número | A–Z», sin encabezado de columnas y «Todo el documento» en un renglón.
+
 > **1.1 (ADR-225, ADR-226, ADR-229):** banda «Nuevo tipo», tipos del documento, subnivel por formato del usuario y filtros. Ver §13b.6.
 
 - **Stores**: `entities`, `pipeline`.
@@ -344,6 +356,8 @@ apps/react-client/src/components/
 - **ARIA**: `role="treeitem"` con `aria-expanded`.
 
 ### 3.3 `EntityGroupItem`
+
+> **1.2, interfaz sin ruido (ADR-250):** ver §13d.2: los avisos van a la derecha de la celda del nombre, sin columna propia; espacio justo sin animación; `×N`.
 
 - **Props**: `group: EntityGroup`.
 - **Render** (ADR-169 §2): grilla de **columnas de ancho fijo** —checkbox · N.º (`indexInType` con dos
@@ -418,6 +432,8 @@ apps/react-client/src/components/
   original, un texto (achicado si no entra), el bloque negro o el original resaltado.
 
 ### 3.4 `ReplacementModeSelect`
+
+> **1.2, interfaz sin ruido (ADR-250):** ver §13d.2: glifo + forma corta en una ranura fija; «Iniciales» (ADR-251) en Personas; sin el pie «Volver al modo de…».
 
 > **1.1 (ADR-229 §4):** para un tipo propio no ofrece «Dato falso». Ver §13b.6.
 
@@ -673,6 +689,8 @@ Marca los grupos que **el detector sugirió sin estar seguro**: nacen con `enabl
 
 ### 3.9 `DocumentModeSelect` (ADR-087 §3, nivel documento)
 
+> **1.2, interfaz sin ruido (ADR-250):** ver §13d.2 (`DocumentModeCard`): una tarjeta de un renglón, ámbar con «N editadas»; sin «Iniciales».
+
 - **Stores**: `rules` (la `Rule` de scope `global` vigente, y el conteo de reglas de `type`/`group`
   para el estado de precaución).
 - **Ubicación**: franja propia **arriba del árbol y fuera** de él, no como fila del árbol.
@@ -697,6 +715,8 @@ Marca los grupos que **el detector sugirió sin estar seguro**: nacen con `enabl
 - **Undo** (§3.11): toast de 5 s, **con snapshot** de las reglas borradas.
 
 ### 3.10 `TypeModeSelect` (ADR-087 §3, nivel tipo)
+
+> **1.2, interfaz sin ruido (ADR-250):** ver §13d.2: el mismo dibujo que el de la fila, con borde y fondo; el color queda en la banda.
 
 - **Props**: `type`, `groups` (los del tipo, para computar el estado mixto).
 - **Stores**: `rules` (la `Rule` de scope `type` vigente para ese `EntityType`, y las de scope
@@ -733,7 +753,7 @@ Marca los grupos que **el detector sugirió sin estar seguro**: nacen con `enabl
 |---|---|---|---|
 | `ReplacementModeSelect` (§3.4) | nunca | solo si `replacementValueUserSet === true` | sí |
 | `TypeModeSelect` (§3.10) | solo si el tipo tiene reglas de grupo | siempre | sí |
-| `DocumentModeSelect` (§3.9) | solo si hay reglas de tipo o de grupo | siempre | sí |
+| `DocumentModeSelect` (§3.9) | solo si una regla de tipo o de grupo toca alguna fila (ADR-250 §3) | siempre | sí |
 | Menú ⋯ (§3.5) y agregados (§3.4c, §5.4b, §5.4c) | solo "Eliminar entidad" | siempre | sí |
 
 - **Un solo mecanismo** (ADR-172): `history.store` (`React_Client.md` §3.6c). Toda acción de edición
@@ -916,6 +936,8 @@ hay nada que sincronizar: se retira junto con `SideBySideViewer` y `scrollSyncCo
 ### 7.1 `ExportDialog` (simplificado por ADR-087 §5)
 
 > **1.1 (ADR-229 §7):** suma el aviso de formatos que no se aplicaron. Ver §13b.8.
+>
+> **1.2 (ADR-247 §5):** el nombre va sin extensión, con el desplegable de la salida a su derecha; la casilla de la referencia se ofrece con todas las salidas, y PDF/A no se ve. Donde esta sección dice «default `anonimizado.pdf`» o «la extensión se completa sola», vale §13c.4.
 
 - **Stores**: `document`, `entities`.
 - **Render**: ver `UX_Guidelines.md` §8.2. **Dos controles**: el nombre del archivo (default
@@ -1111,6 +1133,8 @@ hay nada que sincronizar: se retira junto con `SideBySideViewer` y `scrollSyncCo
 
 ### 8.10 `EntityTypePicker` (ADR-169 §7)
 
+> **1.2, interfaz sin ruido (ADR-250):** ver §13d.4: tarjetas con borde e ícono, por sección, y «Nuevo tipo de entidad» flotante.
+
 > **1.1 (ADR-229 §2):** la lista pasa a doce tipos del catálogo más «Tus tipos», y suma «Nuevo tipo» en línea. Donde esta sección dice «los 13 tipos», vale §13b.7.
 
 - **Qué es**: el selector de `EntityType` único de la app. Reemplaza al `Select` de tipo y a los chips
@@ -1183,6 +1207,10 @@ sale sólido y nada avisa.
 --color-space: #c2410c;          /* ADR-169 §11: aviso "espacio justo" — 5.18:1 sobre blanco */
 --color-user: #64748b;           /* aro del punto de un tipo propio (§9) */
 --color-error: #dc2626;      /* 4.83:1 — era #ef4444, que fallaba en sus tres usos */
+--color-success-strong: #15803d; /* ADR-250 §7: texto verde de la línea de estado — 5.02:1 */
+--color-opt-line: #9ca3af;       /* ADR-250 §7: borde de la parte opcional — 2.45:1 sobre --color-opt-bg; la identifica su rótulo */
+--color-opt-line-hover: #6b7280; /* el mismo borde con el hover */
+--color-opt-bg: #fbfbfc;         /* fondo de la parte opcional */
 --radius-sm: 4px;
 --radius-md: 8px;
 --radius-lg: 12px;
@@ -1215,6 +1243,10 @@ dark` cuando el usuario no eligió explícitamente. La preferencia vive en
 --color-warning-strong: #fbbf24;    /* 8.79:1 */
 --color-error: #f87171;             /* 5.31:1 como texto */
 --color-error-foreground: #111827;  /* 6.41:1 sobre el relleno error */
+--color-success-strong: #4ade80;    /* ADR-250 §7 — 8.42:1 */
+--color-opt-line: #9ca3af;          /* ADR-250 §7 — 4.53:1 sobre --color-opt-bg */
+--color-opt-line-hover: #d1d5db;
+--color-opt-bg: #2f3a4a;
 ```
 
 Todos los ratios son contra `--color-bg-primary` del mismo tema —el peor caso,
@@ -1434,6 +1466,8 @@ apps/react-client/src/components/
 
 ### 13b.1 `LoadScreen`: la tarjeta de detección y las garantías (ADR-227 §1)
 
+> **1.2, interfaz sin ruido (ADR-250):** ver §13d.1: `DetectionCard` y `LoadGuarantees` salen; los reemplaza «Qué encuentra».
+
 - **`DetectionCard`** reemplaza a las tres tarjetas de rasgos de §2.9. Es **un solo enlace-botón**
   a lo ancho: ícono, «Detección automática», una línea y, a la derecha, «Ver y editar los
   formatos» con una flecha. Abre `DetectionFormatsDialog`.
@@ -1449,11 +1483,14 @@ apps/react-client/src/components/
 
 ### 13b.2 `DetectionFormatsDialog` (ADR-227 §2 y §3)
 
+> **1.2, interfaz sin ruido (ADR-250):** ver §13d.5: un solo «Agregar ▾»; Importar y Exportar en un ⋯; sin «Nuevo formato» por banda ni banda «Nuevo tipo».
+
 - **Qué es**: el árbol tipo → formatos. Trabaja sobre un **borrador** de `detection.store`
   (`React_Client.md` §3.8): nada llega a `anonly:detection` hasta «Guardar».
 - **Encabezado**: título, la línea que define tipo y formato, «Importar…», «Exportar…» y cerrar.
 - **Barra**: buscador (por nombre de tipo o de formato, sin mayúsculas ni tildes) y el conteo
-  «N prendidos · N apagados · N tuyos». En la 1.1.1 suma el selector de país y «Sumar un formato
+  «N prendidos · N apagados · N tuyos». Con los demás países (sin versión, ADR-237) suma el
+  selector de país y «Sumar un formato
   de otro país…» (ADR-227 §7); en la 1.1 no se montan.
 - **Tres secciones**: «Tus tipos», «Tipos del catálogo» y «Tipos fijos del catálogo». La tercera
   arranca plegada. Con búsqueda activa, todo se despliega y las secciones sin resultados se
@@ -1484,6 +1521,8 @@ apps/react-client/src/components/
   (ADR-125 §2, con el diálogo todavía abierto, ADR-125 §3) → cierra → aviso en `LoadScreen`.
 
 ### 13b.3 `UserTypeDialog` y `DeleteUserTypeDialog` (ADR-227 §4, ADR-229 §1)
+
+> **1.2, interfaz sin ruido (ADR-250):** ver §13d.3: sin bajada, contador y error a pedido, versiones cortas plegadas y caja de guardar con su consecuencia.
 
 - **`UserTypeDialog`**: un solo formulario para cuatro casos, según `scope` (`"saved"` |
   `"document"`) y `mode` (`"create"` | `"edit"`).
@@ -1530,6 +1569,8 @@ apps/react-client/src/components/
 - Lo importado entra al **borrador** del árbol, prendido: también se guarda con «Guardar».
 
 ### 13b.5 `FormatBuilderDialog`: el generador (ADR-228)
+
+> **1.2, interfaz sin ruido (ADR-250):** ver §13d.6: «+ Pieza» junto a la última pieza, parte opcional más visible, mover y borrar con íconos, «+» pegado al campo de contexto, avisos reescritos y estado al pie en hasta dos renglones.
 
 - **Estado**: local al diálogo (el formato en edición, la variante y la pieza elegidas). Se vuelca
   al borrador de `detection.store` al confirmar.
@@ -1603,6 +1644,8 @@ apps/react-client/src/components/
 
 ### 13b.6 Panel de entidades (ADR-225, ADR-226, ADR-229)
 
+> **1.2, interfaz sin ruido (ADR-250):** ver §13d.2: sin `NewTypeBand`; los tipos se crean desde «Agregar ▾».
+
 - **`NewTypeBand`**: banda punteada arriba de la lista. Abre `UserTypeDialog` con
   `scope: "document"`, `mode: "create"`.
   - **También con el panel vacío** (un documento sin entidades ni tipos del documento): la banda va
@@ -1638,6 +1681,8 @@ apps/react-client/src/components/
 
 ### 13b.7 `EntityTypePicker` en la 1.1 (ADR-229 §2)
 
+> **1.2, interfaz sin ruido (ADR-250):** ver §13d.4: la celda punteada con campo en línea pasa a `NewTypePopover`.
+
 - **Lista**: «Tipos del catálogo», con **doce** tipos —`Custom` ya no se ofrece—, y «Tus tipos»,
   con los guardados y los del documento. El del documento lleva el punto punteado y un `title`.
   **Sin tipos propios, «Tus tipos» no se monta.**
@@ -1654,7 +1699,8 @@ apps/react-client/src/components/
 - **El contenedor decide el botón**: «Crear y agregar» en `WordSelectionOverlay`,
   `DocumentSearchBox` y `AddEntityDialog`; «Crear y cambiar» en `ChangeTypeDialog`. Al confirmar:
   `history.record` → `defineDocumentEntityType` → la acción de siempre. Es **una** entrada del
-  deshacer.
+  deshacer. *(Enmendado por ADR-250 §5, 2026-12-18: el tipo se crea antes, en `NewTypePopover`,
+  y crear y aplicar son dos entradas. Ver §13d.4.)*
 - **El error de nombre** se muestra en la línea de pie del contenedor, que ya existe; no agrega
   altura.
   - Esa línea tiene el `id` al que apunta el `aria-describedby` del campo (`new-type-hint`), así
@@ -1705,10 +1751,367 @@ apps/react-client/src/components/
 | `DocumentTypeMenu` | Guardar para los próximos documentos | ninguna llamada al Core: `detection.store` (ADR-225 §5) |
 | `SkippedFormatsNotice` | — | `REGEX_FINISHED.skippedFormats` |
 
+## 13c. Componentes de la 1.2 — otros formatos (ADR-247)
+
+> Fuente visual: el lienzo «Anonly 1.2 — UI de otros formatos», en claro y en oscuro, aprobado por
+> el mantenedor el 2026-12-11. Los textos exactos están en ADR-247; acá va qué hace cada pieza y de
+> dónde saca los datos. Las secciones anteriores que esta cambia llevan una nota que apunta acá.
+
+**Archivos nuevos:**
+
+```
+apps/react-client/src/components/
+├── load/
+│   └── formatChips.ts                // los cinco formatos de la DropZone (datos, no componente)
+├── screens/
+│   └── scanStepFlow.ts               // ya existe: suma la descripción de «Abriendo» por formato
+├── viewer/
+│   ├── UnseenTextSeparator.tsx       // ADR-247 §3
+│   └── HeaderNotices.tsx             // la ranura de avisos del encabezado, con «N avisos»
+└── export/
+    ├── ExportOutputSelect.tsx        // el desplegable pegado al nombre
+    ├── ExportFootnoteSlot.tsx        // la ranura fija de 62 px
+    └── ExportDocxError.tsx           // los dos estados de error del Word limpio
+```
+
+### 13c.1 Entrada: `DropZone`, avisos de carga y `PasswordDialog`
+
+> **1.2, interfaz sin ruido (ADR-250):** ver §13d.1: los chips llevan el ícono de documento en su color, y sale la línea de formatos.
+
+- **`DropZone`** dice «documento» y lista los formatos con un chip cada uno (ADR-247 §2). El
+  `accept` del input de archivo no filtra: el formato lo reconoce el Core por el contenido
+  (ADR-238 §1), y un archivo que no entra vuelve con su aviso.
+- **Avisos de carga**: el estado de error de la `DropZone` (ADR-168 §2) suma un título corto
+  arriba del texto. `pipelineErrorPresentation.ts` mapea cada `FORMAT_UNSUPPORTED` por su
+  `reason`, `IMAGE_TOO_LARGE` (por su `reason`: megapíxeles, lado o páginas), `IMAGE_DECODE_FAILED`,
+  `OFFICE_CONVERT_FAILED` (nombra el formato) y `CONVERT_TIMEOUT` (Office o imagen) a título y
+  texto, con la tabla de ADR-247 §2. Test: cada código y cada `reason` tiene su texto.
+  - `OFFICE_CONVERT_FAILED` falla antes de `DOCUMENT_PARSED`, así que el cliente no tiene el
+    `sourceFormat`: nombra el formato por la extensión del archivo elegido (.docx Word, .xlsx
+    Excel, .pptx PowerPoint), y sin una de esas dice «este documento de Office».
+  - `CONVERT_TIMEOUT` con `details.pageIndex` es de una imagen; sin él, de un Office
+    (`Contracts.md` §4).
+- **`PasswordDialog`** se abre también por la contraseña de un Office (ADR-242), con el título «El
+  documento tiene contraseña» y el nombre del archivo. La acción y la seguridad no cambian.
+
+### 13c.2 Espera: `ScanSteps`
+
+- Cuatro pasos fijos, como en la 1.1. La descripción de «Abriendo», el texto de la barra y la nota
+  debajo salen de `document.store.sourceFormat` (ADR-247 §2), en una función pura con test.
+  `sourceFormat` llega con `DOCUMENT_PARSED`, después de la conversión: mientras se abre, el
+  formato sale de la extensión del archivo (`openingCopy.openingKindFor`), y sin extensión
+  conocida se trata como un PDF.
+- **Barra**: indeterminada con un Office; con una imagen o un TIFF, «página N de M» del progreso
+  de `convert-image` (ADR-239 §2).
+- «Leyendo» terminado sin OCR dice «El documento ya tenía texto» (`READ_SKIPPED_DESCRIPTION`).
+
+### 13c.3 Revisión: visor, separador y ranura de avisos
+
+- **`PageCanvas`** usa la proporción de cada página (`Page.width` y `Page.height`), sin forzar A4.
+  La etiqueta nombra la forma de la página cuando no es vertical («hoja apaisada», «diapositiva
+  16:9»).
+  - Una sola escala por documento: la que lleva un A4 vertical al alto de referencia del visor.
+    Así una sección apaisada mide lo mismo que sus páginas verticales, girada. Ningún lado pasa de
+    1,5 veces ese alto: una imagen enorme se achica entera (`pageGeometry.ts`).
+  - Sin resumen (antes del primer `Ready`) la página es A4 vertical, como en la 1.1.
+- **Encabezado**: nombre del archivo, formato y páginas; con páginas del texto que no se ve, «9
+  páginas y 1 de texto que no se ve». El botón dice «Exportar».
+- **`UnseenTextSeparator`**: antes de la primera página con `origin: "unseen-text"`. Esas páginas
+  llevan borde punteado, la marca «No va en el PDF» y «Texto que no se ve · i de N».
+- **Panel de entidades**: una entidad cuyas apariciones están todas en esas páginas lleva la
+  etiqueta «Solo en texto que no se ve», con su explicación en el tooltip.
+- **`HeaderNotices`**: la ranura de ancho fijo que en la 1.1 tenía el análisis incompleto y los
+  formatos que no se aplicaron (`SkippedFormatsNotice`, §13b.8). Suma:
+  - las páginas leídas con el texto del escáner, de `Page.hiddenLayerInWords` (ADR-245 §7;
+    errata de ADR-249 §3: decía `Page.hiddenLayer`, que con la opción apagada no está), con
+    «Ir a la página N»;
+  - la marca de agua o el WordArt, de `Document.figureText` (ADR-243 §10.2), con «Qué hacer» y su
+    globo.
+  - Con dos avisos o más, dice «N avisos» con «Ver avisos», que abre un globo flotante con cada uno.
+    Entre los dos avisos de la 1.1 sigue mandando su orden: se cuenta uno solo.
+  - Sin avisos, «Análisis completo» (en `Ready`; reemplaza al «Listo» de la 1.1).
+- La página leída con el texto del escáner lleva en su etiqueta «Leída con el texto del escáner».
+
+### 13c.4 `ExportDialog` en la 1.2
+
+- **Nombre**: el campo tiene solo el nombre; default `<nombre del archivo>-anonimizado`.
+  `normalizeExportFilename(name, output)` saca una extensión que el usuario haya escrito y agrega
+  `exportExtension(output)`; vacío, cae al default.
+- **`ExportOutputSelect`**: lista `exportOutputsFor(document.sourceFormat)`, con extensión, nombre y
+  línea de ADR-247 §5. Viene elegida `defaultExportOutput(sourceFormat)`, salvo con
+  `document.docxUnavailable`, que deja el Word limpio deshabilitado y elige el PDF de imagen. **No se
+  persiste**: cada vez que se abre el diálogo empieza de nuevo.
+- **Opciones que manda**: `output`; `pdfA`, `true` con `pdf-image` y `pdf-text` y `false` con
+  `docx`, sin control a la vista (ADR-246 §2); `includeMarkerLegend` con las tres salidas.
+- **La casilla de la referencia** cambia su descripción con el Word limpio (ADR-247 §5).
+- **`ExportFootnoteSlot`** (62 px, alto fijo): el aviso de las páginas del texto que no se ve, con
+  «Ir a la página N», o lo que no lleva el Word limpio, o lo que no lleva el PDF. «Ir a la página
+  N» cierra el diálogo y lleva al visor, como en ADR-229 §7.
+- **Aviso de escaneos leídos con el texto del escáner**: arriba del formulario, con su texto según
+  la salida (ADR-247 §5). No bloquea.
+- **`ExportDocxError`**: con `EXPORT_DOCX_UNLOCATED`, la lista de datos sin ubicar sale de
+  `details.replacements` (página y caja); el tipo y el valor los pone la UI con la aparición de
+  esa caja, y nunca salen a un log, con «Ir a la página N» y «Elegir
+  otra salida»; con `EXPORT_DOCX_VERIFY_FAILED` o `EXPORT_PDF_TEXT_VERIFY_FAILED`, el texto del
+  control final. Botón principal: «Exportar en PDF de imagen», que vuelve a pedir el export con
+  `output: "pdf-image"` y el mismo nombre.
+- **El diálogo no cambia de alto** entre salidas ni entre el formulario y el error.
+
+### 13c.5 `SettingsDialog`: escaneos que ya traen texto
+
+- En «Análisis», debajo de los idiomas: el subtítulo «Escaneos que ya traen texto» y una
+  `Checkbox` (§8.4) con la etiqueta y la ayuda de ADR-247 §6. Destildada por defecto
+  (`settings.ocr.readHiddenLayer`, `React_Client.md`).
+- Con un documento abierto, cambiarla y guardar llama a `reanalyze` con
+  `ReanalyzeConfigPatch.ocr` (ADR-245 §5); la nota va en la ranura fija de los idiomas.
+
+### 13c.6 Mapeo al Core
+
+| Componente | Dato o acción | Core |
+|---|---|---|
+| `DropZone` | Abrir | `orchestrator.importDocument` (el formato lo reconoce el Core) |
+| Avisos de carga | — | `PIPELINE_FAILED.error.code` y `details.reason` |
+| `ScanSteps` | Descripción de «Abriendo» | `Document.sourceFormat` |
+| `UnseenTextSeparator` | — | `PageOverview.origin === "unseen-text"` (ADR-249) |
+| `HeaderNotices` | Escáner / marca de agua | `PageOverview.hiddenLayerInWords` / `DocumentOverview.figureText` (ADR-249) |
+| `ExportOutputSelect` | Salidas | `exportOutputsFor`, `defaultExportOutput`, `exportExtension`, `DocumentOverview.docxUnavailable` (ADR-249) |
+| `ExportDialog` | Exportar | `requestExport({ output, pdfA, includeMarkerLegend, … })` |
+| `ExportDocxError` | — | `EXPORT_DOCX_UNLOCATED`, `EXPORT_DOCX_VERIFY_FAILED`, `EXPORT_PDF_TEXT_VERIFY_FAILED` |
+| `SettingsDialog` | Escaneos que ya traen texto | `OcrConfig.readHiddenLayer`, `reanalyze` |
+
+---
+
+## 13d. Interfaz sin ruido (ADR-250, ADR-251)
+
+> Fuente visual: el lienzo «Anonly — Interfaz sin ruido», en claro y en oscuro, cerrado por el
+> mantenedor el 2026-12-17. Las reglas están en `Interfaz_Sin_Ruido.md`, y los textos exactos, en
+> ADR-250. Acá va qué hace cada pieza y de dónde saca los datos. Las secciones anteriores que esta
+> cambia llevan una nota que apunta acá; donde choquen, gana esta.
+
+**Archivos nuevos o que cambian de papel:**
+
+```
+apps/react-client/src/components/
+├── common/
+│   ├── AddMenu.tsx                // «Agregar ▾»: opciones con título y una línea
+│   ├── EntityTypeIcon.tsx         // reemplaza a TypeDot: ícono del tipo en su color
+│   └── ModeGlyph.tsx              // el glifo de cada modo en su caja chica
+├── screens/
+│   ├── HowItWorksSteps.tsx        // reemplaza a HowItWorks: la línea de tres pasos
+│   ├── WhatItFinds.tsx            // «Qué encuentra», reemplaza a DetectionCard
+│   └── whatItFindsExamples.ts     // los ejemplos inventados de cada tipo (datos)
+└── entities/
+    ├── DocumentModeCard.tsx       // «Todo el documento» en un renglón
+    └── NewTypePopover.tsx         // «Nuevo tipo de entidad» flotante en «Agregar entidad»
+```
+
+Salen `HowItWorks`, `LoadGuarantees`, `DetectionCard`, `NewTypeBand` y `EmptyPanelNewType`, con
+sus tests.
+
+### 13d.1 Inicio (`LoadScreen`)
+
+- **Caja principal**: sin antetítulo; título y bajada de ADR-250 §2; `DropZone`; debajo,
+  `HowItWorksSteps`.
+- **`DropZone`**: los chips de `formatChips.ts` llevan un ícono de documento (de imagen, en
+  «Imágenes») en el color de su formato, en lugar del punto. Sale la línea de formatos de ADR-247
+  §2. Los cuatro estados (ADR-168 §2) y su recuadro fijo no cambian.
+- **`HowItWorksSteps`**: un `<ol aria-label="Cómo funciona">` con los tres pasos y sus íconos;
+  las flechas van con `aria-hidden`. Sin animación.
+- **`WhatItFinds`**: un renglón por `EntityType` salvo `Custom`, en el orden del catálogo, con
+  `EntityTypeIcon`, el nombre en plural y un ejemplo en monoespaciada. Los ejemplos son textos
+  fijos inventados (`whatItFindsExamples.ts`), nunca datos de un documento. Cierra con «Y los tipos
+  que crees vos.» y el enlace «Ver y editar los formatos», que abre `DetectionFormatsDialog` como
+  hoy lo abre la tarjeta.
+- **Pie**: sin cambios (§2.9, §2.9b).
+
+### 13d.2 Panel de entidades
+
+- **Cabecera** (`EntitiesPanel`): el resumen («10 entidades en 4 tipos»), `AddMenu` primario con
+  «Tipo de entidad» (abre `UserTypeDialog`, `scope: "document"`, `mode: "create"`) y «Entidad»
+  (abre `AddEntityDialog`), el buscador, el orden **Número | A–Z**, «Filtros», y «Expandir todo» y
+  «Plegar todo» como hoy. **Sin encabezado de columnas.**
+- **`DocumentModeCard`** (reemplaza a la caja de `DocumentModeSelect`, §3.9): una tarjeta de un
+  renglón con «Todo el documento» y el selector de modo. Con filas de modo propio —las de un tipo
+  con regla de tipo más las que tienen regla de grupo, el N de ADR-169 §5— la tarjeta va en ámbar
+  con un triángulo y «1 editada» o «N editadas», con el globo de ADR-250 §3. Con N = 0 no se
+  enciende ni confirma, aunque quede una regla que no toca ninguna fila (la de un tipo sin
+  entidades): el barrido la borra igual y el toast la devuelve. La confirmación cuenta solo las
+  reglas que tocan filas. Su menú **no ofrece «Iniciales»** (ADR-251 §5).
+- **`EntityTypeGroup`**: la banda con `EntityTypeIcon`, el nombre en mayúscula, el contador y el
+  selector de modo del tipo, con el mismo dibujo que el de la fila. «Iniciales» solo en Personas.
+- **`EntityGroupItem`**: grilla de columnas fijas salvo el nombre: casilla · N.º · nombre ·
+  `×N` · género · modo · ⋯.
+  - El N.º, como en §3.3: `indexInType` con dos dígitos, desde `Ready`.
+  - **La celda del nombre** lleva el nombre (con «…» y el nombre entero en `title`), el punto azul
+    del valor editado (ADR-078) y la marca «Solo en texto que no se ve» (ADR-247 §3) a su derecha,
+    y **los avisos alineados al borde derecho de la celda**, en un grupo con `margin-left: auto` y
+    4 px entre ellos. El nombre es lo que se encoge.
+  - **Los avisos** (`warningSymbols.tsx`) conservan forma, color y tamaño (22 px; espacio justo,
+    26×22). El de espacio justo pierde `anonly-squeeze`. El globo (título en negrita y texto de
+    ADR-250 §3) abre con hover y con foco, y queda por encima de las filas siguientes: el hover del
+    aviso no usa `filter`.
+  - `×N` lleva `title` «Aparece N veces» o «Aparece 1 vez».
+- **`ReplacementModeSelect`**: el disparador es `ModeGlyph` + forma corta + flecha, en una ranura
+  de ancho fijo donde entra «Tapar con negro» (el lienzo: 164 px a 12,5 px). Hereda: sin borde y en
+  gris. Con modo propio: borde y fondo de acento, y negrita. El menú lista, por modo, el glifo, el
+  nombre largo, la descripción fija y el valor exacto de `replacementPreviews` (para `initials`,
+  `replacementPreviews.initials`). **Sale el pie «Volver al modo de <tipo>».**
+  - **Qué modos ofrece**: «Iniciales» va segundo, solo si `group.type === EntityType.Person`
+    (ADR-251 §5). Un tipo propio sigue sin «Dato falso» (ADR-229 §4).
+- **`EntityFiltersPopover`**: «Tipos» con `EntityTypeIcon`; «Tus formatos» como está; «Modo de
+  reemplazo» con `ModeGlyph` y la cantidad, el modo sin entidades más claro; «Para revisar» con sus
+  tres opciones y su línea. Pie «Quitar filtros» y «Listo».
+- **`ChangeTypeDialog`**: una persona en «Iniciales» que pasa a otro tipo muestra en «Cómo queda»
+  que pasa a «Etiquetar», como «Dato falso» hacia un tipo propio (ADR-251 §5).
+- **Estados vacíos**: sin `NewTypeBand`. Un tipo del documento sin entidades sigue mostrando su
+  banda y «Todavía no tiene entidades…».
+
+### 13d.3 `UserTypeDialog`
+
+- Sin bajada. El campo «Nombre» lleva el contador `N/40` desde los 32 caracteres y el error
+  («Solo letras, números, espacios y guiones.», o el nombre repetido) recién después de escribir.
+  Los dos usan el espacio que ya hay bajo el campo.
+- «Se reemplaza por» muestra `[ETIQUETA 01]` armado con el nombre. «Versiones cortas» es un
+  `<details>` plegado con «Corta» y «Mínima».
+- **Caja «Usarlo también en próximos documentos»**: casilla con su línea de un renglón. Sin
+  marcar: «Si no lo marcás, el tipo se borra al cerrar este documento.»; marcada: «Se guarda en
+  Formatos de detección.», con borde y fondo de acento. La caja no cambia de alto.
+- Pie: «Cancelar» y «Crear tipo».
+
+### 13d.4 `AddEntityDialog` y `EntityTypePicker`
+
+- Paso 1 sin cambios. Entre las apariciones va una línea, y después de la última no.
+- **`EntityTypePicker`**: grilla de tarjetas (`role="radio"`) con borde, `EntityTypeIcon` y el
+  nombre, que se levantan con el hover. «Catálogo» y «Tus tipos» son dos secciones. Un tipo propio
+  lleva el ícono de etiqueta y un borde entero (guardado) o punteado (solo de este documento), con
+  su globo.
+- **«Nuevo tipo de entidad»**, abajo, abre `NewTypePopover`, flotante sobre el botón: nombre, «Se
+  reemplaza por», la caja de guardar de §13d.3, «Cancelar» y «Crear tipo». Crea con
+  `defineDocumentEntityType` (y guarda si se marcó, como `UserTypeDialog`), suma el tipo a «Tus
+  tipos» y lo deja elegido. Reemplaza a la celda punteada con campo en línea de §13b.7. Crear el
+  tipo registra su propia entrada del deshacer, y el agregado o el cambio de tipo, la suya
+  (`React_Client.md` §3.9).
+- El mismo selector va en el globo «Agregar «X» como…» y en `ChangeTypeDialog`.
+
+### 13d.5 `DetectionFormatsDialog`
+
+- Encabezado: título, `AddMenu` («Tipo de entidad» abre `UserTypeDialog`, `scope: "saved"`;
+  «Formato» abre `FormatBuilderDialog` con «Es un…» por elegir), el ⋯ con «Importar…» y
+  «Exportar…» con sus íconos, y cerrar.
+- Cada banda de tipo lleva `EntityTypeIcon` y «Editar» con el lápiz. Sale el «Nuevo formato» de
+  cada banda; el formato de un tipo propio se suma desde el ⋯ de su banda.
+- «Tus tipos» vacío: el texto de ADR-250 §6. Sale la banda punteada «Nuevo tipo».
+- El pie con el escudo no cambia.
+
+### 13d.6 `FormatBuilderDialog`
+
+- **El diálogo** (ajuste del 2026-12-19): tamaño `builder`, de 880 px, sin bajada.
+  - Arriba, «Nombre» y «Es un» en dos columnas (la segunda de 220 px), con campos de 36 px. El
+    placeholder del nombre es «Por ejemplo, Legajo de agente», y su `aria-label` sigue siendo
+    «Nombre del formato».
+  - Debajo, un lugar fijo de 22 px para «Ponele un nombre para reconocerlo en la lista.», en rojo.
+    Aparece si el nombre está vacío y el usuario salió del campo o tocó «Crear formato». El
+    estado del pie no habla del nombre (`evaluateBuilder` con `nameApart`), y «Crear formato» no se
+    deshabilita por él: tocarlo muestra el aviso y lleva el foco al campo.
+  - A la derecha de las pestañas, «Otra forma de escribir el mismo dato». Cerca del tope, el
+    contador ocupa su lugar.
+  - Debajo de la caja, la línea «Se lee» mide 34 px: un ojo, la lectura y el ejemplo en un recuadro
+    de código. Sin ejemplo, no dice «Ejemplo».
+- **`PieceStrip`**:
+  - La tira tiene fondo `bg-tertiary` y mide al menos 86 px.
+  - Cada pieza es una ficha de un renglón, de 50 px (44 dentro de una parte opcional), sin
+    manija. Lleva un glifo de 26 px (`0–9`, `Aa`, `A1`, `- /`, `«»`, `( )`), qué es y un resumen
+    en monoespaciada (`pieceChip`). Con el hover sube 1 px; elegida, borde y anillo de acento.
+  - «+ Pieza» es un botón de 50 px con borde punteado de acento. Adentro de una parte opcional
+    mide 44 px y es solo el «+».
+  - «+ Pieza» va inmediatamente después de la última pieza, dentro del mismo grupo que se parte en
+    renglones, así que baja con ellas.
+  - La parte opcional: borde punteado de 1,5 px en `--opt-line` (`#9ca3af`, más oscuro en el
+    hover), fondo `--opt-bg`, y el rótulo «( ) Parte opcional» como etiqueta de 16 px de alto
+    apoyada sobre el borde. Elegida, borde y rótulo en acento.
+  - El arrastre, la marca de inserción y el menú contextual quedan como en §13b.5.
+- **`PieceInspector`**: una flechita lo une con la pieza elegida. «Mover a la izquierda» y «Mover a
+  la derecha» son botones de ícono (‹ ›) con su `aria-label`, y borrar es el tacho, con
+  `aria-label` «Borrar pieza», sin texto. El aviso del texto fijo dice «Usá un texto general, como
+  «HC-» o «LEG».» (`SAVED_TEXT_NOTICE`).
+  - Mide siempre 172 px (ajuste del 2026-12-19). Arriba, «Pieza N» y el nombre de la pieza en
+    gris; dentro de una parte opcional, «Pieza N de la parte opcional».
+  - Cada fila tiene un rótulo de 96 px a la izquierda. «Qué va», «Cuántos» y «Escritas» son
+    segmentos (`role="radiogroup"`): una tira gris con la opción elegida en blanco. «Qué va» lleva
+    el glifo de cada clase. Los números van en un control de 30 px con − y +, y un rango dice
+    «1 a 2».
+  - El separador: «Cuáles admite» son botones que se prenden (`aria-pressed`), y debajo dice
+    «Podés elegir varios: cualquiera de ellos cuenta.», o en rojo «Elegí al menos uno.».
+  - El texto fijo: un campo de 220 px en monoespaciada, con el placeholder «Por ejemplo, LEG» y
+    el contador «n/40», y dos notas: «Tiene que estar escrito igual. Se tapa junto con el dato.» y
+    `SAVED_TEXT_NOTICE`.
+  - La parte opcional dice qué tiene adentro y cómo se le suman piezas. Una variante sin piezas
+    dice «Sumá una pieza con «+ Pieza». Cada pieza es un tramo del dato.».
+- **`ContextWords`**: siempre una caja con borde, plegada o abierta. El encabezado mide 40 px:
+  flecha, ícono, «Solo si antes dice una palabra» (o las palabras, «Solo si antes dice «legajo»»)
+  y, a la derecha, «Opcional» o el contador. Abierta, el contenido va alineado con el título. El
+  campo y un botón «+» pegado van en un solo control de 28 px de alto con un solo anillo de foco. `aria-label` «Agregar la palabra». `Enter` en el campo agrega (con
+  `preventDefault`, para no enviar el diálogo). El aviso: «La palabra no se tapa. Usá palabras
+  generales, como «expediente» o «exp.».»
+- **`FormatStatusBox`** pasa a ser un estado con ícono, al pie, a la izquierda de los botones:
+  verde, ámbar o rojo, con los textos de UX §11b.16. Ocupa hasta dos renglones (`line-clamp-2`),
+  con el alto de los dos siempre reservado (39 px), y el texto de un renglón va centrado. Si un
+  texto no entra ni en dos, termina en «…» y se lee entero en `title`.
+
+### 13d.7 Hover y foco en toda la app
+
+- Toda superficie que se toca lleva una transición de 120 ms en fondo, borde, color, sombra y
+  `filter`.
+- El hover genérico de un botón habilitado: `brightness(.96)` en claro y `brightness(1.15)` en
+  oscuro. El botón principal: `.9` y `1.1`. Los enlaces se subrayan. `:focus-visible` muestra lo
+  mismo.
+- Un elemento que abre un globo no usa `filter` en su hover: el `filter` crea un contexto de
+  apilamiento y el globo quedaría debajo de lo que sigue.
+- La regla general de los botones no fija `font`: el tamaño lo pone cada componente.
+
+### 13d.8 Mapeo al Core
+
+| Pieza | Dato |
+|---|---|
+| `ReplacementModeSelect`, opción «Iniciales» | `EntityGroup.replacementPreviews.initials` (ADR-251 §1) |
+| Pedido de «Iniciales» | el mismo `GROUP_UPDATE_REQUESTED` o `RULE_CREATED` de cualquier modo, con `ReplacementMode.Initials` |
+| «N editadas» | el mismo dato que hoy (ADR-169 §5) |
+| `WhatItFinds` | `EntityType` y los nombres en plural del cliente; los ejemplos son fijos |
+| `NewTypePopover` | `defineDocumentEntityType`, como `UserTypeDialog` |
+
+### 13d.9 Lo que el mantenedor aprobó al ver las capturas (2026-12-18)
+
+Detalles que el lienzo no fijaba o que la implementación resolvió de otra forma. El mantenedor
+los vio en la app, en claro y en oscuro, y quedan así:
+
+- **Panel (§13d.2)**: ×N va antes del género, y el N.º es texto plano. El panel de filtros mide
+  22,5rem.
+- **`UserTypeDialog` (§13d.3)**: tamaño `lg`. El campo del nombre tiene el placeholder «Por
+  ejemplo, Legajo». El error `name_invalid_chars` conserva su texto de UX §11b.16.
+- **Tarjetas de «Tus tipos» (§13d.4)**: una segunda línea dice «Guardado» o «Solo este documento»,
+  además del borde y el globo.
+- **Formatos (§13d.5)**:
+  - las bandas siguen con la tarjeta de antes, no con la banda teñida en mayúsculas del lienzo;
+  - sale la bajada del encabezado;
+  - la opción del ⋯ de un tipo propio se llama «Agregar formato», y el ícono de «Formato» en
+    `AddMenu` es un rompecabezas (`PuzzleIcon`);
+  - «Es un…» sin elegir muestra «Elegí qué dato es», y el estado dice «Elegí en «Es un…» qué
+    dato es.».
+- **Generador (§13d.6)**:
+  - las fichas seguían de tres renglones y 72 px. El 2026-12-19 el mantenedor pidió las del
+    lienzo, de 50 px con glifo, y el generador entero como el lienzo (§13d.6);
+  - la palabra de contexto tiene el placeholder «Una palabra, como «leg.»»;
+  - el tacho de una pieza se llama siempre «Borrar pieza»;
+  - el verde al editar dice lo mismo que al crear;
+  - el verde usa `--color-success-strong` (§10): el `--color-success` daba 2,5:1 sobre blanco.
+- **Hover (§13d.7)**: el botón rojo usa el hover genérico, y un disparador de globo
+  (`data-tip-trigger`) no lleva `filter`.
+
 ---
 
 ## 14. Referencias
 
+- `adr/ADR-247-La-Interfaz-De-La-1.2-Carga-Revisa-Y-Exporta-Otros-Formatos.md` (la 1.2: §13c)
 - `ui/React_Client.md` (UI Contract)
 - `ui/UX_Guidelines.md` (patrones UX)
 - `ADR-001-Framework.md` (stack)

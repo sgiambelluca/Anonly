@@ -309,10 +309,14 @@ import {
   type PreviewInteractionGeometry,
   type RasterizePagePayload,
   type RenderLegendPageResult,
+  type CoverImagePartInput,
+  type CoverImagePartPayload,
+  type CoveredImagePart,
   type RenderLegendPayload,
   type RenderPagePayload as RenderPagePayloadWire,
   type RenderRequested,
   type Replacement,
+  type TextVisibility,
   type Unsubscribe,
   type UnloadDocumentPayload,
   type Word,
@@ -325,6 +329,7 @@ import {
   kernelDisposeAll,
   kernelLoadDocument,
   kernelRasterizePage,
+  kernelCoverImagePart,
   kernelRenderLegendPage,
   kernelRenderPage,
   kernelUnloadDocument,
@@ -446,9 +451,21 @@ function isEncodedPageImage(value: unknown): value is EncodedPageImage {
   );
 }
 
+function isTextVisibility(value: unknown): value is TextVisibility {
+  if (!isRecord(value)) return false;
+  if (value.status === "unavailable") return true;
+  return (
+    value.status === "ok" &&
+    Array.isArray(value.visibleWordIndices) &&
+    value.visibleWordIndices.every((index) => Number.isInteger(index) && index >= 0)
+  );
+}
+
 function isKernelRenderResult(value: unknown): value is KernelRenderResult {
   return (
     isRecord(value) &&
+    // ADR-244 §3: opcional; si viene, tiene que tener una de las dos formas.
+    (value.textVisibility === undefined || isTextVisibility(value.textVisibility)) &&
     // ADR-156 §2: `imageData` es opcional — presente en `mode: "full"`,
     // ausente en `mode: "preview"`. Las dos formas son legítimas; ausente no
     // es "forma no reconocida".
@@ -649,6 +666,23 @@ function decodeRenderLegendResult(dispatchResult: unknown): RenderLegendPageResu
       "se esperaba RenderLegendPageResult (worker/kernel.ts#kernelRenderLegendPage) — " +
       "misma forma en el camino remoto y en el in-process (ADR-055 §2). Devolver un " +
       `default en silencio está prohibido (ADR-055 §3). Forma recibida: ${describeDispatchResultShape(dispatchResult)}.`,
+  );
+}
+
+function decodeCoveredImagePart(value: unknown): CoveredImagePart {
+  const candidate = value as { readonly bytes?: unknown; readonly mime?: unknown } | null;
+  if (
+    typeof candidate === "object" &&
+    candidate !== null &&
+    candidate.bytes instanceof ArrayBuffer &&
+    (candidate.mime === "image/png" || candidate.mime === "image/jpeg")
+  ) {
+    return { bytes: candidate.bytes, mime: candidate.mime };
+  }
+  throw new RenderPageFailedError(
+    "image-part",
+    0,
+    "RenderJobPool.dispatch() resolvió coverImagePart con una forma no reconocida: se esperaba CoveredImagePart.",
   );
 }
 
@@ -1142,7 +1176,11 @@ export class RenderEngine implements IEngine {
     if (kind === "anonymized" && mode === "preview") {
       this.requestedAnonymizedPreviewPages.add(pageKey(documentId, pageIndex));
     }
-    this.rememberInput(input);
+    // ADR-244 §3: `visibilityWords` es solo del render del export y puede pesar miles de
+    // palabras: no se retiene en el input recordado (que sirve a la reconstrucción de
+    // RENDER_REQUESTED, nota 1 de cabecera).
+    const { visibilityWords, ...rememberable } = input;
+    this.rememberInput(rememberable);
 
     if (mode === "full") {
       // ADR-144 §2, Decisión: "full" (export) NO entra al scheduler —
@@ -1160,11 +1198,14 @@ export class RenderEngine implements IEngine {
         replacements,
         annotations,
         lineWords: input.lineWords,
+        visibilityWords,
         ctx,
         checkpoint,
         priority: EXPORT_PRIORITY,
       });
-      await this.settleRenderJob(ctx, mode, result);
+      // ADR-244 §3: un render con la prueba de visibilidad no pasa por el cache (ni lee
+      // ni escribe): su resultado lleva palabras de esta exportación.
+      if (visibilityWords === undefined) await this.settleRenderJob(ctx, mode, result);
       return result.output;
     }
 
@@ -1310,6 +1351,7 @@ export class RenderEngine implements IEngine {
     readonly replacements: ReadonlyArray<Replacement>;
     readonly annotations: ReadonlyArray<Annotation>;
     readonly lineWords: ReadonlyArray<Word> | undefined;
+    readonly visibilityWords?: ReadonlyArray<Word> | undefined;
     readonly ctx: EngineContext;
     readonly checkpoint: () => void;
     readonly priority: number;
@@ -1325,6 +1367,7 @@ export class RenderEngine implements IEngine {
       replacements,
       annotations,
       lineWords,
+      visibilityWords,
       ctx,
       checkpoint,
       priority,
@@ -1340,7 +1383,8 @@ export class RenderEngine implements IEngine {
       replacements,
       annotations,
     );
-    const cached = this.cache.get(cacheKey);
+    // ADR-244 §3: con `visibilityWords` no se lee el cache: la imagen sola no trae la prueba.
+    const cached = visibilityWords === undefined ? this.cache.get(cacheKey) : undefined;
     if (cached !== undefined) {
       return { cacheKey, entry: cached, output: toPublicOutput(cached, mode), cacheHit: true };
     }
@@ -1365,6 +1409,7 @@ export class RenderEngine implements IEngine {
       // exactOptionalPropertyTypes: conditional spread, no asignar `undefined`
       // explícito (mismo patrón que `password` más arriba en este archivo).
       ...(lineWords !== undefined ? { lineWords } : {}),
+      ...(visibilityWords !== undefined ? { visibilityWords } : {}),
     };
 
     // ADR-043 §2: única vía de despacho — converge en pool.dispatch (kernel
@@ -1415,6 +1460,15 @@ export class RenderEngine implements IEngine {
       );
     }
 
+    // ADR-244 §3: la entrada de la prueba y su salida van juntas; sin una, la otra es un sobre roto.
+    if ((visibilityWords === undefined) !== (kernelResult.textVisibility === undefined)) {
+      throw new RenderPageFailedError(
+        documentId,
+        pageIndex,
+        "El kernel no devolvió textVisibility para visibilityWords, o la devolvió sin pedirla.",
+      );
+    }
+
     // Segundo checkpoint — ver el comentario de cabecera de este método.
     checkpoint();
 
@@ -1433,7 +1487,13 @@ export class RenderEngine implements IEngine {
         : {}),
     };
 
-    return { cacheKey, entry, output: toPublicOutput(entry, mode), cacheHit: false };
+    const output: RenderPageOutput = {
+      ...toPublicOutput(entry, mode),
+      ...(kernelResult.textVisibility !== undefined
+        ? { textVisibility: kernelResult.textVisibility }
+        : {}),
+    };
+    return { cacheKey, entry, output, cacheHit: false };
   }
 
   /**
@@ -1657,6 +1717,39 @@ export class RenderEngine implements IEngine {
       startRow += pageResult.rowsDrawn;
     }
     return pages;
+  }
+
+  /**
+   * ADR-243 §9, punto 4: tapa una parte de imagen de un Word. Mismo perfil que
+   * `renderLegendPages`: sin `loadDocument`, sin eventos, sin cache y sin
+   * supersede. Lo invoca el Orchestrator para `RenderPageProvider.coverImagePart`.
+   */
+  async coverImagePart(input: CoverImagePartInput, ctx: EngineContext): Promise<CoveredImagePart> {
+    this.assertNotDisposed();
+    this.assertInitialized();
+    if (input == null || !(input.bytes instanceof ArrayBuffer) || input.bytes.byteLength === 0) {
+      throw new InvalidInputError("coverImagePart recibe una imagen vacía.", {
+        engineId: EngineId.Render,
+      });
+    }
+    if (ctx.abortSignal.aborted) throw new CancelledError();
+    const payload: CoverImagePartPayload = {
+      bytes: input.bytes.slice(0),
+      mime: input.mime,
+      covers: input.covers,
+    };
+    const dispatchResult = await this.pool.dispatch({
+      run: () =>
+        kernelCoverImagePart(payload, {
+          abortSignal: ctx.abortSignal,
+          onWarn: (message, meta) => ctx.logger.warn(message, meta),
+        }),
+      signal: ctx.abortSignal,
+      priority: 1000,
+      payload,
+      maxRetriesOverride: 0,
+    });
+    return decodeCoveredImagePart(dispatchResult);
   }
 
   /**
@@ -2009,6 +2102,16 @@ export class RenderEngine implements IEngine {
       throw new InvalidInputError(
         `scale ${input.scale} fuera de rango (0, ${MAX_RENDER_SCALE}] o no finito.`,
         { documentId, pageIndex, scale: input.scale },
+      );
+    }
+    // ADR-244 §3: la prueba de visibilidad es solo del render del export. Vacío es válido.
+    if (
+      input.visibilityWords !== undefined &&
+      (input.kind !== "anonymized" || input.mode !== "full")
+    ) {
+      throw new InvalidInputError(
+        'visibilityWords solo se admite con kind: "anonymized" y mode: "full" (ADR-244 §3).',
+        { documentId, pageIndex, kind: input.kind, mode: input.mode },
       );
     }
     if (

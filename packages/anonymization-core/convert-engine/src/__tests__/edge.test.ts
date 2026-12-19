@@ -1,0 +1,993 @@
+/**
+ * Edge del Convert Engine (`core/Convert_Engine.md` §13 y §14): el tope antes
+ * de decodificar, los errores de decodificación, el plazo por página, la
+ * cancelación y que una sola página decodificada viva a la vez.
+ */
+
+import {
+  CancelledError,
+  EngineDisposedError,
+  EngineError,
+  EngineErrorCode,
+  EngineEvents,
+  EngineNotInitializedError,
+  InvalidInputError,
+  type EngineContext,
+} from "@anonly/shared";
+import type * as UtifTypes from "utif2";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+import { ConvertEngine } from "../convert.engine.js";
+import type { ConvertImageInput } from "../convert.types.js";
+import {
+  decodeAlignDocxOutput,
+  decodeConvertOfficeOutput,
+  decodeConvertOutput,
+  decodeDecryptOfficeOutput,
+} from "../decode-output.js";
+import { convertWithLibreOffice } from "../office-conversion.js";
+import { OfficeHostFailure } from "../office-host/protocol.js";
+
+import { blankPdf, buildWord, installRecoder, wordsFor } from "./fixtures/docx-fixture.js";
+import {
+  buildBmp,
+  buildJpeg,
+  buildPng,
+  buildTiff,
+  solidPixels,
+} from "./fixtures/image-fixtures.js";
+import {
+  OFFICE_PASSWORD,
+  encryptedFixture,
+  pdfWithExtras,
+  tamperAgileAttribute,
+  unsupportedEncryptedOffice,
+} from "./fixtures/office-fixtures.js";
+import {
+  createFakeDocument,
+  createFakeLibreOffice,
+  FAKE_PATHS,
+  hostMock,
+  installFakeHost,
+} from "./fixtures/office-test-helpers.js";
+import {
+  createConvertConfig,
+  createConvertContext,
+  decoded,
+  nativeMock,
+} from "./fixtures/test-helpers.js";
+import { resetUtifLog, utifLog } from "./fixtures/utif-spy.js";
+
+vi.mock("../decode-native.js", () => ({
+  decodeNative: vi.fn(),
+  probeNative: vi.fn(),
+  thumbnailNative: vi.fn(),
+}));
+vi.mock("../recode-native.js", () => ({ createNativeRecoder: vi.fn() }));
+vi.mock("../office-host-port.js", () => ({ createOfficeHost: vi.fn() }));
+vi.mock("utif2", async (importOriginal) => {
+  const { wrapUtif } = await import("./fixtures/utif-spy.js");
+  return wrapUtif(await importOriginal<typeof UtifTypes>());
+});
+
+async function engineFor(ctx: EngineContext): Promise<ConvertEngine> {
+  const engine = new ConvertEngine();
+  await engine.init(ctx);
+  return engine;
+}
+
+function input(
+  buffer: ArrayBuffer,
+  sourceFormat: ConvertImageInput["sourceFormat"],
+): ConvertImageInput {
+  return { documentId: "doc-edge", buffer, sourceFormat };
+}
+
+async function rejection(promise: Promise<unknown>): Promise<EngineError> {
+  try {
+    await promise;
+  } catch (err: unknown) {
+    if (err instanceof EngineError) return err;
+    throw err;
+  }
+  throw new Error("se esperaba un rechazo");
+}
+
+function grayTiff(
+  pages: ReadonlyArray<{ readonly width: number; readonly height: number }>,
+): ArrayBuffer {
+  return buildTiff(
+    pages.map((page) => ({
+      width: page.width,
+      height: page.height,
+      samples: 1 as const,
+      pixels: solidPixels(page.width, page.height, [128]),
+    })),
+  );
+}
+
+describe("Convert Engine — edge", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    resetUtifLog();
+    nativeMock.decodeNative.mockImplementation(() => Promise.resolve(decoded(12, 8)));
+    nativeMock.probeNative.mockResolvedValue({ width: 12, height: 8 });
+  });
+
+  it("decodeConvertOutput throws InvalidInputError on a malformed value", () => {
+    const valid = { pdf: new ArrayBuffer(8), pageCount: 1 };
+    const malformed: ReadonlyArray<unknown> = [
+      null,
+      undefined,
+      "texto",
+      {},
+      { pageCount: 1 },
+      { pdf: new ArrayBuffer(8) },
+      { pdf: new ArrayBuffer(8), pageCount: "1" },
+      { pdf: new ArrayBuffer(8), pageCount: 0 },
+      { pdf: new ArrayBuffer(8), pageCount: 1.5 },
+      { pdf: new ArrayBuffer(0), pageCount: 1 },
+      { pdf: new Uint8Array(8), pageCount: 1 },
+      // Un resultado envuelto: el sobre del transporte no es la salida.
+      { output: valid },
+    ];
+    for (const value of malformed) {
+      expect(() => decodeConvertOutput(value)).toThrow(InvalidInputError);
+    }
+  });
+
+  it("an image over the pixel cap throws IMAGE_TOO_LARGE before decoding", async () => {
+    const ctx = createConvertContext();
+    const engine = await engineFor(ctx);
+
+    // 8000 × 8000 = 64 MP, con la cabecera nada más.
+    const err = await rejection(
+      engine.convertImage(input(buildPng({ width: 8000, height: 8000 }), "png"), ctx),
+    );
+
+    expect(err.code).toBe(EngineErrorCode.IMAGE_TOO_LARGE);
+    expect(err.engineId).toBe("convert");
+    expect(err.retryable).toBe(false);
+    expect(err.details).toEqual({ reason: "pixels", width: 8000, height: 8000, pageIndex: 0 });
+    expect(nativeMock.decodeNative).not.toHaveBeenCalled();
+    expect(nativeMock.probeNative).not.toHaveBeenCalled();
+    expect(ctx.bus.emit).not.toHaveBeenCalled();
+  });
+
+  it("a side over the cap throws IMAGE_TOO_LARGE", async () => {
+    const ctx = createConvertContext();
+    const engine = await engineFor(ctx);
+
+    // 17 000 × 100 = 1,7 MP: pasa el tope de píxeles, no el de lado (16 384).
+    const err = await rejection(
+      engine.convertImage(input(buildBmp({ width: 17_000, height: 100 }), "bmp"), ctx),
+    );
+
+    expect(err.code).toBe(EngineErrorCode.IMAGE_TOO_LARGE);
+    expect(err.details).toMatchObject({ reason: "side", width: 17_000, height: 100 });
+    expect(nativeMock.decodeNative).not.toHaveBeenCalled();
+  });
+
+  it("honors the caps of ctx.config.convert", async () => {
+    const ctx = createConvertContext(
+      undefined,
+      createConvertConfig({ convert: { maxImagePixels: 1000, maxImageSide: 40 } }),
+    );
+    const engine = await engineFor(ctx);
+
+    const pixels = await rejection(
+      engine.convertImage(input(buildPng({ width: 40, height: 30 }), "png"), ctx),
+    );
+    expect(pixels.details).toMatchObject({ reason: "pixels" });
+    const side = await rejection(
+      engine.convertImage(input(buildPng({ width: 41, height: 2 }), "png"), ctx),
+    );
+    expect(side.details).toMatchObject({ reason: "side" });
+    // Justo en el tope entra.
+    await expect(
+      engine.convertImage(input(buildPng({ width: 40, height: 25 }), "png"), ctx),
+    ).resolves.toMatchObject({ pageCount: 1 });
+  });
+
+  it("a TIFF page over the cap fails before decoding the first page", async () => {
+    const ctx = createConvertContext();
+    const engine = await engineFor(ctx);
+    // La página 0 es chica y válida; la página 1 declara 64 MP (sin datos: solo se lee su cabecera).
+    const tiff = buildTiff([
+      { width: 4, height: 3, samples: 1, pixels: solidPixels(4, 3, [10]) },
+      { width: 8000, height: 8000, samples: 1, pixels: new Uint8Array(0) },
+    ]);
+
+    const err = await rejection(engine.convertImage(input(tiff, "tiff"), ctx));
+
+    expect(err.code).toBe(EngineErrorCode.IMAGE_TOO_LARGE);
+    expect(err.details).toMatchObject({ reason: "pixels", pageIndex: 1 });
+    // Ni la primera página se decodificó, ni se emitió progreso.
+    expect(utifLog.calls).toEqual([]);
+    expect(ctx.bus.emit).not.toHaveBeenCalled();
+  });
+
+  it("a TIFF with too many pages throws IMAGE_TOO_LARGE", async () => {
+    const ctx = createConvertContext(undefined, createConvertConfig({ maxPageCount: 2 }));
+    const engine = await engineFor(ctx);
+    const tiff = grayTiff([
+      { width: 4, height: 3 },
+      { width: 4, height: 3 },
+      { width: 4, height: 3 },
+    ]);
+
+    const err = await rejection(engine.convertImage(input(tiff, "tiff"), ctx));
+
+    expect(err.code).toBe(EngineErrorCode.IMAGE_TOO_LARGE);
+    expect(err.details).toMatchObject({ reason: "pages" });
+    expect(utifLog.calls).toEqual([]);
+    // Con exactamente `maxPageCount` páginas entra.
+    await expect(
+      engine.convertImage(
+        input(
+          grayTiff([
+            { width: 4, height: 3 },
+            { width: 4, height: 3 },
+          ]),
+          "tiff",
+        ),
+        ctx,
+      ),
+    ).resolves.toMatchObject({ pageCount: 2 });
+  });
+
+  it("an arithmetic JPEG throws IMAGE_DECODE_FAILED", async () => {
+    const ctx = createConvertContext();
+    const engine = await engineFor(ctx);
+    // `createImageBitmap` no lee un JPEG aritmético (SOF9); `embedJpg` sí lo
+    // aceptaría, y nadie lo leería después: por eso se decodifica antes.
+    nativeMock.probeNative.mockRejectedValue(new Error("The source image could not be decoded."));
+
+    const err = await rejection(
+      engine.convertImage(
+        input(buildJpeg({ width: 40, height: 30, arithmetic: true }), "jpeg"),
+        ctx,
+      ),
+    );
+
+    expect(err.code).toBe(EngineErrorCode.IMAGE_DECODE_FAILED);
+    expect(err.engineId).toBe("convert");
+    expect(err.details).toEqual({ pageIndex: 0 });
+    expect(nativeMock.probeNative).toHaveBeenCalledTimes(1);
+  });
+
+  it("a header that does not match the source format throws IMAGE_DECODE_FAILED", async () => {
+    const ctx = createConvertContext();
+    const engine = await engineFor(ctx);
+
+    const err = await rejection(
+      engine.convertImage(input(buildPng({ width: 10, height: 10 }), "jpeg"), ctx),
+    );
+
+    expect(err.code).toBe(EngineErrorCode.IMAGE_DECODE_FAILED);
+    expect(err.details).toEqual({ pageIndex: 0 });
+    expect(nativeMock.probeNative).not.toHaveBeenCalled();
+    expect(nativeMock.decodeNative).not.toHaveBeenCalled();
+  });
+
+  it("a page over the timeout throws CONVERT_TIMEOUT", async () => {
+    const ctx = createConvertContext(undefined, createConvertConfig({ timeoutMs: 30 }));
+    const engine = await engineFor(ctx);
+    // La decodificación nunca termina: el plazo es por página.
+    nativeMock.decodeNative.mockReturnValue(new Promise(() => undefined));
+
+    const err = await rejection(
+      engine.convertImage(input(buildPng({ width: 12, height: 8 }), "png"), ctx),
+    );
+
+    expect(err.code).toBe(EngineErrorCode.CONVERT_TIMEOUT);
+    expect(err.engineId).toBe("convert");
+    expect(err.retryable).toBe(false);
+    expect(err.details).toEqual({ pageIndex: 0 });
+    expect(ctx.bus.emit).not.toHaveBeenCalled();
+  });
+
+  it("a TIFF page whose synchronous work overruns the timeout throws CONVERT_TIMEOUT", async () => {
+    const ctx = createConvertContext(undefined, createConvertConfig({ timeoutMs: 50 }));
+    const engine = await engineFor(ctx);
+    resetUtifLog();
+    // Reloj controlado: pasan 1000 ms apenas `utif2` termina de decodificar la página.
+    // No hay ningún `await` en el camino: el timer nunca llega a correr.
+    const now = vi
+      .spyOn(Date, "now")
+      .mockImplementation(() => (utifLog.toRGBA8Count > 0 ? 1000 : 0));
+    try {
+      const err = await rejection(
+        engine.convertImage(input(grayTiff([{ width: 4, height: 3 }]), "tiff"), ctx),
+      );
+
+      expect(err.code).toBe(EngineErrorCode.CONVERT_TIMEOUT);
+      expect(err.details).toEqual({ pageIndex: 0 });
+      expect(ctx.bus.emit).not.toHaveBeenCalled();
+    } finally {
+      now.mockRestore();
+    }
+  });
+
+  it("maps a native decode failure to IMAGE_DECODE_FAILED", async () => {
+    const ctx = createConvertContext();
+    const engine = await engineFor(ctx);
+    nativeMock.decodeNative.mockRejectedValue(new Error("InvalidStateError"));
+    const failed = await rejection(
+      engine.convertImage(input(buildPng({ width: 12, height: 8 }), "png"), ctx),
+    );
+    expect(failed.code).toBe(EngineErrorCode.IMAGE_DECODE_FAILED);
+
+    // Píxeles que no coinciden con el tamaño que dice el bitmap.
+    nativeMock.decodeNative.mockResolvedValue({
+      width: 4,
+      height: 4,
+      rgba: new Uint8ClampedArray(7),
+    });
+    const inconsistent = await rejection(
+      engine.convertImage(input(buildPng({ width: 4, height: 4 }), "png"), ctx),
+    );
+    expect(inconsistent.code).toBe(EngineErrorCode.IMAGE_DECODE_FAILED);
+  });
+
+  it("a TIFF that utif2 cannot read throws IMAGE_DECODE_FAILED with its page", async () => {
+    const ctx = createConvertContext();
+    const engine = await engineFor(ctx);
+    // Compresión desconocida (código 99): `utif2` no deja datos.
+    const bytes = buildTiff([
+      { width: 4, height: 3, samples: 1, pixels: solidPixels(4, 3, [9]), compression: 99 },
+    ]);
+
+    const err = await rejection(engine.convertImage(input(bytes, "tiff"), ctx));
+
+    expect(err.code).toBe(EngineErrorCode.IMAGE_DECODE_FAILED);
+    expect(err.details).toEqual({ pageIndex: 0 });
+  });
+
+  it("cancel mid-TIFF discards the partial PDF", async () => {
+    const abortController = new AbortController();
+    const ctx = createConvertContext({ abortSignal: abortController.signal });
+    // Se cancela al terminar la primera página.
+    vi.mocked(ctx.bus.emit).mockImplementation((_channel, event) => {
+      if (event === EngineEvents.CONVERSION_PAGE_FINISHED) abortController.abort();
+    });
+    const engine = await engineFor(ctx);
+    const tiff = grayTiff([
+      { width: 4, height: 3 },
+      { width: 4, height: 3 },
+      { width: 4, height: 3 },
+    ]);
+
+    const result = await engine.convertImage(input(tiff, "tiff"), ctx).then(
+      (value) => ({ value }),
+      (err: unknown) => ({ err }),
+    );
+
+    // Cancelado: sin PDF parcial, y sin más `CONVERSION_PAGE_FINISHED` que el de la página 0.
+    expect("value" in result).toBe(false);
+    expect("err" in result && result.err instanceof CancelledError).toBe(true);
+    expect(ctx.bus.emit).toHaveBeenCalledTimes(1);
+    expect(utifLog.calls.filter((call) => call.name === "decodeImage")).toHaveLength(1);
+  });
+
+  it("rejects an already aborted signal without reading anything", async () => {
+    const abortController = new AbortController();
+    abortController.abort();
+    const ctx = createConvertContext({ abortSignal: abortController.signal });
+    const engine = await engineFor(ctx);
+
+    await expect(
+      engine.convertImage(input(buildPng({ width: 12, height: 8 }), "png"), ctx),
+    ).rejects.toBeInstanceOf(CancelledError);
+    expect(nativeMock.decodeNative).not.toHaveBeenCalled();
+  });
+
+  it("cancels a page that is still decoding", async () => {
+    const abortController = new AbortController();
+    const ctx = createConvertContext({ abortSignal: abortController.signal });
+    const engine = await engineFor(ctx);
+    nativeMock.decodeNative.mockImplementation(() => {
+      queueMicrotask(() => abortController.abort());
+      return new Promise(() => undefined);
+    });
+
+    await expect(
+      engine.convertImage(input(buildPng({ width: 12, height: 8 }), "png"), ctx),
+    ).rejects.toBeInstanceOf(CancelledError);
+    expect(ctx.bus.emit).not.toHaveBeenCalled();
+  });
+
+  it("only one decoded page is alive at a time", async () => {
+    const ctx = createConvertContext();
+    const log: string[] = [];
+    vi.mocked(ctx.bus.emit).mockImplementation((_channel, event) => {
+      if (event === EngineEvents.CONVERSION_PAGE_FINISHED) log.push("page");
+    });
+    const engine = await engineFor(ctx);
+    const tiff = grayTiff([
+      { width: 4, height: 3 },
+      { width: 4, height: 3 },
+      { width: 4, height: 3 },
+    ]);
+
+    await engine.convertImage(input(tiff, "tiff"), ctx);
+
+    // Cada página se decodifica, se agrega al PDF y se anuncia antes de decodificar la siguiente…
+    const decodes = utifLog.calls.filter((call) => call.name === "decodeImage").length;
+    expect(decodes).toBe(3);
+    expect(log).toEqual(["page", "page", "page"]);
+    // …y cuando arranca la siguiente, los píxeles de las anteriores ya se soltaron.
+    expect(utifLog.previousReleased).toEqual([true, true, true]);
+  });
+
+  it("validates its input and its lifecycle", async () => {
+    const ctx = createConvertContext();
+    const engine = new ConvertEngine();
+    const valid = input(buildPng({ width: 12, height: 8 }), "png");
+
+    await expect(engine.convertImage(valid, ctx)).rejects.toBeInstanceOf(EngineNotInitializedError);
+    await engine.init(ctx);
+
+    const invalid: ReadonlyArray<unknown> = [
+      null,
+      { ...valid, documentId: "" },
+      { ...valid, buffer: new ArrayBuffer(0) },
+      { ...valid, buffer: new Uint8Array(8) },
+      { ...valid, sourceFormat: "pdf" },
+      { ...valid, sourceFormat: "heic" },
+      { ...valid, sourceFormat: undefined },
+    ];
+    for (const candidate of invalid) {
+      await expect(engine.convertImage(candidate as ConvertImageInput, ctx)).rejects.toBeInstanceOf(
+        InvalidInputError,
+      );
+    }
+
+    await engine.dispose();
+    await expect(engine.convertImage(valid, ctx)).rejects.toBeInstanceOf(EngineDisposedError);
+    // Se puede volver a inicializar.
+    await engine.init(ctx);
+    await expect(engine.convertImage(valid, ctx)).resolves.toMatchObject({ pageCount: 1 });
+  });
+});
+
+// ─── Office (ADR-240, ADR-242) ───
+
+const KDF_TIMEOUT_MS = 60_000;
+const SOME_PACKAGE = new Uint8Array([1, 2, 3]);
+
+async function failureOf(promise: Promise<unknown>): Promise<EngineError> {
+  try {
+    await promise;
+  } catch (err: unknown) {
+    if (err instanceof EngineError) return err;
+    throw err;
+  }
+  throw new Error("se esperaba un error");
+}
+
+describe("ConvertEngine — Office, casos de borde (ADR-240, ADR-242)", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it("an unsupported encryption throws office-encryption before asking for a password", async () => {
+    const ctx = createConvertContext();
+    const engine = new ConvertEngine();
+    await engine.init(ctx);
+
+    for (const kind of ["extensible", "rc4"] as const) {
+      for (const password of [undefined, "cualquiera"]) {
+        const failure = await failureOf(
+          engine.decryptOffice(
+            {
+              documentId: "doc-1",
+              buffer: unsupportedEncryptedOffice(kind),
+              ...(password !== undefined ? { password } : {}),
+            },
+            ctx,
+          ),
+        );
+
+        expect(failure.code).toBe(EngineErrorCode.FORMAT_UNSUPPORTED);
+        expect(failure.engineId).toBe("core");
+        expect(failure.details).toEqual({ reason: "office-encryption" });
+      }
+    }
+    // Nunca pidió la contraseña.
+    expect(ctx.bus.emit).not.toHaveBeenCalled();
+  });
+
+  it(
+    "a tampered Agile HMAC throws OFFICE_CONVERT_FAILED in phase decrypt",
+    async () => {
+      const ctx = createConvertContext();
+      const engine = new ConvertEngine();
+      await engine.init(ctx);
+      const tampered = tamperAgileAttribute(encryptedFixture("MSO2013"), "encryptedHmacValue");
+
+      const failure = await failureOf(
+        engine.decryptOffice(
+          { documentId: "doc-1", buffer: tampered, password: OFFICE_PASSWORD },
+          ctx,
+        ),
+      );
+
+      expect(failure.code).toBe(EngineErrorCode.OFFICE_CONVERT_FAILED);
+      expect(failure.engineId).toBe("convert");
+      expect(failure.details).toEqual({ phase: "decrypt" });
+    },
+    KDF_TIMEOUT_MS,
+  );
+
+  it("an unreadable container or EncryptionInfo throws OFFICE_CONVERT_FAILED in phase decrypt", async () => {
+    const ctx = createConvertContext();
+    const engine = new ConvertEngine();
+    await engine.init(ctx);
+
+    const notOle = await failureOf(
+      engine.decryptOffice({ documentId: "doc-1", buffer: new Uint8Array(900).buffer }, ctx),
+    );
+    expect(notOle.details).toEqual({ phase: "decrypt" });
+
+    const noStreams = await failureOf(
+      engine.decryptOffice(
+        { documentId: "doc-1", buffer: unsupportedEncryptedOffice("rc4").slice(0, 600) },
+        ctx,
+      ),
+    );
+    expect(noStreams.details).toEqual({ phase: "decrypt" });
+  });
+
+  it(
+    "the password never reaches the office host, a log or an error",
+    async () => {
+      const secret = "clave-de-prueba-ZZ-9137";
+      const ctx = createConvertContext();
+      const engine = new ConvertEngine();
+      await engine.init(ctx);
+      const host = installFakeHost(() => Promise.resolve(new ArrayBuffer(8)));
+
+      const wrong = await failureOf(
+        engine.decryptOffice(
+          { documentId: "doc-1", buffer: encryptedFixture("MSO2007"), password: secret },
+          ctx,
+        ),
+      );
+      const broken = await failureOf(
+        engine.decryptOffice(
+          {
+            documentId: "doc-1",
+            buffer: tamperAgileAttribute(encryptedFixture("MSO2010"), "encryptedHmacValue"),
+            password: OFFICE_PASSWORD,
+          },
+          ctx,
+        ),
+      );
+      const unsupported = await failureOf(
+        engine.decryptOffice(
+          {
+            documentId: "doc-1",
+            buffer: unsupportedEncryptedOffice("extensible"),
+            password: secret,
+          },
+          ctx,
+        ),
+      );
+
+      const everything = JSON.stringify([
+        wrong.serialize(),
+        broken.serialize(),
+        unsupported.serialize(),
+        vi.mocked(ctx.bus.emit).mock.calls,
+        vi.mocked(ctx.logger.info).mock.calls,
+        vi.mocked(ctx.logger.warn).mock.calls,
+        vi.mocked(ctx.logger.error).mock.calls,
+        vi.mocked(ctx.logger.debug).mock.calls,
+        host.convert.mock.calls.map((call) => call[0].extension),
+      ]);
+      expect(everything).not.toContain(secret);
+      expect(everything).not.toContain(OFFICE_PASSWORD + '"');
+      // Y el conversor ni se creó: el descifrado no lo necesita.
+      expect(hostMock.create).not.toHaveBeenCalled();
+    },
+    KDF_TIMEOUT_MS,
+  );
+
+  it("a package with tracked changes left fails in phase preprocess", async () => {
+    const document = createFakeDocument({ trackedChanges: true });
+
+    const failure = await convertWithLibreOffice(createFakeLibreOffice(document), FAKE_PATHS, {
+      kind: "writer",
+    }).then(
+      () => undefined,
+      (err: unknown) => err as OfficeHostFailure,
+    );
+
+    expect(failure).toBeInstanceOf(OfficeHostFailure);
+    expect(failure?.phase).toBe("preprocess");
+    // Falla cerrado: no exportó nada, y igual cerró el documento.
+    expect(document.log).not.toContain("export");
+    expect(document.log.at(-1)).toBe("close");
+  });
+
+  it("a null load fails in phase load and a crashed host in the current phase", async () => {
+    const nothing = await convertWithLibreOffice(createFakeLibreOffice(null), FAKE_PATHS, {
+      kind: "calc",
+    }).then(
+      () => undefined,
+      (err: unknown) => err as OfficeHostFailure,
+    );
+    expect(nothing?.phase).toBe("load");
+
+    const throwing = await convertWithLibreOffice(
+      createFakeLibreOffice(() => {
+        throw new RangeError("memory access out of bounds");
+      }),
+      FAKE_PATHS,
+      { kind: "impress" },
+    ).then(
+      () => undefined,
+      (err: unknown) => err as OfficeHostFailure,
+    );
+    expect(throwing?.phase).toBe("load");
+
+    const exportFails = await convertWithLibreOffice(
+      createFakeLibreOffice(createFakeDocument({ exportThrows: true, closeThrows: true })),
+      FAKE_PATHS,
+      { kind: "writer" },
+    ).then(
+      () => undefined,
+      (err: unknown) => err as OfficeHostFailure,
+    );
+    expect(exportFails?.phase).toBe("export");
+
+    // El motor traduce la fase del host a `OFFICE_CONVERT_FAILED` y cierra el conversor.
+    const ctx = createConvertContext();
+    const engine = new ConvertEngine();
+    await engine.init(ctx);
+    for (const phase of ["load", "preprocess", "export"] as const) {
+      const host = installFakeHost(() =>
+        Promise.reject(new OfficeHostFailure(phase, "el host se cayó")),
+      );
+      const failure = await failureOf(
+        engine.convertOffice(
+          { documentId: "doc-1", buffer: SOME_PACKAGE.slice().buffer, sourceFormat: "xlsx" },
+          ctx,
+        ),
+      );
+      expect(failure.code).toBe(EngineErrorCode.OFFICE_CONVERT_FAILED);
+      expect(failure.details).toEqual({ phase });
+      expect(host.terminate).toHaveBeenCalledTimes(1);
+    }
+    // Algo que no es una falla del host se propaga tal cual.
+    installFakeHost(() => Promise.reject(new TypeError("otro")));
+    await expect(
+      engine.convertOffice(
+        { documentId: "doc-1", buffer: SOME_PACKAGE.slice().buffer, sourceFormat: "xlsx" },
+        ctx,
+      ),
+    ).rejects.toBeInstanceOf(TypeError);
+    // Un PDF que LibreOffice devolvió ilegible: falla en `export`.
+    installFakeHost(() => Promise.resolve(new Uint8Array([1, 2, 3]).buffer));
+    const unreadable = await failureOf(
+      engine.convertOffice(
+        { documentId: "doc-1", buffer: SOME_PACKAGE.slice().buffer, sourceFormat: "pptx" },
+        ctx,
+      ),
+    );
+    expect(unreadable.details).toEqual({ phase: "export" });
+  });
+
+  it("convertOffice over its timeout throws CONVERT_TIMEOUT with empty details", async () => {
+    const ctx = createConvertContext(
+      undefined,
+      createConvertConfig({ timeouts: { "convert-office": 20, "decrypt-office": 20 } }),
+    );
+    const engine = new ConvertEngine();
+    await engine.init(ctx);
+    const host = installFakeHost(() => new Promise<ArrayBuffer>(() => undefined));
+
+    const failure = await failureOf(
+      engine.convertOffice(
+        { documentId: "doc-1", buffer: SOME_PACKAGE.slice().buffer, sourceFormat: "xlsx" },
+        ctx,
+      ),
+    );
+
+    expect(failure.code).toBe(EngineErrorCode.CONVERT_TIMEOUT);
+    expect(failure.details).toEqual({});
+    expect(failure.retryable).toBe(false);
+    // Y el conversor, que quedó en vuelo, se mata.
+    expect(host.terminate).toHaveBeenCalledTimes(1);
+  });
+
+  it("decryptOffice over its timeout throws CONVERT_TIMEOUT with empty details", async () => {
+    const ctx = createConvertContext(
+      undefined,
+      createConvertConfig({ timeouts: { "decrypt-office": 1 } }),
+    );
+    const engine = new ConvertEngine();
+    await engine.init(ctx);
+
+    const failure = await failureOf(
+      engine.decryptOffice(
+        { documentId: "doc-1", buffer: encryptedFixture("MSO2013"), password: OFFICE_PASSWORD },
+        ctx,
+      ),
+    );
+
+    expect(failure.code).toBe(EngineErrorCode.CONVERT_TIMEOUT);
+    expect(failure.details).toEqual({});
+  });
+
+  it("cancel aborts a convertOffice in flight and closes the converter", async () => {
+    const controller = new AbortController();
+    const ctx = createConvertContext({ abortSignal: controller.signal });
+    const engine = new ConvertEngine();
+    await engine.init(ctx);
+    const host = installFakeHost(() => new Promise<ArrayBuffer>(() => undefined));
+
+    const pending = engine.convertOffice(
+      { documentId: "doc-1", buffer: SOME_PACKAGE.slice().buffer, sourceFormat: "xlsx" },
+      ctx,
+    );
+    controller.abort();
+
+    await expect(pending).rejects.toBeInstanceOf(CancelledError);
+    expect(host.terminate).toHaveBeenCalledTimes(1);
+    // Ya abortado, ni arranca.
+    await expect(
+      engine.convertOffice(
+        { documentId: "doc-1", buffer: SOME_PACKAGE.slice().buffer, sourceFormat: "xlsx" },
+        ctx,
+      ),
+    ).rejects.toBeInstanceOf(CancelledError);
+    await expect(
+      engine.decryptOffice({ documentId: "doc-1", buffer: SOME_PACKAGE.slice().buffer }, ctx),
+    ).rejects.toBeInstanceOf(CancelledError);
+  });
+
+  it("rejects an Office input that is not valid with InvalidInputError", async () => {
+    const ctx = createConvertContext();
+    const engine = new ConvertEngine();
+    await engine.init(ctx);
+    const empty = new ArrayBuffer(0);
+
+    await expect(
+      engine.convertOffice({ documentId: "doc-1", buffer: empty, sourceFormat: "docx" }, ctx),
+    ).rejects.toBeInstanceOf(InvalidInputError);
+    await expect(
+      engine.convertOffice(
+        { documentId: "doc-1", buffer: SOME_PACKAGE.slice().buffer, sourceFormat: "png" as never },
+        ctx,
+      ),
+    ).rejects.toBeInstanceOf(InvalidInputError);
+    await expect(
+      engine.convertOffice(
+        { documentId: "", buffer: SOME_PACKAGE.slice().buffer, sourceFormat: "xlsx" },
+        ctx,
+      ),
+    ).rejects.toBeInstanceOf(InvalidInputError);
+    await expect(
+      engine.decryptOffice({ documentId: "doc-1", buffer: empty }, ctx),
+    ).rejects.toBeInstanceOf(InvalidInputError);
+    await expect(
+      engine.decryptOffice(
+        { documentId: "doc-1", buffer: SOME_PACKAGE.slice().buffer, password: "" },
+        ctx,
+      ),
+    ).rejects.toBeInstanceOf(InvalidInputError);
+    const disposed = new ConvertEngine();
+    await expect(
+      disposed.convertOffice(
+        { documentId: "doc-1", buffer: SOME_PACKAGE.slice().buffer, sourceFormat: "xlsx" },
+        ctx,
+      ),
+    ).rejects.toBeInstanceOf(EngineNotInitializedError);
+    await engine.dispose();
+    await expect(
+      engine.decryptOffice({ documentId: "doc-1", buffer: SOME_PACKAGE.slice().buffer }, ctx),
+    ).rejects.toBeInstanceOf(EngineDisposedError);
+  });
+
+  it("decodeDecryptOfficeOutput and decodeConvertOfficeOutput reject malformed values", async () => {
+    const pdf = await pdfWithExtras();
+    const valid = { pdf: pdf.slice().buffer, pageCount: 2 };
+
+    expect(decodeConvertOfficeOutput(valid)).toEqual(valid);
+    expect(
+      decodeDecryptOfficeOutput({ package: SOME_PACKAGE.slice().buffer }).package.byteLength,
+    ).toBe(3);
+
+    for (const bad of [
+      null,
+      undefined,
+      {},
+      "texto",
+      { pageCount: 1 },
+      { pdf: new ArrayBuffer(0), pageCount: 1 },
+      { pdf: valid.pdf, pageCount: "2" },
+      { pdf: valid.pdf, pageCount: 0 },
+      { pdf: valid.pdf, pageCount: 1.5 },
+      { output: valid },
+    ]) {
+      expect(() => decodeConvertOfficeOutput(bad)).toThrow(InvalidInputError);
+    }
+    for (const bad of [
+      null,
+      {},
+      { package: new ArrayBuffer(0) },
+      { package: new Uint8Array(3) },
+      { result: { package: SOME_PACKAGE.buffer } },
+    ]) {
+      expect(() => decodeDecryptOfficeOutput(bad)).toThrow(InvalidInputError);
+    }
+  });
+});
+
+const WORD_WITH_HIDDEN_BOX =
+  "<w:p><w:r><w:t>Cuerpo visible del documento</w:t></w:r></w:p><w:p><w:r><w:pict><v:shape><v:textbox><w:txbxContent><w:p><w:r><w:t>Cuadro invisible</w:t></w:r></w:p></w:txbxContent></v:textbox></v:shape></w:pict></w:r></w:p>";
+
+describe("ConvertEngine — el Word limpio, casos de borde (ADR-243)", () => {
+  async function wordInput(
+    ctx: EngineContext,
+  ): Promise<{ engine: ConvertEngine; clean: ArrayBuffer }> {
+    installRecoder();
+    const engine = new ConvertEngine();
+    await engine.init(ctx);
+    installFakeHost(() => blankPdf(1));
+    const out = await engine.convertOffice(
+      {
+        documentId: "d",
+        buffer: await buildWord({ body: WORD_WITH_HIDDEN_BOX }),
+        sourceFormat: "docx",
+      },
+      ctx,
+    );
+    return { engine, clean: out.cleanPackage as ArrayBuffer };
+  }
+
+  const alignInput = async (
+    clean: ArrayBuffer,
+  ): Promise<Parameters<ConvertEngine["alignDocx"]>[0]> => ({
+    documentId: "d",
+    cleanPackage: clean.slice(0),
+    intermediatePdf: await blankPdf(1),
+    pages: [wordsFor("Cuerpo visible del documento")],
+    drawnImages: [],
+  });
+
+  it("an align failure throws OFFICE_CONVERT_FAILED in phase align", async () => {
+    const ctx = createConvertContext();
+    const { engine, clean } = await wordInput(ctx);
+    // LibreOffice falla al convertir el documento chico.
+    installFakeHost(() => Promise.reject(new OfficeHostFailure("export", "falló el filtro")));
+    const failure = await engine.alignDocx(await alignInput(clean), ctx).then(
+      () => undefined,
+      (err: unknown) => err as EngineError,
+    );
+    expect(failure?.code).toBe(EngineErrorCode.OFFICE_CONVERT_FAILED);
+    expect(failure?.details).toEqual({ phase: "align" });
+    // Un paquete que no se puede alinear, igual.
+    const broken = await engine
+      .alignDocx(
+        { ...(await alignInput(clean)), cleanPackage: new Uint8Array([1, 2, 3]).buffer },
+        ctx,
+      )
+      .then(
+        () => undefined,
+        (err: unknown) => err as EngineError,
+      );
+    expect(broken?.details).toEqual({ phase: "align" });
+  });
+
+  it("alignDocx over its timeout throws CONVERT_TIMEOUT with empty details", async () => {
+    const ctx = createConvertContext(
+      undefined,
+      createConvertConfig({ timeouts: { "align-docx": 20 } }),
+    );
+    const { engine, clean } = await wordInput(ctx);
+    installFakeHost(() => new Promise<ArrayBuffer>(() => undefined));
+    const failure = await engine.alignDocx(await alignInput(clean), ctx).then(
+      () => undefined,
+      (err: unknown) => err as EngineError,
+    );
+    expect(failure?.code).toBe(EngineErrorCode.CONVERT_TIMEOUT);
+    expect(failure?.details).toEqual({});
+  });
+
+  it("a Word that cannot be cleaned throws OFFICE_CONVERT_FAILED in phase clean", async () => {
+    installRecoder();
+    const ctx = createConvertContext();
+    const engine = new ConvertEngine();
+    await engine.init(ctx);
+    const failure = await engine
+      .convertOffice(
+        { documentId: "d", buffer: new Uint8Array([1, 2, 3]).buffer, sourceFormat: "docx" },
+        ctx,
+      )
+      .then(
+        () => undefined,
+        (err: unknown) => err as EngineError,
+      );
+    expect(failure?.code).toBe(EngineErrorCode.OFFICE_CONVERT_FAILED);
+    expect(failure?.details).toEqual({ phase: "clean" });
+    expect(hostMock.create).not.toHaveBeenCalled();
+  });
+
+  it("alignDocx rejects an input that does not match its PDF", async () => {
+    const ctx = createConvertContext();
+    const { engine, clean } = await wordInput(ctx);
+    const input = await alignInput(clean);
+    await expect(engine.alignDocx({ ...input, pages: [] }, ctx)).rejects.toBeInstanceOf(
+      InvalidInputError,
+    );
+    await expect(
+      engine.alignDocx({ ...input, intermediatePdf: new ArrayBuffer(0) }, ctx),
+    ).rejects.toBeInstanceOf(InvalidInputError);
+    await expect(engine.alignDocx({ ...input, documentId: "" }, ctx)).rejects.toBeInstanceOf(
+      InvalidInputError,
+    );
+  });
+
+  it("decodeDecryptOfficeOutput, decodeConvertOfficeOutput and decodeAlignDocxOutput reject malformed values", () => {
+    const buffer = new Uint8Array([1]).buffer;
+    const bad: ReadonlyArray<unknown> = [
+      null,
+      {},
+      { pdf: new ArrayBuffer(0) },
+      { output: { pdf: buffer, pageCount: 1 } },
+    ];
+    for (const value of bad) {
+      expect(() => decodeConvertOfficeOutput(value)).toThrow(InvalidInputError);
+      expect(() => decodeDecryptOfficeOutput(value)).toThrow(InvalidInputError);
+      expect(() => decodeAlignDocxOutput(value)).toThrow(InvalidInputError);
+    }
+    expect(() => decodeConvertOfficeOutput({ pdf: buffer, pageCount: 0 })).toThrow(
+      InvalidInputError,
+    );
+    // Los campos de un Word van juntos o ninguno.
+    expect(() =>
+      decodeConvertOfficeOutput({ pdf: buffer, pageCount: 1, cleanPackage: buffer }),
+    ).toThrow(InvalidInputError);
+    expect(
+      decodeConvertOfficeOutput({
+        pdf: buffer,
+        pageCount: 1,
+        cleanPackage: buffer,
+        docxTextLength: 3,
+        docxFigureText: true,
+      }),
+    ).toEqual({
+      pdf: buffer,
+      pageCount: 1,
+      cleanPackage: buffer,
+      docxTextLength: 3,
+      docxFigureText: true,
+    });
+    expect(() => decodeAlignDocxOutput({ alignment: buffer, extraPageCount: -1 })).toThrow(
+      InvalidInputError,
+    );
+    expect(() =>
+      decodeAlignDocxOutput({ alignment: buffer, extraPageCount: 1, extraPdf: buffer }),
+    ).toThrow(InvalidInputError);
+    expect(decodeAlignDocxOutput({ alignment: buffer, extraPageCount: 0 })).toEqual({
+      alignment: buffer,
+      extraPageCount: 0,
+    });
+    expect(
+      decodeAlignDocxOutput({
+        alignment: buffer,
+        extraPageCount: 2,
+        extraPdf: buffer,
+        mergedPdf: buffer,
+      }),
+    ).toEqual({
+      alignment: buffer,
+      extraPageCount: 2,
+      extraPdf: buffer,
+      mergedPdf: buffer,
+    });
+  });
+});

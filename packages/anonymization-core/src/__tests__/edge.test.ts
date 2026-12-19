@@ -1,3 +1,12 @@
+import { inspect } from "node:util";
+
+import {
+  ConvertTimeoutError,
+  ImageDecodeFailedError,
+  ImageTooLargeError,
+  OfficeConvertFailedError,
+  OfficePasswordRequiredError,
+} from "@anonly/convert-engine";
 import { PdfInvalidError, PdfPasswordRequiredError } from "@anonly/pdf-engine";
 import {
   CancelledError,
@@ -11,6 +20,7 @@ import {
   EventChannel,
   InvalidInputError,
   PipelineStage,
+  UnsupportedFormatError,
   type Document,
 } from "@anonly/shared";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -22,14 +32,34 @@ vi.mock("@huggingface/transformers", () => ({
   env: { allowRemoteModels: true, localModelPath: "/models/", backends: { onnx: { wasm: {} } } },
 }));
 
+import { AbortRegistry } from "../abort-registry.js";
 import { exportBlobKey, previewBlobKey } from "../blob-tracker.js";
 import { LruCache } from "../cache.js";
 import { createCore, validateFormatsFile } from "../index.js";
 import { selectLineWords } from "../line-words.js";
 import { PipelineOrchestrator } from "../orchestrator.js";
+import { detectSourceFormat } from "../source-format.js";
 import { WorkerPool } from "../worker-pool.js";
 
 import {
+  bmpBytes,
+  buildOle,
+  buildZip,
+  bytesOf,
+  contentTypesXml,
+  DOCX_MAIN_TYPE,
+  GOOGLE_SHORTCUT_JSON,
+  officeZip,
+  PNG_BYTES,
+  XLSX_MAIN_TYPE,
+} from "./fixtures/source-format-fixtures.js";
+import {
+  createHiddenLayerHarness,
+  createHiddenLayerPage,
+  createLayerWord,
+  createOcrWordFor,
+  createConvertWorkerHarness,
+  createOfficeOrchestrator,
   createDeferred,
   createDocument,
   createEngineConfig,
@@ -38,6 +68,7 @@ import {
   createImportInput,
   createMockEngines,
   createInProcessNerPipelineMock,
+  createIntermediatePdf,
   createMockLogger,
   createOcrWorkerHarness,
   createPage,
@@ -53,6 +84,7 @@ import {
   runNerPage,
   runOcrPage,
   wireHappyPathSpies,
+  type ConvertWorkerHarness,
 } from "./fixtures/test-helpers.js";
 
 describe("Orchestrator — edge cases", () => {
@@ -228,6 +260,25 @@ describe("Orchestrator — edge cases", () => {
     expect(orchestrator.getState("doc-1").stage).toBe(PipelineStage.Ready);
   });
 
+  it("retryWithPassword rejects without registering an abort controller when the source format is lost", async () => {
+    const { engines, orchestrator } = makeOrchestrator();
+    (engines.pdf.process as ReturnType<typeof vi.fn>).mockRejectedValueOnce(
+      new PdfPasswordRequiredError("doc-1"),
+    );
+    await orchestrator.importDocument(createImportInput());
+    orchestrator["sourceFormatByDocument"].delete("doc-1");
+    const create = vi.spyOn(AbortRegistry.prototype, "create");
+    const get = vi.spyOn(AbortRegistry.prototype, "get");
+
+    await expect(orchestrator.retryWithPassword("doc-1", "test1234")).rejects.toThrow(
+      InvalidInputError,
+    );
+
+    expect(create).not.toHaveBeenCalled();
+    expect(get).not.toHaveBeenCalled();
+    expect(engines.pdf.process).toHaveBeenCalledTimes(1);
+  });
+
   // ─── Caso 3 (ADR-049 §6): el error debe inyectarse deserializado — un test
   // que arroja la clase concreta (como el de arriba) pasa igual con el bug
   // vivo, porque el `instanceof` acierta contra la subclase real. Estos dos
@@ -350,6 +401,165 @@ describe("Orchestrator — edge cases", () => {
     await expect(
       orchestrator.importDocument(createImportInput({ documentId: "doc-2" })),
     ).resolves.toBeUndefined();
+  });
+
+  // ─── Caso 4bis: formato no admitido (ADR-238 §4) ───
+
+  it("an unsupported format emits PIPELINE_FAILED with FORMAT_UNSUPPORTED and frees resources", async () => {
+    const { bus, engines, orchestrator } = makeOrchestrator();
+    const order: string[] = [];
+    bus.on(EventChannel.Pipeline, EngineEvents.DOCUMENT_IMPORTED, () => order.push("imported"));
+    bus.on(EventChannel.Pipeline, EngineEvents.PIPELINE_STAGE_CHANGED, (p) => order.push(p.stage));
+    const failedSpy = vi.fn();
+    bus.on(EventChannel.Pipeline, EngineEvents.PIPELINE_FAILED, failedSpy);
+
+    await orchestrator.importDocument(
+      createImportInput({ buffer: bytesOf("Hola, esto no es un PDF") }),
+    );
+
+    expect(orchestrator.getState("doc-1").stage).toBe(PipelineStage.Failed);
+    expect(order).toEqual(["imported", PipelineStage.Importing]);
+    expect(engines.pdf.process).not.toHaveBeenCalled();
+    expect(failedSpy).toHaveBeenCalledTimes(1);
+    const failed = failedSpy.mock.calls[0]?.[0] as { error: unknown };
+    // Se reconoce por code, nunca por la clase (ADR-049).
+    expect(failed.error).toMatchObject({
+      code: EngineErrorCode.FORMAT_UNSUPPORTED,
+      engineId: "core",
+      retryable: false,
+      details: { reason: "unknown" },
+    });
+
+    // Recursos liberados: se puede importar un documento distinto de inmediato.
+    await expect(
+      orchestrator.importDocument(createImportInput({ documentId: "doc-2" })),
+    ).resolves.toBeUndefined();
+    expect(engines.pdf.process).toHaveBeenCalledTimes(1);
+  });
+
+  it("each unsupported reason reaches PIPELINE_FAILED", async () => {
+    const cases: ReadonlyArray<readonly [string, ArrayBuffer]> = [
+      ["office-legacy", buildOle(["WordDocument"])],
+      ["office-variant", await officeZip("application/vnd.ms-word.document.macroEnabled.main+xml")],
+      [
+        "opendocument",
+        await buildZip([{ name: "mimetype", data: "application/vnd.oasis.opendocument.text" }]),
+      ],
+      ["google-shortcut", bytesOf(GOOGLE_SHORTCUT_JSON)],
+      ["heic", bytesOf([0, 0, 0, 24], "ftyp", "heic", [0, 0, 0, 0], "mif1", "heic")],
+    ];
+    for (const [reason, buffer] of cases) {
+      const { bus, engines, orchestrator } = makeOrchestrator();
+      const failedSpy = vi.fn();
+      bus.on(EventChannel.Pipeline, EngineEvents.PIPELINE_FAILED, failedSpy);
+
+      await orchestrator.importDocument(createImportInput({ buffer }));
+
+      expect(engines.pdf.process).not.toHaveBeenCalled();
+      expect(failedSpy.mock.calls[0]?.[0]).toMatchObject({
+        error: { code: "FORMAT_UNSUPPORTED", details: { reason } },
+      });
+    }
+  });
+
+  it("the format is recognized by content, not by name", async () => {
+    // Un PDF llamado .docx sigue el camino del PDF.
+    const pdfCase = makeOrchestrator();
+    await pdfCase.orchestrator.importDocument(createImportInput({ name: "informe.docx" }));
+    expect(pdfCase.engines.pdf.process).toHaveBeenCalledTimes(1);
+    expect(pdfCase.orchestrator.getState("doc-1").stage).not.toBe(PipelineStage.Failed);
+
+    // Bytes de PNG llamados .pdf siguen el camino de la imagen: el PDF Engine
+    // no lee la imagen sino el PDF que arma el Convert Engine (ADR-239 §2).
+    const pngCase = makeOrchestrator();
+    await pngCase.orchestrator.importDocument(
+      createImportInput({ name: "informe.pdf", buffer: PNG_BYTES }),
+    );
+    expect(pngCase.engines.convert.convertImage).toHaveBeenCalledTimes(1);
+    expect(pngCase.engines.pdf.process).toHaveBeenCalledTimes(1);
+    const pdfInput = vi.mocked(pngCase.engines.pdf.process).mock.calls[0]?.[0];
+    expect(pdfInput).toMatchObject({ sourceFormat: "png" });
+    // El buffer es el PDF intermedio del Convert Engine, no los bytes del PNG.
+    expect(Array.from(new Uint8Array(pdfInput?.buffer ?? new ArrayBuffer(0)))).toEqual(
+      Array.from(new Uint8Array(createIntermediatePdf())),
+    );
+    expect(Array.from(new Uint8Array(pdfInput?.buffer ?? new ArrayBuffer(0)))).not.toEqual(
+      Array.from(new Uint8Array(PNG_BYTES)),
+    );
+    expect(pngCase.orchestrator.getState("doc-1").stage).not.toBe(PipelineStage.Failed);
+  });
+
+  // ─── ADR-238 §2: casos límite del reconocimiento ───
+
+  it("a truncated, ZIP64 or oversized zip is unknown", async () => {
+    const unknown = { kind: "unsupported", reason: "unknown" };
+    const contentTypes = contentTypesXml(DOCX_MAIN_TYPE);
+    const entries = [{ name: "[Content_Types].xml", data: contentTypes }];
+
+    // Sin registro final.
+    expect(await detectSourceFormat(await buildZip(entries, { truncated: true }))).toEqual(unknown);
+    // Con el desplazamiento del directorio saturado (ZIP64).
+    expect(await detectSourceFormat(await buildZip(entries, { zip64: true }))).toEqual(unknown);
+    // [Content_Types].xml de más de 1 MiB descomprimido, declarado en el directorio.
+    const padding = " ".repeat(1024 * 1024 + 1);
+    expect(
+      await detectSourceFormat(
+        await buildZip([
+          { name: "[Content_Types].xml", data: contentTypes + padding, deflate: true },
+        ]),
+      ),
+    ).toEqual(unknown);
+    // Lo mismo si el directorio miente sobre el tamaño: lo frena el tope del flujo.
+    expect(
+      await detectSourceFormat(
+        await buildZip([
+          {
+            name: "[Content_Types].xml",
+            data: contentTypes + padding,
+            deflate: true,
+            declaredUncompressedSize: 100,
+          },
+        ]),
+      ),
+    ).toEqual(unknown);
+    // Un ZIP cualquiera, sin [Content_Types].xml ni mimetype.
+    expect(await detectSourceFormat(await buildZip([{ name: "a.txt", data: "hola" }]))).toEqual(
+      unknown,
+    );
+  });
+
+  it("a BM header with an invalid DIB size is unknown", async () => {
+    expect(await detectSourceFormat(bmpBytes(41))).toEqual({
+      kind: "unsupported",
+      reason: "unknown",
+    });
+  });
+
+  it("an OLE container over 4096 directory entries is unknown", async () => {
+    expect(await detectSourceFormat(buildOle(["WordDocument"], 4100))).toEqual({
+      kind: "unsupported",
+      reason: "unknown",
+    });
+    // En el límite exacto todavía se lee.
+    expect(await detectSourceFormat(buildOle(["WordDocument"], 4000))).toEqual({
+      kind: "unsupported",
+      reason: "office-legacy",
+    });
+  });
+
+  it("random bytes are unknown", async () => {
+    const unknown = { kind: "unsupported", reason: "unknown" };
+    expect(await detectSourceFormat(new ArrayBuffer(0))).toEqual(unknown);
+    expect(await detectSourceFormat(bytesOf("texto plano cualquiera"))).toEqual(unknown);
+    expect(await detectSourceFormat(new Uint8Array([9, 8, 7, 6, 5, 4, 3, 2, 1]).buffer)).toEqual(
+      unknown,
+    );
+    // Un JSON sin doc_id, o con doc_id que no es texto.
+    expect(await detectSourceFormat(bytesOf('{"url":"https://example.invalid/x"}'))).toEqual(
+      unknown,
+    );
+    expect(await detectSourceFormat(bytesOf('{"doc_id":7}'))).toEqual(unknown);
+    expect(await detectSourceFormat(bytesOf('["doc_id"]'))).toEqual(unknown);
   });
 
   // ─── ADR-055 §3/§10: lo que resuelve el PdfPool se decodifica, no se castea ───
@@ -609,6 +819,8 @@ describe("Orchestrator — edge cases", () => {
         blobUrl: `blob:export-${callCount}`,
         sizeBytes: 1,
         durationMs: 1,
+        output: "pdf-image",
+        pdfA: false,
       });
       return {
         documentId: input.documentId,
@@ -625,6 +837,8 @@ describe("Orchestrator — edge cases", () => {
       includeOriginalMetadata: false as const,
       includeMarkerLegend: false,
       filename: "out.pdf",
+      output: "pdf-image" as const,
+      pdfA: false,
     };
     bus.emit(EventChannel.UI, EngineEvents.EXPORT_REQUESTED, { documentId: "doc-1", options });
     bus.emit(EventChannel.UI, EngineEvents.EXPORT_REQUESTED, { documentId: "doc-1", options });
@@ -666,6 +880,8 @@ describe("Orchestrator — edge cases", () => {
       includeOriginalMetadata: false as const,
       includeMarkerLegend: false,
       filename: "out.pdf",
+      output: "pdf-image" as const,
+      pdfA: false,
     };
     bus.emit(EventChannel.UI, EngineEvents.EXPORT_REQUESTED, { documentId: "doc-1", options });
     await vi.waitFor(() => expect(engines.render.loadDocument).toHaveBeenCalled());
@@ -714,6 +930,8 @@ describe("Orchestrator — edge cases", () => {
       includeOriginalMetadata: false as const,
       includeMarkerLegend: false,
       filename: "out.pdf",
+      output: "pdf-image" as const,
+      pdfA: false,
     };
     bus.emit(EventChannel.UI, EngineEvents.EXPORT_REQUESTED, { documentId: "doc-1", options });
     await vi.waitFor(() => expect(engines.export.export).toHaveBeenCalled());
@@ -757,6 +975,8 @@ describe("Orchestrator — edge cases", () => {
       includeOriginalMetadata: false as const,
       includeMarkerLegend: false,
       filename: "out.pdf",
+      output: "pdf-image" as const,
+      pdfA: false,
     };
     bus.emit(EventChannel.UI, EngineEvents.EXPORT_REQUESTED, { documentId: "doc-1", options });
 
@@ -826,6 +1046,8 @@ describe("Orchestrator — edge cases", () => {
       includeOriginalMetadata: false as const,
       includeMarkerLegend: false,
       filename: "out.pdf",
+      output: "pdf-image" as const,
+      pdfA: false,
     };
     bus.emit(EventChannel.UI, EngineEvents.EXPORT_REQUESTED, { documentId: "doc-1", options });
     await new Promise((resolve) => setTimeout(resolve, 0));
@@ -903,6 +1125,8 @@ describe("Orchestrator — edge cases", () => {
       includeOriginalMetadata: false as const,
       includeMarkerLegend: false,
       filename: "out.pdf",
+      output: "pdf-image" as const,
+      pdfA: false,
     };
     bus.emit(EventChannel.UI, EngineEvents.EXPORT_REQUESTED, { documentId: "doc-1", options });
 
@@ -1037,6 +1261,8 @@ describe("Orchestrator — edge cases", () => {
       includeOriginalMetadata: false as const,
       includeMarkerLegend: false,
       filename: "out.pdf",
+      output: "pdf-image" as const,
+      pdfA: false,
     };
     bus.emit(EventChannel.UI, EngineEvents.EXPORT_REQUESTED, { documentId: "doc-1", options });
     await vi.waitFor(() =>
@@ -1053,6 +1279,8 @@ describe("Orchestrator — edge cases", () => {
       blobUrl: "blob:late-export",
       sizeBytes: 1,
       durationMs: 1,
+      output: "pdf-image",
+      pdfA: false,
     });
 
     expect(revokeSpy).toHaveBeenCalledWith("blob:late-export");
@@ -1413,6 +1641,8 @@ describe("Orchestrator — edge cases", () => {
         includeOriginalMetadata: false as const,
         includeMarkerLegend: false,
         filename: "out.pdf",
+        output: "pdf-image" as const,
+        pdfA: false,
       };
       bus.emit(EventChannel.UI, EngineEvents.EXPORT_REQUESTED, { documentId: "doc-1", options });
       await vi.waitFor(() => expect(orchestrator.getState("doc-1").stage).toBe(PipelineStage.Done));
@@ -1437,6 +1667,8 @@ describe("Orchestrator — edge cases", () => {
         includeOriginalMetadata: false as const,
         includeMarkerLegend: false,
         filename: "out.pdf",
+        output: "pdf-image" as const,
+        pdfA: false,
       };
       bus.emit(EventChannel.UI, EngineEvents.EXPORT_REQUESTED, { documentId: "doc-1", options });
       await vi.waitFor(() =>
@@ -1910,6 +2142,8 @@ describe("Orchestrator — edge cases", () => {
       includeOriginalMetadata: false as const,
       includeMarkerLegend: false,
       filename: "out.pdf",
+      output: "pdf-image" as const,
+      pdfA: false,
     };
     bus.emit(EventChannel.UI, EngineEvents.EXPORT_REQUESTED, { documentId: "doc-1", options });
     await vi.waitFor(() =>
@@ -2027,6 +2261,7 @@ describe("Orchestrator — edge cases", () => {
         pageCount: 1,
         textlessPages: [],
         sourceKind: "text",
+        sourceFormat: "pdf" as const,
       });
       bus.emit(EventChannel.Pdf, EngineEvents.PDF_PASSWORD_REQUIRED, { documentId: "doc-x" });
       bus.emit(EventChannel.Pdf, EngineEvents.PDF_INVALID, { documentId: "doc-x", reason: "x" });
@@ -2108,6 +2343,16 @@ describe("Orchestrator — edge cases", () => {
     // Camino feliz: el guard no rompe el acceso a una página válida.
     expect(orchestrator.getPageWords("doc-1", 0)).toEqual([]);
     expect(orchestrator.getPageSize("doc-1", 0)).toEqual({ width: 595, height: 842 });
+  });
+
+  it("getDocumentOverview on an unknown documentId throws InvalidInputError", async () => {
+    const { orchestrator } = makeOrchestrator();
+    await orchestrator.importDocument(createImportInput());
+    expect(() => orchestrator.getDocumentOverview("doc-unknown")).toThrow(InvalidInputError);
+    // Camino feliz: el documento abierto sí tiene resumen.
+    expect(orchestrator.getDocumentOverview("doc-1").pageCount).toBe(1);
+    await orchestrator.closeDocument("doc-1");
+    expect(() => orchestrator.getDocumentOverview("doc-1")).toThrow(InvalidInputError);
   });
 
   it("interaction revision follows group changes and removed pages", async () => {
@@ -2389,7 +2634,7 @@ describe("Orchestrator — 1.1 F4 (casos límite)", () => {
     expect(orchestrator.getState("doc-1").stage).toBe(PipelineStage.Ready);
   });
 
-  // Caso 52 (ADR-223 §6, precisión del 2026-11-20): un archivo de la 1.1.1 con Chile.
+  // Caso 52 (ADR-223 §6, precisión del 2026-11-20): un archivo posterior con Chile (ADR-237).
   it("validateFormatsFile rejects a reference to an unknown country as a newer version", () => {
     const text = (catalogRefs: ReadonlyArray<unknown>): string =>
       JSON.stringify({ kind: "anonly-formats", version: 1, types: [], formats: [], catalogRefs });
@@ -2515,5 +2760,466 @@ describe("Orchestrator — 1.1 F4 (casos límite)", () => {
     expect(codesOf(file("x"))).toEqual(["schema_invalid"]);
     expect(codesOf(file([1, "a"]))).toEqual(["schema_invalid"]);
     expect(codesOf(file(["solo una"]))).toEqual(["format_invalid"]);
+  });
+});
+
+// ─── Una imagen suelta: errores del Convert Engine (ADR-239 §6, caso 4ter) ───
+
+describe("Orchestrator — errores de la conversión de una imagen (ADR-239)", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  const convertErrors: ReadonlyArray<readonly [EngineErrorCode, EngineError]> = [
+    [
+      EngineErrorCode.IMAGE_TOO_LARGE,
+      new ImageTooLargeError({ reason: "pixels", width: 8000, height: 8000, pageIndex: 0 }),
+    ],
+    [EngineErrorCode.IMAGE_DECODE_FAILED, new ImageDecodeFailedError(0, "ilegible")],
+    [EngineErrorCode.CONVERT_TIMEOUT, new ConvertTimeoutError(0, 30_000)],
+  ];
+
+  function makeConvertOrchestrator(harness: ConvertWorkerHarness): {
+    readonly bus: ReturnType<typeof createRealBus>;
+    readonly engines: ReturnType<typeof createMockEngines>;
+    readonly orchestrator: PipelineOrchestrator;
+  } {
+    const bus = createRealBus();
+    const engines = createMockEngines();
+    wireHappyPathSpies(engines, bus);
+    const orchestrator = new PipelineOrchestrator({
+      bus,
+      logger: createMockLogger(),
+      cache: new LruCache(),
+      config: createEngineConfig(),
+      engines,
+      runtime: { workers: { convert: harness.factory } },
+    });
+    return { bus, engines, orchestrator };
+  }
+
+  it("a convert engine error emits PIPELINE_FAILED and frees resources", async () => {
+    for (const [code, error] of convertErrors) {
+      // El error cruza el Worker serializado: llega deserializado y se reconoce por code (ADR-049).
+      const harness = createConvertWorkerHarness({ kind: "failed", error: error.serialize() });
+      const { bus, engines, orchestrator } = makeConvertOrchestrator(harness);
+      const failedSpy = vi.fn();
+      bus.on(EventChannel.Pipeline, EngineEvents.PIPELINE_FAILED, failedSpy);
+
+      await orchestrator.importDocument(createImportInput({ buffer: PNG_BYTES }));
+
+      expect(orchestrator.getState("doc-1").stage).toBe(PipelineStage.Failed);
+      expect(failedSpy).toHaveBeenCalledTimes(1);
+      expect(failedSpy.mock.calls[0]?.[0]).toMatchObject({
+        documentId: "doc-1",
+        error: { code, engineId: "convert", retryable: false },
+      });
+      // Sin despachar al pool pdf, y con el pool convert terminado.
+      expect(engines.pdf.process).not.toHaveBeenCalled();
+      expect(harness.workers[0]?.terminate).toHaveBeenCalledTimes(1);
+
+      // Recursos liberados: se puede importar un documento distinto de inmediato.
+      await expect(
+        orchestrator.importDocument(createImportInput({ documentId: "doc-2", buffer: PNG_BYTES })),
+      ).resolves.toBeUndefined();
+    }
+  });
+
+  it("an in-process convert engine failure also ends in PIPELINE_FAILED", async () => {
+    const bus = createRealBus();
+    const engines = createMockEngines();
+    wireHappyPathSpies(engines, bus);
+    vi.mocked(engines.convert.convertImage).mockRejectedValue(
+      new ImageDecodeFailedError(0, "ilegible"),
+    );
+    const orchestrator = new PipelineOrchestrator({
+      bus,
+      logger: createMockLogger(),
+      cache: new LruCache(),
+      config: createEngineConfig(),
+      engines,
+    });
+    const failedSpy = vi.fn();
+    bus.on(EventChannel.Pipeline, EngineEvents.PIPELINE_FAILED, failedSpy);
+
+    await orchestrator.importDocument(createImportInput({ buffer: PNG_BYTES }));
+
+    expect(orchestrator.getState("doc-1").stage).toBe(PipelineStage.Failed);
+    expect(failedSpy.mock.calls[0]?.[0]).toMatchObject({
+      error: { code: EngineErrorCode.IMAGE_DECODE_FAILED },
+    });
+    expect(engines.pdf.process).not.toHaveBeenCalled();
+  });
+
+  it("cancelling during the conversion ends in Cancelled without reaching PdfEngine", async () => {
+    const bus = createRealBus();
+    const engines = createMockEngines();
+    wireHappyPathSpies(engines, bus);
+    const started = createDeferred<void>();
+    vi.mocked(engines.convert.convertImage).mockImplementation(
+      (_input, ctx) =>
+        new Promise((_resolve, reject) => {
+          started.resolve();
+          ctx.abortSignal.addEventListener("abort", () => reject(new CancelledError("doc-1")));
+        }),
+    );
+    const orchestrator = new PipelineOrchestrator({
+      bus,
+      logger: createMockLogger(),
+      cache: new LruCache(),
+      config: createEngineConfig(),
+      engines,
+    });
+    const failedSpy = vi.fn();
+    bus.on(EventChannel.Pipeline, EngineEvents.PIPELINE_FAILED, failedSpy);
+
+    const importing = orchestrator.importDocument(createImportInput({ buffer: PNG_BYTES }));
+    await started.promise;
+    await orchestrator.cancel("doc-1");
+    await importing;
+
+    expect(orchestrator.getState("doc-1").stage).toBe(PipelineStage.Cancelled);
+    expect(failedSpy).not.toHaveBeenCalled();
+    expect(engines.pdf.process).not.toHaveBeenCalled();
+  });
+});
+
+// ─── Un Office: errores del Convert Engine y contraseña (ADR-240 §8, ADR-242, casos 4quater y 4quinquies) ───
+
+describe("Orchestrator — errores y contraseña de un Office (ADR-240, ADR-242)", () => {
+  const ENCRYPTED = (): ArrayBuffer => buildOle(["EncryptionInfo", "EncryptedPackage"]);
+
+  const officeErrors: ReadonlyArray<readonly [EngineErrorCode, EngineError]> = [
+    [EngineErrorCode.OFFICE_CONVERT_FAILED, new OfficeConvertFailedError("load", "no abrió")],
+    [EngineErrorCode.OFFICE_CONVERT_FAILED, new OfficeConvertFailedError("preprocess", "cambios")],
+    [EngineErrorCode.CONVERT_TIMEOUT, new ConvertTimeoutError(undefined, 120_000)],
+  ];
+
+  it("an Office converter error emits PIPELINE_FAILED and frees resources", async () => {
+    const buffer = await officeZip(DOCX_MAIN_TYPE);
+    for (const [code, error] of officeErrors) {
+      // El error cruza el Worker serializado: llega deserializado y se reconoce por code (ADR-049).
+      const harness = createConvertWorkerHarness({ kind: "failed", error: error.serialize() });
+      const { bus, engines, orchestrator } = createOfficeOrchestrator({ harness });
+      const failedSpy = vi.fn();
+      bus.on(EventChannel.Pipeline, EngineEvents.PIPELINE_FAILED, failedSpy);
+
+      await orchestrator.importDocument(createImportInput({ buffer: buffer.slice(0) }));
+
+      expect(harness.runs()[0]?.jobType).toBe("convert-office");
+      expect(orchestrator.getState("doc-1").stage).toBe(PipelineStage.Failed);
+      expect(failedSpy).toHaveBeenCalledTimes(1);
+      expect(failedSpy.mock.calls[0]?.[0]).toMatchObject({
+        documentId: "doc-1",
+        error: { code, engineId: "convert", retryable: false, details: error.details },
+      });
+      // Sin despachar al pool pdf, y con el pool convert terminado.
+      expect(engines.pdf.process).not.toHaveBeenCalled();
+      expect(harness.workers[0]?.terminate).toHaveBeenCalledTimes(1);
+
+      // Recursos liberados: se puede importar un documento distinto de inmediato.
+      await expect(
+        orchestrator.importDocument(
+          createImportInput({ documentId: "doc-2", buffer: buffer.slice(0) }),
+        ),
+      ).resolves.toBeUndefined();
+    }
+  });
+
+  it("an in-process Office failure and a cancellation are handled like the image ones", async () => {
+    const buffer = await officeZip(XLSX_MAIN_TYPE);
+    const failing = createOfficeOrchestrator();
+    vi.mocked(failing.engines.convert.convertOffice).mockRejectedValue(
+      new OfficeConvertFailedError("export", "falló"),
+    );
+    const failedSpy = vi.fn();
+    failing.bus.on(EventChannel.Pipeline, EngineEvents.PIPELINE_FAILED, failedSpy);
+    await failing.orchestrator.importDocument(createImportInput({ buffer: buffer.slice(0) }));
+    expect(failedSpy.mock.calls[0]?.[0]).toMatchObject({
+      error: { code: EngineErrorCode.OFFICE_CONVERT_FAILED, details: { phase: "export" } },
+    });
+
+    const cancelled = createOfficeOrchestrator();
+    vi.mocked(cancelled.engines.convert.convertOffice).mockRejectedValue(
+      new CancelledError("doc-1"),
+    );
+    await cancelled.orchestrator.importDocument(createImportInput({ buffer: buffer.slice(0) }));
+    expect(cancelled.engines.pdf.process).not.toHaveBeenCalled();
+    expect(cancelled.orchestrator.getState("doc-1").stage).not.toBe(PipelineStage.Failed);
+  });
+
+  it("a wrong Office password emits OFFICE_PASSWORD_REQUIRED with incorrect true", async () => {
+    const { bus, engines, orchestrator } = createOfficeOrchestrator();
+    const wordPackage = await officeZip(DOCX_MAIN_TYPE);
+    // Como el motor real: emite el evento y lanza el error (ADR-242 §3).
+    vi.mocked(engines.convert.decryptOffice).mockImplementation((input) => {
+      if (input.password === "correcta") return Promise.resolve({ package: wordPackage });
+      const incorrect = input.password !== undefined;
+      bus.emit(EventChannel.Convert, EngineEvents.OFFICE_PASSWORD_REQUIRED, {
+        documentId: input.documentId,
+        incorrect,
+      });
+      return Promise.reject(new OfficePasswordRequiredError(incorrect));
+    });
+    const required: Array<{ documentId: string; incorrect: boolean }> = [];
+    bus.on(EventChannel.Convert, EngineEvents.OFFICE_PASSWORD_REQUIRED, (p) => required.push(p));
+    const failedSpy = vi.fn();
+    bus.on(EventChannel.Pipeline, EngineEvents.PIPELINE_FAILED, failedSpy);
+
+    await orchestrator.importDocument(createImportInput({ buffer: ENCRYPTED() }));
+    await orchestrator.retryWithPassword("doc-1", "equivocada");
+    await orchestrator.retryWithPassword("doc-1", "otra-equivocada");
+
+    expect(required).toEqual([
+      { documentId: "doc-1", incorrect: false },
+      { documentId: "doc-1", incorrect: true },
+      { documentId: "doc-1", incorrect: true },
+    ]);
+    // Se puede volver a intentar: sigue en `Importing`, sin fallar.
+    expect(orchestrator.getState("doc-1").stage).toBe(PipelineStage.Importing);
+    expect(failedSpy).not.toHaveBeenCalled();
+
+    await orchestrator.retryWithPassword("doc-1", "correcta");
+    expect(orchestrator.getState("doc-1").stage).toBe(PipelineStage.Ready);
+  });
+
+  it("the Office password is never retained", async () => {
+    const { engines, orchestrator } = createOfficeOrchestrator();
+    const wordPackage = await officeZip(DOCX_MAIN_TYPE);
+    const secret = "clave-que-no-se-retiene-ZZ";
+    vi.mocked(engines.convert.decryptOffice).mockImplementation((input) =>
+      input.password === undefined
+        ? Promise.reject(new OfficePasswordRequiredError(false))
+        : Promise.resolve({ package: wordPackage }),
+    );
+    const retained = (): string => {
+      // Todo el estado por documento del Orchestrator (los mapas y los sets), salvo los motores
+      // espiados, que sí guardan los argumentos con los que los llamaron.
+      return Object.values(orchestrator)
+        .filter((value) => value instanceof Map || value instanceof Set)
+        .map((value) => inspect(value, { depth: 6, maxArrayLength: null, maxStringLength: null }))
+        .join("\n");
+    };
+
+    // Con la contraseña mandada de entrada, y con una que llega después.
+    await orchestrator.importDocument(createImportInput({ buffer: ENCRYPTED(), password: secret }));
+    expect(retained()).not.toContain(secret);
+    expect(orchestrator["retainedInputs"].get("doc-1")?.password).toBeUndefined();
+    await orchestrator.closeDocument("doc-1");
+
+    await orchestrator.importDocument(
+      createImportInput({ documentId: "doc-2", buffer: ENCRYPTED() }),
+    );
+    expect(orchestrator["retainedInputs"].get("doc-2")?.password).toBeUndefined();
+    await orchestrator.retryWithPassword("doc-2", secret);
+
+    // El pipeline siguió (los dobles de los motores responden por doc-1, así que no llega a Ready).
+    expect(engines.convert.convertOffice).toHaveBeenCalledTimes(2);
+    expect(orchestrator.getState("doc-2").stage).not.toBe(PipelineStage.Importing);
+    expect(orchestrator.getState("doc-2").stage).not.toBe(PipelineStage.Failed);
+    expect(retained()).not.toContain(secret);
+    expect(orchestrator["retainedInputs"].get("doc-2")?.password).toBeUndefined();
+    // Y a Render no le llega ninguna contraseña (a diferencia del PDF, ADR-050).
+    const loaded = vi.mocked(engines.render.loadDocument).mock.calls.at(-1);
+    expect(loaded?.[2]).toBeUndefined();
+    await orchestrator.closeDocument("doc-2");
+    expect(orchestrator["awaitingOfficePassword"].has("doc-2")).toBe(false);
+  });
+
+  it("an unsupported encryption ends in PIPELINE_FAILED without asking for the password", async () => {
+    const { bus, engines, orchestrator } = createOfficeOrchestrator();
+    vi.mocked(engines.convert.decryptOffice).mockRejectedValue(
+      new UnsupportedFormatError("office-encryption"),
+    );
+    const failedSpy = vi.fn();
+    bus.on(EventChannel.Pipeline, EngineEvents.PIPELINE_FAILED, failedSpy);
+
+    await orchestrator.importDocument(createImportInput({ buffer: ENCRYPTED() }));
+
+    expect(failedSpy.mock.calls[0]?.[0]).toMatchObject({
+      error: { code: EngineErrorCode.FORMAT_UNSUPPORTED, details: { reason: "office-encryption" } },
+    });
+    expect(orchestrator.getState("doc-1").stage).toBe(PipelineStage.Failed);
+    expect(orchestrator["awaitingOfficePassword"].has("doc-1")).toBe(false);
+    await expect(orchestrator.retryWithPassword("doc-1", "abc")).rejects.toBeInstanceOf(
+      InvalidInputError,
+    );
+  });
+
+  it("a package that is not an Office after decrypting ends in PIPELINE_FAILED", async () => {
+    const { bus, engines, orchestrator } = createOfficeOrchestrator();
+    vi.mocked(engines.convert.decryptOffice).mockResolvedValue({ package: PNG_BYTES });
+    const failedSpy = vi.fn();
+    bus.on(EventChannel.Pipeline, EngineEvents.PIPELINE_FAILED, failedSpy);
+
+    await orchestrator.importDocument(createImportInput({ buffer: ENCRYPTED(), password: "abc" }));
+
+    expect(failedSpy.mock.calls[0]?.[0]).toMatchObject({
+      error: { code: EngineErrorCode.FORMAT_UNSUPPORTED, details: { reason: "unknown" } },
+    });
+    expect(engines.convert.convertOffice).not.toHaveBeenCalled();
+  });
+});
+
+describe("Orchestrator — la opción de la capa invisible, casos límite (ADR-245 §5)", () => {
+  const languages = createEngineConfig().ocr.languages;
+
+  it("cancelling a readHiddenLayer reanalyze in OCRing leaves the document as it was (ADR-245)", async () => {
+    const harness = await createHiddenLayerHarness({
+      readHiddenLayer: false,
+      pages: [createHiddenLayerPage(0, "in-words"), createHiddenLayerPage(1, "in-words")],
+    });
+    const { orchestrator, engines, bus } = harness;
+    const gate = createDeferred<void>();
+    harness.ocrGate = gate;
+    const cancelled: string[] = [];
+    bus.on(EventChannel.Pipeline, EngineEvents.PIPELINE_CANCELLED, (p) => cancelled.push(p.reason));
+
+    const reanalyzing = orchestrator.reanalyze("doc-1", {
+      ocr: { languages, readHiddenLayer: true },
+    });
+    // La página 0 ya pasó (palabras del OCR, capa aparte); la 1 todavía no.
+    await vi.waitFor(() => expect(harness.ocrCalls).toEqual([[0, 1]]));
+    expect(orchestrator.getPageWords("doc-1", 0)).toEqual([createOcrWordFor(0)]);
+    const cancelling = orchestrator.cancel("doc-1");
+    gate.reject(new CancelledError("doc-1"));
+    await cancelling;
+    await reanalyzing;
+
+    // Las dos páginas con su capa en words: ninguna sin palabras.
+    expect(orchestrator.getPageWords("doc-1", 0)).toEqual([createLayerWord(0)]);
+    expect(orchestrator.getPageWords("doc-1", 1)).toEqual([createLayerWord(1)]);
+    expect(orchestrator.getState("doc-1").stage).toBe(PipelineStage.Ready);
+    expect(cancelled).toEqual(["user_requested"]);
+    // No se descartó ninguna ocurrencia.
+    expect(engines.grouping.dropOccurrences).not.toHaveBeenCalled();
+    // La config efectiva volvió a la opción apagada: pedirla de nuevo corre el OCR otra vez.
+    harness.ocrGate = undefined;
+    harness.ocrCalls.length = 0;
+    await orchestrator.reanalyze("doc-1", { ocr: { languages, readHiddenLayer: true } });
+    expect(harness.ocrCalls).toEqual([[0, 1]]);
+    expect(orchestrator.getPageWords("doc-1", 1)).toEqual([createOcrWordFor(1)]);
+  });
+
+  it("languages and readHiddenLayer in one patch run a single pass (ADR-245)", async () => {
+    // Prender la opción y cambiar los idiomas: la 0 va al OCR por la opción, la 1 por el idioma.
+    const on = await createHiddenLayerHarness({
+      readHiddenLayer: false,
+      pages: [createHiddenLayerPage(0, "in-words"), createPage({ index: 1, requiresOCR: true })],
+      textlessPages: [1],
+    });
+    const regexProcess = on.engines.regex.process as ReturnType<typeof vi.fn>;
+    on.ocrCalls.length = 0;
+    regexProcess.mockClear();
+    await on.orchestrator.reanalyze("doc-1", {
+      ocr: { languages: ["eng"], readHiddenLayer: true },
+    });
+    expect(on.ocrCalls).toEqual([[0, 1]]);
+    expect(regexProcess).toHaveBeenCalledTimes(1);
+
+    // Apagarla y cambiar los idiomas: la 0 vuelve a la capa sin OCR, la 1 se re-OCR-ea.
+    const off = await createHiddenLayerHarness({
+      readHiddenLayer: true,
+      pages: [createHiddenLayerPage(0, "aside"), createPage({ index: 1, requiresOCR: true })],
+      textlessPages: [0, 1],
+    });
+    off.ocrCalls.length = 0;
+    await off.orchestrator.reanalyze("doc-1", {
+      ocr: { languages: ["eng"], readHiddenLayer: false },
+    });
+    expect(off.ocrCalls).toEqual([[1]]);
+    expect(off.orchestrator.getPageWords("doc-1", 0)).toEqual([createLayerWord(0)]);
+
+    // Con solo la opción cambiada, los idiomas no cambian y la 1 no se re-OCR-ea.
+    const only = await createHiddenLayerHarness({
+      readHiddenLayer: false,
+      pages: [createHiddenLayerPage(0, "in-words"), createPage({ index: 1, requiresOCR: true })],
+      textlessPages: [1],
+    });
+    only.ocrCalls.length = 0;
+    await only.orchestrator.reanalyze("doc-1", { ocr: { languages, readHiddenLayer: true } });
+    expect(only.ocrCalls).toEqual([[0]]);
+  });
+
+  it("a readHiddenLayer that is not a boolean is rejected (ADR-245)", async () => {
+    const harness = await createHiddenLayerHarness({
+      readHiddenLayer: false,
+      pages: [createPage({ index: 0, text: "x" })],
+    });
+    await expect(
+      harness.orchestrator.reanalyze("doc-1", {
+        // @ts-expect-error un cliente sin tipos manda cualquier cosa: la forma se valida en runtime
+        ocr: { languages, readHiddenLayer: "yes" },
+      }),
+    ).rejects.toThrow(InvalidInputError);
+  });
+});
+
+describe("Orchestrator — un PDF con texto que no se verifica (ADR-244 §7)", () => {
+  it("an unverified pdf-text export returns to the previous stage (ADR-244)", async () => {
+    const bus = createRealBus();
+    const engines = createMockEngines();
+    wireHappyPathSpies(engines, bus);
+    const orchestrator = new PipelineOrchestrator({
+      bus,
+      logger: createMockLogger(),
+      cache: new LruCache(),
+      config: createEngineConfig(),
+      engines,
+    });
+    await orchestrator.importDocument(createImportInput());
+    expect(orchestrator.getState("doc-1").stage).toBe(PipelineStage.Ready);
+
+    const failure = {
+      code: EngineErrorCode.EXPORT_PDF_TEXT_VERIFY_FAILED,
+      engineId: EngineId.Export,
+      message: "El PDF con texto no pasó la verificación.",
+      retryable: false,
+      details: { check: "covered", pageIndex: 0 },
+    };
+    vi.mocked(engines.export.export).mockImplementation(async (input: { documentId: string }) => {
+      bus.emit(EventChannel.Export, EngineEvents.EXPORT_FAILED, {
+        documentId: input.documentId,
+        error: failure,
+      });
+      // El motor lanza el error tipado, con su `code` (el Orchestrator discrimina por code).
+      throw Object.assign(new Error("verificación fallida"), { code: failure.code });
+    });
+    const failedSpy = vi.fn();
+    bus.on(EventChannel.Pipeline, EngineEvents.PIPELINE_FAILED, failedSpy);
+
+    const baseOptions = {
+      imageFormat: "jpeg" as const,
+      jpegQuality: 0.85,
+      dpi: 150,
+      includeOriginalMetadata: false as const,
+      includeMarkerLegend: false,
+      filename: "out.pdf",
+      pdfA: false,
+    };
+    bus.emit(EventChannel.UI, EngineEvents.EXPORT_REQUESTED, {
+      documentId: "doc-1",
+      options: { ...baseOptions, output: "pdf-text" as const },
+    });
+    await vi.waitFor(() => expect(engines.export.export).toHaveBeenCalledTimes(1));
+    await vi.waitFor(() => expect(orchestrator.getState("doc-1").stage).toBe(PipelineStage.Ready));
+    // Sin PIPELINE_FAILED: el documento sigue ahí.
+    expect(failedSpy).not.toHaveBeenCalled();
+
+    // Un export en PDF imagen después anda.
+    vi.mocked(engines.export.export).mockReset();
+    vi.mocked(engines.export.export).mockResolvedValue({
+      documentId: "doc-1",
+      buffer: new ArrayBuffer(4),
+      sizeBytes: 4,
+      durationMs: 1,
+    });
+    bus.emit(EventChannel.UI, EngineEvents.EXPORT_REQUESTED, {
+      documentId: "doc-1",
+      options: { ...baseOptions, output: "pdf-image" as const },
+    });
+    await vi.waitFor(() => expect(engines.export.export).toHaveBeenCalledTimes(1));
+    expect(failedSpy).not.toHaveBeenCalled();
+    await orchestrator.dispose();
   });
 });

@@ -24,6 +24,7 @@ import {
   createDetectionContext,
   createEngineContext,
   makeDocument,
+  makeHiddenLayerPage,
   makePage,
   makePageFromWords,
   makeSinglePageDocument,
@@ -587,5 +588,38 @@ describe("RegexEngine — contract tests", () => {
     expect(finished).toBeDefined();
     // Ausente, no vacío (ausente ≡ ninguno).
     expect(finished).not.toHaveProperty("skippedFormats");
+  });
+
+  it("occurrences found in the hidden layer are marked and point to its words", async () => {
+    await engine.init(ctx);
+    // El DNI está en lo que lee el OCR; el correo, solo en la capa invisible.
+    const page = makeHiddenLayerPage(
+      0,
+      ["DNI", "34.567.891"],
+      ["Correo:", "juan.perez@example.com"],
+    );
+
+    const occurrences = await processPage(engine, ctx, page);
+
+    const dni = occurrences.find((o) => o.entityType === EntityType.DNI);
+    const email = occurrences.find((o) => o.entityType === EntityType.Email);
+    expect(occurrences).toHaveLength(2);
+    expect(dni?.fromHiddenLayer).toBeUndefined();
+    expect(dni && "fromHiddenLayer" in dni).toBe(false);
+    expect(dni?.wordSpan).toEqual({ startIndex: 1, endIndexExclusive: 2 });
+    expect(email?.fromHiddenLayer).toBe(true);
+    // Su wordSpan, su caja y su frase salen de hiddenLayer.words.
+    expect(email?.wordSpan).toEqual({ startIndex: 1, endIndexExclusive: 2 });
+    expect(email?.bbox).toEqual(page.hiddenLayer?.words[1]?.bbox);
+    expect(email?.pageIndex).toBe(0);
+    expect(email?.context?.before).toContain("Correo");
+    // El mismo dato en las dos fuentes da una ocurrencia de cada una: las funde Grouping.
+    const both = await processPage(
+      engine,
+      ctx,
+      makeHiddenLayerPage(0, ["DNI", "34.567.891"], ["DNI", "34.567.891"]),
+    );
+    expect(both.filter((o) => o.entityType === EntityType.DNI)).toHaveLength(2);
+    expect(both.filter((o) => o.fromHiddenLayer === true)).toHaveLength(1);
   });
 });

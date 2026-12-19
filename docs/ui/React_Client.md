@@ -350,10 +350,15 @@ interface DocumentSlice {
   readonly name: string | null;
   readonly pageCount: number;
   readonly sourceKind: "text" | "scanned" | "mixed" | null;
+  readonly sourceFormat: SourceFormat | null;      // ADR-238 §3, de DOCUMENT_PARSED
+  // ADR-249: de orchestrator.getDocumentOverview, leído con cada PIPELINE_STAGE_CHANGED a Ready.
+  readonly overview: DocumentOverview | null;      // null hasta el primer Ready
   setPage(id: string, name: string, pageCount: number, sourceKind: ...): void;
   reset(): void;
 }
 ```
+
+> **1.2 (ADR-249 §2):** al llegar a `Ready`, el bridge lee `getDocumentOverview` y lo guarda en `overview`; `pageCount` pasa a ser `overview.pageCount`, que cuenta las páginas del texto que no se ve. Un re-análisis vuelve a leerlo al volver a `Ready`.
 
 ### 3.2 `entities.store.ts`
 
@@ -492,6 +497,13 @@ interface SettingsSlice {
   readonly defaultReplacementMode: ReplacementMode;
   readonly nerEnabled: boolean;
   readonly ocrLanguages: ReadonlyArray<string>;
+  /**
+   * ADR-245 §5: leer con OCR un escaneo que ya trae una capa de texto
+   * invisible. Default `false` (enmienda de ADR-245 §1, 2026-12-11).
+   * Persistido; un valor guardado que no es booleano se ignora y queda el
+   * default. El control y su texto: ADR-247 §6.
+   */
+  readonly readHiddenLayer: boolean;
   // `scrollSyncEnabled` retirado por ADR-087 §2: sin lado a lado no hay dos
   // scrolls que sincronizar.
   readonly theme: "system" | "light" | "dark";
@@ -588,6 +600,7 @@ Se guarda por página, y no como un `Set` plano de `groupId`, porque sin la clav
 |---|---|---|
 | `nerEnabled` | `ner.enabled` | directo. **Ya no es un setting del usuario** (ADR-126): sin control en el formulario, `persist()` no lo escribe y ningún camino de producto lo apaga. `load()` lo lee si está presente, que es el canal de override de los E2E |
 | `ocrLanguages` | `ocr.languages` | directo |
+| `readHiddenLayer` | `ocr.readHiddenLayer` | directo (ADR-245 §5). Sigue el mismo camino que `ocrLanguages`: con documento abierto, `reanalyze`; sin documento, recrear el core |
 | `performancePreset` | `workerPool.*PoolSize`, `ocr.maxLiveImageBytes` | **ADR-194.** El override se deriva del **nivel**: `low` = `{ pdf: 1, ocr: 1, ner: 1, render: 1 }`; `medium` = `{ ocr: 2, ner: 2 }`; `high` = `{ ocr: 4, ner: 2 }` con `ocr.maxLiveImageBytes` de 136 MiB; `ultra` = `{ ocr: 6, ner: 2 }` con 200 MiB. Lo que un nivel no nombra queda en el default del Core (`05_Worker_Architecture.md` §1.1). `auto` **se resuelve a un nivel** con la regla de ADR-194 §3 (RAM instalada que informa el shell en `window.anonlyDevice.totalMemoryBytes`, y `navigator.hardwareConcurrency`) y manda el override de ese nivel |
 | `language` | (UI-only) | i18n del cliente; el Core no lo conoce |
 | `defaultReplacementMode` | (UI-only) | se materializa como regla global default vía `RULE_CREATED` |
@@ -606,7 +619,9 @@ Se guarda por página, y no como un `Set` plano de `groupId`, porque sin la clav
 - **Solo si el override derivado cambió** (`sameEngineConfigOverrides`): `language` es UI pura, no entra al `EngineConfig`, y cambiarlo no puede costar la recreación de cinco workers.
 - **Con el diálogo todavía abierto** (ADR-125 §3): entre el `dispose` y el `init` no hay core y `getCore()` lanza. El modal es lo que garantiza que no haya dónde soltar un PDF en esa ventana; un fallo va al mensaje de error del propio diálogo.
 
-Sin documento abierto, `nerEnabled`/`ocrLanguages` se persisten y aplican al **próximo `createCore`** — que desde PR16.5 es un momento real (recarga de la pestaña), no una promesa vacía.
+**`readHiddenLayer` con documento abierto** (ADR-245 §5): el mismo `ConfirmDialog` y `actions.reanalyze({ ocr: { languages, readHiddenLayer } })`, con los idiomas vigentes, porque `ReanalyzeConfigPatch.ocr.languages` es obligatorio. Si cambian los idiomas y la opción a la vez, va un solo patch con los dos. Sin documento abierto, recrea el core como `ocrLanguages`.
+
+Sin documento abierto, `nerEnabled`/`ocrLanguages`/`readHiddenLayer` se persisten y aplican al **próximo `createCore`** — que desde PR16.5 es un momento real (recarga de la pestaña), no una promesa vacía.
 
 **`performancePreset` con documento abierto**: **no** dispara `reanalyze` (no afecta resultados de detección, solo tamaños de pool) — el cambio queda persistido (`settings.persist()`) y aplica recién al próximo documento (hint visible en el `SettingsDialog`): al quedar la app sin documento, si el override derivado difiere del que tiene el Core vivo, el Core se recrea (ADR-194 §9; antes de ese ADR el cambio regía recién al reiniciar); efecto inmediato exigiría redimensionar pools en caliente, fuera de alcance MVP (ADR-038 §7, Q3).
 
@@ -731,12 +746,14 @@ refreshDocumentTypes(): void;
 | `saveDocumentType(id)` | busca la definición de `id` en `documentTypes`, `detection.saveDocumentType(def)` y suma el id a `savedDuringDocument`. **Sin** `history.record`: no es una edición del documento |
 | `unsaveDocumentType(id)` | lo inverso; es el «Deshacer» del aviso de guardar |
 
-- **El `history.record` lo hace quien llama**, antes de la acción, y no la acción por dentro: así
-  «Crear y agregar» y «Crear y cambiar» son una sola entrada (ver abajo). Si la acción falla, quien
-  llama retira esa entrada. Crear, editar y borrar un tipo desde el panel registran su entrada de
-  la misma forma.
-- **«Crear y agregar» y «Crear y cambiar»** (`EntityTypePicker`, ADR-229 §2): **un solo**
-  `history.record`, después `defineDocumentEntityType`, después el agregado o el cambio de tipo.
+- **El `history.record` lo hace quien llama**, antes de la acción, y no la acción por dentro. Si
+  la acción falla, quien llama retira esa entrada. Crear, editar y borrar un tipo desde el panel
+  registran su entrada de la misma forma.
+- **Crear el tipo desde el cuadro flotante** (`NewTypePopover`, ADR-250 §5, desde el 2026-12-18):
+  `applyCreateDocumentType` registra su entrada y define el tipo; el agregado o el cambio de tipo
+  que sigue registra la suya. Son dos entradas, porque el tipo se crea al tocar «Crear tipo», antes
+  de agregar. Hasta entonces, con la celda «Crear y agregar» de ADR-229 §2, era un solo
+  `history.record`.
 - **El Core se recrea al cerrar el documento si hace falta.** `closeDocument()` compara
   `detectionToEngineConfig(detection.saved)` con el override con que se creó el Core vigente. Si
   difieren —el usuario guardó un tipo durante el documento—, recrea el Core **antes** de aceptar el

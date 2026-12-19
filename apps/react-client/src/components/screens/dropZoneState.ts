@@ -29,18 +29,3 @@ export function resolveDropZoneState(input: {
   if (input.hasError) return "error";
   return "idle";
 }
-
-export const PDF_MIME = "application/pdf";
-
-/**
- * `type` vacío es un caso real y **no** es un rechazo: algunos navegadores no
- * resuelven el MIME de un archivo arrastrado desde ciertos orígenes. Se cae a
- * la extensión antes de rechazar; el PDF Engine valida de verdad y emite
- * `PDF_INVALID` → `PIPELINE_FAILED` si el archivo no sirve, así que este
- * chequeo solo existe para dar un mensaje inmediato en el caso obvio.
- */
-export function looksLikePdf(file: { readonly type: string; readonly name: string }): boolean {
-  if (file.type === PDF_MIME) return true;
-  if (file.type === "") return file.name.toLowerCase().endsWith(".pdf");
-  return false;
-}

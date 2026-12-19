@@ -33,6 +33,14 @@
  * del nombre del documento, `SkippedFormatsExportNotice` repite el aviso de la
  * barra, una fila por formato con «Ir a la página N». **No bloquea.**
  *
+ * **1.2 (ADR-247 §5, `Components.md` §13c.4)**: el nombre va sin extensión y,
+ * pegado a su derecha, `ExportOutputSelect` con las salidas del documento. Lo
+ * que el diálogo dice según la salida sale de `exportOutputCopy.ts`: la
+ * tarjeta de resumen, la casilla, la ranura de 62 px y el aviso de los
+ * escaneos leídos con el texto del escáner. Cuando el Word limpio o el PDF con
+ * texto no salen, el diálogo pasa a su estado de error con el mismo alto, y
+ * ofrece «Exportar en PDF de imagen» y «Elegir otra salida».
+ *
  * Tras el submit, el diálogo transiciona a `ExportProgress`
  * (`exportPhase.ts#resolveExportPhase` decide la fase a partir del estado
  * local `submitted` + `pipeline.store`). `submitted` se resetea cada vez que
@@ -41,8 +49,15 @@
  * usuario reabre el diálogo sin haber vuelto a exportar.
  */
 
-import { FileTextIcon, FileWarningIcon } from "lucide-react";
-import { useEffect, useState, type ReactNode } from "react";
+import type { EntityGroup, EntityTypeId, ExportOutput } from "@anonly/anonymization-core";
+import {
+  CircleAlertIcon,
+  FileTextIcon,
+  FileWarningIcon,
+  InfoIcon,
+  TriangleAlertIcon,
+} from "lucide-react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
 import { actions } from "../../core-adapter/actions.js";
 import { useDocumentStore } from "../../store/document.store.js";
@@ -54,13 +69,31 @@ import { Button } from "../common/Button.js";
 import { Checkbox } from "../common/Checkbox.js";
 import { ConfirmDialog } from "../common/ConfirmDialog.js";
 import { Dialog } from "../common/Dialog.js";
+import { typeSingular } from "../entities/entityTypeLabels.js";
+import { useUserTypes } from "../entities/useUserTypes.js";
+import { FORMAT_NAME, formatColorFor, openingKindFor } from "../screens/openingCopy.js";
 import { useSkippedFormatEntries } from "../toolbar/SkippedFormatsNotice.js";
+import { countPages, firstUnseenPageIndex, scannerTextPages } from "../viewer/pageLabels.js";
 
+import {
+  DOCX_UNAVAILABLE_TEXT,
+  DOCX_UNAVAILABLE_TITLE,
+  EXPORT_OUTPUT_COPY,
+  exportFootnote,
+  exportOutputChoices,
+  exportOutputError,
+  initialExportOutput,
+  legendDescription,
+  outputSummaryTile,
+  scannerTextExportNotice,
+  type ExportOutputError,
+} from "./exportOutputCopy.js";
+import { ExportOutputSelect } from "./ExportOutputSelect.js";
 import { countGroups, needsNoEnabledGroupsConfirmation } from "./exportPreflight.js";
 import { ExportProgress } from "./ExportProgress.js";
 import {
-  DEFAULT_EXPORT_FILENAME,
   buildExportOptions,
+  defaultExportBasename,
   normalizeExportFilename,
 } from "./exportValidation.js";
 import { SkippedFormatsExportNotice } from "./SkippedFormatsExportNotice.js";
@@ -78,6 +111,10 @@ export interface ExportDialogProps {
 export function ExportDialog({ open, onClose }: ExportDialogProps) {
   const pageCount = useDocumentStore((state) => state.pageCount);
   const documentName = useDocumentStore((state) => state.name);
+  const sourceFormat = useDocumentStore((state) => state.sourceFormat);
+  // ADR-249: Word limpio disponible, páginas del texto que no se ve y del escáner.
+  const overview = useDocumentStore((state) => state.overview);
+  const userTypes = useUserTypes();
   const groupsByType = useEntitiesStore((state) => state.groupsByType);
   const unreadableInkPages = useUnreadableInkStore((state) => state.pages);
   const skippedEntries = useSkippedFormatEntries();
@@ -88,7 +125,16 @@ export function ExportDialog({ open, onClose }: ExportDialogProps) {
   const exportingVersion = usePipelineStore((state) => state.exportingVersion);
   const exportError = usePipelineStore((state) => state.error);
 
-  const [filename, setFilename] = useState(DEFAULT_EXPORT_FILENAME);
+  const defaultBasename = defaultExportBasename(documentName);
+  const docxUnavailable = overview?.docxUnavailable;
+  const [filename, setFilename] = useState(defaultBasename);
+  // ADR-247 §5: arranca en la del formato que entró y no se recuerda.
+  const [output, setOutput] = useState<ExportOutput>(
+    sourceFormat === null ? "pdf-image" : initialExportOutput(sourceFormat, docxUnavailable),
+  );
+  // ADR-247 §5: el estado de error mide lo mismo que el formulario.
+  const formRef = useRef<HTMLDivElement>(null);
+  const [formHeight, setFormHeight] = useState<number | null>(null);
   const [includeMarkerLegend, setIncludeMarkerLegend] = useState(false);
   const [submitted, setSubmitted] = useState(false);
   const [preflightOpen, setPreflightOpen] = useState(false);
@@ -116,7 +162,10 @@ export function ExportDialog({ open, onClose }: ExportDialogProps) {
     // el que se exportó, y el ancla "Descargar" lo usa. Resetearlo hacía que
     // reabrir para descargar bajara el archivo como `anonimizado.pdf` en vez
     // del nombre que el usuario había escrito.
-    if (exportResult === null) setFilename(DEFAULT_EXPORT_FILENAME);
+    if (exportResult === null) {
+      setFilename(defaultBasename);
+      if (sourceFormat !== null) setOutput(initialExportOutput(sourceFormat, docxUnavailable));
+    }
     setIncludeMarkerLegend(false);
     setPreflightOpen(false);
     setPendingConfirmOpen(false);
@@ -148,16 +197,60 @@ export function ExportDialog({ open, onClose }: ExportDialogProps) {
 
   const counts = countGroups(groupsByType);
   const pendingPages = computePendingPages(unreadableInkPages, groupsByType);
+  const groups = useMemo(
+    (): ReadonlyArray<EntityGroup> => [...groupsByType.values()].flat(),
+    [groupsByType],
+  );
 
-  function startExport(): void {
+  const { documentPages, unseenPages } = countPages(overview, pageCount);
+  const choices = sourceFormat === null ? [] : exportOutputChoices(sourceFormat, docxUnavailable);
+  const summaryTile = outputSummaryTile({
+    output,
+    documentPages,
+    unseenPages,
+    includeMarkerLegend,
+  });
+  const footnote = exportFootnote(output, firstUnseenPageIndex(overview));
+  const scannerNotice = scannerTextExportNotice(output, scannerTextPages(overview));
+  const outputError: ExportOutputError | null =
+    submitted && exportResult === null ? exportOutputError(exportError, groups) : null;
+  const openingKind = openingKindFor(sourceFormat, documentName);
+  const formatColor = formatColorFor(openingKind);
+  const exportedFilename = normalizeExportFilename(filename, output, defaultBasename);
+
+  useLayoutEffect(() => {
+    if (!open || submitted || formRef.current === null) return;
+    const height = formRef.current.offsetHeight;
+    if (height !== formHeight) setFormHeight(height);
+  });
+
+  function startExport(outputOverride?: ExportOutput): void {
+    // Sin DOCUMENT_PARSED no hay documento que exportar.
+    if (sourceFormat === null) return;
+    const chosen = outputOverride ?? output;
     const accepted = actions.requestExport(
       buildExportOptions({
+        output: chosen,
+        defaultBasename,
         filename,
         includeMarkerLegend,
         coveredPages: buildCoveredPages(pendingPages, uncheckedPendingPages),
       }),
     );
     if (accepted) setSubmitted(true);
+  }
+
+  // ADR-247 §5: «Exportar en PDF de imagen» pide el export de nuevo con esa
+  // salida y el mismo nombre; «Elegir otra salida» vuelve al formulario con el
+  // PDF de imagen elegido.
+  function exportAsImagePdf(): void {
+    setOutput("pdf-image");
+    startExport("pdf-image");
+  }
+
+  function chooseAnotherOutput(): void {
+    setOutput("pdf-image");
+    setSubmitted(false);
   }
 
   function proceedPastPendingPages(): void {
@@ -194,19 +287,29 @@ export function ExportDialog({ open, onClose }: ExportDialogProps) {
     onClose();
   }
 
-  const exportedPageCount = includeMarkerLegend ? pageCount + 1 : pageCount;
-
   return (
     <Dialog
       open={open}
       onClose={onClose}
       title="Exportar documento anonimizado"
       size="lg"
-      {...(submitted
-        ? {}
-        : { description: "Revisá qué se va a generar y elegí el nombre de la copia." })}
+      {...(submitted ? {} : { description: "Elegí el nombre y qué archivo querés sacar." })}
       footer={
-        submitted ? undefined : (
+        outputError !== null ? (
+          <div className="flex items-center gap-2">
+            <span className="flex-1">
+              <Button variant="ghost" className="pl-0" onClick={chooseAnotherOutput}>
+                Elegir otra salida
+              </Button>
+            </span>
+            <Button variant="secondary" onClick={onClose}>
+              Cerrar
+            </Button>
+            <Button variant="primary" className="min-w-[6.875rem]" onClick={exportAsImagePdf}>
+              Exportar en PDF de imagen
+            </Button>
+          </div>
+        ) : submitted ? undefined : (
           <div className="flex justify-end gap-2">
             <Button variant="secondary" onClick={onClose}>
               Cancelar
@@ -223,88 +326,171 @@ export function ExportDialog({ open, onClose }: ExportDialogProps) {
         )
       }
     >
-      {submitted ? (
+      {outputError !== null ? (
+        <ExportOutputErrorView
+          error={outputError}
+          height={formHeight}
+          typeName={(type) => typeSingular(type, userTypes)}
+          onGoToPage={handleGoToPendingPage}
+        />
+      ) : submitted ? (
         <ExportProgress
-          filename={normalizeExportFilename(filename)}
+          filename={exportedFilename}
           onExportAnother={() => setSubmitted(false)}
           onClose={onClose}
         />
       ) : (
-        <div className="flex flex-col gap-4 text-sm">
-          <div className="flex items-center gap-3.5 rounded-xl border border-border bg-bg-secondary px-4 py-3.5">
-            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-accent/10 text-accent">
-              <FileTextIcon className="h-5 w-5" aria-hidden />
+        <div ref={formRef} className="flex flex-col gap-3.5 text-sm">
+          <div className="flex items-center gap-3.5 rounded-xl border border-border bg-bg-secondary px-4 py-3">
+            <span
+              className="relative flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-lg"
+              style={{ color: formatColor }}
+            >
+              <span
+                aria-hidden
+                className="absolute inset-0 opacity-[0.12]"
+                style={{ background: formatColor }}
+              />
+              <FileTextIcon className="relative h-5 w-5" aria-hidden />
             </span>
             <span className="flex min-w-0 flex-col gap-0.5">
               <span className="truncate font-semibold text-text-primary">
                 {documentName ?? "Documento"}
               </span>
-              <span className="text-text-secondary">Documento original</span>
+              <span className="text-text-secondary">
+                Documento original · {FORMAT_NAME[openingKind]}
+              </span>
             </span>
           </div>
+
+          {/* ADR-247 §5: informativo, el mismo con cualquier salida. */}
+          {docxUnavailable !== undefined ? (
+            <div
+              role="status"
+              className="flex gap-2.5 rounded-xl border border-border bg-bg-secondary px-3.5 py-3"
+            >
+              <InfoIcon className="mt-0.5 h-4 w-4 shrink-0 text-text-secondary" aria-hidden />
+              <span className="flex flex-col gap-0.5">
+                <span className="font-semibold text-text-primary">{DOCX_UNAVAILABLE_TITLE}</span>
+                <span className="text-[13px] leading-snug text-text-secondary">
+                  {DOCX_UNAVAILABLE_TEXT[docxUnavailable]}
+                </span>
+              </span>
+            </div>
+          ) : null}
+
+          {/* ADR-247 §5: no bloquea, como las páginas ilegibles (ADR-190). */}
+          {scannerNotice !== null ? (
+            <div
+              role="status"
+              className="flex flex-col gap-2.5 rounded-xl border border-warning bg-warning/10 px-3.5 py-3"
+            >
+              <div className="flex gap-2.5">
+                <TriangleAlertIcon
+                  className="mt-0.5 h-4 w-4 shrink-0 text-warning-strong"
+                  aria-hidden
+                />
+                <span className="flex flex-col gap-0.5">
+                  <span className="font-semibold text-text-primary">{scannerNotice.title}</span>
+                  <span className="text-[13px] leading-snug text-text-primary">
+                    {scannerNotice.text}
+                  </span>
+                </span>
+              </div>
+              <div className="flex items-center gap-2 rounded-lg border border-border bg-bg-primary py-1.5 pl-3 pr-1.5">
+                <span className="min-w-0 flex-1 truncate font-semibold">{scannerNotice.pages}</span>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => handleGoToPendingPage(scannerNotice.pageIndex)}
+                >
+                  Ir a la página {scannerNotice.pageIndex + 1}
+                </Button>
+              </div>
+            </div>
+          ) : null}
 
           {/* ADR-229 §7: no bloquea; «Ir a la página N» cierra el diálogo y lleva al visor. */}
           <SkippedFormatsExportNotice entries={skippedEntries} onGoToPage={handleGoToPendingPage} />
 
           <div className="grid grid-cols-2 gap-3">
-            <SummaryTile label="Entidades" value={`${counts.enabled} de ${counts.total}`}>
+            <SummaryTile
+              label="Entidades"
+              value={`${counts.enabled} de ${counts.total}`}
+              note={
+                counts.disabled > 0 ? (
+                  <span className="text-warning-strong">
+                    {counts.disabled === 1
+                      ? "1 queda sin anonimizar"
+                      : `${counts.disabled} quedan sin anonimizar`}
+                  </span>
+                ) : null
+              }
+            >
               {counts.total === 1 ? "entidad será anonimizada" : "entidades serán anonimizadas"}
-              {counts.disabled > 0 ? (
-                <span className="block text-warning-strong">
-                  {counts.disabled === 1
-                    ? "1 queda sin anonimizar"
-                    : `${counts.disabled} quedan sin anonimizar`}
-                </span>
-              ) : null}
             </SummaryTile>
-            <SummaryTile label="Páginas" value={String(exportedPageCount)}>
-              {includeMarkerLegend
-                ? `${pageCount} del documento + 1 de referencia`
-                : "en la copia anonimizada"}
+            <SummaryTile
+              label={summaryTile.label}
+              value={summaryTile.value}
+              note={summaryTile.note}
+            >
+              {summaryTile.detail}
             </SummaryTile>
           </div>
 
-          <FormRow label="Nombre del archivo" htmlFor="export-filename">
-            <input
-              id="export-filename"
-              type="text"
-              value={filename}
-              autoComplete="off"
-              onChange={(event) => setFilename(event.target.value)}
-              aria-label="Nombre del archivo"
-              className="h-10 w-full rounded-lg border border-border bg-bg-primary px-3 text-sm text-text-primary focus:outline-none focus:ring-2 focus:ring-accent"
-            />
-            <span className="text-text-secondary">
-              Si lo dejás vacío, se usa {DEFAULT_EXPORT_FILENAME}.
-            </span>
+          <div className="flex flex-col gap-1.5">
+            <label htmlFor="export-filename" className="font-semibold text-text-secondary">
+              Nombre del archivo
+            </label>
+            <div className="flex">
+              <input
+                id="export-filename"
+                type="text"
+                value={filename}
+                autoComplete="off"
+                spellCheck={false}
+                onChange={(event) => setFilename(event.target.value)}
+                aria-label="Nombre del archivo"
+                className="h-10 min-w-0 flex-1 rounded-l-lg border border-border bg-bg-primary px-3 text-sm text-text-primary focus:relative focus:z-10 focus:outline-none focus:ring-2 focus:ring-accent"
+              />
+              <ExportOutputSelect value={output} choices={choices} onChange={setOutput} />
+            </div>
+            {/* Alto fijo: la línea de la salida no mueve lo de abajo (UX-10). */}
+            <p className="m-0 line-clamp-2 h-[38px] text-text-secondary">
+              {EXPORT_OUTPUT_COPY[output].line}
+            </p>
             {exportedVersion !== null && currentVersion !== exportedVersion ? (
               <span role="status" className="text-text-secondary">
                 Ya exportaste este documento anteriormente. Hay cambios pendientes de exportar.
               </span>
             ) : null}
-          </FormRow>
+          </div>
 
-          <div
-            className={`flex flex-col gap-2.5 rounded-lg border px-3.5 py-3 ${
-              includeMarkerLegend ? "border-accent/35 bg-accent/5" : "border-border bg-bg-secondary"
-            }`}
-          >
-            <Checkbox
-              id="export-include-marker-legend"
-              checked={includeMarkerLegend}
-              onCheckedChange={setIncludeMarkerLegend}
-              label={
-                <span className="flex flex-col gap-0.5">
-                  <span className="font-semibold">
-                    Agregar una página con la referencia de marcadores
+          <div className="flex flex-col gap-2">
+            <div
+              className={`flex flex-col gap-2.5 rounded-lg border px-3.5 py-3 ${
+                includeMarkerLegend
+                  ? "border-accent/35 bg-accent/5"
+                  : "border-border bg-bg-secondary"
+              }`}
+            >
+              <Checkbox
+                id="export-include-marker-legend"
+                checked={includeMarkerLegend}
+                onCheckedChange={setIncludeMarkerLegend}
+                label={
+                  <span className="flex flex-col gap-0.5">
+                    <span className="font-semibold">
+                      Agregar una página con la referencia de marcadores
+                    </span>
+                    <span className="line-clamp-2 min-h-10 text-sm text-text-secondary">
+                      {legendDescription(output)}
+                    </span>
                   </span>
-                  <span className="text-sm text-text-secondary">
-                    Explica qué significa cada marcador (PRS = Persona, MAT = Matrícula…). Solo los
-                    tipos: nunca los datos originales.
-                  </span>
-                </span>
-              }
-            />
+                }
+              />
+            </div>
+            <ExportFootnoteSlot footnote={footnote} onGoToPage={handleGoToPendingPage} />
           </div>
         </div>
       )}
@@ -366,42 +552,115 @@ export function shouldReopenOnResult(
   return exportResult !== null && exportedVersion !== null && currentVersion === exportedVersion;
 }
 
-function FormRow({
-  label,
-  htmlFor,
-  children,
-}: {
-  readonly label: string;
-  readonly htmlFor: string;
-  readonly children: ReactNode;
-}) {
-  return (
-    <div className="flex flex-col gap-2">
-      <label htmlFor={htmlFor} className="font-semibold text-text-secondary">
-        {label}
-      </label>
-      {children}
-    </div>
-  );
-}
-
 /** Un dato del resumen: la cifra grande y, debajo, qué cuenta. */
 function SummaryTile({
   label,
   value,
+  note,
   children,
 }: {
   readonly label: string;
   readonly value: string;
+  /** La línea de abajo. Se reserva siempre: las tarjetas no cambian de alto (UX-10). */
+  readonly note: ReactNode;
   readonly children: ReactNode;
 }) {
   return (
     <div className="flex flex-col gap-0.5 rounded-lg border border-border bg-bg-primary px-3.5 py-3">
       <span className="font-semibold text-text-secondary">{label}</span>
-      <span className="text-2xl font-semibold tabular-nums leading-tight tracking-tight text-text-primary">
+      <span className="truncate text-2xl font-semibold tabular-nums leading-tight tracking-tight text-text-primary">
         {value}
       </span>
       <span className="text-text-secondary">{children}</span>
+      <span className="block h-5 truncate text-[13px] text-text-secondary">{note}</span>
+    </div>
+  );
+}
+
+/**
+ * ADR-247 §5: la ranura de 62 px debajo de la casilla. Con el Word limpio y
+ * páginas del texto que no se ve, el aviso con «Ir a la página N»; si no, lo
+ * que la salida deja afuera.
+ */
+function ExportFootnoteSlot({
+  footnote,
+  onGoToPage,
+}: {
+  readonly footnote: ReturnType<typeof exportFootnote>;
+  readonly onGoToPage: (pageIndex: number) => void;
+}) {
+  return (
+    <div className="flex h-[62px]">
+      {footnote.kind === "unseen" ? (
+        <div
+          role="status"
+          className="flex flex-1 items-center gap-2.5 rounded-[10px] border border-accent bg-accent/10 py-0 pl-3.5 pr-2"
+        >
+          <span className="line-clamp-3 flex-1 text-[13px] leading-snug text-text-primary">
+            {footnote.text}
+          </span>
+          <Button variant="ghost" size="sm" onClick={() => onGoToPage(footnote.pageIndex)}>
+            Ir a la página {footnote.pageIndex + 1}
+          </Button>
+        </div>
+      ) : (
+        <div className="flex flex-1 items-center rounded-[10px] border border-border bg-bg-secondary px-3.5">
+          <span className="line-clamp-3 text-text-secondary">{footnote.text}</span>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/**
+ * ADR-247 §5: la salida pedida no salió. Mide lo mismo que el formulario
+ * (`height`, medido mientras se veía); una lista larga de datos sin ubicar
+ * scrollea adentro.
+ */
+function ExportOutputErrorView({
+  error,
+  height,
+  typeName,
+  onGoToPage,
+}: {
+  readonly error: ExportOutputError;
+  readonly height: number | null;
+  readonly typeName: (type: EntityTypeId) => string;
+  readonly onGoToPage: (pageIndex: number) => void;
+}) {
+  return (
+    <div className="flex flex-col text-sm" {...(height !== null ? { style: { height } } : {})}>
+      <div
+        role="alert"
+        className="flex min-h-0 flex-col gap-3 rounded-xl border border-error bg-error/10 p-3.5"
+      >
+        <div className="flex gap-2.5">
+          <CircleAlertIcon className="mt-0.5 h-4 w-4 shrink-0 text-error" aria-hidden />
+          <span className="flex flex-col gap-1">
+            <span className="font-semibold text-text-primary">{error.title}</span>
+            <span className="text-[13.5px] leading-normal text-text-primary">{error.text}</span>
+          </span>
+        </div>
+        {error.kind === "unlocated" && error.rows.length > 0 ? (
+          <div className="min-h-0 overflow-y-auto rounded-lg border border-border bg-bg-primary">
+            {error.rows.map((row, index) => (
+              <div
+                key={`${row.pageIndex}-${index}`}
+                className="grid grid-cols-[auto_minmax(0,1fr)_auto_auto] items-center gap-3 border-t border-border py-1.5 pl-3 pr-1.5 first:border-t-0"
+              >
+                <span className="font-semibold text-text-secondary">
+                  {row.type !== null ? typeName(row.type) : "Dato"}
+                </span>
+                <span className="truncate font-semibold text-text-primary">{row.value ?? "—"}</span>
+                <span className="text-text-secondary">Página {row.pageIndex + 1}</span>
+                <Button variant="ghost" size="sm" onClick={() => onGoToPage(row.pageIndex)}>
+                  Ir a la página {row.pageIndex + 1}
+                </Button>
+              </div>
+            ))}
+          </div>
+        ) : null}
+      </div>
     </div>
   );
 }

@@ -596,7 +596,12 @@ describe("OcrEngine — unit tests", () => {
     it("falls back to default languages when ctx.config.ocr.languages is empty", async () => {
       const emptyLangCtx = createEngineContext({
         config: createMockConfig({
-          ocr: { languages: [], dpi: 300, maxLiveImageBytes: 128 * 1024 * 1024 },
+          ocr: {
+            languages: [],
+            dpi: 300,
+            maxLiveImageBytes: 128 * 1024 * 1024,
+            readHiddenLayer: false,
+          },
         }),
       });
       vi.mocked(createWorker).mockResolvedValue(mockTesseractWorker(mockEmptyRecognizeData()));
@@ -814,7 +819,12 @@ describe("OcrEngine — unit tests", () => {
       const budgetCtx = createEngineContext({
         config: createMockConfig({
           workerPool: { ...createMockConfig().workerPool, ocrPoolSize: 3 },
-          ocr: { languages: ["spa", "eng"], dpi: 300, maxLiveImageBytes: 100 },
+          ocr: {
+            languages: ["spa", "eng"],
+            dpi: 300,
+            maxLiveImageBytes: 100,
+            readHiddenLayer: false,
+          },
         }),
       });
       await engine.init(budgetCtx);
@@ -870,7 +880,12 @@ describe("OcrEngine — unit tests", () => {
         abortSignal: abortController.signal,
         config: createMockConfig({
           workerPool: { ...createMockConfig().workerPool, ocrPoolSize: 2 },
-          ocr: { languages: ["spa", "eng"], dpi: 300, maxLiveImageBytes: 100 },
+          ocr: {
+            languages: ["spa", "eng"],
+            dpi: 300,
+            maxLiveImageBytes: 100,
+            readHiddenLayer: false,
+          },
         }),
       });
       await engine.init(budgetCtx);
@@ -933,7 +948,12 @@ describe("OcrEngine — unit tests", () => {
       const budgetCtx = createEngineContext({
         config: createMockConfig({
           workerPool: { ...createMockConfig().workerPool, ocrPoolSize: 2 },
-          ocr: { languages: ["spa", "eng"], dpi: 300, maxLiveImageBytes: 2 },
+          ocr: {
+            languages: ["spa", "eng"],
+            dpi: 300,
+            maxLiveImageBytes: 2,
+            readHiddenLayer: false,
+          },
         }),
       });
       await engine.init(budgetCtx);
@@ -2220,6 +2240,7 @@ describe("OcrEngine — unit tests", () => {
             languages: ["eng"],
             dpi: ctx.config.ocr.dpi,
             maxLiveImageBytes: 128 * 1024 * 1024,
+            readHiddenLayer: false,
           },
         }),
       });
