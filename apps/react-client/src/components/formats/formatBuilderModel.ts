@@ -234,19 +234,6 @@ export const PIECE_MENU: ReadonlyArray<PieceMenuEntry> = [
 ];
 
 /**
- * Lo que dice el ajuste de una parte opcional: cuántas piezas tiene y cómo se le
- * suman. Se suman con el «+» de adentro de la caja, en la tira, donde se ve dónde
- * caen (pasada de UI de la 1.1, 2026-11-21).
- */
-export function describeOptionalContent(count: number): string {
-  if (count === 0) {
-    return "Todavía está vacía. Sumale piezas con el «+» de adentro de la caja, o arrastralas hasta ella.";
-  }
-  const pieces = count === 1 ? "1 pieza" : `${count} piezas`;
-  return `Tiene ${pieces}. Sumale más con el «+» de adentro de la caja, o arrastralas hasta ella.`;
-}
-
-/**
  * Las cinco clases que se pueden sumar adentro de una parte opcional: todas menos
  * otra parte opcional (ADR-220 §1). «Letras o dígitos» se sumó en la pasada de UI
  * de la 1.1 (ADR-228 §4, precisión del 2026-11-21): afuera estaba y adentro no.
@@ -413,19 +400,6 @@ function separatorExample(chars: ReadonlyArray<FormatSeparator>): string {
   return chars.map((char) => (char === " " ? "␣" : char)).join(" ");
 }
 
-/**
- * El título del ajuste: «Pieza 2 de 5 · Separador». Una pieza de adentro de una
- * parte opcional lleva su posición compuesta: «Pieza 2.1 · Dígitos».
- */
-export function pieceHeading(path: PiecePath, variantLength: number, piece: FormatPiece): string {
-  const [first, second] = path;
-  const where =
-    second === undefined
-      ? `Pieza ${first + 1} de ${variantLength}`
-      : `Pieza ${first + 1}.${second + 1}`;
-  return `${where} · ${pieceCard(piece).title}`;
-}
-
 /** Los tres renglones de una ficha: qué es, cuánto o cuál, y un texto de ejemplo. */
 export function pieceCard(piece: FormatPiece): PieceCard {
   switch (piece.kind) {
@@ -446,6 +420,85 @@ export function pieceCard(piece: FormatPiece): PieceCard {
     case "optional":
       return { title: "Parte opcional", detail: "Puede estar o no", example: pieceExample(piece) };
   }
+}
+
+// ─── La ficha de una pieza, como en el lienzo (ADR-250 §7) ───
+
+/** Una ficha de un renglón: el glifo, el nombre y un resumen corto debajo. */
+export interface PieceChipText {
+  readonly glyph: string;
+  readonly title: string;
+  readonly summary: string;
+}
+
+function charsGlyph(charClass: FormatCharClass): string {
+  if (charClass === "digit") return "0–9";
+  if (charClass === "alnum") return "A1";
+  return "Aa";
+}
+
+function charsSummary(piece: CharsPiece): string {
+  const count = piece.min === piece.max ? `${piece.min}` : `${piece.min} a ${piece.max}`;
+  if (piece.charClass === "upper") return `${count} · MAYÚS.`;
+  if (piece.charClass === "lower") return `${count} · minús.`;
+  return count;
+}
+
+/** «2 · MAYÚS.», «- / · puede faltar», «LEG»: lo que se ve en la ficha. Pura. */
+export function pieceChip(piece: FormatPiece): PieceChipText {
+  switch (piece.kind) {
+    case "chars":
+      return {
+        glyph: charsGlyph(piece.charClass),
+        title: charsTitle(piece.charClass),
+        summary: charsSummary(piece),
+      };
+    case "separator": {
+      const chars = piece.chars.length === 0 ? "ninguno" : separatorExample(piece.chars);
+      return {
+        glyph: "- /",
+        title: "Separador",
+        summary: piece.optional ? `${chars} · puede faltar` : chars,
+      };
+    }
+    case "text":
+      return {
+        glyph: "«»",
+        title: "Texto fijo",
+        summary: piece.value === "" ? "vacío" : `«${piece.value}»`,
+      };
+    case "optional": {
+      const count = piece.pieces.length;
+      return {
+        glyph: "( )",
+        title: "Parte opcional",
+        summary: count === 1 ? "1 pieza" : `${count} piezas`,
+      };
+    }
+  }
+}
+
+/**
+ * El encabezado del ajuste, en dos tramos: «Pieza 2» y «Separador», o «Pieza 1
+ * de la parte opcional» y «Dígitos». Pura.
+ */
+export function pieceHeadingParts(
+  path: PiecePath,
+  piece: FormatPiece,
+): { readonly title: string; readonly name: string } {
+  const [first, second] = path;
+  const title =
+    second === undefined ? `Pieza ${first + 1}` : `Pieza ${second + 1} de la parte opcional`;
+  return { title, name: pieceChip(piece).title };
+}
+
+/** Lo que tiene adentro una parte opcional, en palabras: «Adentro: una barra y de 1 a 2 dígitos.». */
+export function describeOptionalInside(pieces: Pieces): string {
+  if (pieces.length === 0) return "Todavía está vacía.";
+  const parts = pieces.map(describePiece);
+  const last = parts[parts.length - 1] ?? "";
+  const list = parts.length === 1 ? last : `${parts.slice(0, -1).join(", ")} y ${last}`;
+  return `Puede estar o no. Adentro: ${list}.`;
 }
 
 // ─── Renglones: dónde sigue la lectura ───
@@ -615,6 +668,12 @@ export const BUILDER_COPY = {
    * variante, sin repetir, como «AB-1234 y AB 1234».
    */
   ready: (examples: ReadonlyArray<string>) => `Listo: detecta textos como ${joinWithY(examples)}.`,
+  /** El ajuste de una variante sin piezas (el lienzo de ADR-250 §7). */
+  noPieces: "Sumá una pieza con «+ Pieza». Cada pieza es un tramo del dato.",
+  /** El hint de las pestañas, a la derecha (el lienzo de ADR-250 §7). */
+  variantsHint: "Otra forma de escribir el mismo dato",
+  /** El nombre vacío, debajo del campo y solo después de intentar crear o salir del campo. */
+  nameMissing: "Ponele un nombre para reconocerlo en la lista.",
   /** Estado vacío del ajuste de pieza (`UX_Guidelines.md` §11b.15, textual). */
   noPieceSelected:
     "Elegí una pieza para ajustarla, o sumá una con «Pieza». Arrastralas para cambiarles el orden; con clic derecho, las movés o las borrás.",
