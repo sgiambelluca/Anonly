@@ -10,13 +10,12 @@
 
 ## What Anonly is
 
-Anonly is a desktop application that anonymizes PDF documents **entirely on
-the user's computer**. It detects personal data (names, ID numbers, addresses,
-case numbers and similar), lets the user review what it found, and exports a
-new PDF where the original information cannot be recovered. It is released
-under the [MIT license](./LICENSE) and its functionality is described in the
-[README](./README.md) and on each
-[GitHub release](https://github.com/sgiambelluca/Anonly/releases).
+Anonly is an [MIT-licensed](./LICENSE) desktop application that processes
+PDFs, Word documents, Excel workbooks, PowerPoint presentations and images
+**on the user's computer**. Users review the personal data it finds and
+choose replacements before exporting a PDF/A or, for compatible Word
+documents, an editable Word copy. The [README](./README.md#anonly-english)
+covers supported formats and limitations.
 
 ## How releases are built
 
@@ -27,20 +26,20 @@ workflow ([`.github/workflows/release.yml`](./.github/workflows/release.yml)):
   application files it installs.
 - The macOS application.
 
-Nothing is built or signed on a developer machine. The release workflow runs
-on GitHub-hosted runners, only from a version tag on `main` whose commit
-already passed CI, and only when the tag matches the version in
-`apps/desktop-shell/package.json`.
+Official installers are built on GitHub-hosted runners. Publishing requires
+a version tag on a commit on `main` that passed CI. The tag must match the
+version in `apps/desktop-shell/package.json`. Maintainers can also run the
+workflow manually on `main` or `develop` to test the installers without
+creating a release.
 
-The installer bundles open source components published by their own projects
-(among them the Electron runtime, the Tesseract OCR engine, pdf.js, ONNX
-Runtime and a BERT-based named-entity model), unmodified. There is no
-proprietary code. The main components and their licenses are listed in
-[`NOTICE`](./NOTICE) and in the app's _Acerca de_ (About) dialog, and the full
-license texts of every bundled component ship inside the installer, in
-`resources/renderer/licenses/THIRD_PARTY_LICENSES.txt`. The only third-party
-data file, a first-name lexicon under CC-BY-2.5-AR, is credited in `NOTICE`
-and inside the app.
+The installer includes Electron, Tesseract, PDF.js, ONNX Runtime, a
+BERT-based named entity model and a custom WebAssembly build of LibreOffice
+for local Office conversion. Users do not need a separate Office installation.
+
+[`NOTICE`](./NOTICE) and the app's _Acerca de_ (About) dialog list the main
+components and their licenses. The installer includes third-party license
+texts in `resources/renderer/licenses/THIRD_PARTY_LICENSES.txt`. The
+first-name lexicon is credited under CC-BY-2.5-AR in `NOTICE` and in the app.
 
 ## What is and is not signed
 
@@ -67,9 +66,9 @@ Anonly is maintained by a single person, who holds every role:
 - **Releases:** [Santino Giambelluca](https://github.com/sgiambelluca) creates the version tags and publishes each release
 
 Contributions from anyone else arrive as pull requests and are reviewed by the
-maintainer before they are merged. Development uses AI coding assistants
-under the maintainer's supervision; they have no repository or signing access
-of their own, and every change is reviewed and committed by the maintainer.
+maintainer before they are merged. The maintainer may authorize AI coding assistants to prepare changes,
+run tests, review code and push commits to a pull request. The maintainer
+controls merges and publication.
 
 ## Privacy policy
 
