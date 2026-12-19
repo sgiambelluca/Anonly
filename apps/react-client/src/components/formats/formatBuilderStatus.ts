@@ -97,9 +97,15 @@ function joinParts(parts: { readonly headline: string; readonly detail: string }
   return `${parts.headline} ${parts.detail}`;
 }
 
+/**
+ * `nameApart`: el nombre vacío no va en el estado, sino debajo de su campo, y
+ * solo después de que el usuario salió del campo o intentó crear (el lienzo de
+ * ADR-250 §7, `UX_Guidelines.md` §11b.17). El estado sigue con el resto.
+ */
 export function evaluateBuilder(
   definition: FormatDefinition,
   state: DetectionState,
+  options: { readonly nameApart?: boolean } = {},
 ): BuilderEvaluation {
   const validation = validateFormat(definition, {
     userTypes: state.userTypes,
@@ -112,7 +118,9 @@ export function evaluateBuilder(
     if (issue.variantIndex !== undefined) variantsWithIssues.add(issue.variantIndex);
   }
 
-  const firstIssue = validation.issues[0];
+  const firstIssue = validation.issues.find(
+    (issue) => !(options.nameApart === true && issue.code === "name_empty"),
+  );
   if (firstIssue !== undefined) {
     return {
       validation,

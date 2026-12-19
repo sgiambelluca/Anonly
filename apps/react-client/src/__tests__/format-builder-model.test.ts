@@ -23,8 +23,10 @@ import {
   newPiece,
   parseCount,
   pieceAt,
+  describeOptionalInside,
   pieceCard,
-  pieceHeading,
+  pieceChip,
+  pieceHeadingParts,
   BUILDER_COPY,
   pieceCounter,
   removeAt,
@@ -277,6 +279,29 @@ describe("ajuste de un bloque", () => {
   });
 });
 
+describe("la ficha de una pieza en la tira (ADR-250 §7)", () => {
+  it("un glifo, qué es y un resumen corto", () => {
+    expect(pieceChip(D)).toEqual({ glyph: "0–9", title: "Dígitos", summary: "2" });
+    expect(pieceChip(L)).toEqual({ glyph: "Aa", title: "Letras", summary: "1 a 3" });
+    expect(pieceChip({ ...D, charClass: "upper" }).summary).toBe("2 · MAYÚS.");
+    expect(pieceChip({ ...D, charClass: "lower" }).summary).toBe("2 · minús.");
+    expect(pieceChip({ ...D, charClass: "alnum" })).toMatchObject({ glyph: "A1" });
+    expect(pieceChip(S)).toEqual({
+      glyph: "- /",
+      title: "Separador",
+      summary: "- . · puede faltar",
+    });
+    expect(pieceChip({ kind: "separator", chars: [], optional: false }).summary).toBe("ninguno");
+    expect(pieceChip(T)).toEqual({ glyph: "«»", title: "Texto fijo", summary: "«HC-»" });
+    expect(pieceChip({ kind: "text", value: "" }).summary).toBe("vacío");
+    expect(pieceChip(opt(D))).toEqual({
+      glyph: "( )",
+      title: "Parte opcional",
+      summary: "1 pieza",
+    });
+  });
+});
+
 describe("la ficha de una pieza", () => {
   it("dice qué es, cuánto o cuál, y un ejemplo", () => {
     expect(pieceCard(D)).toEqual({ title: "Dígitos", detail: "Exactamente 2", example: "12" });
@@ -518,9 +543,17 @@ describe("el borrador y el pedido", () => {
 describe("textos del ajuste de pieza (pasada de textos F7)", () => {
   const digits: FormatPiece = { kind: "chars", charClass: "digit", min: 2, max: 2 };
 
-  it("el título dice qué número de pieza es y de qué clase", () => {
-    expect(pieceHeading([1], 5, digits)).toBe("Pieza 2 de 5 · Dígitos");
-    expect(pieceHeading([1, 0], 5, digits)).toBe("Pieza 2.1 · Dígitos");
+  it("el título dice qué número de pieza es y de qué clase, como en el lienzo de ADR-250 §7", () => {
+    expect(pieceHeadingParts([1], digits)).toEqual({ title: "Pieza 2", name: "Dígitos" });
+    expect(pieceHeadingParts([1, 0], digits)).toEqual({
+      title: "Pieza 1 de la parte opcional",
+      name: "Dígitos",
+    });
+  });
+
+  it("la parte opcional dice qué tiene adentro", () => {
+    expect(describeOptionalInside([])).toBe("Todavía está vacía.");
+    expect(describeOptionalInside([digits])).toBe("Puede estar o no. Adentro: 2 dígitos.");
   });
 
   it("el estado vacío es el de UX_Guidelines.md §11b.15", () => {

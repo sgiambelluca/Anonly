@@ -69,6 +69,16 @@ describe("evaluateBuilder", () => {
     expect(result.comparison).toBeNull();
   });
 
+  it("con el nombre aparte, el estado no lo nombra: el aviso va debajo del campo al intentar crear", () => {
+    const result = evaluateBuilder(format({ name: "" }), DEFAULT_DETECTION_STATE, {
+      nameApart: true,
+    });
+    expect(result.status.text).not.toContain("Falta el nombre");
+    expect(result.status.tone).toBe("ready");
+    // El botón queda activo: el diálogo frena el envío y muestra el aviso (ADR-250 §7).
+    expect(result.status.canSubmit).toBe(true);
+  });
+
   it("rojo: una variante sin dígitos ni letras marca su pestaña", () => {
     const result = evaluateBuilder(
       format({

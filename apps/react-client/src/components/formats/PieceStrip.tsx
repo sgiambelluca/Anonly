@@ -22,7 +22,6 @@ import {
   ChevronRightIcon,
   CornerDownRightIcon,
   CornerRightDownIcon,
-  GripVerticalIcon,
   PlusIcon,
   Trash2Icon,
 } from "lucide-react";
@@ -47,6 +46,7 @@ import {
   OPTIONAL_INNER_MENU,
   pieceAt,
   pieceCard,
+  pieceChip,
   PIECE_MENU,
   samePath,
   sameSlot,
@@ -128,10 +128,10 @@ function DropSlot({ active, onOver, onDrop }: DropSlotProps) {
     <div
       onDragOver={onOver}
       onDrop={onDrop}
-      className="flex w-3 shrink-0 items-center justify-center self-stretch"
+      className="flex w-2 shrink-0 items-center justify-center self-stretch"
     >
       <span
-        className={`h-full min-h-12 w-0.5 rounded-full ${active ? "bg-accent" : "bg-transparent"}`}
+        className={`h-full min-h-11 w-0.5 rounded-full ${active ? "bg-accent" : "bg-transparent"}`}
       />
     </div>
   );
@@ -176,7 +176,7 @@ function PieceChip({
   onDrop,
   pathKey,
 }: PieceChipProps) {
-  const card = pieceCard(piece);
+  const chip = pieceChip(piece);
   return (
     <div
       role="button"
@@ -184,7 +184,8 @@ function PieceChip({
       draggable
       data-piece-path={pathKey}
       aria-pressed={selected}
-      aria-label={`${card.title}, ${card.detail}`}
+      aria-label={`${chip.title}, ${chip.summary}`}
+      title="Clic para ajustarla; arrastrala para moverla"
       onClick={onSelect}
       onContextMenu={onMenu}
       onKeyDown={(event) => chipKeys(event, onSelect, onDelete)}
@@ -192,18 +193,25 @@ function PieceChip({
       onDragEnd={onDragEnd}
       onDragOver={onDragOver}
       onDrop={onDrop}
-      className={`relative flex ${compact ? "h-16 py-1" : "h-[4.5rem] py-1.5"} min-w-[5.5rem] max-w-[11rem] shrink-0 cursor-grab flex-col justify-center gap-0.5 rounded-lg border bg-bg-primary pl-2.5 pr-5 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
-        selected ? "border-accent ring-2 ring-accent/40" : "border-border-strong"
+      // Una ficha de un renglón con su glifo, como en el lienzo (ADR-250 §7): 50 px,
+      // 44 dentro de una parte opcional. Se levanta un poco con el hover.
+      className={`relative flex ${compact ? "h-11" : "h-[50px]"} max-w-[13rem] shrink-0 cursor-grab items-center gap-2 rounded-lg border bg-bg-primary pl-2 pr-2.5 text-left transition-[transform,box-shadow,border-color] duration-[120ms] hover:-translate-y-px hover:shadow-[0_3px_8px_rgba(17,24,39,0.08)] active:cursor-grabbing focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
+        selected ? "border-accent ring-1 ring-accent" : "border-border hover:border-border-strong"
       }`}
     >
-      <GripVerticalIcon
-        className="pointer-events-none absolute right-1 top-1.5 h-3 w-3 text-text-secondary"
+      <span
         aria-hidden
-      />
-      <span className="truncate text-sm font-semibold text-text-primary">{card.title}</span>
-      <span className="truncate text-xs text-text-secondary">{card.detail}</span>
-      <span className="truncate font-mono text-xs text-text-primary" title={card.example}>
-        {card.example === "" ? "—" : card.example}
+        className={`flex ${compact ? "h-6 w-6" : "h-[26px] w-[26px]"} shrink-0 items-center justify-center rounded-md bg-bg-tertiary font-mono text-[11px] font-semibold text-text-primary`}
+      >
+        {chip.glyph}
+      </span>
+      <span className="flex min-w-0 flex-col">
+        <span className="truncate text-[13px] font-medium leading-tight text-text-primary">
+          {chip.title}
+        </span>
+        <span className="truncate font-mono text-xs leading-tight text-text-secondary">
+          {chip.summary}
+        </span>
       </span>
     </div>
   );
@@ -303,7 +311,7 @@ function AddPieceMenu({ disabled, onAdd, inside = false, openOnMount = false }: 
   useEscapeClosesMenu(open, closeMenu);
 
   return (
-    <div ref={containerRef} className={`relative shrink-0 self-center ${inside ? "" : "ml-1"}`}>
+    <div ref={containerRef} className={`relative shrink-0 self-center ${inside ? "ml-1" : ""}`}>
       {inside ? (
         <button
           type="button"
@@ -313,9 +321,9 @@ function AddPieceMenu({ disabled, onAdd, inside = false, openOnMount = false }: 
           aria-label="Sumar una pieza a la parte opcional"
           title="Sumar una pieza a la parte opcional"
           onClick={() => setOpen(!open)}
-          className="flex h-16 w-11 items-center justify-center rounded-lg border border-dashed border-border-strong text-accent hover:bg-accent/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:cursor-not-allowed disabled:opacity-50"
+          className="flex h-11 items-center justify-center rounded-lg border border-dashed border-accent bg-bg-primary px-2 text-accent hover:border-solid hover:bg-accent/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:cursor-not-allowed disabled:opacity-50"
         >
-          <PlusIcon className="h-4 w-4" aria-hidden />
+          <PlusIcon className="h-3.5 w-3.5" aria-hidden />
         </button>
       ) : (
         <button
@@ -324,9 +332,9 @@ function AddPieceMenu({ disabled, onAdd, inside = false, openOnMount = false }: 
           aria-expanded={open}
           aria-haspopup="true"
           onClick={() => setOpen(!open)}
-          className="flex h-[4.5rem] w-24 flex-col items-center justify-center gap-1 rounded-lg border border-dashed border-border-strong text-sm font-medium text-accent hover:bg-accent/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:cursor-not-allowed disabled:opacity-50"
+          className="flex h-[50px] items-center gap-1.5 rounded-lg border border-dashed border-accent bg-bg-primary px-3.5 text-[13px] font-medium text-accent hover:border-solid hover:bg-accent/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:cursor-not-allowed disabled:opacity-50"
         >
-          <PlusIcon className="h-4 w-4" aria-hidden />
+          <PlusIcon className="h-3.5 w-3.5" aria-hidden />
           Pieza
         </button>
       )}
@@ -340,7 +348,7 @@ function AddPieceMenu({ disabled, onAdd, inside = false, openOnMount = false }: 
           // 26rem: cada descripción entra en un renglón y las seis opciones caben
           // sin scroll (con 20rem casi todas pasaban a dos y aparecía la barra).
           // El scroll queda solo como resguardo de una ventana muy baja.
-          className={`absolute ${alignRight ? "right-0" : "left-0"} z-50 w-[26rem] max-w-[calc(100vw-2rem)] overflow-y-auto overscroll-contain rounded-xl border border-border bg-bg-primary p-1 shadow-md`}
+          className={`absolute ${alignRight ? "right-0" : "left-0"} z-50 w-[22rem] max-w-[calc(100vw-2rem)] overflow-y-auto overscroll-contain rounded-[10px] border border-border bg-bg-primary p-1 shadow-[0_12px_32px_rgba(17,24,39,0.14)]`}
         >
           {entries.map((entry) => (
             <button
@@ -350,16 +358,16 @@ function AddPieceMenu({ disabled, onAdd, inside = false, openOnMount = false }: 
                 setOpen(false);
                 onAdd(entry.id);
               }}
-              className="flex w-full items-center gap-2.5 rounded-md px-2.5 py-1.5 text-left hover:bg-bg-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+              className="flex w-full items-center gap-2.5 rounded-md px-2 py-1.5 text-left hover:bg-bg-tertiary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
             >
               <span
                 aria-hidden
-                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-border bg-bg-tertiary font-mono text-xs font-semibold text-text-secondary"
+                className="flex h-[26px] w-[26px] shrink-0 items-center justify-center rounded-md bg-bg-tertiary font-mono text-[11px] font-semibold text-text-primary"
               >
                 {entry.glyph}
               </span>
               <span className="flex min-w-0 flex-col">
-                <span className="text-sm font-medium text-text-primary">{entry.label}</span>
+                <span className="text-[13px] font-medium text-text-primary">{entry.label}</span>
                 <span className="text-xs text-text-secondary">{entry.description}</span>
               </span>
             </button>
@@ -585,7 +593,7 @@ export function PieceStrip({
       role="group"
       aria-label="Piezas de la variante"
       // La mitad de arriba de la caja: el ajuste va debajo, en la misma caja (`FormatBuilderDialog`).
-      className="relative flex min-h-[6.25rem] flex-wrap content-start items-center gap-y-4 rounded-t-[9px] border-b border-border bg-bg-secondary px-3 pb-3 pt-4"
+      className="relative flex min-h-[86px] flex-wrap content-center items-center gap-y-3.5 rounded-t-[9px] border-b border-border bg-bg-tertiary pb-3 pl-1.5 pr-3.5 pt-3.5"
     >
       {variant.map((piece, index) => {
         const path: PiecePath = [index];
@@ -613,9 +621,9 @@ export function PieceStrip({
                   // Clic derecho en cualquier lugar de la caja que no sea una ficha de adentro.
                   onContextMenu={(event) => openMenu(event, path)}
                   data-piece-path={path.join(".")}
-                  className={`group/opt relative flex h-[4.5rem] items-center rounded-[10px] border-[1.5px] border-dashed bg-opt-bg py-1 pl-0 pr-1.5 ${
+                  className={`group/opt relative flex items-center rounded-[10px] border-[1.5px] border-dashed bg-opt-bg py-1.5 pl-0 pr-1.5 ${
                     optionalSelected
-                      ? "border-accent ring-2 ring-accent/30"
+                      ? "border-accent"
                       : "border-opt-line hover:border-opt-line-hover"
                   }`}
                 >
@@ -641,7 +649,7 @@ export function PieceStrip({
                     onDragEnd={endDrag}
                     onDragOver={(event) => hover(event, chipSlot(event, path))}
                     onDrop={(event) => drop(event, chipSlot(event, path))}
-                    className={`absolute -top-[9px] left-2.5 z-10 flex h-4 cursor-grab items-center gap-1 whitespace-nowrap rounded-full border bg-bg-primary px-[7px] text-xs font-semibold leading-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
+                    className={`absolute -top-[11px] left-2.5 z-10 flex h-4 cursor-grab items-center gap-1 whitespace-nowrap rounded-full border bg-bg-primary px-[7px] text-xs font-semibold leading-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
                       optionalSelected
                         ? "border-accent text-accent"
                         : "border-opt-line text-text-primary group-hover/opt:border-opt-line-hover"

@@ -24,7 +24,6 @@ import {
 import { foldedContextLine } from "../components/formats/ContextWords.js";
 import {
   copyVariantName,
-  describeOptionalContent,
   draftWithDuplicate,
   draftWithNewVariant,
   draftWithoutVariant,
@@ -138,18 +137,6 @@ describe("describeOpenDocument", () => {
     expect(describeOpenDocument("doc.pdf", 0)).toBe("doc.pdf");
     expect(describeOpenDocument(null, 3)).toBeNull();
     expect(describeOpenDocument("  ", 3)).toBeNull();
-  });
-});
-
-describe("describeOptionalContent (ajuste de una parte opcional)", () => {
-  it("vacía, dice que se suma con el «+» de adentro de la caja", () => {
-    expect(describeOptionalContent(0)).toContain("Todavía está vacía");
-    expect(describeOptionalContent(0)).toContain("«+» de adentro de la caja");
-  });
-
-  it("con piezas, cuenta en singular o plural", () => {
-    expect(describeOptionalContent(1)).toMatch(/^Tiene 1 pieza\./);
-    expect(describeOptionalContent(3)).toMatch(/^Tiene 3 piezas\./);
   });
 });
 
