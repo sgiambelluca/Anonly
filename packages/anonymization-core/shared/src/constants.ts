@@ -33,14 +33,14 @@ import type { DetectionConfig } from "./types.js";
 export const IMAGE_MAX_PIXELS = 50_000_000;
 
 /**
- * ADR-243 §11 (provisorio hasta la medición de memoria): a partir de cuántos
+ * ADR-243 §11 (medido el 2026-12-19): a partir de cuántos
  * caracteres del texto del paquete limpio se cierra LibreOffice antes de
  * alinear un Word. Con `0`, todo Word lo cierra.
  */
 export const DOCX_CLOSE_WORKER_CHARS = 0;
 
 /**
- * ADR-243 §3 y §11 (provisorio, decisión del mantenedor del 2026-12-12): el
+ * ADR-243 §3 y §11 (medido el 2026-12-19): el
  * techo del Word limpio, en caracteres del texto del paquete limpio. Por
  * encima, el documento entra con `docxUnavailable: "too-large"`.
  */
