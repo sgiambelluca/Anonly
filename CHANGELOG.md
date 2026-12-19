@@ -4,7 +4,7 @@ Anonly se versiona como **un solo producto**: todos los paquetes `@anonly/*` se 
 
 El versionado sigue [Semantic Versioning](https://semver.org/lang/es/).
 
-Este archivo es un índice. Los cambios de cada versión no se escriben a mano acá: los genera [Changesets](./.changeset/README.md) en el `CHANGELOG.md` de cada paquete al correr `pnpm version`.
+Este archivo es un índice. Al correr `pnpm run version`, [Changesets](./.changeset/README.md) genera el historial técnico en el `CHANGELOG.md` de cada paquete.
 
 ## Dónde leer qué cambió
 
@@ -18,6 +18,8 @@ Este archivo es un índice. Los cambios de cada versión no se escriben a mano a
 | `@anonly/anonymization-core` | Façade y Orchestrator del Core                    | [`packages/anonymization-core/CHANGELOG.md`](./packages/anonymization-core/CHANGELOG.md)                 |
 | `@anonly/shared`             | Tipos, contratos y error codes                    | [`shared/CHANGELOG.md`](./packages/anonymization-core/shared/CHANGELOG.md)                               |
 | `@anonly/event-system`       | Event Bus tipado                                  | [`event-system/CHANGELOG.md`](./packages/anonymization-core/event-system/CHANGELOG.md)                   |
+| `@anonly/convert-engine`     | Importación de imágenes y documentos de Office     | [`convert-engine/CHANGELOG.md`](./packages/anonymization-core/convert-engine/CHANGELOG.md)                |
+| `@anonly/ooxml`              | Lectura, limpieza y verificación de Word           | [`ooxml/CHANGELOG.md`](./packages/anonymization-core/ooxml/CHANGELOG.md)                                  |
 | `@anonly/pdf-engine`         | Extracción de PDF                                 | [`pdf-engine/CHANGELOG.md`](./packages/anonymization-core/pdf-engine/CHANGELOG.md)                       |
 | `@anonly/ocr-engine`         | OCR con Tesseract.js                              | [`ocr-engine/CHANGELOG.md`](./packages/anonymization-core/ocr-engine/CHANGELOG.md)                       |
 | `@anonly/regex-engine`       | Patrones determinísticos                          | [`regex-engine/CHANGELOG.md`](./packages/anonymization-core/regex-engine/CHANGELOG.md)                   |
@@ -25,6 +27,7 @@ Este archivo es un índice. Los cambios de cada versión no se escriben a mano a
 | `@anonly/grouping-engine`    | Agrupación, conflictos y reglas                   | [`grouping-engine/CHANGELOG.md`](./packages/anonymization-core/grouping-engine/CHANGELOG.md)             |
 | `@anonly/render-engine`      | Render y vista previa                             | [`render-engine/CHANGELOG.md`](./packages/anonymization-core/render-engine/CHANGELOG.md)                 |
 | `@anonly/export-engine`      | Reconstrucción del PDF nuevo                      | [`export-engine/CHANGELOG.md`](./packages/anonymization-core/export-engine/CHANGELOG.md)                 |
+| `@anonly/test-utils`         | Utilidades de prueba                              | [`test-utils/CHANGELOG.md`](./packages/anonymization-core/test-utils/CHANGELOG.md)                       |
 
 ## Versiones publicadas
 
