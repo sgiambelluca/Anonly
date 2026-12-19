@@ -58,7 +58,7 @@ for (const height of [900, 720]) {
     await expect(popover).toHaveCount(0);
 
     // El de «+ Agregar»: cuelga del campo.
-    await page.getByRole("button", { name: "Agregar", exact: true }).click();
+    await page.getByTitle("Agregar lo que buscaste como entidad").click();
     await expect(popover).toBeVisible();
     expect(await fitsInView(popover), "el globo de la búsqueda entra en la ventana").toBe(true);
     await popover.getByRole("button", { name: "Cancelar" }).click();

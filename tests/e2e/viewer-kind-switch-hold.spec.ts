@@ -279,7 +279,7 @@ async function chooseEntityMode(page: Page, dni: string): Promise<void> {
 async function addManual(page: Page, term: string): Promise<void> {
   const search = page.getByRole("searchbox", { name: "Buscar en el documento" });
   await search.fill(term);
-  const add = page.getByRole("button", { name: "Agregar", exact: true });
+  const add = page.getByTitle("Agregar lo que buscaste como entidad");
   await expect(add).toBeEnabled({ timeout: 15_000 });
   await add.click();
   const popover = page.getByRole("dialog", { name: "Agregar la búsqueda como entidad" });

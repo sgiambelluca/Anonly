@@ -32,7 +32,7 @@ for (const width of [1024, 1100, 1280, 1440]) {
     expect(box?.width ?? 0).toBeGreaterThanOrEqual(60);
 
     await search.fill("34.567.891");
-    await expect(page.getByRole("button", { name: "Agregar", exact: true })).toBeEnabled({
+    await expect(page.getByTitle("Agregar lo que buscaste como entidad")).toBeEnabled({
       timeout: 15_000,
     });
   });
