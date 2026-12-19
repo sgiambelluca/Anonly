@@ -1304,14 +1304,12 @@ export class PipelineOrchestrator implements IPipelineOrchestrator {
     if (document === undefined) {
       throw new InvalidInputError(`Documento ${documentId} no disponible.`, { documentId });
     }
-    const pages = document.pages.map(
-      (page): PageOverview => ({
-        width: page.width,
-        height: page.height,
-        ...(page.origin !== undefined ? { origin: page.origin } : {}),
-        ...(page.hiddenLayerInWords === true ? { hiddenLayerInWords: true as const } : {}),
-      }),
-    );
+    const pages = document.pages.map((page): PageOverview => ({
+      width: page.width,
+      height: page.height,
+      ...(page.origin !== undefined ? { origin: page.origin } : {}),
+      ...(page.hiddenLayerInWords === true ? { hiddenLayerInWords: true as const } : {}),
+    }));
     return {
       pageCount: document.pageCount,
       ...(document.docxUnavailable !== undefined

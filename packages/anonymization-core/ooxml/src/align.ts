@@ -169,7 +169,7 @@ export function alignStreams(
       else j -= 1;
     }
     // `pairs` viene de atrás hacia adelante; se recorre en runs contiguos.
-    for (let p = pairs.length - 2; p >= 0; ) {
+    for (let p = pairs.length - 2; p >= 0;) {
       const startA = pairs[p] ?? 0;
       const startB = pairs[p + 1] ?? 0;
       let len = 1;

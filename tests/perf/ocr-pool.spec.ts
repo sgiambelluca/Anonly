@@ -812,8 +812,7 @@ test("OCR recognizer pool campaign — selected run", async ({
   if (measurementPhase === "pool-rss" || measurementPhase === "pool-endstage") {
     await installProbe(page, { ...run, runId: RUN_ID ?? "" });
     let natural:
-      | { readonly samples: unknown; readonly rssPeakDuringOcrBytes: number | null }
-      | undefined;
+      { readonly samples: unknown; readonly rssPeakDuringOcrBytes: number | null } | undefined;
     let endStage: Awaited<ReturnType<typeof measureOcrEndStage>> | undefined;
     if (measurementPhase === "pool-endstage") {
       endStage = await measureOcrEndStage(page, electronApp, electronUserDataDir, file, run.arm);

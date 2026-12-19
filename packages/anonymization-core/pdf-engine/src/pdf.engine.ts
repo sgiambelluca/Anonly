@@ -3483,8 +3483,7 @@ export class PdfEngine implements IEngine {
 
     try {
       const pdfInfo = pdfDocument._pdfInfo as
-        | { encrypted?: boolean; pdfVersion?: string }
-        | undefined;
+        { encrypted?: boolean; pdfVersion?: string } | undefined;
       encrypted = pdfInfo?.encrypted === true;
       if (typeof pdfInfo?.pdfVersion === "string") {
         pdfVersion = pdfInfo.pdfVersion;

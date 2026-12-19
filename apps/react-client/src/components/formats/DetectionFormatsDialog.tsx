@@ -116,8 +116,7 @@ export interface DetectionFormatsDialogProps {
 }
 
 type TypeDialogState =
-  | { readonly mode: "create" }
-  | { readonly mode: "edit"; readonly typeId: UserEntityTypeId };
+  { readonly mode: "create" } | { readonly mode: "edit"; readonly typeId: UserEntityTypeId };
 
 function isEditableTarget(target: EventTarget | null): boolean {
   return (

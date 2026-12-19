@@ -76,8 +76,7 @@ function outboundOfType<T extends WorkerOutbound["type"]>(
   type: T,
 ): Extract<WorkerOutbound, { type: T }> | undefined {
   return outbound(fakeSelf).find((message) => message.type === type) as
-    | Extract<WorkerOutbound, { type: T }>
-    | undefined;
+    Extract<WorkerOutbound, { type: T }> | undefined;
 }
 
 function run(

@@ -14,8 +14,7 @@ import { startMemorySampling, type MemorySample } from "./memorySampler.js";
 
 declare global {
   var __anonlyOcrEndStage:
-    | { heldAtMs: number | null; releasedAtMs: number | null; release: () => void }
-    | undefined;
+    { heldAtMs: number | null; releasedAtMs: number | null; release: () => void } | undefined;
 }
 
 export function summarizeOcrEndStage(

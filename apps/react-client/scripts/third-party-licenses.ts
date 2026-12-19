@@ -329,9 +329,7 @@ export function collectProblems(
 
 /** De dónde sale la versión de un componente de la tabla. */
 export type StaticVersion =
-  | { readonly fromPackage: true }
-  | { readonly lockAssetId: string }
-  | { readonly literal: string };
+  { readonly fromPackage: true } | { readonly lockAssetId: string } | { readonly literal: string };
 
 /**
  * De dónde sale el texto de un componente de la tabla: archivos de un paquete

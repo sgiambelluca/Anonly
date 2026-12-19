@@ -112,7 +112,7 @@ export function buildPageStream(
     for (const word of words) {
       let pending = true;
       const text = word.text;
-      for (let k = 0; k < text.length; ) {
+      for (let k = 0; k < text.length;) {
         const cp = text.codePointAt(k) ?? 0;
         const raw = String.fromCodePoint(cp);
         k += raw.length;

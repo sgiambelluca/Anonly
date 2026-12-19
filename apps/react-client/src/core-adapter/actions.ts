@@ -55,8 +55,7 @@ import { getCore, getCoreWhenReady, recreateCoreIfOverridesChanged } from "./ind
  * error de tipos.
  */
 export type RenderRequestMode =
-  | readonly [mode: "preview", scale: number]
-  | readonly [mode: "full", scale?: number];
+  readonly [mode: "preview", scale: number] | readonly [mode: "full", scale?: number];
 
 // Los tipos del documento se releen por este puerto (`entities.store`, §3.9).
 registerDocumentTypesPort();

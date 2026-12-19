@@ -66,7 +66,7 @@ export interface PlanInput {
 
 function normalizedWord(text: string): string {
   let out = "";
-  for (let k = 0; k < text.length; ) {
+  for (let k = 0; k < text.length;) {
     const cp = String.fromCodePoint(text.codePointAt(k) ?? 0);
     k += cp.length;
     const norm = normalizeChar(cp);
