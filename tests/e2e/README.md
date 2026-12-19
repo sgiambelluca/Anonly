@@ -15,6 +15,7 @@ Los escenarios son los de `docs/architecture/07_Performance_Strategy.md` §11.3,
 | La 1.1 de punta a punta: tipo y formato propios, detección, export y OCR independiente | `v1-1-user-format-end-to-end.spec.ts` |
 | 1.2, siete formatos de imagen y escaneos con y sin texto del escáner | `image-import.spec.ts` |
 | 1.2, Word, Excel, PowerPoint, contraseña y Word limpio | `office-import.spec.ts` |
+| Novedades, versión instalada, historial y cierre en tema claro y oscuro | `release-notes.spec.ts` |
 | Shell y seguridad | `protocol-headers.spec.ts`, `security-gates.spec.ts`, `update-check-feedback.spec.ts` |
 
 Fuera de la tabla quedan specs sueltos, como `dark-mode-contrast`, `toast-interaction` o `settings-before-scan`; `t5-orientation-pixel` solo corre con `ANONLY_T5_E2E=1`. El listado de la carpeta es la fuente de verdad. Esta tabla orienta y puede quedar atrás.
