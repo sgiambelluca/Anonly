@@ -30,8 +30,7 @@ export interface InstallPreparationDeps {
 }
 
 export type InstallPreparation =
-  | { readonly ok: true }
-  | { readonly ok: false; readonly reason: string };
+  { readonly ok: true } | { readonly ok: false; readonly reason: string };
 
 export async function prepareVerifiedInstall(
   deps: InstallPreparationDeps,

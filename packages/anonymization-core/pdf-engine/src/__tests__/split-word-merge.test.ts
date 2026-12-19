@@ -83,8 +83,7 @@ describe("PdfEngine — palabra partida entre items adyacentes (ADR-142)", () =>
       "BT\n/F1 12 Tf\n100 700 Td\n[(N) 400 (otificado a JUAN PEREZ)] TJ\nET",
     );
     const notificado = words.find((w) => w.text === "Notificado") as
-      | { readonly bbox: { readonly x: number; readonly width: number } }
-      | undefined;
+      { readonly bbox: { readonly x: number; readonly width: number } } | undefined;
     expect(notificado).toBeDefined();
     // "N" se dibuja en x=100 con 8,664 pt de ancho (AFM de Helvetica 12pt) y
     // es el fragmento más a la izquierda acá: la envolvente arranca en su

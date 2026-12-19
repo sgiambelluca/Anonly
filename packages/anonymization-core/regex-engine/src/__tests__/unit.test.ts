@@ -1240,8 +1240,7 @@ describe("RegexEngine — unit tests", () => {
       );
       const occurrence = (
         busEmitSpy.mock.calls.find(([, event]) => event === EngineEvents.ENTITY_FOUND)?.[2] as
-          | EntityFound
-          | undefined
+          EntityFound | undefined
       )?.occurrence;
 
       const matches = engine.searchText({ document, query: "María Fernanda López" });

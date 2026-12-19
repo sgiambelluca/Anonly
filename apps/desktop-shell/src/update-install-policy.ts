@@ -20,8 +20,7 @@ export interface DownloadedUpdate {
 }
 
 export type InstallRequest =
-  | { readonly kind: "none" }
-  | { readonly kind: "install"; readonly update: DownloadedUpdate };
+  { readonly kind: "none" } | { readonly kind: "install"; readonly update: DownloadedUpdate };
 
 export interface InstallPolicy {
   /**

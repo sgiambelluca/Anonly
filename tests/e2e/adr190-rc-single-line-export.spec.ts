@@ -221,9 +221,7 @@ test("ADR-190 RC: N1 natural a 150/300 dpi y giros físicos 90/270 recupera el D
     const run = await readRcN1Run(page);
     const osd = run.jobs.filter((job) => job.jobType === "ocr-orient");
     const natural = osd[0]?.result as
-      | { orientation?: unknown; osdHadVerdict?: unknown; inkRatio?: unknown }
-      | null
-      | undefined;
+      { orientation?: unknown; osdHadVerdict?: unknown; inkRatio?: unknown } | null | undefined;
     const attempts = run.jobs.filter((job) => job.jobType === "ocr-page");
     const firstResult = attempts[0]?.result;
     const firstWords =
@@ -313,8 +311,7 @@ test("ADR-190 RC: N1 natural a 150/300 dpi y giros físicos 90/270 recupera el D
     const occurrence = run.entities.find((candidate) => candidate.value === DNI);
     expect(occurrence, entry.key + ": captured entity bbox").toBeDefined();
     const bbox = occurrence?.bbox as
-      | { x?: number; y?: number; width?: number; height?: number }
-      | undefined;
+      { x?: number; y?: number; width?: number; height?: number } | undefined;
     expect(bbox?.x).toEqual(expect.any(Number));
     expect(bbox?.y).toEqual(expect.any(Number));
     expect(bbox?.width).toEqual(expect.any(Number));

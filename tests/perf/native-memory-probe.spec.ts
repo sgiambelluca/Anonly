@@ -40,9 +40,8 @@ test("sonda macOS — control sintético de huella física de buffer y canvas+Im
   test.setTimeout(120_000);
   await openApp(page, "networkidle");
 
-  const metrics = await electronApp.evaluate(
-    ({ app }): ReadonlyArray<ElectronProcessMetric> =>
-      app.getAppMetrics().map((metric) => ({ pid: metric.pid, type: metric.type })),
+  const metrics = await electronApp.evaluate(({ app }): ReadonlyArray<ElectronProcessMetric> =>
+    app.getAppMetrics().map((metric) => ({ pid: metric.pid, type: metric.type })),
   );
   const renderer = metrics.find((metric) => metric.type === "Tab");
   expect(renderer, "el target renderer debe estar ocupado para observarlo").toBeDefined();

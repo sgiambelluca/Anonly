@@ -112,7 +112,7 @@ export class ValueIndex {
       }
       cluster = "";
     };
-    for (let k = 0; k < text.length; ) {
+    for (let k = 0; k < text.length;) {
       const cp = String.fromCodePoint(text.codePointAt(k) ?? 0);
       if (cluster.length > 0 && MARK.test(cp)) cluster += cp;
       else {

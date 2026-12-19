@@ -28,17 +28,7 @@ import type { NerWasmPaths } from "./interfaces.js";
 
 /** ADR-238 §1: el formato del archivo que eligió el usuario, no el del PDF intermedio. */
 export type SourceFormat =
-  | "pdf"
-  | "docx"
-  | "xlsx"
-  | "pptx"
-  | "png"
-  | "jpeg"
-  | "webp"
-  | "gif"
-  | "bmp"
-  | "tiff"
-  | "avif";
+  "pdf" | "docx" | "xlsx" | "pptx" | "png" | "jpeg" | "webp" | "gif" | "bmp" | "tiff" | "avif";
 
 /** ADR-238 §4: por qué un archivo no entra. Viaja en `UnsupportedFormatError.details.reason`. */
 export type UnsupportedFormatReason =

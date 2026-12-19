@@ -243,13 +243,11 @@ export function EntitiesPanel() {
     const ordered = levels === undefined ? groups : levelsInOrder(levels);
     return [
       typeNode,
-      ...ordered.map(
-        (group): TreeNode => ({
-          kind: "group",
-          id: groupNodeId(group.id),
-          parentId: typeNodeId(type),
-        }),
-      ),
+      ...ordered.map((group): TreeNode => ({
+        kind: "group",
+        id: groupNodeId(group.id),
+        parentId: typeNodeId(type),
+      })),
     ];
   });
 

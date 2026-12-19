@@ -652,8 +652,7 @@ export interface WasmStep0Result {
   /** `undefined` si la sonda de GC no pudo leerse (target ocupado) — nunca se afirma sin evidencia. */
   readonly queryObjectsForcesGc: boolean | undefined;
   readonly queryObjectsGcEvidence:
-    | { readonly beforeBytes: number; readonly afterBytes: number }
-    | undefined;
+    { readonly beforeBytes: number; readonly afterBytes: number } | undefined;
   readonly tesseractSeenNonZero: boolean;
   readonly tesseractOwnersSeen: ReadonlyArray<WasmMemoryOwner>;
   readonly failures: ReadonlyArray<string>;
