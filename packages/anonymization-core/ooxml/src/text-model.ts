@@ -154,7 +154,7 @@ export function readTextModel(source: TextSource): TextModel {
 
     const pushText = (text: string, slot: number, skip: boolean): void => {
       rawLength += text.length;
-      for (let k = 0; k < text.length; ) {
+      for (let k = 0; k < text.length;) {
         const cp = text.codePointAt(k) ?? 0;
         const raw = String.fromCodePoint(cp);
         const at = k;

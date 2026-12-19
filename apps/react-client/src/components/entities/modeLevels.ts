@@ -83,8 +83,7 @@ export function resolveDocumentMode(rules: ReadonlyArray<Rule>): ReplacementMode
  * es el dato que el usuario ve en las filas, y no exige resolver precedencia.
  */
 export type TypeHeaderState =
-  | { readonly kind: "uniform"; readonly mode: ReplacementMode }
-  | { readonly kind: "mixed" };
+  { readonly kind: "uniform"; readonly mode: ReplacementMode } | { readonly kind: "mixed" };
 
 export function resolveTypeHeaderState(
   rules: ReadonlyArray<Rule>,

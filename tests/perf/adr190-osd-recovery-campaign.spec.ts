@@ -223,8 +223,7 @@ test.describe("ADR190 missing-OSD recovery campaign (actual OCR worker)", () => 
       const rawOsd = record.rawOsd[0];
       const page = firstAttempt?.result as { words?: unknown } | null;
       const ocrResult = orientationJob?.result as
-        | { orientation?: unknown; inkRatio?: unknown }
-        | undefined;
+        { orientation?: unknown; inkRatio?: unknown } | undefined;
       if (
         !firstAttempt ||
         typeof firstAttempt.dpi !== "number" ||
@@ -508,8 +507,7 @@ test.describe("ADR190 missing-OSD recovery campaign (actual OCR worker)", () => 
         const orientationJob = orientationJobs[0];
         const rawOsd = rawOsdReadings.find((item) => item.hostJobId === orientationJob?.jobId);
         const orientationResult = orientationJob?.result as
-          | { orientation?: unknown; inkRatio?: unknown }
-          | undefined;
+          { orientation?: unknown; inkRatio?: unknown } | undefined;
         if (
           !orientationJob ||
           !rawOsd ||

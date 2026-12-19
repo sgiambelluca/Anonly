@@ -51,8 +51,7 @@ export interface SystemMemoryPressureUnavailable {
 }
 
 export type SystemMemoryPressureSample =
-  | SystemMemoryPressureReading
-  | SystemMemoryPressureUnavailable;
+  SystemMemoryPressureReading | SystemMemoryPressureUnavailable;
 
 /**
  * Parsea la salida de `vm_stat`. Separado de la llamada al proceso para

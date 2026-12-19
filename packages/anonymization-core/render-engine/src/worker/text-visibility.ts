@@ -353,14 +353,12 @@ function testWords(
   const margin = scaledPixelThreshold(TEXT_VISIBILITY_OWN_AREA_MARGIN_PX, scale);
   const rects = words.map((word) => pixelRect(word.bbox, scale, width, height));
   // Las cajas de las otras palabras, ensanchadas por lado y redondeadas hacia afuera.
-  const widened = rects.map(
-    (rect): PixelRect => ({
-      x0: rect.x0 - margin,
-      y0: rect.y0 - margin,
-      x1: rect.x1 + margin,
-      y1: rect.y1 + margin,
-    }),
-  );
+  const widened = rects.map((rect): PixelRect => ({
+    x0: rect.x0 - margin,
+    y0: rect.y0 - margin,
+    x1: rect.x1 + margin,
+    y1: rect.y1 + margin,
+  }));
   const visible: number[] = [];
   words.forEach((word, i) => {
     if (word.source === "ocr") {

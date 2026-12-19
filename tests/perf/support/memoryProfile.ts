@@ -1061,10 +1061,7 @@ function findPeakSample(samples: ReadonlyArray<MemorySample>): MemorySample | un
  * que ya usaba `peakFallsWithinPhases`.
  */
 export type PeakPosition =
-  | "before-imported"
-  | "within-phases"
-  | "after-last-phase"
-  | "no-phase-data";
+  "before-imported" | "within-phases" | "after-last-phase" | "no-phase-data";
 
 export function classifyPeakPosition(
   samples: ReadonlyArray<MemorySample>,

@@ -113,8 +113,7 @@ export function typeNameCounter(name: string): string | null {
 
 /** Lo que muestra la ranura de alto fijo (`Components.md` §13b.3). */
 export type TypeFormSlot =
-  | { readonly kind: "idle" }
-  | { readonly kind: "error"; readonly text: string };
+  { readonly kind: "idle" } | { readonly kind: "error"; readonly text: string };
 
 export interface TypeFormResult {
   readonly definition: UserEntityTypeDefinition;

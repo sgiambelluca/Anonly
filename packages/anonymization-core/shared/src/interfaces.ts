@@ -232,13 +232,7 @@ export type WorkerFactory = () => WorkerLike;
 // "export" refiere al ExportWorker único (sin pool propio, ADR-036 §1);
 // "convert", al ConvertWorker único (ADR-239 §1, 05_Worker_Architecture.md §1.1).
 export type WorkerEntryKind =
-  | "pdf"
-  | "ocr"
-  | "ocr-orientation"
-  | "ner"
-  | "render"
-  | "export"
-  | "convert";
+  "pdf" | "ocr" | "ocr-orientation" | "ner" | "render" | "export" | "convert";
 
 export interface CoreRuntimeOptions {
   readonly workers?: Partial<Readonly<Record<WorkerEntryKind, WorkerFactory>>>;
