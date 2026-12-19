@@ -604,20 +604,20 @@ Cobertura ≥ 85 % de líneas del paquete (R-13), con su glob en
 
 ## 15. Checklist de implementación
 
-- [ ] 1. Paquete `ooxml` con `package.json` y `tsconfig`, sin dependencias
+- [x] 1. Paquete `ooxml` con `package.json` y `tsconfig`, sin dependencias
   externas, y su glob de cobertura.
-- [ ] 2. ZIP (§6.1) y tokenizador de XML con edición en el lugar.
-- [ ] 3. `cleanDocx` con la lista cerrada (§6.2).
-- [ ] 4. Lector con el mapa de caracteres y `alignDocx` (§6.3).
-- [ ] 5. `buildUnseenDocx`, `listMediaParts` y `matchImages` (§6.3 y §6.4).
-- [ ] 6. Formato de la alineación (§6.5).
-- [ ] 7. `planDocxReplacements` y `writeCleanDocx` con el índice por token
+- [x] 2. ZIP (§6.1) y tokenizador de XML con edición en el lugar.
+- [x] 3. `cleanDocx` con la lista cerrada (§6.2).
+- [x] 4. Lector con el mapa de caracteres y `alignDocx` (§6.3).
+- [x] 5. `buildUnseenDocx`, `listMediaParts` y `matchImages` (§6.3 y §6.4).
+- [x] 6. Formato de la alineación (§6.5).
+- [x] 7. `planDocxReplacements` y `writeCleanDocx` con el índice por token
   (§6.6 y §6.7).
-- [ ] 8. `verifyCleanDocx`, independiente del lector (§6.8).
-- [ ] 9. Tests de §14.
+- [x] 8. `verifyCleanDocx`, independiente del lector (§6.8).
+- [x] 9. Tests de §14.
 - [x] 9b. (ADR-243 §10) `figureText` en `cleanDocx` y `legendRows` en
   `writeCleanDocx` (§6.2 y §6.7, casos 23 a 26).
-- [ ] 10. `CLAUDE.md` y `ai/Code_Standards.md` §12 nombran el paquete como
+- [x] 10. `CLAUDE.md` y `ai/Code_Standards.md` §12 nombran el paquete como
   importable por los motores.
 
 ---
