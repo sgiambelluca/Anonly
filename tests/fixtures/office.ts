@@ -1,5 +1,5 @@
 /** Paquetes OOXML sintéticos para probar el conversor real, sin una instalación de Office. */
-import { writeZip, type ZipEntry } from "../../packages/anonymization-core/ooxml/src/zip.js";
+import { writeZip, type ZipEntry } from "../../packages/anonymization-core/ooxml/src/index.js";
 
 const NS = "http://schemas.openxmlformats.org";
 const R = NS + "/officeDocument/2006/relationships";
