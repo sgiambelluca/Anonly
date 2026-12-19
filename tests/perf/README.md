@@ -10,6 +10,35 @@ Dos instrumentos, un mismo arnés (`tests/e2e/support/electronApp.ts`): `pipelin
 
 `pipeline-timing.spec.ts` **siempre** exige que el pipeline llegue a `Ready` y que se haya medido un tiempo positivo, y reporta cada tiempo. Los umbrales (8 s nativo, 60 s escaneado y la primera fila de ADR-151 §3) se aplican **solo** con `ANONLY_PERF_ENFORCE_BUDGET=1`, antes de cada release y en el hardware de referencia; la decisión vive en `support/pipelineTiming.ts`, con test. En CI el job mide y reporta sin umbral.
 
+## Memoria del conversor de la 1.2
+
+Con los assets y el build de `pnpm test:perf` al día, corré una sola campaña
+a la vez en Windows nativo.
+
+```sh
+pnpm exec playwright test --config=playwright.perf.config.ts tests/perf/converted-memory.spec.ts
+```
+
+Cada caso abre un Electron nuevo en Intermedio. El arnés mide la importación
+en frío hasta que termina el análisis. Usa el colector de M2 de ADR-146 con
+las palabras del OCR desactivadas y registra por separado el pico posterior.
+En `.measure/converted/<id>.json` quedan los bytes, la serie de RSS y los
+intervalos de trabajo. `convert` y `align` son máximos de la aplicación
+entera durante cada trabajo. Un intervalo sin muestras da `null`.
+
+Los casos son PNG de 50 MP (`--grep png-50mp`), Excel, PowerPoint,
+Word de 50.000 caracteres, Word con 100
+JPEG y los dos tamaños de ADR-243 §11, 4 y 3 millones de caracteres.
+Para correr un caso usá `--grep word-4m`, por ejemplo. El límite de referencia
+del Word es 3.000.000.000 bytes. La medición exige que el Word limpio siga
+disponible en los casos sintéticos que se encuentran dentro del límite.
+
+Las variables numeradas `ANONLY_REAL_DOC_1`, `ANONLY_REAL_DOC_2`, etc. agregan
+PDF, DOCX, XLSX o PPTX como contraste. La app recibe nombres neutros.
+Usá la configuración de rendimiento sin trazas, capturas ni video. Los
+informes solo deben identificar los casos por su ID. La prueba de Node
+`docx-memory.ts` mide el paquete OOXML por separado y simula el PDF intermedio.
+
 ## Por qué Electron y no un servidor de desarrollo
 
 `test:perf` corría antes contra `vite preview`. ADR-153 midió, intercalando corridas en la misma máquina: shell de Electron empaquetado 2258-2917 ms, `vite preview` 8625-9715 ms — un sobrecosto de ~5 s **sin causa identificada** (se descartaron compresión, MIME, aislamiento, headers de caché, `Content-Length` y tamaño de chunk). El producto no se sirve por HTTP (ADR-130): un gate de tiempos o de memoria tiene que medir el artefacto que se instala, no un servidor que ningún usuario ejecuta.
