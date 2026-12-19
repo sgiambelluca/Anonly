@@ -2005,7 +2005,25 @@ sus tests.
 
 ### 13d.6 `FormatBuilderDialog`
 
+- **El diálogo** (ajuste del 2026-12-19): tamaño `builder`, de 880 px, sin bajada.
+  - Arriba, «Nombre» y «Es un» en dos columnas (la segunda de 220 px), con campos de 36 px. El
+    placeholder del nombre es «Por ejemplo, Legajo de agente», y su `aria-label` sigue siendo
+    «Nombre del formato».
+  - Debajo, un lugar fijo de 22 px para «Ponele un nombre para reconocerlo en la lista.», en rojo.
+    Aparece si el nombre está vacío y el usuario salió del campo o tocó «Crear formato». El
+    estado del pie no habla del nombre (`evaluateBuilder` con `nameApart`), y «Crear formato» no se
+    deshabilita por él: tocarlo muestra el aviso y lleva el foco al campo.
+  - A la derecha de las pestañas, «Otra forma de escribir el mismo dato». Cerca del tope, el
+    contador ocupa su lugar.
+  - Debajo de la caja, la línea «Se lee» mide 34 px: un ojo, la lectura y el ejemplo en un recuadro
+    de código. Sin ejemplo, no dice «Ejemplo».
 - **`PieceStrip`**:
+  - La tira tiene fondo `bg-tertiary` y mide al menos 86 px.
+  - Cada pieza es una ficha de un renglón, de 50 px (44 dentro de una parte opcional), sin
+    manija. Lleva un glifo de 26 px (`0–9`, `Aa`, `A1`, `- /`, `«»`, `( )`), qué es y un resumen
+    en monoespaciada (`pieceChip`). Con el hover sube 1 px; elegida, borde y anillo de acento.
+  - «+ Pieza» es un botón de 50 px con borde punteado de acento. Adentro de una parte opcional
+    mide 44 px y es solo el «+».
   - «+ Pieza» va inmediatamente después de la última pieza, dentro del mismo grupo que se parte en
     renglones, así que baja con ellas.
   - La parte opcional: borde punteado de 1,5 px en `--opt-line` (`#9ca3af`, más oscuro en el
@@ -2016,8 +2034,23 @@ sus tests.
   la derecha» son botones de ícono (‹ ›) con su `aria-label`, y borrar es el tacho, con
   `aria-label` «Borrar pieza», sin texto. El aviso del texto fijo dice «Usá un texto general, como
   «HC-» o «LEG».» (`SAVED_TEXT_NOTICE`).
-- **`ContextWords`**: el campo y un botón «+» pegado, en un solo control de 28 px de alto con un
-  solo anillo de foco. `aria-label` «Agregar la palabra». `Enter` en el campo agrega (con
+  - Mide siempre 172 px (ajuste del 2026-12-19). Arriba, «Pieza N» y el nombre de la pieza en
+    gris; dentro de una parte opcional, «Pieza N de la parte opcional».
+  - Cada fila tiene un rótulo de 96 px a la izquierda. «Qué va», «Cuántos» y «Escritas» son
+    segmentos (`role="radiogroup"`): una tira gris con la opción elegida en blanco. «Qué va» lleva
+    el glifo de cada clase. Los números van en un control de 30 px con − y +, y un rango dice
+    «1 a 2».
+  - El separador: «Cuáles admite» son botones que se prenden (`aria-pressed`), y debajo dice
+    «Podés elegir varios: cualquiera de ellos cuenta.», o en rojo «Elegí al menos uno.».
+  - El texto fijo: un campo de 220 px en monoespaciada, con el placeholder «Por ejemplo, LEG» y
+    el contador «n/40», y dos notas: «Tiene que estar escrito igual. Se tapa junto con el dato.» y
+    `SAVED_TEXT_NOTICE`.
+  - La parte opcional dice qué tiene adentro y cómo se le suman piezas. Una variante sin piezas
+    dice «Sumá una pieza con «+ Pieza». Cada pieza es un tramo del dato.».
+- **`ContextWords`**: siempre una caja con borde, plegada o abierta. El encabezado mide 40 px:
+  flecha, ícono, «Solo si antes dice una palabra» (o las palabras, «Solo si antes dice «legajo»»)
+  y, a la derecha, «Opcional» o el contador. Abierta, el contenido va alineado con el título. El
+  campo y un botón «+» pegado van en un solo control de 28 px de alto con un solo anillo de foco. `aria-label` «Agregar la palabra». `Enter` en el campo agrega (con
   `preventDefault`, para no enviar el diálogo). El aviso: «La palabra no se tapa. Usá palabras
   generales, como «expediente» o «exp.».»
 - **`FormatStatusBox`** pasa a ser un estado con ícono, al pie, a la izquierda de los botones:
@@ -2065,7 +2098,8 @@ los vio en la app, en claro y en oscuro, y quedan así:
   - «Es un…» sin elegir muestra «Elegí qué dato es», y el estado dice «Elegí en «Es un…» qué
     dato es.».
 - **Generador (§13d.6)**:
-  - las fichas siguen de tres renglones y 72 px, no las de 50 px con glifo del lienzo;
+  - las fichas seguían de tres renglones y 72 px. El 2026-12-19 el mantenedor pidió las del
+    lienzo, de 50 px con glifo, y el generador entero como el lienzo (§13d.6);
   - la palabra de contexto tiene el placeholder «Una palabra, como «leg.»»;
   - el tacho de una pieza se llama siempre «Borrar pieza»;
   - el verde al editar dice lo mismo que al crear;
