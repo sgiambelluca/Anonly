@@ -216,7 +216,9 @@ describe("PDF/A pasa veraPDF (ADR-246 §6)", () => {
     return path;
   }
 
-  it("pdfA exports pass veraPDF", async () => {
+  // Siete exportaciones y tres arranques de la JVM superan los 5 s de
+  // Vitest en Windows. El tiempo de la CLI no es un presupuesto de la app.
+  it("pdfA exports pass veraPDF", { timeout: 60_000 }, async () => {
     const tool = cli ?? "";
     const image = [
       await exportPdf("imagen", LATIN, {
