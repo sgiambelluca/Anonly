@@ -1,6 +1,6 @@
 # Tests Fixtures
 
-Fixtures (PDFs de prueba) para los tests del Core de Anonly.
+Documentos de prueba para los tests del Core y de la app de Anonly.
 
 > Fuente de verdad de la suite base: `docs/architecture/07_Performance_Strategy.md`
 > §11.2. Los fixtures exclusivos de una campaña de medición se especifican en
@@ -23,6 +23,20 @@ Fixtures (PDFs de prueba) para los tests del Core de Anonly.
 | `empty.pdf` | ~1 KB | 1 página sin contenido (pdf-lib no permite 0 páginas) | PDF Engine edge |
 | `huge-1000p.pdf` | ~10 MB | 1000 páginas, stress extremo | PDF Engine stress (LFS) |
 | `mixed-30p.pdf` | ~3 MB | 15 con texto + 15 escaneadas | PDF Engine + OCR integration |
+
+## Imágenes y Office de la 1.2
+
+- `formatos/registro.*` representa una hoja sintética de 1200 × 480 píxeles.
+  Los tres renglones dicen «Registro de prueba del archivo», «DNI 34.567.891»
+  y «Control de ingreso del documento». Se dibujaron en Arial de 49 px sobre
+  blanco, con margen izquierdo de 95 px y líneas de base en 125, 240 y 355 px.
+  El TIFF repite la hoja tres veces con compresión LZW. El BMP es de 1 bit.
+  Los siete archivos son entradas reales de los decodificadores, sin mocks.
+- `office.ts` arma en memoria los paquetes mínimos de Word, Excel y
+  PowerPoint. El caso de contraseña reutiliza el archivo de Office 2013 del
+  Convert Engine y la procedencia que figura en su `office-encrypted/README.txt`.
+  Las pruebas de memoria generan las imágenes grandes y los textos largos
+  al correr. No usan páginas ni fragmentos de documentos privados.
 
 ## Por qué existe `image-alpha-3p.pdf`
 
