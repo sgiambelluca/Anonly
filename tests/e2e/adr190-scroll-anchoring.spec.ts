@@ -80,6 +80,14 @@ test("ADR-190: una franja que aparece o desaparece arriba de la vista no mueve l
   const pageOne = page.getByRole("img", { name: /^Página 1, original/ });
   const pageTwo = page.getByRole("img", { name: /^Página 2, original/ });
   const pageThree = page.getByRole("img", { name: /^Página 3, original/ });
+  // ADR-247: las páginas apaisadas conservan su tamaño. A 100 % pueden
+  // entrar las cuatro en la ventana y la primera seguir en la vista incluso
+  // al final del scroll. Ampliar hasta poder dejarla completamente arriba.
+  const zoomIn = page.getByRole("button", { name: "Acercar", exact: true });
+  while (await viewer.evaluate((node) => node.scrollHeight < 2 * node.clientHeight)) {
+    await expect(zoomIn).toBeEnabled();
+    await zoomIn.click();
+  }
   // El alto de una fila (página + separador) sale del DOM, no de constantes
   // copiadas del código: es la distancia entre los canvas de dos páginas
   // consecutivas, todavía sin franjas.
@@ -92,6 +100,7 @@ test("ADR-190: una franja que aparece o desaparece arriba de la vista no mueve l
     node.scrollTop = top;
   }, 2 * rowHeight);
   await expect(pageThree).toBeVisible();
+  await expect.poll(() => viewer.evaluate((node) => node.scrollTop)).toBeGreaterThan(rowHeight);
   const scrollHeight = (): Promise<number> => viewer.evaluate((node) => node.scrollHeight);
   const topOf = async (): Promise<number> => (await pageThree.boundingBox())?.y ?? Number.NaN;
 

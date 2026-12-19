@@ -94,7 +94,7 @@ async function prepareScene(page: Page): Promise<Scene> {
 
   // «Marina Suarez» (dos palabras): botón «Agregar» de la lupa.
   await search.fill("Marina Suarez");
-  const addFromSearch = page.getByRole("button", { name: "Agregar", exact: true });
+  const addFromSearch = page.getByTitle("Agregar lo que buscaste como entidad");
   await expect(addFromSearch).toBeEnabled({ timeout: 15_000 });
   await addFromSearch.click();
   const popover = page.getByRole("dialog", { name: "Agregar la búsqueda como entidad" });
