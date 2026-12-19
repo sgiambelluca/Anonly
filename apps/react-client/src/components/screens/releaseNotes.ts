@@ -53,6 +53,25 @@ export interface ReleaseNotesEntry {
 /** Más nueva primero. */
 export const RELEASE_NOTES: ReadonlyArray<ReleaseNotesEntry> = [
   {
+    version: "1.2.0",
+    date: "2026-12-19",
+    summary: "Ahora podés abrir Word, Excel, PowerPoint e imágenes.",
+    notes: [
+      {
+        kind: "new",
+        text: "Podés exportar un PDF/A de imagen o con texto y, si abriste un Word compatible, guardar una copia editable.",
+      },
+      {
+        kind: "new",
+        text: "Usá el modo «Iniciales» para mostrar «A.P.» en lugar de «Ana Pérez».",
+      },
+      {
+        kind: "improvement",
+        text: "Si un escaneo ya trae texto, en Configuración podés pedir que Anonly lea también la imagen para detectar más datos.",
+      },
+    ],
+  },
+  {
     version: "1.1.0",
     date: "2026-11-22",
     summary: "Detección a medida: tus propios tipos de entidad y formatos.",

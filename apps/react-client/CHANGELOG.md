@@ -1,5 +1,24 @@
 # @anonly/react-client
 
+## 1.2.0
+
+### Minor Changes
+
+- 17e67da: - Ahora podés abrir archivos de Word, Excel y PowerPoint (.docx, .xlsx y .pptx) e imágenes JPEG, PNG, TIFF, WebP, GIF, BMP y AVIF.
+  - Podés exportar en PDF/A de imagen o con texto para buscar y copiar. Si abrís un .docx compatible, también podés guardar un Word limpio y editable.
+  - El modo Iniciales reemplaza nombres de personas por sus iniciales. En Configuración podés pedir que se lea también la imagen de los escaneos que ya traen texto.
+
+### Patch Changes
+
+- Updated dependencies [17e67da]
+  - @anonly/anonymization-core@1.2.0
+  - @anonly/convert-engine@1.2.0
+  - @anonly/export-engine@1.2.0
+  - @anonly/ner-engine@1.2.0
+  - @anonly/ocr-engine@1.2.0
+  - @anonly/pdf-engine@1.2.0
+  - @anonly/render-engine@1.2.0
+
 ## 1.1.0
 
 ### Minor Changes
