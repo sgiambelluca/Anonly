@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises";
 
-import { readZip } from "../../packages/anonymization-core/ooxml/src/zip.js";
-import { excelFile, officeMime, powerPointFile, wordFile } from "../fixtures/office.js";
+import { readZip } from "../../packages/anonymization-core/ooxml/src/index.js";
+import { DNI, excelFile, officeMime, powerPointFile, wordFile } from "../fixtures/office.js";
 
 import { expect, openApp, test } from "./support/electronApp.js";
 import { checkRedaction, exportRedacted } from "./support/formatExport.js";
@@ -44,13 +44,25 @@ test("el Word limpio conserva el texto vecino y elimina el DNI del paquete", asy
     info.outputPath("salida.docx"),
   );
   const entries = await readZip(Uint8Array.from(bytes).buffer);
-  const main = entries.find((e) => e.name === "word/document.xml");
-  expect(main).toBeDefined();
+  expect(entries.some((e) => e.name === "word/document.xml")).toBe(true);
   const decoder = new TextDecoder();
-  checkRedaction(decoder.decode(main?.data).replace(/<[^>]+>/g, ""));
+  const digits = DNI.replace(/\D/g, "");
   for (const part of entries) {
-    const text = decoder.decode(part.data).replace(/<[^>]+>/g, "");
-    expect(text.replace(/\D/g, ""), part.name).not.toContain("34567891");
+    if (!/\.(xml|rels)$/i.test(part.name)) continue;
+    // El DOM decodifica las referencias XML y reúne el texto partido entre runs.
+    const { text, attributes } = await page.evaluate((xml) => {
+      const doc = new DOMParser().parseFromString(xml, "application/xml");
+      if (doc.querySelector("parsererror")) throw new Error("XML inválido en el Word limpio");
+      const attributes = Array.from(doc.querySelectorAll("*")).flatMap((node) =>
+        Array.from(node.attributes, (attr) => attr.value),
+      );
+      return { text: doc.documentElement.textContent ?? "", attributes };
+    }, decoder.decode(part.data));
+    if (part.name === "word/document.xml") checkRedaction(text);
+    expect(text.replace(/\D/g, ""), part.name).not.toContain(digits);
+    for (const value of attributes) {
+      expect(value.replace(/\D/g, ""), part.name).not.toContain(digits);
+    }
   }
 });
 
