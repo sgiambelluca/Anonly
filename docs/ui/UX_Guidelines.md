@@ -1250,7 +1250,7 @@ su nombre entre comillas: «La variante «Con guiones» no tiene piezas.». En
 
 | Código | Texto |
 |---|---|
-| `name_empty` | «Falta el nombre. Escribí uno que te ayude a reconocerlo en la lista.» |
+| `name_empty` | No va en la caja de estado: debajo del campo, «Ponele un nombre para reconocerlo en la lista.» (ADR-250 §7, ajuste del 2026-12-19) |
 | `name_too_long` | «El nombre tiene {N} caracteres y el máximo es 40. Acortalo.» |
 | `name_taken` | «Ya tenés un formato llamado «{NOMBRE}». Elegí otro nombre para distinguirlos.» |
 | `no_variants` | «El formato no tiene ninguna variante. Sumá una con «+ Variante».» |

@@ -45,6 +45,11 @@
   El mismo día, el planificador propuso cómo resolver el deshacer al crear
   un tipo desde un selector (§5): el código registraba dos entradas y los
   docs decían una. Quedan dos, y el mantenedor lo confirmó ese día.
+- **Ajuste del 2026-12-19**: al probar la 1.2, el mantenedor vio que «Nuevo
+  formato» todavía no se veía como el lienzo y pidió acercarlo antes de
+  publicar. Vuelve atrás lo que se había aprobado el 2026-12-18 para las
+  fichas (`Components.md` §13d.9): el generador sigue el lienzo en las
+  medidas, las fichas, los controles del ajuste y el aviso del nombre (§7).
 
 ## Contexto
 
@@ -326,6 +331,25 @@ En el diálogo `FormatBuilderDialog`:
   en su globo. Con los textos de hoy no pasa.
 
 Reemplaza a la caja fija de tres renglones (ADR-228 §7).
+
+**Como el lienzo** (ajuste del 2026-12-19). El diálogo copia las medidas
+del lienzo; el detalle está en `Components.md` §13d.6:
+- mide 880 px de ancho y no tiene bajada. Los rótulos son «Nombre» y
+  «Es un»;
+- **el nombre vacío no va en el estado**: se dice debajo del campo, en un
+  lugar fijo de 22 px, con «Ponele un nombre para reconocerlo en la
+  lista.». Aparece al salir del campo o al tocar «Crear formato», que no
+  se deshabilita por el nombre;
+- **cada pieza es una ficha de un renglón de 50 px** (44 dentro de una
+  parte opcional): un glifo, qué es y un resumen corto («2 · MAYÚS.»). El
+  ejemplo de cada pieza sale de la ficha: lo dice la línea «Se lee»;
+- **el ajuste mide siempre 172 px**. Las opciones excluyentes («Qué va»,
+  «Cuántos», «Escritas») son segmentos, y los separadores, botones que se
+  prenden y se apagan;
+- **«Solo si antes dice una palabra»** es siempre una caja con borde, que
+  se pliega, con «Opcional» a la derecha;
+- al cambiar de variante queda elegida su primera pieza, y al borrar una,
+  la de al lado.
 
 ### 8. En toda la app
 
