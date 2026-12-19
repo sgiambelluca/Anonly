@@ -7,6 +7,7 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { totalmem } from "node:os";
 import { extname } from "node:path";
 
+import type { IPipelineOrchestrator } from "@anonly/anonymization-core";
 import { chromium } from "@playwright/test";
 
 import { expect, openApp, test } from "../e2e/support/electronApp.js";
@@ -161,18 +162,22 @@ for (const scenario of cases) {
     const run = await measureColdImport(page, electronApp, electronUserDataDir, file, 1_800_000);
     const overview = run.ok
       ? await page.evaluate(() => {
+          function hasOverview(
+            value: unknown,
+          ): value is Pick<IPipelineOrchestrator, "getDocumentOverview"> {
+            return (
+              typeof value === "object" &&
+              value !== null &&
+              "getDocumentOverview" in value &&
+              typeof value.getDocumentOverview === "function"
+            );
+          }
           const id = globalThis.__anonlyMemoryRun?.documentId;
-          const core = globalThis.__anonlyCore as
-            | {
-                orchestrator: {
-                  getDocumentOverview: (id: string) => {
-                    pageCount: number;
-                    docxUnavailable?: string;
-                  };
-                };
-              }
-            | undefined;
+          const core = globalThis.__anonlyCore;
           if (!core || !id) throw new Error("Falta el documento medido");
+          if (!("orchestrator" in core) || !hasOverview(core.orchestrator)) {
+            throw new Error("El build de prueba no expuso getDocumentOverview");
+          }
           const { pageCount, docxUnavailable } = core.orchestrator.getDocumentOverview(id);
           return { pageCount, docxUnavailable };
         })
