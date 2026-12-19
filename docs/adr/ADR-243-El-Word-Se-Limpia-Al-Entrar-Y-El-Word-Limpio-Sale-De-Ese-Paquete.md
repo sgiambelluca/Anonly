@@ -8,8 +8,8 @@
   nuevo `core/OOXML.md`. **Enmendado el 2026-12-11** (§10): la hoja de
   marcadores va también en el Word limpio, y la revisión avisa si el Word
   trae una marca de agua o un WordArt. **Enmendado el 2026-12-12** (§11):
-  los dos números de §3 tienen valores provisorios hasta la medición de
-  memoria.
+  los dos números de §3 se fijaron de forma provisoria. **Medidos el
+  2026-12-19** (§11), se conservan ambos para la 1.2.
 - **Fecha**: 2026-11-24.
 - **Decidido por**: el planificador, sobre las decisiones del mantenedor de
   `Plan_1.2.md` §3.
@@ -582,6 +582,13 @@ una**.
   paquete, y eso va en una enmienda nueva.
 - **El OCR no se suma**: el pool `convert` se termina después de
   `align-docx` y antes del OCR y el NER (`Orchestrator.md`, el Word).
+
+**Resultado del 2026-12-19.** La [medición del frente 8](../roadmap/formatos/Cierre_1.2_2026-12-19.md)
+con el conversor real en Windows mantiene los dos valores. Al cerrar
+LibreOffice antes de alinear, el Word de 4.000.000 de caracteres alcanzó
+1.754 MB de M2 y el de 100 JPEG, 2.256 MB. Ambos conservaron la salida
+editable y quedaron dentro de los 3.000 MB. Los Word son sintéticos.
+Los cuatro archivos reales son PDF y se midieron como contraste.
 
 ## Consecuencias
 

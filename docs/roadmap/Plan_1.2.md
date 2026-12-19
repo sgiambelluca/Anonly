@@ -8,16 +8,18 @@
 > planificador; las decisiones del mantenedor van con su fecha, y lo que no
 > tiene fecha es propuesta.
 
-**Estado (2026-12-12):** documentación cerrada, a la espera del PR de docs a
-develop. Empezó como borrador el 2026-11-23. El mantenedor puso la 1.2 como próxima
+**Estado (2026-12-19):** los frentes 1 a 7b están implementados. El frente 8
+pasó las [pruebas de cierre en Windows](formatos/Cierre_1.2_2026-12-19.md)
+en el banco de 15,8 GiB. Falta repetir el caso de 50 MP en un equipo
+de 8 GB (ADR-239).
+Empezó como borrador el 2026-11-23. El mantenedor puso la 1.2 como próxima
 versión (ADR-237) y tomó las decisiones de alcance (§3). Hay un
 relevamiento del código y una investigación de librerías (§4 y §5).
 
 - **ADR-238**, el contrato del formato de origen y de la salida, y
   **ADR-239**, las imágenes sueltas y el Convert Engine: aceptados por el
   mantenedor el 2026-11-23, y pasados a los contratos y los specs el mismo
-  día. El spec nuevo es `core/Convert_Engine.md`. Los frentes 1 y 2 se
-  pueden implementar.
+  día. El spec nuevo es `core/Convert_Engine.md`. Se implementaron en el primer PR.
 - **Los spikes del conversor de Office y de imágenes**: hechos. Son el de
   ZetaOffice (§8.1), el de imágenes (§8.2) y el de compilar LibreOffice
   nosotros (§8.3). El mantenedor eligió el compilado por nosotros, con
@@ -38,12 +40,13 @@ relevamiento del código y una investigación de librerías (§4 y §5).
   el mantenedor el 2026-11-24, con el techo de tamaño por memoria (§3).
   Pasado a los contratos y los specs el mismo día, con el spec nuevo
   `core/OOXML.md` y las precisiones de su §9. Los dos números del techo
-  tienen valores provisorios desde el 2026-12-12 (§11 del ADR): cerrar
-  siempre el conversor antes de alinear, y 4 millones de caracteres.
+  se midieron el 2026-12-19 (§11 del ADR). El conversor se cierra siempre
+  antes de alinear y se mantiene el límite de 4 millones de caracteres.
 - **La auditoría de los specs** de los ADR-238 a 247 la hizo el revisor el
   2026-12-11, y sus hallazgos quedaron corregidos en los docs, salvo uno de
-  organización de los tests de `hidden-layer.test.ts`, que queda para la
-  implementación. La segunda vuelta la aprobó el 2026-12-12.
+  organización de los tests, resuelto en
+  `pdf-engine/src/__tests__/hidden-layer.test.ts`. La segunda vuelta la
+  aprobó el 2026-12-12.
 - **ADR-244**, el PDF con texto: aceptado por el mantenedor el 2026-12-03,
   después de cuatro rondas de spike (§8.10), y pasado a los contratos y los
   specs el mismo día. Con la opción de ADR-245 apagada, un escaneo que ya
@@ -74,8 +77,7 @@ relevamiento del código y una investigación de librerías (§4 y §5).
   `docs/roadmap-formatos-primero`, y entra a develop en un único PR.
   Después vienen los PR de implementación, que agrupan frentes (§9).
   - Los dos números del techo del Word limpio (ADR-243 §3) entran
-    provisorios (ADR-243 §11): su medición de memoria necesita el conversor
-    ya integrado, y los confirma o los baja al implementar el Word limpio.
+    provisorios (ADR-243 §11): el frente 8 los confirmó con el conversor integrado.
 
 ## 1. Alcance
 
@@ -551,10 +553,10 @@ ADR-240:
   alinea.
 - **Documentos reales**: además de los sintéticos, por `ANONLY_REAL_DOC_*`.
   Cada informe dice qué sale solo de sintéticos.
-  - Ninguna medición de la 1.2 usó documentos reales todavía.
-  - El mantenedor va a conseguir Word, Excel y PowerPoint reales
-    (2026-11-24). Entran en la medición de memoria y en una pasada de
-    cierre de las mediciones que deciden producto.
+  - El 2026-12-19 el mantenedor eligió cuatro PDF reales como contraste
+    y Office sintético para el cierre. La densidad de los PDF orienta los
+    Word de mucho texto. Queda fuera de esta muestra la conversión de
+    archivos de Office reales.
 
 ### 8.1 Resultado del spike del conversor (2026-11-23)
 
@@ -1313,7 +1315,7 @@ fork (§3), y lo usa ADR-246.
   test de seguridad que exige un catálogo sin `/Metadata` choca con PDF/A; y
   la licencia del perfil sRGB de HP no se verificó.
 
-## 9. Frentes, orden tentativo
+## 9. Frentes y orden de implementación
 
 1. **Contrato**: el formato de origen en `Document` y `DocumentParsed`, sin cambiar las formas
    de `ImportDocumentInput` ni de `DocumentImported` (ADR-238 §2 y §3); un código de error neutro para «formato no
@@ -1354,7 +1356,7 @@ sigue valiendo un commit por módulo (ADR-124).
 | 3 | 6: ADR-245, PDF con texto y PDF/A | Son las salidas y la importación de escaneos; ADR-245 va primero, en sus propios commits |
 | 4 | 7, 7b y 8: interfaz, interfaz sin ruido con «Iniciales», y cierre | El cierre mide y prueba la app con la interfaz ya hecha |
 
-## 10. Mapa de ADR, tentativo
+## 10. Mapa de ADR
 
 Se numeran al escribirse.
 

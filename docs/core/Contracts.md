@@ -14,11 +14,11 @@
 
 > **1.1 / ADR-233, aceptado el 2026-11-21**: una variante puede tener nombre. §5.2 gana `FormatDefinition.variantNames` (opcional, en paralelo a `variants`) y dos códigos de `FormatIssueCode`, `variant_name_too_long` y `variant_names_mismatch`, que `testFormat` no cuenta como problema de forma. El nombre no cambia qué se reconoce ni lo que `compareFormat` considera idéntico. Sin eventos ni constantes nuevas.
 
-> **1.2 / ADR-238, aceptado el 2026-11-23**: el formato de origen se reconoce por el contenido y la salida se elige al exportar. §3.5 cambia el comentario de `ImportDocumentInput.buffer`; §4 gana `FORMAT_UNSUPPORTED` y `UnsupportedFormatError`; §5.3 declara `SourceFormat`, `UnsupportedFormatReason`, `ExportOutput`, tres funciones puras y los campos nuevos sobre `Document`, `DocumentMetadata`, `ExportOptions` y `PdfEngineInput`; §8 suma `DocumentParsed.sourceFormat` y `ExportFinished.output`/`pdfA`. **Contrato escrito, implementación pendiente** (frente 1 de `roadmap/Plan_1.2.md`).
+> **1.2 / ADR-238, aceptado el 2026-11-23**: el formato de origen se reconoce por el contenido y la salida se elige al exportar. §3.5 cambia el comentario de `ImportDocumentInput.buffer`; §4 gana `FORMAT_UNSUPPORTED` y `UnsupportedFormatError`; §5.3 declara `SourceFormat`, `UnsupportedFormatReason`, `ExportOutput`, tres funciones puras y los campos nuevos sobre `Document`, `DocumentMetadata`, `ExportOptions` y `PdfEngineInput`; §8 suma `DocumentParsed.sourceFormat` y `ExportFinished.output`/`pdfA`. **Implementado** (frente 1 de `roadmap/Plan_1.2.md`).
 
-> **1.2 / ADR-239, aceptado el 2026-11-23**: una imagen suelta entra como un PDF que arma un motor nuevo, el Convert Engine (`core/Convert_Engine.md`). §1 gana `EngineId.Convert`; §2, `EventChannel.Convert` y `CONVERSION_PAGE_FINISHED`; §3.1, `EngineConfig.convert`; §3.5, `engines.convert`; §4, `IMAGE_TOO_LARGE`, `IMAGE_DECODE_FAILED` y `CONVERT_TIMEOUT`; §5, `WorkerJobType` `"convert-image"`; §6, `ConvertConfig` con `IMAGE_MAX_PIXELS` e `IMAGE_MAX_SIDE`, y los defaults del job; §8, `ConversionPageFinished`. **Contrato escrito, implementación pendiente** (frente 2).
+> **1.2 / ADR-239, aceptado el 2026-11-23**: una imagen suelta entra como un PDF que arma un motor nuevo, el Convert Engine (`core/Convert_Engine.md`). §1 gana `EngineId.Convert`; §2, `EventChannel.Convert` y `CONVERSION_PAGE_FINISHED`; §3.1, `EngineConfig.convert`; §3.5, `engines.convert`; §4, `IMAGE_TOO_LARGE`, `IMAGE_DECODE_FAILED` y `CONVERT_TIMEOUT`; §5, `WorkerJobType` `"convert-image"`; §6, `ConvertConfig` con `IMAGE_MAX_PIXELS` e `IMAGE_MAX_SIDE`, y los defaults del job; §8, `ConversionPageFinished`. **Implementado** (frente 2).
 
-> **1.2 / ADR-240, ADR-242 y ADR-243, aceptados el 2026-11-24**: Word, Excel y PowerPoint entran por un LibreOffice compilado por nosotros, un Office con contraseña se descifra antes de convertir, y el Word se limpia al entrar y el Word limpio sale de ese paquete. §2 gana `OFFICE_PASSWORD_REQUIRED`; §3.5 nombra el caso de Office en `retryWithPassword`; §4, `OFFICE_CONVERT_FAILED`, `OFFICE_PASSWORD_REQUIRED`, `EXPORT_DOCX_UNLOCATED` y `EXPORT_DOCX_VERIFY_FAILED`, y los `details` de `CONVERT_TIMEOUT` pasan a opcionales; §5, `WorkerJobType` `"convert-office"`, `"decrypt-office"` y `"align-docx"`, y `Page.origin`; §5.3, `UnsupportedFormatReason` `"office-encryption"`, `DocxUnavailableReason`, `DrawnImage`, `Document.docxUnavailable`, los campos nuevos de `PdfEngineInput` y `PdfEngineOutput`, y `RenderPageProvider.coverImagePart` con `CoverImagePartInput`, `CoveredImagePart` y `CoverImagePartPayload` (precisiones de ADR-243 §9); §6, `ConvertConfig.officeAssetsBase`, `docxCloseWorkerChars` y `docxMaxChars`, y los defaults de los tres jobs; §8, `OfficePasswordRequired`. El paquete puro `@anonly/ooxml` tiene su spec, `core/OOXML.md`. **Contrato escrito, implementación pendiente** (frentes 3 a 5).
+> **1.2 / ADR-240, ADR-242 y ADR-243, aceptados el 2026-11-24**: Word, Excel y PowerPoint entran por un LibreOffice compilado por nosotros, un Office con contraseña se descifra antes de convertir, y el Word se limpia al entrar y el Word limpio sale de ese paquete. §2 gana `OFFICE_PASSWORD_REQUIRED`; §3.5 nombra el caso de Office en `retryWithPassword`; §4, `OFFICE_CONVERT_FAILED`, `OFFICE_PASSWORD_REQUIRED`, `EXPORT_DOCX_UNLOCATED` y `EXPORT_DOCX_VERIFY_FAILED`, y los `details` de `CONVERT_TIMEOUT` pasan a opcionales; §5, `WorkerJobType` `"convert-office"`, `"decrypt-office"` y `"align-docx"`, y `Page.origin`; §5.3, `UnsupportedFormatReason` `"office-encryption"`, `DocxUnavailableReason`, `DrawnImage`, `Document.docxUnavailable`, los campos nuevos de `PdfEngineInput` y `PdfEngineOutput`, y `RenderPageProvider.coverImagePart` con `CoverImagePartInput`, `CoveredImagePart` y `CoverImagePartPayload` (precisiones de ADR-243 §9); §6, `ConvertConfig.officeAssetsBase`, `docxCloseWorkerChars` y `docxMaxChars`, y los defaults de los tres jobs; §8, `OfficePasswordRequired`. El paquete puro `@anonly/ooxml` tiene su spec, `core/OOXML.md`. **Implementado** (frentes 3 a 5).
 
 > **1.2 / ADR-244 y ADR-245, aceptados el 2026-12-03**: el PDF con texto lleva solo el texto que se ve, y un escaneo con capa invisible se lee con OCR al importar. §3.1 y §6, `OcrConfig.readHiddenLayer`, que venía en `true` (enmendado a `false` el 2026-12-11, ver la nota de ese día); §3.5, `ReanalyzeConfigPatch.ocr.readHiddenLayer`; §4, `EXPORT_PDF_TEXT_VERIFY_FAILED`; §5, `Page.hiddenLayer` y `Page.hiddenLayerInWords`; §5.4, los tipos de la prueba de visibilidad, de la capa de texto y de la relectura del PDF exportado, `Occurrence.fromHiddenLayer`, y los campos nuevos de `PdfEngineInput`, `RenderPageInput`, `RenderPageOutput`, `RenderPageProvider`, `ExportEngineInput` y `ExportPagePayload`; §6, las constantes de la prueba de visibilidad. Se retira `pdf-text` de la regla de transición de §5.3. **Implementado** en el PR 3 de la 1.2 (frente 6).
 
@@ -1422,8 +1422,8 @@ Con un Word, el Orchestrator deja vivo el pool entre `convert-office` y
 `align-docx`, y lo termina después (ADR-243 §7). `ConvertConfig` gana
 `officeAssetsBase`, la ruta de los archivos del conversor, que inyecta el
 host como `NerWasmPaths`, y los dos números del Word limpio,
-`docxCloseWorkerChars` y `docxMaxChars` (ADR-243 §9), con valores provisorios
-hasta la medición de memoria (ADR-243 §11).
+`docxCloseWorkerChars` y `docxMaxChars` (ADR-243 §9), con valores medidos
+en Windows el 2026-12-19 (ADR-243 §11).
 
 ```ts
 export interface WorkerPoolConfig {
@@ -1458,9 +1458,7 @@ export interface ConvertConfig {
   readonly maxImagePixels: number; // default IMAGE_MAX_PIXELS (50 000 000, decisión del mantenedor)
   readonly maxImageSide: number;   // default IMAGE_MAX_SIDE (16 384, el límite de los canvas de Chromium)
   // ADR-243 §3 y §9: los dos números del Word limpio, en caracteres del
-  // texto del paquete limpio. Los defaults son provisorios (ADR-243 §11): los
-  // confirma o los baja la medición de memoria con documentos convertidos
-  // (roadmap/Plan_1.2.md §8), y el frente del Word limpio no se cierra sin ella.
+  // texto del paquete limpio. Medición del frente 8 en ADR-243 §11.
   readonly docxCloseWorkerChars: number; // default DOCX_CLOSE_WORKER_CHARS (0): el Worker se cierra siempre antes de alinear
   readonly docxMaxChars: number;         // default DOCX_MAX_CHARS (4 000 000); por encima, docxUnavailable: "too-large"
   // ADR-240 §6: prefijo same-origin de soffice.js, soffice.wasm y
@@ -1534,8 +1532,8 @@ export interface ExportConfig {
 | `CANCEL_SLA_MS` | `200` | `WorkerPoolConfig.cancelSlaMs` |
 | `IMAGE_MAX_PIXELS` | `50_000_000` | `ConvertConfig.maxImagePixels` (ADR-239 §3, decisión del mantenedor del 2026-11-23) |
 | `IMAGE_MAX_SIDE` | `16_384` | `ConvertConfig.maxImageSide` (ADR-239 §3: pasarlo da una página en blanco sin error) |
-| `DOCX_CLOSE_WORKER_CHARS` | `0` | `ConvertConfig.docxCloseWorkerChars` (ADR-243 §11, provisorio: con `0`, todo Word cierra LibreOffice antes de alinear) |
-| `DOCX_MAX_CHARS` | `4_000_000` | `ConvertConfig.docxMaxChars` (ADR-243 §11, provisorio, decisión del mantenedor del 2026-12-12; si la medición no lo confirma, baja a `3_000_000`) |
+| `DOCX_CLOSE_WORKER_CHARS` | `0` | `ConvertConfig.docxCloseWorkerChars` (ADR-243 §11, con `0` todo Word cierra LibreOffice antes de alinear) |
+| `DOCX_MAX_CHARS` | `4_000_000` | `ConvertConfig.docxMaxChars` (ADR-243 §11, medido el 2026-12-19) |
 | `MAX_QUEUE_PER_POOL` | `{ pdf: 32, ocr: 8, ner: 8, render: 32 }` | `WorkerPoolConfig.maxQueuePerPool` (ADR-034 §7) |
 | `PREVIEW_CACHE_PAGES` | `16` | `RenderConfig` |
 | `WORDS_CACHE_PAGES` | `32` | `EngineConfig.cache` |

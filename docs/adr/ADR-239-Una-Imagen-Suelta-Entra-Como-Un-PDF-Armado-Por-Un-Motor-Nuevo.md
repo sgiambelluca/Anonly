@@ -4,7 +4,7 @@
 
 - **Estado**: Aceptado por el mantenedor el 2026-11-23, junto con ADR-238,
   del que depende. Pasado a `Contracts.md` y a los specs el mismo día,
-  incluido el spec nuevo `core/Convert_Engine.md`; implementación pendiente
+  incluido el spec nuevo `core/Convert_Engine.md`. Implementado
   (`Plan_1.2.md` §9, frente 2).
 - **Fecha**: 2026-11-23.
 - **Decidido por**: el planificador, sobre las decisiones del mantenedor del
@@ -209,7 +209,10 @@ Los textos de la UI, para el frente de interfaz:
   Office.
 - **El pico de la conversión es antes del análisis, no encima.** Con
   50 MP, el spike midió entre 1,0 y 1,8 GB, que se devuelven al terminar el
-  pool. En un equipo de 8 GB falta medirlo en la app real (frente 8).
+  pool. La [medición del frente 8](../roadmap/formatos/Cierre_1.2_2026-12-19.md)
+  con un PNG de 50 MP dio hasta 1.063 MB durante la conversión, 2.842 MB
+  en el análisis y 4.029 MB al preparar la vista previa. Falta repetirla
+  en un equipo de 8 GB.
 - **Una página que no es JPEG tarda entre 1 y 3 s en entrar**: un TIFF de
   50 páginas, más de un minuto. El progreso de §2 lo hace visible. Hay
   mejoras medibles para después: pasar el CCITT G4 de un TIFF tal cual, o

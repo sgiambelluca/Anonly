@@ -515,14 +515,13 @@ sintéticos y documentos de prueba de LibreOffice, sin documentos reales):
 - Convertir las páginas extra con el conversor vivo: 35 ms de mediana;
   sumarlas al PDF, 9 ms. Con el conversor cerrado, volver a abrirlo suma
   unos 2,7 s.
-- El pico con el conversor vivo mientras el PDF Engine lee las páginas lo
-  mide la medición de memoria con documentos convertidos (`Plan_1.2.md`
-  §8). Esa medición confirma o baja los dos números del Word limpio, que
-  hasta entonces son provisorios (ADR-243 §11):
+- La [medición en Windows](../roadmap/formatos/Cierre_1.2_2026-12-19.md)
+  mantiene los dos números del Word limpio (ADR-243 §11). El pico de
+  importación fue de 1.754 MB con 4 millones de caracteres y de 2.256 MB
+  con 100 JPEG, en documentos sintéticos separados.
   - `docxCloseWorkerChars` = `0`: el conversor se cierra siempre antes de
     alinear;
-  - `docxMaxChars` = `4 000 000` caracteres. Si no entra en el techo de
-    memoria, baja a `3 000 000`.
+  - `docxMaxChars` = `4 000 000` caracteres.
 
 ---
 
@@ -654,27 +653,27 @@ Cobertura ≥ 85 % de líneas del paquete (R-13), con su glob en
 
 ## 15. Checklist de implementación
 
-- [ ] 1. Paquete `convert-engine` con `package.json`, `tsconfig` y las
+- [x] 1. Paquete `convert-engine` con `package.json`, `tsconfig` y las
   dependencias de §4 en versión exacta.
-- [ ] 2. Las clases de §11 en `convert.errors.ts`.
-- [ ] 3. Lectores de cabecera (§6.1).
-- [ ] 4. `decode-native.ts` (§6.2) y el camino de TIFF (§6.3).
-- [ ] 5. Tamaño de página y armado con `@cantoo/pdf-lib` (§10).
-- [ ] 6. `convertImage` con el tope, el plazo por página, la cancelación y
+- [x] 2. Las clases de §11 en `convert.errors.ts`.
+- [x] 3. Lectores de cabecera (§6.1).
+- [x] 4. `decode-native.ts` (§6.2) y el camino de TIFF (§6.3).
+- [x] 5. Tamaño de página y armado con `@cantoo/pdf-lib` (§10).
+- [x] 6. `convertImage` con el tope, el plazo por página, la cancelación y
   `CONVERSION_PAGE_FINISHED`.
-- [ ] 7. `decodeConvertOutput`.
-- [ ] 8. El worker del pool `convert`.
-- [ ] 9. `utif2` en el aviso de licencias de terceros (ADR-196), con su
+- [x] 7. `decodeConvertOutput`.
+- [x] 8. El worker del pool `convert`.
+- [x] 9. `utif2` en el aviso de licencias de terceros (ADR-196), con su
   test.
-- [ ] 10. Tests de §14 y glob de cobertura.
-- [ ] 11. `decryptOffice` con el lector de OLE, Agile y Standard (§6.5).
-- [ ] 12. `office-host.js`, `office-thread-wrap.js` y `office-thread.js`,
+- [x] 10. Tests de §14 y glob de cobertura.
+- [x] 11. `decryptOffice` con el lector de OLE, Agile y Standard (§6.5).
+- [x] 12. `office-host.js`, `office-thread-wrap.js` y `office-thread.js`,
   servidos en `officeAssetsBase`, y `office-host-port.ts` (§6.4).
-- [ ] 13. `convertOffice` con la limpieza, el preproceso, los `FilterData` y
+- [x] 13. `convertOffice` con la limpieza, el preproceso, los `FilterData` y
   la limpieza del PDF (§6.6).
-- [ ] 14. `alignDocx` con las imágenes, la alineación y las páginas extra
+- [x] 14. `alignDocx` con las imágenes, la alineación y las páginas extra
   (§6.7).
-- [ ] 15. Los artefactos de LibreOffice en `assets.lock.json` y la receta en
+- [x] 15. Los artefactos de LibreOffice en `assets.lock.json` y la receta en
   `tools/lowa/` (ADR-240 §1 y §6), y su aviso de licencias.
 
 ---
