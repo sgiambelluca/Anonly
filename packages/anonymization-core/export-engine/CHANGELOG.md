@@ -1,5 +1,13 @@
 # @anonly/export-engine
 
+## 1.2.0
+
+### Patch Changes
+
+- Updated dependencies [17e67da]
+  - @anonly/ooxml@1.2.0
+  - @anonly/shared@1.2.0
+
 ## 1.1.0
 
 ### Minor Changes
