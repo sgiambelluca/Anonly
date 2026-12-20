@@ -411,6 +411,7 @@ export class PipelineOrchestrator implements IPipelineOrchestrator {
   // se recomputan; reanalyze las lee para la unión de páginas a re-escanear
   // (§13 caso 20).
   private readonly ocrRegionsByDocument = new Map<string, ReadonlyArray<OcrRegion>>();
+  private readonly suspendedPreviews = new Set<string>();
   private readonly renderLoadedDocuments = new Set<string>();
   private readonly exportQueues = new Map<string, ExportOptions[]>();
   private readonly exportInProgress = new Set<string>();
@@ -524,6 +525,7 @@ export class PipelineOrchestrator implements IPipelineOrchestrator {
     this.validateImportInput(input);
 
     const { documentId } = input;
+    if (input.deferPreview) this.suspendedPreviews.add(documentId);
     this.activeDocumentId = documentId;
     this.documents.delete(documentId);
     this.retainedInputs.set(documentId, input);
@@ -1680,6 +1682,35 @@ export class PipelineOrchestrator implements IPipelineOrchestrator {
     await this.engines.grouping.finishSession(documentId);
   }
 
+  /** ADR-253. Solo libera recursos gráficos. El análisis conserva su sesión. */
+  async suspendPreview(documentId: string): Promise<void> {
+    this.assertNotDisposed();
+    const stage = this.state.get(documentId)?.stage;
+    if (
+      (stage !== PipelineStage.Ready && stage !== PipelineStage.Done) ||
+      this.exportInProgress.has(documentId)
+    )
+      return;
+    this.suspendedPreviews.add(documentId);
+    this.mediatedPreviewControllers.get(documentId)?.abort();
+    this.mediatedPreviewControllers.delete(documentId);
+    this.blobTracker.revokeByPrefix(previewPrefixFor(documentId));
+    if (this.renderLoadedDocuments.has(documentId)) {
+      await this.engines.render.unloadDocument(documentId);
+      this.renderLoadedDocuments.delete(documentId);
+    }
+  }
+
+  async resumePreview(documentId: string): Promise<void> {
+    this.assertNotDisposed();
+    if (!this.suspendedPreviews.has(documentId)) return;
+    await this.ensureRenderDocumentLoaded(documentId);
+    // El visor recién se monta después de preparar los reemplazos vigentes.
+    this.seedAnonymizedPreview(documentId, false);
+    this.prewarmedDocuments.add(documentId);
+    this.suspendedPreviews.delete(documentId);
+  }
+
   async closeDocument(documentId: string): Promise<void> {
     // Idempotente: closeDocument() se auto-dispara de nuevo vía la suscripción
     // a DOCUMENT_CLOSED que él mismo emite al final (para que Grouping, que
@@ -1692,6 +1723,7 @@ export class PipelineOrchestrator implements IPipelineOrchestrator {
     // hay liberación por documento que invocarle (releaseDocument eliminado).
     await this.engines.render.unloadDocument(documentId);
 
+    this.suspendedPreviews.delete(documentId);
     this.renderLoadedDocuments.delete(documentId);
     this.documents.delete(documentId);
     this.retainedInputs.delete(documentId);
@@ -1755,6 +1787,7 @@ export class PipelineOrchestrator implements IPipelineOrchestrator {
     this.wordByDocument.clear();
     this.awaitingOfficePassword.clear();
     this.ocrRegionsByDocument.clear();
+    this.suspendedPreviews.clear();
     this.renderLoadedDocuments.clear();
     this.exportQueues.clear();
     this.exportInProgress.clear();
@@ -1896,7 +1929,7 @@ export class PipelineOrchestrator implements IPipelineOrchestrator {
         this.failPipeline(documentId, err);
         return;
       }
-    } else {
+    } else if (!this.suspendedPreviews.has(documentId)) {
       // v1.4.1 (caso 25, nota de cabecera del spec — visor en blanco para
       // documentos con texto nativo): sin páginas OCR, el documento igual se
       // carga en Render acá, simétrico a la rama de arriba, ANTES de
@@ -2686,7 +2719,8 @@ export class PipelineOrchestrator implements IPipelineOrchestrator {
     // ADR-044 §3, caso 26: el seed del preview anonimizado corre siempre acá,
     // incluida la vía suprimida por cancelación de reanalyze (ver el early
     // return de abajo) — ADR-038 §6.
-    this.seedAnonymizedPreview(payload.documentId);
+    if (!this.suspendedPreviews.has(payload.documentId))
+      this.seedAnonymizedPreview(payload.documentId);
 
     if (state.cancelRequested) {
       // ADR-038 §6, caso 22: GROUPING_FINISHED disparado por el
@@ -2697,6 +2731,8 @@ export class PipelineOrchestrator implements IPipelineOrchestrator {
       return;
     }
     this.state.update(payload.documentId, { stage: PipelineStage.Ready, progress: 100 });
+    // ADR-252: termina el turno de análisis. La sesión sigue viva hasta su cierre.
+    this.releaseActiveDocument(payload.documentId);
     this.bus.emit(EventChannel.Pipeline, EngineEvents.PIPELINE_READY, {
       documentId: payload.documentId,
       groupCount: payload.groupCount,
@@ -2711,7 +2747,10 @@ export class PipelineOrchestrator implements IPipelineOrchestrator {
     // restaurar) no repite el precalentado; el preview mediado de ADR-044
     // (`seedAnonymizedPreview`, ya invocado arriba) sigue actualizando las
     // páginas afectadas en cada uno de esos casos.
-    if (!this.prewarmedDocuments.has(payload.documentId)) {
+    if (
+      !this.suspendedPreviews.has(payload.documentId) &&
+      !this.prewarmedDocuments.has(payload.documentId)
+    ) {
       this.prewarmedDocuments.add(payload.documentId);
       this.prewarmFirstPagePreview(payload.documentId);
     }
@@ -2787,6 +2826,7 @@ export class PipelineOrchestrator implements IPipelineOrchestrator {
   }
 
   private flushDirtyPages(documentId: string): void {
+    if (this.suspendedPreviews.has(documentId)) return;
     const dirty = this.dirtyPagesByDocument.get(documentId);
     if (dirty === undefined || dirty.size === 0) return;
     this.dirtyPagesByDocument.delete(documentId);
@@ -2820,7 +2860,7 @@ export class PipelineOrchestrator implements IPipelineOrchestrator {
    * la señal del documento ya está abortada — de ahí que use una señal propia
    * (`mediatedPreviewCtx`, v1.5.1) y no la de `abortRegistry`.
    */
-  private seedAnonymizedPreview(documentId: string): void {
+  private seedAnonymizedPreview(documentId: string, rasterize = true): void {
     const document = this.documents.get(documentId);
     if (document === undefined) return;
     // El barrido completo del snapshot cubre cualquier página que haya
@@ -2838,7 +2878,7 @@ export class PipelineOrchestrator implements IPipelineOrchestrator {
       // Seed metadata for every page, but rasterize only pages that have work
       // or were already requested/materialized. Refreshing an in-flight page
       // bumps its scheduler generation before its older raster can settle.
-      if (replacements.length > 0 || hadPreviewRequest) {
+      if (rasterize && (replacements.length > 0 || hadPreviewRequest)) {
         this.renderMediatedPreviewInput(input, ctx);
       }
     }
@@ -2980,12 +3020,15 @@ export class PipelineOrchestrator implements IPipelineOrchestrator {
    * true` y se registra normal (lo barre el `revokeByPrefix` de después).
    */
   private handlePreviewUpdated(payload: PreviewUpdated): void {
-    if (!this.state.has(payload.documentId)) {
+    if (!this.state.has(payload.documentId) || this.suspendedPreviews.has(payload.documentId)) {
       URL.revokeObjectURL(payload.canvasBlobUrl);
-      this.logger.warn("PREVIEW_UPDATED tardío para un documento ya cerrado; blob URL revocado.", {
-        documentId: payload.documentId,
-        pageIndex: payload.pageIndex,
-      });
+      this.logger.warn(
+        "PREVIEW_UPDATED tardío para un documento cerrado o suspendido; blob URL revocado.",
+        {
+          documentId: payload.documentId,
+          pageIndex: payload.pageIndex,
+        },
+      );
       return;
     }
     this.blobTracker.set(
@@ -3278,7 +3321,7 @@ export class PipelineOrchestrator implements IPipelineOrchestrator {
     }
     if (this.activeDocumentId !== undefined && this.activeDocumentId !== input.documentId) {
       throw new InvalidInputError(
-        `Ya hay un documento activo (${this.activeDocumentId}); cerralo antes de importar otro (MVP, caso 12).`,
+        `Todavía se está analizando el documento ${this.activeDocumentId}.`,
         { documentId: input.documentId, activeDocumentId: this.activeDocumentId },
       );
     }

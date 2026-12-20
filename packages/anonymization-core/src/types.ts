@@ -68,6 +68,8 @@ export interface IAnonymizationCore {
 }
 
 export interface ImportDocumentInput {
+  /** ADR-253. Difiere el visor hasta resumePreview. OCR sigue disponible. */
+  readonly deferPreview?: boolean;
   readonly documentId: string; // UUID v4 generado por el caller
   readonly name: string;
   readonly buffer: ArrayBuffer; // PDF binario
@@ -187,6 +189,9 @@ export interface IPipelineOrchestrator {
   /** ADR-249: síncrono, no emite; `documentId` desconocido → `InvalidInputError`. */
   getDocumentOverview(documentId: string): DocumentOverview;
   cancel(documentId: string, jobId?: string): Promise<void>;
+  /** ADR-253. Conservan el análisis y las exportaciones en RAM. */
+  suspendPreview(documentId: string): Promise<void>;
+  resumePreview(documentId: string): Promise<void>;
   closeDocument(documentId: string): Promise<void>;
   getState(documentId: string): PipelineState;
   dispose(): Promise<void>;

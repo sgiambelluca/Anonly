@@ -1345,6 +1345,43 @@ describe("Orchestrator — edge cases", () => {
 
   // ─── Caso 12: segundo importDocument mientras hay uno activo ───
 
+  it("suspends and restores previews without analyzing again", async () => {
+    const { orchestrator, engines } = await makeOrchestratorWithRealDetection();
+    const prepare = vi.spyOn(engines.render, "preparePreviewInput");
+    const load = vi.spyOn(engines.render, "loadDocument");
+    const unload = vi.spyOn(engines.render, "unloadDocument");
+    const input = createImportInput({ documentId: "doc-1" });
+    await orchestrator.importDocument({ ...input, deferPreview: true });
+    const snapshot = engines.grouping.getSnapshot(input.documentId);
+    expect(prepare).not.toHaveBeenCalled();
+    await orchestrator.suspendPreview(input.documentId);
+    await orchestrator.resumePreview(input.documentId);
+    expect(prepare).toHaveBeenCalled();
+    expect(load).toHaveBeenCalledTimes(1);
+    await orchestrator.suspendPreview(input.documentId);
+    expect(unload).toHaveBeenCalledWith(input.documentId);
+    await orchestrator.resumePreview(input.documentId);
+    expect(load).toHaveBeenCalledTimes(2);
+    expect(engines.pdf.process).toHaveBeenCalledTimes(1);
+    expect(engines.grouping.getSnapshot(input.documentId)).toEqual(snapshot);
+    await orchestrator.closeDocument(input.documentId);
+  });
+
+  it("ready documents stay open across sequential imports", async () => {
+    const { orchestrator, engines } = await makeOrchestratorWithRealDetection();
+    await orchestrator.importDocument(createImportInput({ documentId: "doc-1" }));
+    vi.mocked(engines.pdf.process).mockResolvedValueOnce(
+      createPdfEngineOutput({ document: createDocument({ id: "doc-2" }) }),
+    );
+    await orchestrator.importDocument(createImportInput({ documentId: "doc-2" }));
+    expect(orchestrator.getState("doc-1").stage).toBe(PipelineStage.Ready);
+    expect(orchestrator.getState("doc-2").stage).toBe(PipelineStage.Ready);
+    await orchestrator.closeDocument("doc-1");
+    expect(() => orchestrator.getState("doc-1")).toThrow(InvalidInputError);
+    expect(orchestrator.getState("doc-2").stage).toBe(PipelineStage.Ready);
+    await orchestrator.closeDocument("doc-2");
+  });
+
   it("second importDocument while active rejects", async () => {
     const { engines, orchestrator } = makeOrchestrator();
     const deferred = createDeferred<never>();
