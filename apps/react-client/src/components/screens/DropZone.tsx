@@ -29,11 +29,11 @@ export interface DropZoneProps {
   /** Hay un archivo abriéndose (entre el drop y `DOCUMENT_IMPORTED`). */
   readonly openingFileName: string | null;
   readonly error: DropZoneError | null;
-  /** Recibe el archivo elegido o soltado; el formato lo reconoce el Core. */
-  readonly onFile: (file: File) => void;
+  /** Se conserva el orden de selección. El Core reconoce cada formato. */
+  readonly onFiles: (files: readonly File[]) => void;
 }
 
-export function DropZone({ openingFileName, error, onFile }: DropZoneProps) {
+export function DropZone({ openingFileName, error, onFiles }: DropZoneProps) {
   const inputRef = useRef<HTMLInputElement>(null);
   const [dragging, setDragging] = useState(false);
   const opening = openingFileName !== null;
@@ -47,8 +47,7 @@ export function DropZone({ openingFileName, error, onFile }: DropZoneProps) {
     event.preventDefault();
     setDragging(false);
     if (opening) return;
-    const file = event.dataTransfer.files[0];
-    if (file !== undefined) onFile(file);
+    onFiles(Array.from(event.dataTransfer.files));
   }
 
   function onDragOver(event: DragEvent<HTMLDivElement>): void {
@@ -87,13 +86,14 @@ export function DropZone({ openingFileName, error, onFile }: DropZoneProps) {
       <input
         ref={inputRef}
         type="file"
+        multiple
         className="sr-only"
         tabIndex={-1}
         aria-hidden
         onChange={(event) => {
-          const file = event.target.files?.[0];
+          const files = Array.from(event.target.files ?? []);
           event.target.value = "";
-          if (file !== undefined) onFile(file);
+          onFiles(files);
         }}
       />
 
@@ -124,7 +124,7 @@ export function DropZone({ openingFileName, error, onFile }: DropZoneProps) {
               <GhostPdf />
             </div>
             <p className="mt-1 text-lg font-semibold text-text-primary">
-              Arrastrá un documento acá
+              Arrastrá uno o varios documentos acá
             </p>
             <p className="text-sm text-text-secondary">o</p>
             <button
@@ -133,7 +133,7 @@ export function DropZone({ openingFileName, error, onFile }: DropZoneProps) {
               onClick={pickFile}
             >
               <FileIcon className="h-4 w-4" aria-hidden />
-              Elegir archivo
+              Elegir archivos
             </button>
             <ul
               aria-label="Formatos que acepta"
@@ -173,9 +173,9 @@ export function DropZone({ openingFileName, error, onFile }: DropZoneProps) {
               <UploadIcon className="h-7 w-7 rotate-180" aria-hidden />
             </span>
           </span>
-          <p className="mt-1 text-lg font-semibold text-text-primary">Soltalo para abrirlo</p>
+          <p className="mt-1 text-lg font-semibold text-text-primary">Soltá los archivos acá</p>
           <p className="text-sm text-text-secondary">
-            Se abre acá mismo, no se sube a ningún lado.
+            Se abren en tu computadora, sin subirlos a ningún lado.
           </p>
         </div>
       ) : null}

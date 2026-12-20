@@ -33,6 +33,7 @@ import type { ReactNode } from "react";
 import { useEffect, useState } from "react";
 
 import { bootstrapAutomaticChecksPreference } from "./appStartup.js";
+import { Button } from "./components/common/Button.js";
 import { ToastHost } from "./components/common/ToastHost.js";
 import { UpdateNotice } from "./components/common/UpdateNotice.js";
 import { ManualOverlapDialogHost } from "./components/conflicts/ManualOverlapDialogHost.js";
@@ -40,6 +41,7 @@ import { EmptyEntitiesHeader } from "./components/entities/EmptyEntitiesHeader.j
 import { EntitiesPanel } from "./components/entities/EntitiesPanel.js";
 import { hasAnyGroup } from "./components/entities/entityTree.js";
 import type { AppPhase } from "./components/screens/appPhase.js";
+import { DocumentTabs } from "./components/screens/DocumentTabs.js";
 import { EntitiesDrawer } from "./components/screens/EntitiesDrawer.js";
 import { LoadScreen } from "./components/screens/LoadScreen.js";
 import { ScanScreen } from "./components/screens/ScanScreen.js";
@@ -47,6 +49,7 @@ import { TooNarrowScreen } from "./components/screens/TooNarrowScreen.js";
 import { useAppPhase } from "./components/screens/useAppPhase.js";
 import { useHistoryShortcuts } from "./components/screens/useHistoryShortcuts.js";
 import { useLayoutMode } from "./components/screens/useLayoutMode.js";
+import { CloseDocumentButton } from "./components/toolbar/CloseDocumentButton.js";
 import { PasswordDialog } from "./components/toolbar/PasswordDialog.js";
 import { Toolbar } from "./components/toolbar/Toolbar.js";
 import { DocumentSearchBox } from "./components/viewer/DocumentSearchBox.js";
@@ -54,9 +57,11 @@ import { PdfViewer } from "./components/viewer/PdfViewer.js";
 import { SelectionHintCard } from "./components/viewer/SelectionHintCard.js";
 import { ViewerModeToggle } from "./components/viewer/ViewerModeToggle.js";
 import { ZoomControls } from "./components/viewer/ZoomControls.js";
+import { selectDocument } from "./core-adapter/documentQueue.js";
 import { initCore } from "./core-adapter/index.js";
 import { deriveCoreOverrides } from "./core-adapter/settingsToEngineConfig.js";
 import { useDetectionStore } from "./store/detection.store.js";
+import { useDocumentTabs } from "./store/documentTabs.js";
 import { useEntitiesStore } from "./store/entities.store.js";
 import {
   installsWithoutAsking,
@@ -108,11 +113,11 @@ export function App() {
     });
   }, []);
 
-  const phase = useAppPhase();
+  const queued = useDocumentTabs((state) => state.tabs.length > 0);
 
   return (
     <>
-      {renderPhase(phase)}
+      {queued ? <QueuedDocuments /> : <SingleDocument />}
       {/*
         Fuera del `switch` de fases a propósito — ver la cabecera. Se abre sola
         con `PDF_PASSWORD_REQUIRED`, que llega durante `Extracting`, y esa
@@ -127,6 +132,55 @@ export function App() {
       */}
       <UpdateNotice />
     </>
+  );
+}
+
+function SingleDocument() {
+  return renderPhase(useAppPhase());
+}
+
+function QueuedDocuments() {
+  const { selected, running, pending, restoring } = useDocumentTabs();
+  if (!selected && running) {
+    return (
+      <div className="h-screen overflow-hidden">
+        <ScanScreen key={running.id} />
+      </div>
+    );
+  }
+  return (
+    <div className="flex h-screen flex-col overflow-hidden">
+      <DocumentTabs />
+      <div className="min-h-0 flex-1">
+        {selected && restoring ? (
+          <div
+            role="status"
+            className="flex h-full items-center justify-center gap-3 text-sm text-text-secondary"
+          >
+            {restoring === "loading" ? (
+              "Cargando vista previa…"
+            ) : (
+              <>
+                No se pudo cargar la vista previa. Tus cambios se conservan.
+                <Button onClick={() => selectDocument(selected)}>Reintentar</Button>
+                <CloseDocumentButton />
+              </>
+            )}
+          </div>
+        ) : selected ? (
+          <WorkLayout key={selected.id} />
+        ) : (
+          <div
+            role="status"
+            className="flex h-full items-center justify-center text-sm text-text-secondary"
+          >
+            {pending.length
+              ? "La cola está en pausa."
+              : "No quedan documentos para revisar. Podés agregar otros archivos o quitar los de la lista."}
+          </div>
+        )}
+      </div>
+    </div>
   );
 }
 
@@ -153,7 +207,11 @@ function renderPhase(phase: AppPhase): ReactNode {
     );
   }
 
-  return <WorkLayout />;
+  return (
+    <div className="h-screen">
+      <WorkLayout />
+    </div>
+  );
 }
 
 /**
@@ -178,7 +236,7 @@ function WorkLayout() {
 
   if (layout === "too-narrow") {
     return (
-      <div className="h-screen overflow-hidden">
+      <div className="h-full overflow-hidden">
         <TooNarrowScreen />
       </div>
     );
@@ -186,7 +244,7 @@ function WorkLayout() {
 
   if (layout === "drawer") {
     return (
-      <div className="flex h-screen flex-col overflow-hidden">
+      <div className="flex h-full flex-col overflow-hidden">
         <Toolbar />
         {/* `relative`: es el marco de referencia del cajón y su fondo. */}
         <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
@@ -213,7 +271,7 @@ function WorkLayout() {
   }
 
   return (
-    <div className="flex h-screen flex-col overflow-hidden">
+    <div className="flex h-full flex-col overflow-hidden">
       <Toolbar />
       <div className="flex min-h-0 flex-1 overflow-hidden">
         <LeftPanel />

@@ -31,8 +31,10 @@
 import { PipelineStage } from "@anonly/anonymization-core";
 
 import { useDocumentStore } from "../../store/document.store.js";
+import { useDocumentTabs } from "../../store/documentTabs.js";
 import { usePipelineStore } from "../../store/pipeline.store.js";
 import { Logo } from "../common/Logo.js";
+import { AddDocumentsButton } from "../screens/DocumentTabs.js";
 import { FORMAT_NAME, openingKindFor } from "../screens/openingCopy.js";
 import { countPages } from "../viewer/pageLabels.js";
 
@@ -47,6 +49,7 @@ import { SettingsButton } from "./SettingsButton.js";
 export function Toolbar() {
   const stage = usePipelineStore((state) => state.stage);
   const isIdle = stage === PipelineStage.Idle;
+  const queued = useDocumentTabs((state) => state.tabs.length > 0);
   const documentName = useDocumentStore((state) => state.name);
   const pageCount = useDocumentStore((state) => state.pageCount);
   const sourceFormat = useDocumentStore((state) => state.sourceFormat);
@@ -103,6 +106,9 @@ export function Toolbar() {
         */}
         <div className="h-6 w-px shrink-0 bg-border" />
         <div className="flex shrink-0 items-center gap-1">
+          {!queued && (stage === PipelineStage.Ready || stage === PipelineStage.Done) ? (
+            <AddDocumentsButton />
+          ) : null}
           <CloseDocumentButton />
           <SettingsButton />
         </div>

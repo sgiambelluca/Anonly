@@ -33,6 +33,7 @@ import { ArrowUpRightIcon, BugIcon, InfoIcon } from "lucide-react";
 import { useEffect, useState } from "react";
 
 import { actions } from "../../core-adapter/actions.js";
+import { enqueueDocuments } from "../../core-adapter/documentQueue.js";
 import { Logo } from "../common/Logo.js";
 import { showToast } from "../common/toast.js";
 import { DetectionFormatsDialog } from "../formats/DetectionFormatsDialog.js";
@@ -59,7 +60,10 @@ export function LoadScreen() {
     clearImportFailure();
   }, []);
 
-  function accept(file: File): void {
+  function accept(files: readonly File[]): void {
+    const file = files[0];
+    if (!file) return;
+    if (files.length > 1) return enqueueDocuments(files);
     setError(null);
     setOpeningFileName(file.name);
     void actions.importDocument(file).catch(() => {
@@ -107,7 +111,7 @@ export function LoadScreen() {
                 y arma una copia nueva: lo que reemplazaste ya no está en el archivo.
               </p>
             </div>
-            <DropZone openingFileName={openingFileName} error={error} onFile={accept} />
+            <DropZone openingFileName={openingFileName} error={error} onFiles={accept} />
             <HowItWorksSteps />
           </section>
 

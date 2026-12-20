@@ -14,7 +14,8 @@ import type {
   DocumentSourceKind,
   SourceFormat,
 } from "@anonly/anonymization-core";
-import { create } from "zustand";
+
+import { createTabStore } from "./documentTabs.js";
 
 export interface DocumentSlice {
   readonly id: string | null;
@@ -47,7 +48,7 @@ const initialState: DocumentData = {
   overview: null,
 };
 
-export const useDocumentStore = create<DocumentSlice>((set) => ({
+export const useDocumentStore = createTabStore<DocumentSlice>((set) => ({
   ...initialState,
   setPage(id, name, pageCount, sourceKind) {
     set({ id, name, pageCount, sourceKind, sourceFormat: null, overview: null });

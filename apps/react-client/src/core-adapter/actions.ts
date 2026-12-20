@@ -33,21 +33,24 @@ import {
   type Word,
 } from "@anonly/anonymization-core";
 
-import { useDegradedStore } from "../store/degraded.store.js";
 import { useDetectionStore } from "../store/detection.store.js";
 import { useDocumentStore } from "../store/document.store.js";
+import { useDocumentTabs } from "../store/documentTabs.js";
 import { useEntitiesStore } from "../store/entities.store.js";
 import { usePipelineStore } from "../store/pipeline.store.js";
 import { useRulesStore } from "../store/rules.store.js";
-import { useSettingsStore } from "../store/settings.store.js";
-import { useUnreadableInkStore } from "../store/unreadableInk.store.js";
 import { useViewerStore, type ViewerKind } from "../store/viewer.store.js";
 
+import {
+  applyDeferredSettings,
+  closeTab,
+  resetSingleDocument,
+  retryQueuedDocument,
+} from "./documentQueue.js";
 import { registerDocumentTypesPort } from "./documentTypesPort.js";
 import { useHistoryStore } from "./history.js";
-import { deriveCoreOverrides } from "./settingsToEngineConfig.js";
 
-import { getCore, getCoreWhenReady, recreateCoreIfOverridesChanged } from "./index.js";
+import { getCore, getCoreWhenReady } from "./index.js";
 
 /**
  * Modo y escala de un `RENDER_REQUESTED` (ADR-213 §6): con `"preview"` la escala
@@ -442,6 +445,8 @@ export const actions = {
   // PDF_PASSWORD_REQUIRED → PasswordDialog → esta acción. La UI NUNCA llama a
   // engines.pdf.process (Orchestrator.md §6; errata corregida, ADR-036 §5).
   async retryWithPassword(password: string): Promise<void> {
+    const { running } = useDocumentTabs.getState();
+    if (running) return retryQueuedDocument(running, password);
     const documentId = activeDocumentId();
     if (documentId === null) return;
     await getCore().orchestrator.retryWithPassword(documentId, password);
@@ -471,29 +476,15 @@ export const actions = {
   },
 
   closeDocument(): void {
+    const { selected } = useDocumentTabs.getState();
+    if (selected) return closeTab(selected);
     const documentId = activeDocumentId();
     if (documentId === null) return;
     // Antes de resetear `document.store`: `clear` descarta los puntos del
     // documento activo.
     useHistoryStore.getState().clear();
     getCore().bus.emit(EventChannel.UI, EngineEvents.DOCUMENT_CLOSED, { documentId });
-    useDocumentStore.getState().reset();
-    useEntitiesStore.getState().reset();
-    useRulesStore.getState().reset();
-    useViewerStore.getState().reset();
-    usePipelineStore.getState().reset();
-    // El veredicto de reemplazo ilegible es del documento que se está
-    // cerrando: sin este reset, el próximo documento abre con marcas de
-    // advertencia sobre `groupId` que ya no existen (08_Security_Model.md
-    // §10.2 tampoco lo dejaría persistir más allá de la sesión).
-    useDegradedStore.getState().reset();
-    // ADR-190 §4: mismo criterio — la marca de "no se pudo leer" es del
-    // documento que se cierra, no debe sobrevivirlo.
-    useUnreadableInkStore.getState().reset();
-    // ADR-194 §9: un perfil elegido con el documento abierto rige desde acá.
-    // También los formatos guardados con el documento abierto (ADR-225 §5).
-    recreateCoreIfOverridesChanged(
-      deriveCoreOverrides(useSettingsStore.getState(), useDetectionStore.getState().saved),
-    );
+    resetSingleDocument();
+    applyDeferredSettings();
   },
 };

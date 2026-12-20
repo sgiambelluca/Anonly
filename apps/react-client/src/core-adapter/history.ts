@@ -13,6 +13,7 @@
  */
 
 import { useDocumentStore } from "../store/document.store.js";
+import { bindTabStore } from "../store/documentTabs.js";
 import { useEntitiesStore } from "../store/entities.store.js";
 import { createHistoryStore, type EditCheckpointPort } from "../store/history.store.js";
 import { usePipelineStore } from "../store/pipeline.store.js";
@@ -48,4 +49,4 @@ const coreCheckpoints: EditCheckpointPort = {
   },
 };
 
-export const useHistoryStore = createHistoryStore(coreCheckpoints);
+export const useHistoryStore = bindTabStore(() => createHistoryStore(coreCheckpoints));

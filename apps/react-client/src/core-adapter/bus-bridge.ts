@@ -30,6 +30,7 @@ import {
   type DocumentOverview,
   type EntityGroup,
   type IEventBus,
+  type EventPayloadMap,
   type Unsubscribe,
   type WorkerJobType,
 } from "@anonly/anonymization-core";
@@ -46,13 +47,14 @@ import type { useViewerStore } from "../store/viewer.store.js";
 
 /** Bundle de los 7 stores de Zustand (React_Client.md §3), inyectado para poder testear sin montar la app. */
 export interface Stores {
-  readonly document: typeof useDocumentStore;
-  readonly entities: typeof useEntitiesStore;
-  readonly rules: typeof useRulesStore;
-  readonly pipeline: typeof usePipelineStore;
-  readonly viewer: typeof useViewerStore;
-  readonly settings: typeof useSettingsStore;
-  readonly unreadableInk: typeof useUnreadableInkStore;
+  readonly degraded?: Pick<typeof useDegradedStore, "getState">;
+  readonly document: Pick<typeof useDocumentStore, "getState" | "setState">;
+  readonly entities: Pick<typeof useEntitiesStore, "getState" | "setState">;
+  readonly rules: Pick<typeof useRulesStore, "getState" | "setState">;
+  readonly pipeline: Pick<typeof usePipelineStore, "getState" | "setState">;
+  readonly viewer: Pick<typeof useViewerStore, "getState" | "setState">;
+  readonly settings: Pick<typeof useSettingsStore, "getState" | "setState">;
+  readonly unreadableInk: Pick<typeof useUnreadableInkStore, "getState" | "setState">;
   readonly getPreviewInteractionRevision?: (documentId: string, pageIndex: number) => number | null;
   /** ADR-249: el resumen del documento; `null` si el Core no lo tiene. */
   readonly getDocumentOverview?: (documentId: string) => DocumentOverview | null;
@@ -74,7 +76,24 @@ function readDocumentOverview(stores: Stores, documentId: string): void {
  * Suscribe `stores` a los eventos del bus documentados en React_Client.md §2.2.
  * Devuelve un `Unsubscribe` combinado (desuscribe todos los handlers).
  */
-export function subscribe(bus: IEventBus, stores: Stores): Unsubscribe {
+export function subscribe(
+  bus: IEventBus,
+  defaults: Stores,
+  resolve?: (documentId: string | undefined, event: EngineEvents) => Stores | undefined,
+): Unsubscribe {
+  // Resolver en cada entrega. Una pestaña puede haber dejado de estar
+  // seleccionada o haberse cerrado mientras trabajaba el motor.
+  function on<E extends EngineEvents>(
+    channel: EventChannel,
+    event: E,
+    handler: (payload: EventPayloadMap[E], stores: Stores) => void,
+  ): Unsubscribe {
+    return bus.on(channel, event, (payload) => {
+      const id = "documentId" in payload ? payload.documentId : undefined;
+      const target = resolve ? resolve(id, event) : defaults;
+      if (target) handler(payload, target);
+    });
+  }
   const unsubs: Unsubscribe[] = [];
 
   /*
@@ -88,7 +107,7 @@ export function subscribe(bus: IEventBus, stores: Stores): Unsubscribe {
    */
   const jobTypeById = new Map<string, WorkerJobType>();
 
-  function contarFallo(job: WorkerJobType): void {
+  function contarFallo(stores: Stores, job: WorkerJobType): void {
     const previas = stores.pipeline.getState().failedJobs;
     stores.pipeline.setState({
       failedJobs: { ...previas, [job]: (previas[job] ?? 0) + 1 },
@@ -98,7 +117,7 @@ export function subscribe(bus: IEventBus, stores: Stores): Unsubscribe {
   // ─── Pipeline (canal `pipeline`) ───
 
   unsubs.push(
-    bus.on(EventChannel.Pipeline, EngineEvents.DOCUMENT_IMPORTED, (payload) => {
+    on(EventChannel.Pipeline, EngineEvents.DOCUMENT_IMPORTED, (payload, stores) => {
       stores.document.setState({ id: payload.documentId, name: payload.name });
       stores.pipeline.setState({
         currentVersion: 0,
@@ -127,7 +146,7 @@ export function subscribe(bus: IEventBus, stores: Stores): Unsubscribe {
   // y no un early-return: un `reanalyze` que ya no falla tiene que poder apagar
   // el aviso.
   unsubs.push(
-    bus.on(EventChannel.Regex, EngineEvents.REGEX_FINISHED, (payload) => {
+    on(EventChannel.Regex, EngineEvents.REGEX_FINISHED, (payload, stores) => {
       if (payload.documentId !== stores.document.getState().id) return;
       stores.pipeline.setState({ skippedFormats: payload.skippedFormats ?? [] });
     }),
@@ -141,24 +160,28 @@ export function subscribe(bus: IEventBus, stores: Stores): Unsubscribe {
   // un `occurrenceCount: 0` indistinguible de "no había nada que detectar".
 
   unsubs.push(
-    bus.on(EventChannel.Workers, EngineEvents.WORKER_JOB_DISPATCHED, (payload) => {
+    on(EventChannel.Workers, EngineEvents.WORKER_JOB_DISPATCHED, (payload) => {
       jobTypeById.set(payload.jobId, payload.type);
     }),
   );
 
   unsubs.push(
-    bus.on(EventChannel.Workers, EngineEvents.WORKER_JOB_COMPLETED, (payload) => {
+    on(EventChannel.Workers, EngineEvents.WORKER_JOB_COMPLETED, (payload) => {
       jobTypeById.delete(payload.jobId);
     }),
   );
 
   unsubs.push(
-    bus.on(EventChannel.Workers, EngineEvents.WORKER_JOB_FAILED, (payload) => {
+    on(EventChannel.Workers, EngineEvents.WORKER_JOB_FAILED, (payload, stores) => {
       const job = jobTypeById.get(payload.jobId);
       jobTypeById.delete(payload.jobId);
+      // Una vista del editor y la detección en segundo plano pueden coincidir.
+      // Este evento no identifica el documento. En la cola contamos el fallo
+      // de vista por PREVIEW_PAGE_FAILED, que sí trae su id.
+      if (stores !== defaults && job === "render-page") return;
       // Sin el `dispatched` correspondiente no se puede atribuir el fallo a un
       // motor; contarlo bajo una etiqueta inventada sería peor que no contarlo.
-      if (job !== undefined) contarFallo(job);
+      if (job !== undefined) contarFallo(stores, job);
     }),
   );
 
@@ -169,8 +192,8 @@ export function subscribe(bus: IEventBus, stores: Stores): Unsubscribe {
   // siguiente). Cae en el mismo balde: texto que nadie llegó a revisar.
 
   unsubs.push(
-    bus.on(EventChannel.Ocr, EngineEvents.OCR_PAGE_FAILED, () => {
-      contarFallo("ocr-page");
+    on(EventChannel.Ocr, EngineEvents.OCR_PAGE_FAILED, (_payload, stores) => {
+      contarFallo(stores, "ocr-page");
     }),
   );
 
@@ -197,7 +220,7 @@ export function subscribe(bus: IEventBus, stores: Stores): Unsubscribe {
   // número alto de A nunca lo supera un B recién empezado). Mismo filtro por
   // `documentId` que ya usa `PREVIEW_UPDATED` más abajo.
   unsubs.push(
-    bus.on(EventChannel.Ocr, EngineEvents.OCR_PAGE_FINISHED, (payload) => {
+    on(EventChannel.Ocr, EngineEvents.OCR_PAGE_FINISHED, (payload, stores) => {
       if (payload.documentId !== stores.document.getState().id) return;
       const previous = stores.pipeline.getState().lastOcrPageIndex;
       stores.pipeline.setState({
@@ -215,13 +238,15 @@ export function subscribe(bus: IEventBus, stores: Stores): Unsubscribe {
   );
 
   unsubs.push(
-    bus.on(EventChannel.Pipeline, EngineEvents.PIPELINE_STAGE_CHANGED, (payload) => {
+    on(EventChannel.Pipeline, EngineEvents.PIPELINE_STAGE_CHANGED, (payload, stores) => {
       // ADR-168 §5: `ScanSteps` necesita saber por qué etapas se pasó (el paso
       // "Leer" se marca terminado sin OCR si el pipeline saltó a `Detecting`).
       const visited = stores.pipeline.getState().visitedStages;
       stores.pipeline.setState({
         stage: payload.stage,
         progress: payload.progress,
+        // El contador de la conversión o la lectura no es el de detección.
+        ...(payload.stage === stores.pipeline.getState().stage ? {} : { current: 0, total: 0 }),
         ...(visited.has(payload.stage)
           ? {}
           : { visitedStages: new Set([...visited, payload.stage]) }),
@@ -237,13 +262,13 @@ export function subscribe(bus: IEventBus, stores: Stores): Unsubscribe {
   );
 
   unsubs.push(
-    bus.on(EventChannel.Pipeline, EngineEvents.PIPELINE_PROGRESS, (payload) => {
+    on(EventChannel.Pipeline, EngineEvents.PIPELINE_PROGRESS, (payload, stores) => {
       stores.pipeline.setState({ current: payload.current, total: payload.total });
     }),
   );
 
   unsubs.push(
-    bus.on(EventChannel.Pipeline, EngineEvents.PIPELINE_READY, (payload) => {
+    on(EventChannel.Pipeline, EngineEvents.PIPELINE_READY, (payload, stores) => {
       stores.pipeline.setState({
         stage: PipelineStage.Ready,
         groupCount: payload.groupCount,
@@ -255,7 +280,7 @@ export function subscribe(bus: IEventBus, stores: Stores): Unsubscribe {
   );
 
   unsubs.push(
-    bus.on(EventChannel.Pipeline, EngineEvents.PIPELINE_CANCELLED, (payload) => {
+    on(EventChannel.Pipeline, EngineEvents.PIPELINE_CANCELLED, (payload, stores) => {
       if (payload.documentId !== stores.document.getState().id) return;
       /*
        * `modelLoading` se limpia junto con el stage, y no es cosmético: el
@@ -280,7 +305,7 @@ export function subscribe(bus: IEventBus, stores: Stores): Unsubscribe {
   );
 
   unsubs.push(
-    bus.on(EventChannel.Pipeline, EngineEvents.PIPELINE_FAILED, (payload) => {
+    on(EventChannel.Pipeline, EngineEvents.PIPELINE_FAILED, (payload, stores) => {
       if (payload.documentId !== stores.document.getState().id) return;
       // ADR-168 §4: el Orchestrator emite `PIPELINE_FAILED` sin un
       // `PIPELINE_STAGE_CHANGED` a `Failed` antes, así que el `stage` del store
@@ -304,7 +329,7 @@ export function subscribe(bus: IEventBus, stores: Stores): Unsubscribe {
   // PIPELINE_FAILED (Orchestrator.md §13 caso 4), ya cubierto arriba.
 
   unsubs.push(
-    bus.on(EventChannel.Pdf, EngineEvents.DOCUMENT_PARSED, (payload) => {
+    on(EventChannel.Pdf, EngineEvents.DOCUMENT_PARSED, (payload, stores) => {
       stores.document.setState({
         pageCount: payload.pageCount,
         sourceKind: payload.sourceKind,
@@ -316,7 +341,7 @@ export function subscribe(bus: IEventBus, stores: Stores): Unsubscribe {
   // ─── NER (canal `ner`) ───
 
   unsubs.push(
-    bus.on(EventChannel.Ner, EngineEvents.NER_MODEL_LOADING, (payload) => {
+    on(EventChannel.Ner, EngineEvents.NER_MODEL_LOADING, (payload, stores) => {
       // ADR-134: NER puede avisar tarde tras PIPELINE_CANCELLED. El label de
       // modelLoading tiene prioridad visual y no debe tapar "Cancelado".
       if (stores.pipeline.getState().stage === PipelineStage.Cancelled) return;
@@ -327,7 +352,7 @@ export function subscribe(bus: IEventBus, stores: Stores): Unsubscribe {
   );
 
   unsubs.push(
-    bus.on(EventChannel.Ner, EngineEvents.NER_MODEL_READY, () => {
+    on(EventChannel.Ner, EngineEvents.NER_MODEL_READY, (_payload, stores) => {
       stores.pipeline.setState({ modelLoading: null });
     }),
   );
@@ -335,7 +360,7 @@ export function subscribe(bus: IEventBus, stores: Stores): Unsubscribe {
   // ─── Grouping (canal `grouping`) ───
 
   unsubs.push(
-    bus.on(EventChannel.Grouping, EngineEvents.ENTITY_GROUP_CREATED, (payload) => {
+    on(EventChannel.Grouping, EngineEvents.ENTITY_GROUP_CREATED, (payload, stores) => {
       if (payload.documentId !== stores.document.getState().id) return;
       if (findGroup(stores, payload.group.id) !== undefined) return;
       stores.entities.getState().addGroup(payload.group);
@@ -345,7 +370,7 @@ export function subscribe(bus: IEventBus, stores: Stores): Unsubscribe {
   );
 
   unsubs.push(
-    bus.on(EventChannel.Grouping, EngineEvents.ENTITY_GROUP_UPDATED, (payload) => {
+    on(EventChannel.Grouping, EngineEvents.ENTITY_GROUP_UPDATED, (payload, stores) => {
       if (payload.documentId !== stores.document.getState().id) return;
       const previous = findGroup(stores, payload.group.id);
       if (previous !== undefined && !groupExportStateChanged(previous, payload.group)) return;
@@ -356,7 +381,7 @@ export function subscribe(bus: IEventBus, stores: Stores): Unsubscribe {
   );
 
   unsubs.push(
-    bus.on(EventChannel.Grouping, EngineEvents.ENTITY_GROUP_REMOVED, (payload) => {
+    on(EventChannel.Grouping, EngineEvents.ENTITY_GROUP_REMOVED, (payload, stores) => {
       if (payload.documentId !== stores.document.getState().id) return;
       if (findGroup(stores, payload.groupId) === undefined) return;
       stores.entities.getState().removeGroup(payload.groupId);
@@ -366,7 +391,7 @@ export function subscribe(bus: IEventBus, stores: Stores): Unsubscribe {
   );
 
   unsubs.push(
-    bus.on(EventChannel.Grouping, EngineEvents.GROUP_REPLACEMENT_CHANGED, (payload) => {
+    on(EventChannel.Grouping, EngineEvents.GROUP_REPLACEMENT_CHANGED, (payload, stores) => {
       if (payload.documentId !== stores.document.getState().id) return;
       const group = findGroup(stores, payload.groupId);
       if (
@@ -381,7 +406,7 @@ export function subscribe(bus: IEventBus, stores: Stores): Unsubscribe {
   );
 
   unsubs.push(
-    bus.on(EventChannel.Grouping, EngineEvents.GROUP_TOGGLED, (payload) => {
+    on(EventChannel.Grouping, EngineEvents.GROUP_TOGGLED, (payload, stores) => {
       if (payload.documentId !== stores.document.getState().id) return;
       const group = findGroup(stores, payload.groupId);
       if (group === undefined || group.enabled === payload.enabled) return;
@@ -392,7 +417,7 @@ export function subscribe(bus: IEventBus, stores: Stores): Unsubscribe {
   );
 
   unsubs.push(
-    bus.on(EventChannel.Grouping, EngineEvents.CONFLICT_DETECTED, (payload) => {
+    on(EventChannel.Grouping, EngineEvents.CONFLICT_DETECTED, (payload, stores) => {
       if (payload.documentId !== stores.document.getState().id) return;
       if (stores.entities.getState().conflicts.some((item) => item.id === payload.conflict.id))
         return;
@@ -403,7 +428,7 @@ export function subscribe(bus: IEventBus, stores: Stores): Unsubscribe {
   );
 
   unsubs.push(
-    bus.on(EventChannel.Grouping, EngineEvents.CONFLICT_RESOLVED, (payload) => {
+    on(EventChannel.Grouping, EngineEvents.CONFLICT_RESOLVED, (payload, stores) => {
       if (payload.documentId !== stores.document.getState().id) return;
       const conflict = stores.entities
         .getState()
@@ -431,14 +456,15 @@ export function subscribe(bus: IEventBus, stores: Stores): Unsubscribe {
   // gris sin una sola señal de que algo había fallado, ni en pantalla ni en
   // consola (el `warn` del motor va a un logger nulo).
   unsubs.push(
-    bus.on(EventChannel.Render, EngineEvents.PREVIEW_PAGE_FAILED, (payload) => {
+    on(EventChannel.Render, EngineEvents.PREVIEW_PAGE_FAILED, (payload, stores) => {
+      if (stores !== defaults) contarFallo(stores, "render-page");
       // Sin `kind`: `PreviewPageFailed` no lo trae (ver `viewer.store.ts`).
       stores.viewer.getState().setPageFailed(payload.pageIndex);
     }),
   );
 
   unsubs.push(
-    bus.on(EventChannel.Render, EngineEvents.PREVIEW_UPDATED, (payload) => {
+    on(EventChannel.Render, EngineEvents.PREVIEW_UPDATED, (payload, stores) => {
       const activeDocumentId = stores.document.getState().id;
       if (payload.documentId !== activeDocumentId) return;
       const geometry = payload.interactionGeometry;
@@ -467,7 +493,9 @@ export function subscribe(bus: IEventBus, stores: Stores): Unsubscribe {
       // sin el filtro, ese evento rezagado sembraría el veredicto de un
       // documento muerto sobre el que se acaba de abrir.
       if (payload.kind === "anonymized") {
-        useDegradedStore.getState().setPageVerdict(payload.pageIndex, payload.degraded ?? []);
+        (stores.degraded ?? useDegradedStore)
+          .getState()
+          .setPageVerdict(payload.pageIndex, payload.degraded ?? []);
       }
     }),
   );
@@ -475,7 +503,7 @@ export function subscribe(bus: IEventBus, stores: Stores): Unsubscribe {
   // ─── Export (canal `export`) ───
 
   unsubs.push(
-    bus.on(EventChannel.Export, EngineEvents.EXPORT_PROGRESS, (payload) => {
+    on(EventChannel.Export, EngineEvents.EXPORT_PROGRESS, (payload, stores) => {
       if (
         payload.documentId !== stores.document.getState().id ||
         stores.pipeline.getState().exportingVersion === null
@@ -492,7 +520,7 @@ export function subscribe(bus: IEventBus, stores: Stores): Unsubscribe {
   // pipelineStageLabel.ts`) muestra el último "Exportando página N de N…"
   // para siempre tras terminar el export (`React_Client.md` §2.2).
   unsubs.push(
-    bus.on(EventChannel.Export, EngineEvents.EXPORT_FINISHED, (payload) => {
+    on(EventChannel.Export, EngineEvents.EXPORT_FINISHED, (payload, stores) => {
       const pending = stores.pipeline.getState().exportingVersion;
       if (payload.documentId !== stores.document.getState().id || pending === null) return;
       stores.pipeline.setState({
@@ -505,7 +533,7 @@ export function subscribe(bus: IEventBus, stores: Stores): Unsubscribe {
   );
 
   unsubs.push(
-    bus.on(EventChannel.Export, EngineEvents.EXPORT_FAILED, (payload) => {
+    on(EventChannel.Export, EngineEvents.EXPORT_FAILED, (payload, stores) => {
       const pending = stores.pipeline.getState().exportingVersion;
       if (pending === null || stores.document.getState().id !== payload.documentId) return;
       stores.pipeline.setState({

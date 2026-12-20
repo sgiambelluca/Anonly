@@ -18,8 +18,8 @@ import {
   type UserEntityTypeDefinition,
   type UserEntityTypeId,
 } from "@anonly/anonymization-core";
-import { create } from "zustand";
 
+import { createTabStore } from "./documentTabs.js";
 import { reconcileDocumentTypes, type DocumentTypesPort } from "./documentTypes.js";
 
 /**
@@ -166,7 +166,7 @@ const initialState: EntitiesData = {
   filters: NO_FILTERS,
 };
 
-export const useEntitiesStore = create<EntitiesSlice>((set, get) => ({
+export const useEntitiesStore = createTabStore<EntitiesSlice>((set, get) => ({
   ...initialState,
   addGroup(group) {
     set((state) => {

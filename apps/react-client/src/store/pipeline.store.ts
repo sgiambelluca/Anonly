@@ -9,10 +9,11 @@
  */
 
 import { PipelineStage, type SerializedEngineError } from "@anonly/anonymization-core";
-import { create } from "zustand";
 
 import type { FailedJobs } from "../components/toolbar/incompleteAnalysisNotice.js";
 import type { SkippedFormat } from "../components/toolbar/skippedFormatsText.js";
+
+import { createTabStore } from "./documentTabs.js";
 
 export interface PipelineSlice {
   readonly stage: PipelineStage;
@@ -101,7 +102,7 @@ const initialState: PipelineData = {
   reanalyzeInFlight: false,
 };
 
-export const usePipelineStore = create<PipelineSlice>((set) => ({
+export const usePipelineStore = createTabStore<PipelineSlice>((set) => ({
   ...initialState,
   setState(patch) {
     set(patch);

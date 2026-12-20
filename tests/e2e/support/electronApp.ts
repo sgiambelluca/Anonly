@@ -19,6 +19,7 @@
  */
 
 import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -36,7 +37,12 @@ import { installSettingsOverride, isMeasurementSuite } from "./settingsOverride.
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../../..");
 const SHELL_DIR = resolve(ROOT, "apps/desktop-shell");
-const ELECTRON_BIN = resolve(SHELL_DIR, "node_modules/.bin/electron");
+// En Windows el intermediario de .bin puede dejar a Playwright esperando
+// la conexión aun con la ventana abierta. Usar el binario del mismo paquete.
+const ELECTRON_BIN: string =
+  process.platform === "win32"
+    ? (createRequire(join(SHELL_DIR, "package.json"))("electron") as string)
+    : resolve(SHELL_DIR, "node_modules/.bin/electron");
 
 export interface ElectronFixtures {
   readonly electronApp: ElectronApplication;

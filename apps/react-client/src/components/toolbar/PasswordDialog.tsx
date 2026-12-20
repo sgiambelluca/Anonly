@@ -39,8 +39,10 @@ import {
   subscribeOfficePasswordRequired,
   subscribePasswordRequired,
 } from "../../core-adapter/bus-bridge.js";
+import { closeTab } from "../../core-adapter/documentQueue.js";
 import { subscribeToLiveCore } from "../../core-adapter/index.js";
 import { useDocumentStore } from "../../store/document.store.js";
+import { useDocumentTabs } from "../../store/documentTabs.js";
 import { usePipelineStore } from "../../store/pipeline.store.js";
 import { Button } from "../common/Button.js";
 import { ConfirmDialog } from "../common/ConfirmDialog.js";
@@ -53,11 +55,16 @@ export function PasswordDialog() {
   const [password, setPassword] = useState("");
   const [wrongPassword, setWrongPassword] = useState(false);
   const [confirmCloseOpen, setConfirmCloseOpen] = useState(false);
-  const hasSubmittedRef = useRef(false);
+  const submittedFor = useRef<string | null>(null);
   // La etapa en la que espera el documento: Extracting un PDF, Importing un Office.
   const [waitingStage, setWaitingStage] = useState<PipelineStage>(PipelineStage.Extracting);
-  const stage = usePipelineStore((state) => state.stage);
-  const fileName = useDocumentStore((state) => state.name);
+  // La contraseña puede ser de una pestaña en segundo plano.
+  const running = useDocumentTabs((state) => state.running);
+  const useTargetPipeline = usePipelineStore.forTab(running);
+  const useTargetDocument = useDocumentStore.forTab(running);
+  const stage = useTargetPipeline((state) => state.stage);
+  const targetId = useTargetDocument((state) => state.id);
+  const fileName = useTargetDocument((state) => state.name);
 
   useEffect(() => {
     // `subscribeToLiveCore`, no `initCore()` (PR17.3): este componente solo
@@ -67,26 +74,27 @@ export function PasswordDialog() {
     // §9): cada Core tiene su propio bus, y tras una recreación el evento del
     // Core nuevo no llegaría a una suscripción hecha al montar.
     return subscribeToLiveCore((bus) => {
-      const offPdf = subscribePasswordRequired(bus, () => {
+      const offPdf = subscribePasswordRequired(bus, (documentId) => {
+        if (
+          documentId !== useDocumentStore.forTab(useDocumentTabs.getState().running).getState().id
+        )
+          return;
         setWaitingStage(PipelineStage.Extracting);
-        if (hasSubmittedRef.current) {
-          // El evento se re-emitió para el mismo documentId: el reintento
-          // anterior falló (core/Orchestrator.md §13 caso 3).
-          setWrongPassword(true);
-          setPassword("");
-        } else {
-          setOpen(true);
-        }
+        setWrongPassword(submittedFor.current === documentId);
+        setPassword("");
+        setOpen(true);
       });
-      const offOffice = subscribeOfficePasswordRequired(bus, (_documentId, incorrect) => {
+      const offOffice = subscribeOfficePasswordRequired(bus, (documentId, incorrect) => {
+        if (
+          documentId !== useDocumentStore.forTab(useDocumentTabs.getState().running).getState().id
+        )
+          return;
         // Caso 4quinquies del Orchestrator: `incorrect` dice si la que llegó
         // no era la correcta; el primer aviso llega con `false`.
         setWaitingStage(PipelineStage.Importing);
         setOpen(true);
-        if (incorrect) {
-          setWrongPassword(true);
-          setPassword("");
-        }
+        setWrongPassword(incorrect);
+        setPassword("");
       });
       return () => {
         offPdf();
@@ -102,13 +110,13 @@ export function PasswordDialog() {
       setOpen(false);
       setPassword("");
       setWrongPassword(false);
-      hasSubmittedRef.current = false;
+      submittedFor.current = null;
     }
   }, [open, stage, waitingStage]);
 
   function handleSubmit(): void {
     if (password.length === 0) return;
-    hasSubmittedRef.current = true;
+    submittedFor.current = targetId;
     setWrongPassword(false);
     void actions.retryWithPassword(password);
     // El password nunca se persiste ni se loguea (08_Security_Model.md §7):
@@ -181,8 +189,9 @@ export function PasswordDialog() {
           setOpen(false);
           setPassword("");
           setWrongPassword(false);
-          hasSubmittedRef.current = false;
-          actions.closeDocument();
+          submittedFor.current = null;
+          if (running) closeTab(running);
+          else actions.closeDocument();
         }}
       />
     </>

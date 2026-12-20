@@ -1030,6 +1030,36 @@ describe("bus-bridge", () => {
       });
     }
 
+    it("un fallo de vista del editor no se atribuye al análisis en segundo plano", () => {
+      const bus = createEventBus({ logger: createTestLogger() });
+      const tab = { id: "editor", name: "a.pdf", scope: {} };
+      const editor = {
+        ...stores,
+        pipeline: usePipelineStore.forTab(tab),
+        viewer: useViewerStore.forTab(tab),
+      };
+      const background = { ...stores };
+      const unsubscribe = subscribe(bus, stores, (id) => (id === tab.id ? editor : background));
+      bus.emit(EventChannel.Workers, EngineEvents.WORKER_JOB_DISPATCHED, {
+        jobId: "render",
+        workerId: "render-pool",
+        type: "render-page",
+      });
+      bus.emit(EventChannel.Workers, EngineEvents.WORKER_JOB_FAILED, {
+        jobId: "render",
+        error: crashedError(),
+      });
+      bus.emit(EventChannel.Render, EngineEvents.PREVIEW_PAGE_FAILED, {
+        documentId: tab.id,
+        pageIndex: 0,
+        error: crashedError(),
+      });
+      expect(editor.pipeline.getState().failedJobs).toEqual({ "render-page": 1 });
+      expect(background.pipeline.getState().failedJobs).toEqual({});
+      expect(background.viewer.getState().failedPages.size).toBe(0);
+      unsubscribe();
+    });
+
     it("un job fallido se cuenta bajo el tipo con el que fue despachado", () => {
       const bus = createEventBus({ logger: createTestLogger() });
       const unsubscribe = subscribe(bus, stores);

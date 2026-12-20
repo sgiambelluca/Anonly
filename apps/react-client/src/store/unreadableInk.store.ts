@@ -20,7 +20,7 @@
  * marca es del documento abierto, no sobrevive a cerrarlo.
  */
 
-import { create } from "zustand";
+import { createTabStore } from "./documentTabs.js";
 
 export interface UnreadableInkSlice {
   /** Páginas con `unreadableInk: true` en su último `OCR_PAGE_FINISHED`. */
@@ -30,7 +30,7 @@ export interface UnreadableInkSlice {
   reset(): void;
 }
 
-export const useUnreadableInkStore = create<UnreadableInkSlice>((set) => ({
+export const useUnreadableInkStore = createTabStore<UnreadableInkSlice>((set) => ({
   pages: new Set(),
 
   setPageVerdict(pageIndex, unreadableInk) {

@@ -59,6 +59,7 @@ import {
 } from "../../core-adapter/settingsToEngineConfig.js";
 import { useDetectionStore } from "../../store/detection.store.js";
 import { useDocumentStore } from "../../store/document.store.js";
+import { useDocumentTabs } from "../../store/documentTabs.js";
 import {
   installsWithoutAsking,
   searchesAutomatically,
@@ -162,6 +163,7 @@ export interface SettingsDialogProps {
 }
 
 export function SettingsDialog({ open, onClose }: SettingsDialogProps) {
+  const queued = useDocumentTabs((state) => state.tabs.length > 0);
   const documentId = useDocumentStore((state) => state.id);
   // Valor fijo del equipo: se lee una vez (ADR-194 §4).
   const deviceSignals = useMemo(() => readDeviceSignals(), []);
@@ -485,7 +487,9 @@ export function SettingsDialog({ open, onClose }: SettingsDialogProps) {
               {documentId !== null && (
                 <p className="flex h-5 items-center gap-1.5 text-sm text-text-secondary">
                   <InfoIcon className="h-3.5 w-3.5 shrink-0" aria-hidden />
-                  Se aplica al próximo documento; no cambia el que está abierto.
+                  {queued
+                    ? "Se aplica al cerrar todas las pestañas."
+                    : "Se aplica al próximo documento; no cambia el que está abierto."}
                 </p>
               )}
             </div>
@@ -493,12 +497,15 @@ export function SettingsDialog({ open, onClose }: SettingsDialogProps) {
             <div className="flex flex-col gap-2">
               <span className="text-sm font-semibold text-text-primary">Idiomas del documento</span>
               <span className="text-sm text-text-secondary">
-                Se usan para leer las páginas escaneadas.
+                {queued
+                  ? "Para cambiar la lectura de escaneos, cerrá todas las pestañas."
+                  : "Se usan para leer las páginas escaneadas."}
               </span>
               <div className="flex gap-4">
                 {OCR_LANGUAGE_OPTIONS.map((option) => (
                   <Checkbox
                     key={option.code}
+                    disabled={queued}
                     id={`settings-ocr-${option.code}`}
                     checked={ocrLanguages.includes(option.code)}
                     onCheckedChange={(checked) =>
@@ -548,6 +555,7 @@ export function SettingsDialog({ open, onClose }: SettingsDialogProps) {
               <div className="flex items-start gap-2.5">
                 <div className="mt-0.5">
                   <Checkbox
+                    disabled={queued}
                     id="settings-read-hidden-layer"
                     checked={readHiddenLayer}
                     onCheckedChange={setReadHiddenLayer}
