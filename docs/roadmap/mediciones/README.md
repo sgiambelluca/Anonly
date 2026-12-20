@@ -20,6 +20,7 @@ documentos de trabajo. Los arneses que producen estos números están en
 
 | Motor | Informe | Tema |
 |---|---|---|
+| Transversal | [Memoria de las pestañas de Anonly 1.3](./transversal/Memoria_Pestanas_2026-12-20.md) | Hasta 20 documentos, suspensión de vistas, OCR y cierre |
 | OCR | [`Reconocedores_OCR_Medicion.md`](./ocr/Reconocedores_OCR_Medicion.md) | Reconocedores OCR LSTM, macOS y Windows nativo |
 | OCR | [`Emails_DPI_Nativo_2026-10-07.md`](./ocr/Emails_DPI_Nativo_2026-10-07.md) | Emails en escaneos de 200 y 150 dpi nativos: línea de base (M-E1) |
 | OCR | [`OCR_Entre_Plataformas_Medicion.md`](./ocr/OCR_Entre_Plataformas_Medicion.md) | El OCR de un escaneo cambia con la plataforma |

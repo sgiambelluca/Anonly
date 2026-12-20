@@ -10,6 +10,40 @@ Dos instrumentos, un mismo arnés (`tests/e2e/support/electronApp.ts`): `pipelin
 
 `pipeline-timing.spec.ts` **siempre** exige que el pipeline llegue a `Ready` y que se haya medido un tiempo positivo, y reporta cada tiempo. Los umbrales (8 s nativo, 60 s escaneado y la primera fila de ADR-151 §3) se aplican **solo** con `ANONLY_PERF_ENFORCE_BUDGET=1`, antes de cada release y en el hardware de referencia; la decisión vive en `support/pipelineTiming.ts`, con test. En CI el job mide y reporta sin umbral.
 
+## Memoria de las pestañas de la 1.3
+
+En otra computadora, desde la raíz de la rama, instalá las dependencias
+y ejecutá la campaña. El segundo comando prepara los modelos y el conversor,
+compila el cliente de prueba y el shell, y corre las siete tandas en serie.
+
+```sh
+pnpm install --frozen-lockfile
+pnpm test:tab-memory
+```
+
+Si ya tenés los assets y el build de Electron de pruebas actualizados
+(`VITE_E2E=1` para el cliente), podés ejecutar la cola directamente.
+
+```sh
+node --import tsx tests/perf/run-tab-memory.ts
+```
+
+Cada caso abre una instancia nueva con el perfil Intermedio. El orden es
+`dense`, `control`, `variable`, `long`, `word`, `image` y `scan`. El control
+repite los PDF densos con todas las vistas activas en el motor. Para repetir
+solo la comparación agregá `dense control` al comando. La variable
+`ANONLY_TAB_LIMIT` admite 1, 3, 5, 10 o 20 y por defecto llega a 20.
+
+Antes de cada tanda se exige una muestra de CPU de hasta 35 % y al menos
+4.000 MiB disponibles. Si la carga persiste durante cinco minutos se detiene
+la cola. Los fallos de una prueba quedan registrados y permiten continuar
+con la siguiente. El script devuelve un código distinto de cero si falla
+alguna o si se interrumpe la cola por carga.
+
+Cada ejecución deja `results.json` y un log por caso en
+`.measure/tab-memory/<fecha-UTC>/`. El informe se actualiza al terminar
+cada caso. Ver [resultados y método de la primera campaña](../../docs/roadmap/mediciones/transversal/Memoria_Pestanas_2026-12-20.md).
+
 ## Memoria del conversor de la 1.2
 
 Con los assets y el build de `pnpm test:perf` al día, corré una sola campaña
