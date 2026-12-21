@@ -30,6 +30,8 @@ La cola avanza aunque todavía no se haya exportado ningún documento.
   documentos» suma archivos al final, también desde un documento individual.
 - Un turno comprende la lectura, la conversión si corresponde y el análisis.
   La pausa permite terminar el archivo en curso y detiene el inicio del siguiente.
+- El adaptador permite reordenar pendientes y cancelar un archivo por vez.
+  La conexión de estos controles a las pestañas queda para el trabajo de interfaz.
 - Los resultados y las ediciones se conservan en memoria. El cierre de una
   pestaña libera su sesión. Cerrar la última devuelve a la pantalla de carga.
 - Si un archivo falla, se indica en su pestaña y continúa la cola. Si el
@@ -56,13 +58,28 @@ fue de 2.523 MiB con PDF escaneados.
 Queda repetir la misma campaña en una computadora con 8 GB de RAM,
 el mínimo admitido, mediante [`pnpm test:tab-memory`](../../tests/perf/README.md#memoria-de-las-pestañas-de-la-13).
 
+### Exportación durante otro análisis
+
+El 21 de diciembre de 2026 se probó el caso opcional `overlap` en Windows
+con 16 GB y perfil Intermedio. Anonly exportó un PDF de cinco páginas
+mientras leía por OCR otro de veinte. La descarga conservó el nombre y
+la cantidad de páginas del primero. El segundo terminó sus veinte páginas
+y la selección siguió en el primero. Tras cerrar ambos quedaron cero URL vivas.
+
+El mayor RSS sumado observado en toda la prueba fue de 2.306 MiB.
+Durante los 382 ms en que coincidieron exportación y OCR se tomaron tres
+muestras, con un máximo de 1.591 MiB. Es una sola ejecución y el intervalo
+es corto. Sirve para verificar que ambas operaciones coinciden, pero no
+para fijar un límite de RAM ni estimar el costo adicional de exportar.
+
 ## Verificación
 
 | Caso | Dónde se comprueba |
 |---|---|
 | Rechazar otra importación en curso y conservar dos sesiones listas | `packages/anonymization-core/src/__tests__/edge.test.ts` |
-| Archivos homónimos, lectura diferida, pausa y fallo de lectura | `apps/react-client/src/__tests__/document-queue.test.ts` |
-| Bloqueo de pestañas, edición independiente, contraseña, fallo de un archivo y salida por formato | `tests/e2e/document-tabs.spec.ts` |
+| Archivos homónimos, lectura diferida, pausa, reordenamiento y cancelación individual | `apps/react-client/src/__tests__/document-queue.test.ts` |
+| Bloqueo, edición independiente, cancelación, contraseña, fallo, formato y exportación durante la detección | `tests/e2e/document-tabs.spec.ts` |
+| Exportación durante el OCR con medición de la memoria de Electron | `tests/perf/tab-export.spec.ts` (caso `overlap`) |
 | Suspensión, vuelta rápida, error de recuperación y límites de vista | `apps/react-client/src/__tests__/document-queue.test.ts` |
 | Memoria por cantidad de pestañas, reposo y cierre | `tests/perf/tab-memory.spec.ts` |
 
@@ -74,6 +91,9 @@ el mínimo admitido, mediante [`pnpm test:tab-memory`](../../tests/perf/README.m
 2. Comparar la conversión de Office por turno con una conversión conjunta
    previa. Medir tiempo hasta poder editar el primer documento y tiempo total.
 3. Definir la pausa dentro de una etapa, incluida la reanudación de OCR.
-   Revisar la política de ajustes de lectura para documentos ya analizados.
+   En la 1.3 se mantienen los idiomas de lectura comunes para toda la cola.
+   Queda fuera del alcance configurarlos por documento.
 4. Completar las campañas del [roadmap §6](./Roadmap_1.x.md#6-13--varios-documentos)
    sobre OCR, WebGPU y los umbrales de calidad del detector de nombres.
+5. Una vez integrados los controles de la cola, ejecutar las pruebas de
+   estrés de apertura, cancelación, reordenamiento, exportación y cierre.

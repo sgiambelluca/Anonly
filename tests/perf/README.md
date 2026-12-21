@@ -34,6 +34,17 @@ repite los PDF densos con todas las vistas activas en el motor. Para repetir
 solo la comparación agregá `dense control` al comando. La variable
 `ANONLY_TAB_LIMIT` admite 1, 3, 5, 10 o 20 y por defecto llega a 20.
 
+Para validar la exportación durante otro análisis, ejecutá
+`node --import tsx tests/perf/run-tab-memory.ts overlap`. Este caso optativo
+también se puede agregar al final de una lista de casos. Siempre usa dos
+documentos y conserva la campaña original de siete casos para compararla
+entre equipos. Empieza a exportar el PDF de cinco páginas cuando el OCR ya
+procesó una página del escaneo de veinte. Verifica los id, el nombre y el
+número de páginas del PDF descargado, y el cierre sin URL vivas.
+`overlapMs` mide desde `EXPORT_STARTED` hasta el primero entre
+`EXPORT_FINISHED` y `OCR_FINISHED`. `overlapPeakMiB` es el mayor RSS sumado
+observado en ese intervalo y queda en `null` si no hubo muestras.
+
 Antes de cada tanda se exige una muestra de CPU de hasta 35 % y al menos
 4.000 MiB disponibles. Si la carga persiste durante cinco minutos se detiene
 la cola. Los fallos de una prueba quedan registrados y permiten continuar

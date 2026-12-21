@@ -8,9 +8,11 @@ import { fileURLToPath } from "node:url";
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
 const all = ["dense", "control", "variable", "long", "word", "image", "scan"];
+const supported = [...all, "overlap"];
 const selected = process.argv.slice(2);
 const queue = selected.length ? [...new Set(selected)] : all;
-if (queue.some((name) => !all.includes(name))) throw new Error("Casos válidos " + all.join(", "));
+if (queue.some((name) => !supported.includes(name)))
+  throw new Error("Casos válidos " + supported.join(", "));
 const limit = Number(process.env.ANONLY_TAB_LIMIT ?? 20);
 if (![1, 3, 5, 10, 20].includes(limit)) throw new Error("Límite de pestañas inválido");
 const started = new Date().toISOString();
@@ -74,6 +76,7 @@ for (const name of queue) {
     break;
   }
   const profile = name === "control" ? "dense" : name;
+  const overlap = name === "overlap";
   const log = join(directory, name + ".log");
   const fd = openSync(log, "w");
   let result;
@@ -84,7 +87,7 @@ for (const name of queue) {
         "node_modules/@playwright/test/cli.js",
         "test",
         "--config=playwright.perf.config.ts",
-        "tab-memory.spec.ts",
+        overlap ? "tab-export.spec.ts" : "tab-memory.spec.ts",
         "--workers=1",
         "--retries=0",
         "--reporter=list",
@@ -113,7 +116,10 @@ for (const name of queue) {
     .map((line) => JSON.parse(line) as Sample);
   const last = samples.at(-1);
   const ok =
-    result.status === 0 && last?.phase === "cierre" && last.ready === limit && last.urls === 0;
+    result.status === 0 &&
+    last?.phase === "cierre" &&
+    last.ready === (overlap ? 2 : limit) &&
+    last.urls === 0;
   report.runs.push({ name, before, ok, exitCode: result.status, samples });
   save();
   console.log(name, ok ? "OK" : "ERROR", samples.length, "muestras");

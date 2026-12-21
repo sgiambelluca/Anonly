@@ -494,6 +494,8 @@ empieza el siguiente sin esperar la revisión, la exportación ni el cierre.
 - **Cola de varios documentos**, procesados de a uno. Desde la 1.2 ya no
   son solo PDF.
 - **Pausa y reanudación** del análisis.
+- **Idiomas del OCR compartidos** en toda la cola. La 1.3 no incorpora
+  configuración de idiomas por pestaña.
 - **Prueba de WebGPU para el modelo de NER.** Es una campaña de medición: se
   adopta solo si los números lo justifican, con respaldo en WASM.
 - **Recall y precisión de NER como gate**, en la misma campaña de medición.
@@ -521,6 +523,9 @@ empieza el siguiente sin esperar la revisión, la exportación ni el cierre.
     spike, entre 13 KB y 334 KB.
   - Las imágenes no necesitan esa ventana: se convierten cuando les toca,
     porque un PDF intermedio de una foto puede pesar 25 MB.
+  - Antes de adoptar esta variante, comparar ambas en el mismo equipo con
+    archivos y orden idénticos. Medir tiempo hasta el primer resultado
+    editable, tiempo total, pico de memoria y memoria en espera.
   - Falta decidir qué pasa si el usuario suma documentos con la cola ya
     andando: se vuelve a abrir el conversor, o se espera al final.
 - **El escaneo que ya trae una capa de texto invisible, con varios
