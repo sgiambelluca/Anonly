@@ -1,7 +1,18 @@
+import { join } from "node:path";
+
+import type { Page } from "@playwright/test";
+import { PDFDocument } from "pdf-lib";
+
 import { officeMime, wordFile } from "../fixtures/office.js";
 
 import { installBlobUrlTracker, liveBlobUrlCount } from "./support/blobUrlTracker.js";
-import { expect, expectDownloadFilename, openApp, test } from "./support/electronApp.js";
+import {
+  captureDownload,
+  expect,
+  expectDownloadFilename,
+  openApp,
+  test,
+} from "./support/electronApp.js";
 import {
   corruptFile,
   protectedFile,
@@ -11,6 +22,113 @@ import {
 import { installSettingsOverride } from "./support/settingsOverride.js";
 
 test.setTimeout(150_000);
+
+// Intercalar las operaciones sin depender de la velocidad del equipo.
+// Solo se demora la llamada elegida. Los dos motores ejecutan el trabajo real.
+async function holdDetection(page: Page, until: "EXPORT_STARTED" | "PIPELINE_CANCELLED") {
+  return page.evaluateHandle((event) => {
+    type Core = {
+      bus: {
+        on(channel: string, event: string, run: (payload: { documentId: string }) => void): unknown;
+      };
+      engines: { regex: { process(...args: unknown[]): Promise<unknown> } };
+    };
+    const core = (window as typeof window & { __anonlyCore?: Core }).__anonlyCore;
+    if (!core) throw new Error("Falta el Core de pruebas");
+    const { regex } = core.engines;
+    const process = regex.process.bind(regex);
+    const imported: string[] = [];
+    const ready: string[] = [];
+    const finished: string[] = [];
+    let waiting = false;
+    let releasedBy = "";
+    core.bus.on("pipeline", "DOCUMENT_IMPORTED", ({ documentId }) => imported.push(documentId));
+    core.bus.on("pipeline", "PIPELINE_READY", ({ documentId }) => ready.push(documentId));
+    core.bus.on("export", "EXPORT_FINISHED", ({ documentId }) => finished.push(documentId));
+    const release = new Promise<void>((resolve) => {
+      core.bus.on(event === "EXPORT_STARTED" ? "export" : "pipeline", event, ({ documentId }) => {
+        if (!waiting) return;
+        releasedBy = documentId;
+        resolve();
+      });
+    });
+    let turn = 0;
+    regex.process = async (...args: unknown[]) => {
+      turn++;
+      if (turn === (event === "EXPORT_STARTED" ? 2 : 1)) {
+        waiting = true;
+        await release;
+        waiting = false;
+      }
+      return process(...args);
+    };
+    return () => ({ waiting, imported, ready, finished, releasedBy });
+  }, until);
+}
+
+test("exporta el PDF seleccionado mientras otro documento está en detección", async ({
+  page,
+  electronApp,
+  electronUserDataDir,
+}) => {
+  await installSettingsOverride(page, { nerEnabled: false });
+  await openApp(page, "networkidle");
+  const state = await holdDetection(page, "EXPORT_STARTED");
+  await page.locator('input[type="file"]').setInputFiles([
+    { ...(await textTenPagesFile()), name: "informe.pdf" },
+    { ...(await manyNeutralPagesFile(2)), name: "anexo.pdf" },
+  ]);
+  const tabs = page.getByRole("tablist", { name: "Documentos" }).getByRole("tab");
+  await expect.poll(() => state.evaluate((read) => read().waiting), { timeout: 20000 }).toBe(true);
+  await expect(tabs.nth(1)).toBeDisabled();
+  await page.getByRole("button", { name: "Exportar", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "Exportar documento anonimizado" });
+  await dialog.getByRole("button", { name: "Exportar", exact: true }).click();
+  const download = dialog.getByRole("link", { name: "Descargar" });
+  await expect(download).toBeVisible({ timeout: 60000 });
+  await expect(download).toHaveAttribute("download", "informe-anonimizado.pdf");
+  const bytes = await captureDownload(
+    electronApp,
+    () => download.click(),
+    join(electronUserDataDir, "exportado.pdf"),
+    30000,
+  );
+  expect((await PDFDocument.load(bytes)).getPageCount()).toBe(10);
+  await dialog.getByRole("button", { name: "Listo" }).click();
+  await expect(tabs.nth(1)).toBeEnabled({ timeout: 15000 });
+  await expect(tabs.nth(0)).toHaveAttribute("aria-selected", "true");
+  const { ready, finished, imported, releasedBy } = await state.evaluate((read) => read());
+  expect(imported).toHaveLength(2);
+  expect(ready).toEqual(imported);
+  expect(releasedBy).toBe(imported[0]);
+  expect(finished).toEqual([imported[0]]);
+  await tabs.nth(1).click();
+  await expect(page.getByRole("checkbox", { name: "Habilitar 34.567.891" })).toHaveCount(0);
+  await expect(page.getByRole("img", { name: "Página 1, original" })).toBeVisible();
+});
+
+test("cancelar la primera detección abre el siguiente documento una sola vez", async ({ page }) => {
+  await installSettingsOverride(page, { nerEnabled: false });
+  await openApp(page, "networkidle");
+  const state = await holdDetection(page, "PIPELINE_CANCELLED");
+  await page
+    .locator('input[type="file"]')
+    .setInputFiles([await manyNeutralPagesFile(2), await textTenPagesFile()]);
+  await expect.poll(() => state.evaluate((read) => read().waiting), { timeout: 20000 }).toBe(true);
+  await page.getByRole("button", { name: "Cancelar", exact: true }).click();
+  await page
+    .getByRole("dialog", { name: "Cancelar procesamiento" })
+    .getByRole("button", { name: "Cancelar procesamiento" })
+    .click();
+  await expect(page.getByRole("checkbox", { name: "Habilitar 34.567.891" })).toBeChecked({
+    timeout: 20000,
+  });
+  const { ready, imported, releasedBy } = await state.evaluate((read) => read());
+  expect(imported).toHaveLength(2);
+  expect(releasedBy).toBe(imported[0]);
+  expect(ready).toEqual([imported[1]]);
+  await expect(page.getByRole("tablist", { name: "Documentos" }).getByRole("tab")).toHaveCount(1);
+});
 
 test("tres pestañas independientes, solo se puede abrir lo que ya se analizó", async ({ page }) => {
   await installSettingsOverride(page, { nerEnabled: false });
@@ -69,6 +187,33 @@ test("tres pestañas independientes, solo se puede abrir lo que ya se analizó",
     .click();
   await expect(first).toHaveCount(0);
   await expect(second).toHaveAttribute("aria-selected", "true");
+  await expect(enabled).toBeChecked();
+});
+
+test("cancelar el protegido en segundo plano conserva la edición y continúa la cola", async ({
+  page,
+}) => {
+  await installSettingsOverride(page, { nerEnabled: false });
+  await openApp(page, "networkidle");
+  const input = page.locator('input[type="file"]');
+  await input.setInputFiles(await textTenPagesFile());
+  const enabled = page.getByRole("checkbox", { name: "Habilitar 34.567.891" });
+  await enabled.click({ timeout: 20000 });
+  await expect(enabled).not.toBeChecked();
+  await input.setInputFiles([await protectedFile(), await manyNeutralPagesFile(2)]);
+  const tabs = page.getByRole("tablist", { name: "Documentos" }).getByRole("tab");
+  const password = page.getByRole("dialog", { name: "El documento tiene contraseña" });
+  await expect(password).toBeVisible({ timeout: 20000 });
+  await password.getByRole("button", { name: "Cancelar" }).click();
+  await page
+    .getByRole("dialog", { name: "Cerrar documento" })
+    .getByRole("button", { name: "Cerrar documento" })
+    .click();
+  await expect(tabs).toHaveCount(2);
+  await expect(tabs.nth(1)).toBeEnabled({ timeout: 15000 });
+  await expect(tabs.nth(0)).toHaveAttribute("aria-selected", "true");
+  await expect(enabled).not.toBeChecked();
+  await page.keyboard.press("ControlOrMeta+z");
   await expect(enabled).toBeChecked();
 });
 

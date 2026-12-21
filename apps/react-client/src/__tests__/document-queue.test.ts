@@ -1,10 +1,18 @@
-import { PipelineStage, type ImportDocumentInput } from "@anonly/anonymization-core";
+import {
+  EngineEvents,
+  EventChannel,
+  PipelineStage,
+  type ImportDocumentInput,
+} from "@anonly/anonymization-core";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
+  cancelQueuedDocument,
   closeTab,
   enqueueDocuments,
+  movePendingDocument,
   pauseQueue,
+  retryQueuedDocument,
   selectDocument,
 } from "../core-adapter/documentQueue.js";
 import { useDocumentStore } from "../store/document.store.js";
@@ -13,16 +21,18 @@ import { usePipelineStore } from "../store/pipeline.store.js";
 import { useViewerStore } from "../store/viewer.store.js";
 
 const mocks = vi.hoisted(() => ({
+  emit: vi.fn(),
+  retryWithPassword: vi.fn(async (_id: string, _password: string): Promise<void> => undefined),
   importDocument: vi.fn<(input: ImportDocumentInput) => Promise<void>>(),
   suspendPreview: vi.fn(async (_id: string): Promise<void> => undefined),
   resumePreview: vi.fn(async (_id: string): Promise<void> => undefined),
   getPageSize: vi.fn(() => ({ width: 600, height: 800 })),
-  closeDocument: vi.fn(async (_id: string) => undefined),
+  closeDocument: vi.fn(async (_id: string): Promise<void> => undefined),
   recreate: vi.fn(),
 }));
 
 vi.mock("../core-adapter/index.js", () => {
-  const core = { orchestrator: mocks };
+  const core = { orchestrator: mocks, bus: { emit: mocks.emit } };
   return {
     getCore: () => core,
     getCoreWhenReady: async () => core,
@@ -34,6 +44,24 @@ function currentTurn() {
   const { running } = useDocumentTabs.getState();
   if (!running) throw new Error("Falta el turno de análisis");
   return running;
+}
+
+function gate() {
+  let release = () => {};
+  const promise = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  return { promise, release };
+}
+
+function tabAt(index: number) {
+  const tab = useDocumentTabs.getState().tabs[index];
+  if (!tab) throw new Error("Falta una pestaña de prueba");
+  return tab;
+}
+
+function files(count: number) {
+  return Array.from({ length: count }, (_, index) => new File([String(index)], "igual.pdf"));
 }
 
 function complete({ documentId, name }: ImportDocumentInput) {
@@ -50,6 +78,137 @@ afterEach(() => {
 });
 
 describe("cola de documentos", () => {
+  it("mueve en ambos sentidos solo pendientes y conserva el nuevo orden al reanudar", async () => {
+    const firstGate = gate();
+    mocks.importDocument.mockImplementation(complete).mockImplementationOnce(async (input) => {
+      await firstGate.promise;
+      await complete(input);
+    });
+    enqueueDocuments(files(4));
+    const a = tabAt(0),
+      b = tabAt(1),
+      c = tabAt(2),
+      d = tabAt(3);
+    expect(movePendingDocument(a, d)).toBe(false);
+    expect(movePendingDocument(d, a)).toBe(false);
+    expect(movePendingDocument(b, b)).toBe(false);
+    expect(movePendingDocument(b, d)).toBe(true);
+    expect(useDocumentTabs.getState().tabs).toEqual([a, c, d, b]);
+    pauseQueue(true);
+    firstGate.release();
+    await vi.waitFor(() => expect(useDocumentTabs.getState().selected).toBe(a));
+    expect(movePendingDocument(d, c)).toBe(true);
+    expect(useDocumentTabs.getState().pending.map((item) => item.tab)).toEqual([d, c, b]);
+    expect(useDocumentTabs.getState().tabs).toEqual([a, d, c, b]);
+    expect(movePendingDocument(a, b)).toBe(false);
+    expect(cancelQueuedDocument(a)).toBe(false);
+    expect(mocks.importDocument).toHaveBeenCalledTimes(1);
+    pauseQueue(false);
+    expect(movePendingDocument(d, b)).toBe(false);
+    await vi.waitFor(() => expect(useDocumentTabs.getState().running).toBeNull());
+    expect(mocks.importDocument.mock.calls.map(([input]) => input.documentId)).toEqual([
+      a.id,
+      d.id,
+      c.id,
+      b.id,
+    ]);
+    expect(useDocumentTabs.getState().selected).toBe(a);
+  });
+
+  it("descarta una lectura tardía y no lee el pendiente cancelado", async () => {
+    const [first, second, third] = files(3);
+    if (!first || !second || !third) throw new Error("Faltan archivos");
+    const reading = gate();
+    vi.spyOn(first, "arrayBuffer").mockImplementation(async () => {
+      await reading.promise;
+      return new ArrayBuffer(5);
+    });
+    const read = vi.spyOn(second, "arrayBuffer");
+    mocks.importDocument.mockImplementation(complete);
+    enqueueDocuments([first, second, third]);
+    const a = tabAt(0),
+      b = tabAt(1),
+      c = tabAt(2);
+    expect(cancelQueuedDocument(b)).toBe(true);
+    expect(cancelQueuedDocument(b)).toBe(false);
+    expect(movePendingDocument(c, b)).toBe(false);
+    expect(cancelQueuedDocument(a)).toBe(true);
+    await vi.waitFor(() => expect(useDocumentTabs.getState().selected).toBe(c));
+    reading.release();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(read).not.toHaveBeenCalled();
+    expect(mocks.emit).not.toHaveBeenCalled();
+    expect(mocks.importDocument.mock.calls.map(([input]) => input.documentId)).toEqual([c.id]);
+    expect(useDocumentTabs.getState().tabs).toEqual([c]);
+  });
+
+  it("cancela solo el turno en segundo plano y espera la operación y su cierre", async () => {
+    const analysis = gate(),
+      closing = gate();
+    mocks.importDocument
+      .mockImplementation(complete)
+      .mockImplementationOnce(complete)
+      .mockImplementationOnce(async ({ documentId }) => {
+        const tab = currentTurn();
+        useDocumentStore.forTab(tab).setState({ id: documentId });
+        usePipelineStore.forTab(tab).setState({ stage: PipelineStage.Detecting });
+        await analysis.promise;
+      });
+    mocks.closeDocument.mockImplementationOnce(() => closing.promise);
+    enqueueDocuments(files(3));
+    const a = tabAt(0),
+      b = tabAt(1),
+      c = tabAt(2);
+    await vi.waitFor(() => expect(mocks.importDocument).toHaveBeenCalledTimes(2));
+    useViewerStore.getState().setZoom(2);
+    expect(cancelQueuedDocument(b)).toBe(true);
+    expect(cancelQueuedDocument(b)).toBe(false);
+    closeTab(b);
+    expect(mocks.emit).toHaveBeenCalledExactlyOnceWith(
+      EventChannel.Pipeline,
+      EngineEvents.CANCEL_REQUESTED,
+      { documentId: b.id },
+    );
+    expect(mocks.closeDocument).not.toHaveBeenCalled();
+    expect(useDocumentTabs.getState().cancelling).toBe(b);
+    analysis.release();
+    await vi.waitFor(() => expect(mocks.closeDocument).toHaveBeenCalledExactlyOnceWith(b.id));
+    expect(currentTurn()).toBe(b);
+    expect(mocks.importDocument).toHaveBeenCalledTimes(2);
+    pauseQueue(true);
+    closing.release();
+    await vi.waitFor(() => expect(useDocumentTabs.getState().running).toBeNull());
+    expect(useDocumentTabs.getState().tabs).toEqual([a, c]);
+    expect(useDocumentTabs.getState().selected).toBe(a);
+    expect(useDocumentTabs.getState().cancelling).toBeNull();
+    expect(useViewerStore.getState().zoom).toBe(2);
+    expect(mocks.importDocument).toHaveBeenCalledTimes(2);
+    pauseQueue(false);
+    await vi.waitFor(() =>
+      expect(usePipelineStore.forTab(c).getState().stage).toBe(PipelineStage.Ready),
+    );
+    expect(mocks.importDocument).toHaveBeenCalledTimes(3);
+  });
+
+  it("cierra el turno que espera una contraseña e ignora un reintento tardío", async () => {
+    mocks.importDocument
+      .mockImplementation(complete)
+      .mockImplementationOnce(async ({ documentId }) => {
+        useDocumentStore.forTab(currentTurn()).setState({ id: documentId });
+        usePipelineStore.forTab(currentTurn()).setState({ stage: PipelineStage.Extracting });
+      });
+    enqueueDocuments(files(2));
+    const a = tabAt(0),
+      b = tabAt(1);
+    await vi.waitFor(() => expect(useDocumentStore.forTab(a).getState().id).toBe(a.id));
+    closeTab(a);
+    await retryQueuedDocument(a, "clave");
+    await vi.waitFor(() => expect(useDocumentTabs.getState().selected).toBe(b));
+    expect(mocks.retryWithPassword).not.toHaveBeenCalled();
+    expect(mocks.closeDocument).toHaveBeenCalledExactlyOnceWith(a.id);
+    expect(useDocumentTabs.getState().tabs).toEqual([b]);
+  });
+
   it("no lee el siguiente archivo hasta el fin del turno y la reanudación", async () => {
     const file = new File(["a"], "igual.pdf");
     const next = new File(["b"], "igual.pdf");

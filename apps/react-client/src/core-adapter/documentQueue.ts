@@ -1,5 +1,5 @@
 /** ADR-252. El turno de análisis y la pestaña que se revisa son independientes. */
-import { PipelineStage } from "@anonly/anonymization-core";
+import { EngineEvents, EventChannel, PipelineStage } from "@anonly/anonymization-core";
 
 import { dismissToast } from "../components/common/toast.js";
 import { useDegradedStore } from "../store/degraded.store.js";
@@ -27,6 +27,7 @@ function isReady(tab: DocumentTab): boolean {
 // el mismo PDF si el usuario cambia rápido de pestaña.
 const suspended = new WeakMap<DocumentTab, Promise<void>>();
 const deferred = new WeakSet<DocumentTab>();
+const awaitingPassword = new WeakSet<DocumentTab>();
 const recentBudget = 64 * 1024 * 1024;
 
 function fitsRecentBudget(tab: DocumentTab): boolean {
@@ -130,6 +131,60 @@ export function pauseQueue(paused: boolean): void {
   if (!paused) startNext();
 }
 
+/** ADR-252 §5. El destino es su posición anterior al movimiento. */
+export function movePendingDocument(tab: DocumentTab, target: DocumentTab): boolean {
+  const { pending, tabs } = useDocumentTabs.getState();
+  const from = pending.findIndex((item) => item.tab === tab);
+  const to = pending.findIndex((item) => item.tab === target);
+  if (from < 0 || to < 0 || from === to) return false;
+  const reordered = [...pending];
+  const [moved] = reordered.splice(from, 1);
+  if (!moved) return false;
+  reordered.splice(to, 0, moved);
+  const replacements = new Map(pending.map((item, i) => [item.tab, reordered[i]?.tab]));
+  useDocumentTabs.setState({
+    pending: reordered,
+    tabs: tabs.map((item) => replacements.get(item) ?? item),
+  });
+  return true;
+}
+
+/** Cancela exclusivamente el archivo indicado, aunque se esté editando otro. */
+export function cancelQueuedDocument(tab: DocumentTab): boolean {
+  const { running, pending, cancelling } = useDocumentTabs.getState();
+  if (pending.some((item) => item.tab === tab)) {
+    detachTab(tab);
+    return true;
+  }
+  if (running !== tab || cancelling || isReady(tab)) return false;
+  const stage = usePipelineStore.forTab(tab).getState().stage;
+  if (stage === PipelineStage.Failed || stage === PipelineStage.Cancelled) return false;
+  if (useDocumentStore.forTab(tab).getState().id === null) {
+    // File.arrayBuffer no admite abortar. La lectura tardía pierde su turno.
+    detachTab(tab);
+    return true;
+  }
+  useDocumentTabs.setState({ cancelling: tab });
+  getCore().bus.emit(EventChannel.Pipeline, EngineEvents.CANCEL_REQUESTED, { documentId: tab.id });
+  // Si el Core devolvió el control para pedir una clave, ya no hay operación
+  // en vuelo. En los demás casos runTurn espera que termine antes de cerrar.
+  if (awaitingPassword.delete(tab)) void finishCancellation(tab);
+  return true;
+}
+
+async function finishCancellation(tab: DocumentTab): Promise<void> {
+  try {
+    await getCore().orchestrator.closeDocument(tab.id);
+  } catch {
+    // Dejar la pestaña fallida para poder reintentar el cierre.
+    usePipelineStore.forTab(tab).setState({ stage: PipelineStage.Failed });
+    useDocumentTabs.setState({ running: null, cancelling: null });
+    startNext();
+    return;
+  }
+  detachTab(tab);
+}
+
 function startNext(): void {
   const { running, pending, paused } = useDocumentTabs.getState();
   const next = pending[0];
@@ -138,7 +193,9 @@ function startNext(): void {
   useDocumentTabs.setState({ running: tab, pending: pending.slice(1) });
   void runTurn(tab, async () => {
     const buffer = await file.arrayBuffer();
+    if (useDocumentTabs.getState().running !== tab) return;
     const core = await getCoreWhenReady();
+    if (useDocumentTabs.getState().running !== tab) return;
     const deferPreview = useDocumentTabs.getState().selected !== null;
     if (deferPreview) deferred.add(tab);
     await core.orchestrator.importDocument({
@@ -159,10 +216,14 @@ async function runTurn(tab: DocumentTab, operation: () => Promise<void>): Promis
     pipeline.setState({ stage: PipelineStage.Failed });
   }
   if (useDocumentTabs.getState().running !== tab) return;
+  if (useDocumentTabs.getState().cancelling === tab) return finishCancellation(tab);
   const stage = pipeline.getState().stage;
   // Un archivo protegido devuelve el control antes de terminar. Conserva
   // el turno hasta el reintento o el cierre explícito del diálogo.
-  if (stage === PipelineStage.Importing || stage === PipelineStage.Extracting) return;
+  if (stage === PipelineStage.Importing || stage === PipelineStage.Extracting) {
+    awaitingPassword.add(tab);
+    return;
+  }
   if (!isReady(tab) && useDocumentStore.forTab(tab).getState().id !== null) {
     await getCore().orchestrator.closeDocument(tab.id);
   }
@@ -175,12 +236,27 @@ async function runTurn(tab: DocumentTab, operation: () => Promise<void>): Promis
 }
 
 export function retryQueuedDocument(tab: DocumentTab, password: string): Promise<void> {
+  const { running, cancelling } = useDocumentTabs.getState();
+  if (tab !== running || cancelling || !awaitingPassword.delete(tab)) return Promise.resolve();
   return runTurn(tab, () => getCore().orchestrator.retryWithPassword(tab.id, password));
 }
 
 export function closeTab(tab: DocumentTab): void {
-  const { tabs, pending, selected, running, recent, restoring } = useDocumentTabs.getState();
+  const { tabs, running, selected, restoring } = useDocumentTabs.getState();
   if (!tabs.includes(tab) || (selected === tab && restoring === "loading")) return;
+  if (tab === running) {
+    cancelQueuedDocument(tab);
+    return;
+  }
+  if (useDocumentStore.forTab(tab).getState().id !== null) {
+    void getCore().orchestrator.closeDocument(tab.id);
+  }
+  detachTab(tab);
+}
+
+function detachTab(tab: DocumentTab): void {
+  const { tabs, pending, selected, running, recent, cancelling } = useDocumentTabs.getState();
+  if (!tabs.includes(tab)) return;
   const remaining = tabs.filter((item) => item !== tab);
   const next =
     selected === tab
@@ -191,10 +267,6 @@ export function closeTab(tab: DocumentTab): void {
     if (next) activate(next);
   }
   const waiting = pending.filter((item) => item.tab !== tab);
-  const closing =
-    useDocumentStore.forTab(tab).getState().id === null
-      ? Promise.resolve()
-      : getCore().orchestrator.closeDocument(tab.id);
   // La primera pestaña puede haber empezado en el editor individual.
   if (tab.scope === null) {
     useHistoryStore.forTab(null).getState().clear();
@@ -207,12 +279,13 @@ export function closeTab(tab: DocumentTab): void {
     recent: recent === tab || recent === next ? null : recent,
     ...(!next ? { restoring: null } : {}),
     running: running === tab ? null : running,
+    cancelling: cancelling === tab ? null : cancelling,
     paused: waiting.length > 0 && useDocumentTabs.getState().paused,
   });
   if (remaining.length === 0) {
     applyDeferredSettings();
   } else if (running === tab) {
-    void closing.then(startNext);
+    startNext();
   }
 }
 

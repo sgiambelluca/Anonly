@@ -43,6 +43,7 @@ import { useViewerStore, type ViewerKind } from "../store/viewer.store.js";
 
 import {
   applyDeferredSettings,
+  cancelQueuedDocument,
   closeTab,
   resetSingleDocument,
   retryQueuedDocument,
@@ -470,6 +471,11 @@ export const actions = {
   // CANCEL_REQUESTED viaja por el canal `pipeline` (excepción documentada de
   // ADR-015: el canal se determina por el emisor, salvo este caso histórico).
   cancel(): void {
+    const { selected, running } = useDocumentTabs.getState();
+    if (running && !selected) {
+      cancelQueuedDocument(running);
+      return;
+    }
     const documentId = activeDocumentId();
     if (documentId === null) return;
     getCore().bus.emit(EventChannel.Pipeline, EngineEvents.CANCEL_REQUESTED, { documentId });

@@ -25,6 +25,16 @@
 
 **1.3, ADR-253.** La cola difiere la vista previa de los resultados sin visitar. Al cambiar de documento conserva como máximo la vista anterior si sus imágenes se estiman en hasta 64 MiB. Al volver carga las sustituciones antes de montar el visor. Ver [suspensión de vistas](../adr/ADR-253-Suspension-De-Vistas-Previas.md).
 
+**Integración de la cola, ADR-252 §5.** En `core-adapter/documentQueue.ts`,
+`movePendingDocument(origen, destino)` recibe dos objetos `DocumentTab` de
+`pending` y mueve el primero al lugar del segundo. `cancelQueuedDocument(tab)`
+acepta un pendiente o el turno actual. Ambas acciones devuelven `false` si
+la operación ya no corresponde. `true` indica que se aceptó el pedido.
+Durante la cancelación en el motor, `useDocumentTabs` mantiene `running` y
+`cancelling` apuntando a la misma pestaña hasta liberar sus recursos.
+Los controles de una pestaña en segundo plano deben pasar esa pestaña
+explícitamente. `actions.cancel()` sigue dirigido al documento visible.
+
 **1.3, ADR-252.** La cola separa el turno de análisis de la pestaña
 seleccionada. Los stores del §3 que pertenecen al documento se crean por
 pestaña. Los eventos con id se entregan a su destinatario aunque esté en

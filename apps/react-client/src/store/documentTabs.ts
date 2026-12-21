@@ -16,6 +16,7 @@ interface TabsState {
   readonly tabs: readonly DocumentTab[];
   readonly pending: readonly PendingDocument[];
   readonly running: DocumentTab | null;
+  readonly cancelling: DocumentTab | null;
   readonly recent: DocumentTab | null;
   readonly restoring: "loading" | "failed" | null;
   readonly selected: DocumentTab | null;
@@ -26,6 +27,7 @@ export const useDocumentTabs = create<TabsState>(() => ({
   tabs: [],
   pending: [],
   running: null,
+  cancelling: null,
   selected: null,
   recent: null,
   restoring: null,

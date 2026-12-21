@@ -40,3 +40,17 @@ se liberan al cerrar su pestaña. La cola no se guarda en disco.
 Antes de publicar se medirán la memoria por perfil y el costo de solapar
 exportación y análisis, y se evaluará la conversión previa de Office de
 `Roadmap_1.x.md` §6. La pausa dentro de una etapa sigue pendiente.
+
+## 5. Orden y cancelación individual
+
+El adaptador acepta como origen y destino dos pestañas pendientes. Mueve
+el origen al índice que ocupaba el destino, actualiza la cola y la lista
+de pestañas juntas y conserva las posiciones ajenas a la espera. Una
+referencia que salió de la cola durante el gesto deja de ser válida.
+
+Cancelar un pendiente lo quita sin leerlo. Si la lectura ya empezó, su
+resultado tardío se descarta. Cuando el Core ya recibió el documento,
+la cancelación se dirige a su id y el turno sigue reservado hasta que
+termine la operación y se cierre la sesión. Si el turno espera contraseña,
+se puede cerrar en el acto. La pausa se respeta. Ninguna de estas acciones
+afecta el resultado en revisión ni su exportación.
