@@ -50,7 +50,7 @@ export type FileToolRequest =
 
 // ADR-257 §2. Cada opción vale solo para su tipo de archivo.
 export interface OfficePdfOptions {
-  readonly wordComments: boolean; // en el margen
+  readonly wordComments: boolean; // como notas del PDF
   readonly wordTrackedChanges: boolean; // false: el texto sale como si estuvieran aceptados
   readonly excelSheetPerPage: boolean;
   readonly powerPointNotes: boolean;

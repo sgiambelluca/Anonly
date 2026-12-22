@@ -284,7 +284,8 @@ no comparten estado, y `createCore` construye los dos.
 
 - **Pool propio**: `file-tools`, un `WorkerPool` de tamaño 1 con la factory `runtime.workers.convert`. `PoolKey` gana
   la clave y `ManagedPoolKey` la excluye, como la orientación del OCR. Al terminar cada `run`, bien, mal o
-  cancelado, se termina el worker para devolver la memoria de LibreOffice.
+  cancelado, se termina el worker para devolver la memoria de LibreOffice. Si un `open` lo está usando, se
+  termina apenas ese `open` responde. La pantalla no deja convertir mientras se abre un archivo.
 - **`open`**: `detectSourceFormat` sobre los bytes, la misma función que `importDocument`. Un Office cifrado se
   descifra con `decrypt-office` y se retiene el paquete en claro. Un PDF pasa por `pdf-tool` con `tool: "inspect"` y
   se carga en el Render Engine con el `fileId`. Si algo falla, no queda nada retenido.
@@ -293,8 +294,10 @@ no comparten estado, y `createCore` construye los dos.
 - **`run`**: un archivo por vez y en orden, con una **copia** del buffer retenido. Una imagen usa `convert-image`; un
   Office, `office-to-pdf`; un PDF pasa sin tocarse. `merge-pdf` hace lo mismo y une al final. Una falla va a
   `failures` y sigue el próximo.
-- **Los eventos del bus** que emite el motor al convertir una imagen llevan el `fileId`. El Orchestrator ignora los
-  de un id que no es un documento suyo. `files` no traduce nada a eventos de pipeline.
+- **Los eventos del bus** que emite el motor al convertir una imagen (`CONVERSION_PAGE_FINISHED`) o al descifrar un
+  Office (`OFFICE_PASSWORD_REQUIRED`) llevan el `fileId`. El Orchestrator y la UI ignoran los de un id que no es un
+  documento suyo. `files` no traduce nada a eventos de pipeline.
+- **Si falla la unión misma**, y no un archivo, `run` rechaza con ese error.
 - **`close`** y `dispose` sueltan los buffers y descargan el PDF del Render Engine. Cerrar un archivo con un `run` en
   curso que lo usa lo cancela.
 

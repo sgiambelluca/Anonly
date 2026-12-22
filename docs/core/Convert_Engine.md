@@ -419,9 +419,15 @@ todo su contenido. `convertOffice` no cambia y nunca llama a este método.
    vínculos externos.
 2. **Preparar la vista**, solo con un Word: los cambios registrados se muestran si
    `wordTrackedChanges`; si no, se ocultan y el texto sale como si estuvieran
-   aceptados. No se acepta ni se borra ninguno.
-3. **Exportar** con el filtro de su aplicación y `UseTaggedPDF=false`, más:
-   - Word: `ExportNotesInMargin` = `wordComments`;
+   aceptados. No se acepta ni se borra ninguno. Va por `RedlineDisplayType`
+   (`NONE` o `INSERTED_AND_REMOVED`), y se relee con `ShowChanges`: escribir
+   `ShowChanges` no da error y no cambia nada. Si no quedó aplicado, falla con
+   `phase: "preprocess"`: nunca sale un texto borrado que se pidió ocultar.
+3. **Exportar** con el filtro de su aplicación, `UseTaggedPDF=false` y
+   `ExportNotes=false`, más:
+   - Word: `ExportNotes` = `wordComments`: cada comentario queda como una nota del
+     PDF, con su autor. `ExportNotesInMargin` no se usa: con cualquier comentario,
+     nuestro LibreOffice falla al dibujar la columna (`IOException`, 0xc10);
    - Excel: `SinglePageSheets` = `excelSheetPerPage`;
    - PowerPoint: `ExportNotesPages` = `powerPointNotes`.
 4. **Devolver** el PDF y `pageCount`.
@@ -447,10 +453,15 @@ ADR-257, con `@cantoo/pdf-lib`, en un trabajo `pdf-tool`.
   contraseña.
 - **La contraseña**: si falta o no sirve, `PDF_PASSWORD_REQUIRED` con
   `details: { incorrect }`. Un PDF cifrado que se abre sin contraseña, pero
-  restringe la edición, también la pide.
+  restringe la edición, también la pide. «Restringe la edición» es el bit 4 de
+  `/P` (modificar el contenido). Con la contraseña de apertura alcanza: quien
+  puede abrirlo puede convertirlo.
 - **Un PDF que `@cantoo/pdf-lib` no lee**: `PDF_TOOL_FAILED` con `reason: "open"`.
-  Con más páginas que `pdf.maxPageCount`, `reason: "pages"`. Si falla al armar o
-  guardar, `reason: "write"`.
+  Con más páginas que `pdf.maxPageCount`, `reason: "pages"`; en la unión, el tope
+  es para el total. Si falla al armar o guardar, `reason: "write"`.
+- **Límite conocido**: un campo de formulario que no trae su apariencia dibujada, y
+  con letras fuera de WinAnsi (cirílico, por ejemplo), sale unido con «?» en su
+  lugar. El español entra completo en WinAnsi.
 
 ---
 
@@ -550,7 +561,7 @@ documento sin el Word limpio (`core/Orchestrator.md` §2).
 |---|---|---|---|---|
 | `IMAGE_TOO_LARGE` | `ImageTooLargeError` | pasa el tope de §9. `details`: `{ reason: "pixels" \| "side" \| "pages", width?, height?, pageIndex?, pageCount? }` | no | la UI muestra el aviso de ADR-239 §6 |
 | `IMAGE_DECODE_FAILED` | `ImageDecodeFailedError` | la cabecera no es válida o no coincide con `sourceFormat`; `createImageBitmap` o `utif2` fallan; un JPEG aritmético; un TIFF que `utif2` no lee. `details`: `{ pageIndex }` | no | idem |
-| `CONVERT_TIMEOUT` | `ConvertTimeoutError` | una página tarda más que `workerPool.timeouts["convert-image"]` (default 30 000 ms), con `details: { pageIndex }`; o un documento pasa `timeouts["convert-office"]`, `["decrypt-office"]` o `["align-docx"]`, con `details: {}` | no | idem; en `align-docx`, el Orchestrator no lo propaga (§6.7) |
+| `CONVERT_TIMEOUT` | `ConvertTimeoutError` | una página tarda más que `workerPool.timeouts["convert-image"]` (default 30 000 ms), con `details: { pageIndex }`; o un documento pasa `timeouts["convert-office"]`, `["office-to-pdf"]`, `["pdf-tool"]`, `["decrypt-office"]` o `["align-docx"]`, con `details: {}` | no | idem; en `align-docx`, el Orchestrator no lo propaga (§6.7) |
 | `OFFICE_CONVERT_FAILED` | `OfficeConvertFailedError` | ADR-240 §8, ADR-242 §4 y ADR-243 §7. `details: { phase }`: `"decrypt"` (OLE, `EncryptionInfo` o HMAC), `"clean"` (§6.6, paso 1), `"load"` (`loadComponentFromURL` da `null`), `"preprocess"` (quedan cambios), `"export"` (el filtro falla), `"align"` (§6.7). Un `RuntimeError` del WebAssembly, o el host anidado que se cae, cuenta en la fase en la que estaba | no | la UI dice que el archivo no se pudo abrir, sin decir que está dañado; en `"align"`, el Orchestrator no lo propaga |
 | `OFFICE_PASSWORD_REQUIRED` | `OfficePasswordRequiredError` | §6.5. `details: { incorrect }` | no lo reintenta el pool (ADR-049 §4) | el Orchestrator espera `retryWithPassword` |
 | `FORMAT_UNSUPPORTED` | `UnsupportedFormatError` (de `@anonly/shared`, `engineId: "core"`) | §6.5: cifrado Extensible, RC4 o IRM. `details: { reason: "office-encryption" }` | no | la UI dice que se guarde el archivo sin contraseña desde Office |

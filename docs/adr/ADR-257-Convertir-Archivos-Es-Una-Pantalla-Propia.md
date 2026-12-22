@@ -5,6 +5,8 @@
 - **Estado**: Aceptado por el mantenedor el 2026-12-22, con el lienzo aprobado el
   mismo día y las tres acciones de §6 que pidió sumar.
 - **Fecha**: 2026-12-22.
+- **Ampliado por**: [ADR-258](./ADR-258-Convertir-Archivos-Suma-Comparar-Limpiar-Y-El-Clic-Derecho.md), que suma
+  acciones y opciones, y reemplaza el orden de §7.
 - **Alcance**: `apps/react-client`, el façade, `convert-engine`, `pdf-engine` y
   `@anonly/ooxml`. Cambia contratos: ver §8.
 
@@ -52,10 +54,15 @@ quita comentarios y cambios. Pasa por uno fiel, con estas opciones:
 
 | Tipo | Opción | Al abrir |
 |---|---|---|
-| Word | Incluir los comentarios, en el margen | No |
+| Word | Incluir los comentarios, como notas del PDF (ver la nota de abajo) | No |
 | Word | Mostrar los cambios sin aceptar | Sí |
 | Excel | Cada hoja en una sola página | No |
 | PowerPoint | Incluir las notas del orador | No |
+
+**Los comentarios no van en el margen**, como decía el lienzo: al probarlo en la
+app, nuestro LibreOffice falla con cualquier comentario. Quedan como notas del
+PDF, al lado del texto comentado y con su autor. El ícono de la nota puede tapar unas
+letras; en un lector de PDF se puede mover.
 
 El resultado de una conversión nunca entra solo al flujo de anonimizar, ni al
 revés.
@@ -152,6 +159,8 @@ con formato y fotos. Se suman después del paso 1, con su cambio de contrato par
 reconocerlos por el contenido.
 
 ### 7. Orden de implementación
+
+> El orden vigente está en ADR-258 §9.
 
 1. La pantalla con Office e imágenes a PDF, y unir.
 2. PDF a Word (§5) y a Excel (§6). Va temprano porque es lo más difícil y la 1.3

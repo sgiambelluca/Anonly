@@ -36,7 +36,7 @@
 **Ubicación**: `packages/anonymization-core/shared/`
 **Reglas**: inmutable, ESM, TS estricto, sin dependencias externas, sin React, sin network, sin DOM.
 
-> **1.3 / ADR-257, aceptado el 2026-12-22**: la pantalla «Convertir archivos». §3.5 gana `files`; §3.6 declara `IFileTools` y sus tipos; §4, `PDF_TOOL_FAILED`; §5, `WorkerJobType` `"office-to-pdf"` y `"pdf-tool"`; §6, sus defaults. Sin eventos nuevos. **Tipos y defaults del paso 1 en el código; el motor y el façade, pendientes.**
+> **1.3 / ADR-257, aceptado el 2026-12-22**: la pantalla «Convertir archivos». §3.5 gana `files`; §3.6 declara `IFileTools` y sus tipos; §4, `PDF_TOOL_FAILED`; §5, `WorkerJobType` `"office-to-pdf"` y `"pdf-tool"`; §6, sus defaults. Sin eventos nuevos. **Paso 1 implementado.**
 
 ---
 
@@ -596,7 +596,7 @@ export type FileToolRequest =
 
 // ADR-257 §2. Cada opción vale solo para su tipo de archivo.
 export interface OfficePdfOptions {
-  readonly wordComments: boolean;      // en el margen
+  readonly wordComments: boolean;      // como notas del PDF
   readonly wordTrackedChanges: boolean; // false: el texto sale como si estuvieran aceptados
   readonly excelSheetPerPage: boolean;
   readonly powerPointNotes: boolean;
