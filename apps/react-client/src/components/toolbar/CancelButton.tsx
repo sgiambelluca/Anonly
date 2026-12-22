@@ -1,39 +1,27 @@
 /**
- * `CancelButton` (`ui/Components.md` §2.4).
+ * `CancelButton` (`ui/Components.md` §2.4, ADR-256 §6).
  *
- * Visible cuando `stage ∉ {Idle, Done, Failed, Cancelled}` — regla canónica de
- * su propia sección del catálogo. `ui/Components.md` §2.1 menciona, para
- * `stage === Ready`, un matiz adicional ("+ CancelButton si hay jobs
- * remanentes"): `pipeline.store` (`React_Client.md` §3.4) no expone ningún
- * campo de "jobs remanentes", así que este PR implementa la regla de §2.4 sin
- * ese matiz (Ready se trata como cualquier otro stage no terminal). Si se
- * necesita el matiz, hace falta un campo de store nuevo — fuera de alcance de
- * este PR sin ADR/spec previo.
+ * Visible mientras el pipeline trabaja sobre el documento que se ve. No se ve
+ * en `Ready` (ADR-087 §7): ahí no hay nada que cancelar. Cancelar un análisis
+ * es lo mismo que la × de su pestaña, con la misma pregunta; una exportación
+ * no cierra el documento, así que pregunta aparte.
+ *
+ * Atajo `Cmd/Ctrl+.`.
  */
 
 import { PipelineStage } from "@anonly/anonymization-core";
-import { XIcon } from "lucide-react";
 import { useEffect, useState } from "react";
 
 import { actions } from "../../core-adapter/actions.js";
 import { usePipelineStore } from "../../store/pipeline.store.js";
 import { Button } from "../common/Button.js";
 import { ConfirmDialog } from "../common/ConfirmDialog.js";
+import { requestClose } from "../documents/closeDocument.js";
+import { isModalOpen } from "../documents/modalOpen.js";
+import { kindOf, useVisibleDocument } from "../documents/useOpenDocuments.js";
 
 import { matchesShortcut } from "./shortcuts.js";
 
-/**
- * ADR-087 §7 agrega `Ready`. Ahí el pipeline **ya terminó**: no hay nada que
- * cancelar, y el botón aparecía con peso de secundario junto al CTA primario
- * mientras su `ConfirmDialog` advertía que "los cambios no guardados se
- * perderán" — una amenaza imposible.
- *
- * El caso que sí existe —trabajo del pipeline corriendo— sigue cubierto por la
- * regla general: durante el escaneo en segundo plano posterior al pase
- * temprano (`UX_Guidelines.md` §7.2) el `stage` sigue siendo
- * `Detecting`/`OCRing`, así que el botón se muestra. Es justamente cuando de
- * verdad sirve.
- */
 const HIDDEN_STAGES: ReadonlySet<PipelineStage> = new Set([
   PipelineStage.Idle,
   PipelineStage.Ready,
@@ -42,61 +30,46 @@ const HIDDEN_STAGES: ReadonlySet<PipelineStage> = new Set([
   PipelineStage.Cancelled,
 ]);
 
-export interface CancelButtonProps {
-  /**
-   * ADR-168 §6: en la pantalla de escaneo el atajo (`Ctrl+.`) se muestra
-   * escrito debajo del botón. En la toolbar no, por espacio.
-   */
-  readonly showShortcut?: boolean;
-}
-
-export function CancelButton({ showShortcut = false }: CancelButtonProps = {}) {
+export function CancelButton() {
   const stage = usePipelineStore((state) => state.stage);
-  const [confirmOpen, setConfirmOpen] = useState(false);
-  const visible = !HIDDEN_STAGES.has(stage);
+  const tab = useVisibleDocument();
+  const [exportConfirmOpen, setExportConfirmOpen] = useState(false);
+  const visible = tab !== null && !HIDDEN_STAGES.has(stage);
+
+  function ask(): void {
+    if (tab === null) return;
+    if (kindOf(tab) === "ready") setExportConfirmOpen(true);
+    else requestClose(tab);
+  }
 
   useEffect(() => {
     if (!visible) return;
     function onKeydown(event: KeyboardEvent): void {
-      if (matchesShortcut("cancel", event)) {
-        event.preventDefault();
-        setConfirmOpen(true);
-      }
+      if (!matchesShortcut("cancel", event)) return;
+      event.preventDefault();
+      if (!isModalOpen()) ask();
     }
     window.addEventListener("keydown", onKeydown);
     return () => window.removeEventListener("keydown", onKeydown);
-  }, [visible]);
+  });
 
   if (!visible) return null;
 
   return (
     <>
-      {showShortcut ? (
-        <div className="flex shrink-0 flex-col items-center gap-1">
-          <Button variant="secondary" className="min-h-11" onClick={() => setConfirmOpen(true)}>
-            <XIcon className="h-4 w-4" aria-hidden />
-            Cancelar
-          </Button>
-          <span className="text-sm text-text-secondary" aria-hidden>
-            <kbd className="rounded border border-border px-1 font-sans">Ctrl</kbd> +{" "}
-            <kbd className="rounded border border-border px-1 font-sans">.</kbd>
-          </span>
-        </div>
-      ) : (
-        <Button variant="secondary" onClick={() => setConfirmOpen(true)}>
-          Cancelar
-        </Button>
-      )}
+      <Button variant="secondary" title="Cancelar (Ctrl+.)" onClick={ask}>
+        Cancelar
+      </Button>
       <ConfirmDialog
-        open={confirmOpen}
-        title="Cancelar procesamiento"
-        message="¿Cancelar el procesamiento? Los cambios no guardados se perderán."
-        confirmLabel="Cancelar procesamiento"
-        cancelLabel="Seguir esperando"
+        open={exportConfirmOpen}
+        title="Cancelar la exportación"
+        message="Los cambios que hiciste se pierden."
+        confirmLabel="Cancelar exportación"
+        cancelLabel="Seguir exportando"
         variant="danger"
-        onCancel={() => setConfirmOpen(false)}
+        onCancel={() => setExportConfirmOpen(false)}
         onConfirm={() => {
-          setConfirmOpen(false);
+          setExportConfirmOpen(false);
           actions.cancel();
         }}
       />

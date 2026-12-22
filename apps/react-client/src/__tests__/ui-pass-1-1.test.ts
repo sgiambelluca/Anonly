@@ -36,7 +36,6 @@ import {
 import { variantReference } from "../components/formats/formatTexts.js";
 import { placeContextMenu } from "../components/formats/PieceContextMenu.js";
 import { menuOpensLeft } from "../components/formats/PieceStrip.js";
-import { describeOpenDocument } from "../components/toolbar/openDocumentLine.js";
 import { entityHighlightsOnPage, highlightStyle } from "../components/viewer/entityHighlights.js";
 
 import { makeGroup, member } from "./helpers/groupFixtures.js";
@@ -124,19 +123,6 @@ describe("highlightStyle", () => {
     expect(highlightStyle(OWN_TYPE, true, false).borderColor).toBe(
       "rgb(var(--color-accent) / 0.85)",
     );
-  });
-});
-
-describe("describeOpenDocument", () => {
-  it("nombre y páginas, en singular o plural", () => {
-    expect(describeOpenDocument("doc.pdf", 4)).toBe("doc.pdf · 4 páginas");
-    expect(describeOpenDocument("doc.pdf", 1)).toBe("doc.pdf · 1 página");
-  });
-
-  it("sin páginas todavía, solo el nombre; sin documento, nada", () => {
-    expect(describeOpenDocument("doc.pdf", 0)).toBe("doc.pdf");
-    expect(describeOpenDocument(null, 3)).toBeNull();
-    expect(describeOpenDocument("  ", 3)).toBeNull();
   });
 });
 

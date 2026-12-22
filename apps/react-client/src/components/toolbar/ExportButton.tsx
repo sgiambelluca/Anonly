@@ -3,7 +3,7 @@
  * `export/`) siguiendo el árbol de componentes exacto de §1.
  *
  * Visible cuando `stage ∈ {Ready, Done}` — mismo criterio de auto-gating que
- * `CancelButton.tsx`: el propio componente decide su visibilidad, `Toolbar`
+ * `CancelButton.tsx`: el propio componente decide su visibilidad, `DocumentBar`
  * solo lo monta sin condicionales (`ui/Components.md` §2.1: "Acciones:
  * ninguna directa; delega en hijos"). Atajo `Cmd/Ctrl+E`
  * (`ui/UX_Guidelines.md` §9), activo solo cuando el botón es visible **y no
@@ -29,8 +29,9 @@
  * hay ningún efecto acá que lo cierre.
  */
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
+import { useDocumentTabs } from "../../store/documentTabs.js";
 import { useEntitiesStore } from "../../store/entities.store.js";
 import { usePipelineStore } from "../../store/pipeline.store.js";
 import { Button } from "../common/Button.js";
@@ -44,6 +45,7 @@ import {
 } from "../conflicts/conflictWalk.js";
 import { openFirstPendingManualOverlap } from "../conflicts/manualOverlapController.js";
 import { pendingManualOverlapConflicts } from "../conflicts/manualOverlapWarning.js";
+import { announceExport } from "../documents/announceExport.js";
 import { ExportDialog } from "../export/ExportDialog.js";
 
 import { exportBlockReason, pendingConflictIdsInTreeOrder } from "./exportBlockReason.js";
@@ -60,19 +62,33 @@ export function ExportButton() {
   const groupsByType = useEntitiesStore((state) => state.groupsByType);
   const sortOrder = useEntitiesStore((state) => state.sortOrder);
   const blockReason = exportBlockReason(conflicts);
+  // ADR-256 §8: mientras se rearma la vista no se opera sobre el documento.
+  const restoring = useDocumentTabs((state) => state.restoring !== null);
+  const resultAtOpen = useRef<unknown>(null);
+
+  function openDialog(): void {
+    resultAtOpen.current = usePipelineStore.getState().exportResult;
+    setOpen(true);
+  }
+
+  function closeDialog(): void {
+    setOpen(false);
+    const { exportResult } = usePipelineStore.getState();
+    if (exportResult !== null && exportResult !== resultAtOpen.current) announceExport();
+  }
 
   useEffect(() => {
-    if (!visible) return;
+    if (!visible || restoring) return;
     function onKeydown(event: KeyboardEvent): void {
       if (matchesShortcut("export", event)) {
         if (blockReason !== null) return;
         event.preventDefault();
-        setOpen(true);
+        openDialog();
       }
     }
     window.addEventListener("keydown", onKeydown);
     return () => window.removeEventListener("keydown", onKeydown);
-  }, [visible, blockReason]);
+  }, [visible, blockReason, restoring]);
 
   if (!shouldMountExportButton(stage, open)) return null;
 
@@ -105,7 +121,7 @@ export function ExportButton() {
     <>
       {visible ? (
         <div className="relative">
-          <Button variant="primary" onClick={() => setOpen(true)} disabled={blockReason !== null}>
+          <Button variant="primary" onClick={openDialog} disabled={blockReason !== null}>
             Exportar
           </Button>
           {/*
@@ -141,7 +157,7 @@ export function ExportButton() {
           </div>
         </div>
       ) : null}
-      <ExportDialog open={open} onClose={() => setOpen(false)} />
+      <ExportDialog open={open} onClose={closeDialog} />
       {conflictWalk !== null ? (
         <ConflictDialog
           conflictId={currentConflictId(conflictWalk)}

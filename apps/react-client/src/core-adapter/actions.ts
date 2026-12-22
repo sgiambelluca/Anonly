@@ -33,6 +33,7 @@ import {
   type Word,
 } from "@anonly/anonymization-core";
 
+import { dismissToast } from "../components/common/toast.js";
 import { useDetectionStore } from "../store/detection.store.js";
 import { useDocumentStore } from "../store/document.store.js";
 import { useDocumentTabs } from "../store/documentTabs.js";
@@ -47,6 +48,7 @@ import {
   closeTab,
   resetSingleDocument,
   retryQueuedDocument,
+  trackSingleTurn,
 } from "./documentQueue.js";
 import { registerDocumentTypesPort } from "./documentTypesPort.js";
 import { useHistoryStore } from "./history.js";
@@ -84,9 +86,11 @@ export const actions = {
     // DOCUMENT_IMPORTED lo emite el Orchestrator; la UI nunca invoca motores
     // directamente para el flujo del pipeline (core/Orchestrator.md §6).
     // Espera una recreación del Core en curso (ADR-194 §9).
-    await (
-      await getCoreWhenReady()
-    ).orchestrator.importDocument({ documentId, name: file.name, buffer });
+    const core = await getCoreWhenReady();
+    // La cola espera este turno si se agregan archivos antes de que termine.
+    await trackSingleTurn(
+      core.orchestrator.importDocument({ documentId, name: file.name, buffer }),
+    );
   },
 
   updateGroup(
@@ -450,7 +454,7 @@ export const actions = {
     if (running) return retryQueuedDocument(running, password);
     const documentId = activeDocumentId();
     if (documentId === null) return;
-    await getCore().orchestrator.retryWithPassword(documentId, password);
+    await trackSingleTurn(getCore().orchestrator.retryWithPassword(documentId, password));
   },
 
   requestExport(options: ExportOptions): boolean {
@@ -486,6 +490,9 @@ export const actions = {
     if (selected) return closeTab(selected);
     const documentId = activeDocumentId();
     if (documentId === null) return;
+    // El host de avisos es de la ventana: el «Deshacer» de este documento no
+    // puede quedar a la vista después de cerrarlo.
+    dismissToast();
     // Antes de resetear `document.store`: `clear` descarta los puntos del
     // documento activo.
     useHistoryStore.getState().clear();

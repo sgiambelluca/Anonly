@@ -11,9 +11,13 @@ import {
   closeTab,
   enqueueDocuments,
   movePendingDocument,
+  pauseAnalysis,
   pauseQueue,
+  pauseWork,
+  removePendingDocument,
   retryQueuedDocument,
   selectDocument,
+  trackSingleTurn,
 } from "../core-adapter/documentQueue.js";
 import { useDocumentStore } from "../store/document.store.js";
 import { useDocumentTabs } from "../store/documentTabs.js";
@@ -22,6 +26,7 @@ import { useViewerStore } from "../store/viewer.store.js";
 
 const mocks = vi.hoisted(() => ({
   emit: vi.fn(),
+  setAnalysisPaused: vi.fn(() => true),
   retryWithPassword: vi.fn(async (_id: string, _password: string): Promise<void> => undefined),
   importDocument: vi.fn<(input: ImportDocumentInput) => Promise<void>>(),
   suspendPreview: vi.fn(async (_id: string): Promise<void> => undefined),
@@ -74,10 +79,44 @@ function complete({ documentId, name }: ImportDocumentInput) {
 
 afterEach(() => {
   useDocumentTabs.setState(useDocumentTabs.getInitialState());
+  useDocumentStore.forTab(null).getState().reset();
+  usePipelineStore.forTab(null).getState().reset();
   vi.resetAllMocks();
 });
 
 describe("cola de documentos", () => {
+  it("la pausa del análisis es independiente del próximo turno y se limpia al pedir clave", async () => {
+    const wait = gate();
+    mocks.importDocument
+      .mockImplementation(complete)
+      .mockImplementationOnce(async ({ documentId }) => {
+        useDocumentStore.forTab(currentTurn()).setState({ id: documentId });
+        usePipelineStore.forTab(currentTurn()).setState({ stage: PipelineStage.Extracting });
+        await wait.promise;
+      });
+    enqueueDocuments(files(2));
+    const a = currentTurn(),
+      b = tabAt(1);
+    expect(pauseAnalysis(a, true)).toBe(false);
+    await vi.waitFor(() => expect(mocks.importDocument).toHaveBeenCalledOnce());
+    pauseQueue(true);
+    expect(pauseAnalysis(b, true)).toBe(false);
+    expect(pauseAnalysis(a, true)).toBe(true);
+    expect(useDocumentTabs.getState().pausedAnalysis).toBe(a);
+    wait.release();
+    await vi.waitFor(() => expect(useDocumentTabs.getState().pausedAnalysis).toBeNull());
+    expect(mocks.setAnalysisPaused.mock.calls).toEqual([
+      [a.id, true],
+      [a.id, false],
+    ]);
+    expect(pauseAnalysis(a, true)).toBe(false);
+    expect(cancelQueuedDocument(a)).toBe(true);
+    await vi.waitFor(() => expect(useDocumentTabs.getState().running).toBeNull());
+    expect(useDocumentTabs.getState().paused).toBe(true);
+    pauseQueue(false);
+    await vi.waitFor(() => expect(useDocumentTabs.getState().selected).toBe(b));
+  });
+
   it("mueve en ambos sentidos solo pendientes y conserva el nuevo orden al reanudar", async () => {
     const firstGate = gate();
     mocks.importDocument.mockImplementation(complete).mockImplementationOnce(async (input) => {
@@ -313,8 +352,153 @@ describe("cola de documentos", () => {
     await vi.waitFor(() => expect(useDocumentTabs.getState().running).toBeNull());
     expect(read).not.toHaveBeenCalled();
     expect(usePipelineStore.forTab(failed).getState().stage).toBe(PipelineStage.Failed);
-    selectDocument(failed);
+    // El fallo no cambia lo que se ve; el usuario lo abre para leer el motivo.
     expect(useDocumentStore.getState().name).toBe("válido.pdf");
+    selectDocument(failed);
+    expect(useDocumentTabs.getState().selected).toBe(failed);
     expect(mocks.importDocument).toHaveBeenCalledTimes(1);
+  });
+
+  it("si todo falló queda a la vista el motivo del primero", async () => {
+    const bad = files(2);
+    for (const file of bad)
+      vi.spyOn(file, "arrayBuffer").mockRejectedValue(new Error("No disponible"));
+    enqueueDocuments(bad);
+    const first = tabAt(0);
+    await vi.waitFor(() => expect(useDocumentTabs.getState().selected).toBe(first));
+    closeTab(first);
+    expect(useDocumentTabs.getState().selected).toBe(tabAt(0));
+  });
+
+  it("«Pausar» detiene el turno y la cola juntos, y «Reanudar» suelta los dos", async () => {
+    const wait = gate();
+    mocks.importDocument
+      .mockImplementation(complete)
+      .mockImplementationOnce(async ({ documentId, name }) => {
+        const tab = currentTurn();
+        useDocumentStore.forTab(tab).setState({ id: documentId, name });
+        usePipelineStore.forTab(tab).setState({ stage: PipelineStage.Detecting });
+        await wait.promise;
+        usePipelineStore.forTab(tab).setState({ stage: PipelineStage.Ready });
+      });
+    enqueueDocuments(files(2));
+    const a = tabAt(0),
+      b = tabAt(1);
+    await vi.waitFor(() => expect(useDocumentStore.forTab(a).getState().id).toBe(a.id));
+    pauseWork(true);
+    expect(useDocumentTabs.getState()).toMatchObject({ paused: true, pausedAnalysis: a });
+    // El Core ya había pasado su último punto de pausa: termina, y la cola queda quieta.
+    wait.release();
+    await vi.waitFor(() => expect(useDocumentTabs.getState().running).toBeNull());
+    expect(useDocumentTabs.getState()).toMatchObject({ paused: true, selected: a });
+    expect(mocks.importDocument).toHaveBeenCalledTimes(1);
+    pauseWork(false);
+    await vi.waitFor(() =>
+      expect(usePipelineStore.forTab(b).getState().stage).toBe(PipelineStage.Ready),
+    );
+    expect(useDocumentTabs.getState().paused).toBe(false);
+  });
+
+  it("«Pausar» antes de que el archivo entre al Core espera ahí", async () => {
+    mocks.importDocument.mockImplementation(complete);
+    enqueueDocuments(files(1));
+    const a = tabAt(0);
+    pauseWork(true);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(mocks.importDocument).not.toHaveBeenCalled();
+    expect(useDocumentTabs.getState().running).toBe(a);
+    pauseWork(false);
+    await vi.waitFor(() => expect(useDocumentTabs.getState().selected).toBe(a));
+  });
+
+  it("«Pausar» sirve con un documento individual y no miente si el Core la rechaza", () => {
+    pauseWork(true);
+    expect(useDocumentTabs.getState().paused).toBe(false);
+    useDocumentStore.forTab(null).setState({ id: "uno", name: "uno.pdf" });
+    mocks.setAnalysisPaused.mockReturnValueOnce(false);
+    pauseWork(true);
+    expect(useDocumentTabs.getState().paused).toBe(false);
+    mocks.setAnalysisPaused.mockReturnValue(true);
+    pauseWork(true);
+    expect(mocks.setAnalysisPaused).toHaveBeenLastCalledWith("uno", true);
+    expect(useDocumentTabs.getState().paused).toBe(true);
+  });
+
+  it("agregar durante el primer análisis lo vuelve el turno en curso", async () => {
+    const wait = gate();
+    mocks.importDocument.mockImplementation(complete);
+    useDocumentStore.forTab(null).setState({ id: "uno", name: "uno.pdf" });
+    usePipelineStore.forTab(null).setState({ stage: PipelineStage.Detecting });
+    void trackSingleTurn(wait.promise);
+    enqueueDocuments(files(1));
+    const first = tabAt(0);
+    expect(useDocumentTabs.getState()).toMatchObject({ running: first, selected: null });
+    expect(first).toMatchObject({ id: "uno", scope: null });
+    expect(mocks.importDocument).not.toHaveBeenCalled();
+    usePipelineStore.forTab(null).setState({ stage: PipelineStage.Ready });
+    wait.release();
+    await vi.waitFor(() => expect(useDocumentTabs.getState().running).toBeNull());
+    expect(useDocumentTabs.getState().selected).toBe(first);
+    expect(mocks.importDocument).toHaveBeenCalledTimes(1);
+  });
+
+  it("no agrega nada durante el reanálisis de un documento individual", () => {
+    useDocumentStore.forTab(null).setState({ id: "uno", name: "uno.pdf" });
+    usePipelineStore.forTab(null).setState({ reanalyzeInFlight: true });
+    enqueueDocuments(files(1));
+    expect(useDocumentTabs.getState().tabs).toEqual([]);
+  });
+
+  it("quitar uno en espera se deshace en su lugar", async () => {
+    const wait = gate();
+    mocks.importDocument.mockImplementation(async (input) => {
+      await wait.promise;
+      await complete(input);
+    });
+    enqueueDocuments(files(4));
+    const { tabs, pending } = useDocumentTabs.getState();
+    const second = tabAt(1);
+    const undo = removePendingDocument(second);
+    expect(useDocumentTabs.getState().tabs).not.toContain(second);
+    undo?.();
+    expect(useDocumentTabs.getState().tabs).toEqual(tabs);
+    expect(useDocumentTabs.getState().pending).toEqual(pending);
+    undo?.();
+    expect(useDocumentTabs.getState().tabs).toHaveLength(4);
+    expect(removePendingDocument(currentTurn())).toBeNull();
+    // El siguiente también se fue: vuelve al final de los que esperan.
+    const undoLast = removePendingDocument(second);
+    closeTab(tabAt(1));
+    closeTab(tabAt(1));
+    undoLast?.();
+    expect(useDocumentTabs.getState().pending.map(({ tab }) => tab)).toEqual([second]);
+    wait.release();
+    await vi.waitFor(() => expect(useDocumentTabs.getState().running).toBeNull());
+  });
+
+  it("anota qué pestaña espera la contraseña y cuáles ya se abrieron", async () => {
+    mocks.importDocument
+      .mockImplementation(complete)
+      .mockImplementationOnce(complete)
+      .mockImplementationOnce(async ({ documentId, name }) => {
+        const tab = currentTurn();
+        useDocumentStore.forTab(tab).setState({ id: documentId, name });
+        usePipelineStore.forTab(tab).setState({ stage: PipelineStage.Extracting });
+      });
+    enqueueDocuments(files(3));
+    const a = tabAt(0),
+      b = tabAt(1),
+      c = tabAt(2);
+    await vi.waitFor(() => expect(useDocumentTabs.getState().awaitingPassword).toBe(b));
+    // Uno en segundo plano no cambia lo que se está revisando.
+    expect(useDocumentTabs.getState()).toMatchObject({ selected: a, viewed: [a] });
+    closeTab(b);
+    await vi.waitFor(() =>
+      expect(usePipelineStore.forTab(c).getState().stage).toBe(PipelineStage.Ready),
+    );
+    await vi.waitFor(() => expect(useDocumentTabs.getState().running).toBeNull());
+    expect(useDocumentTabs.getState()).toMatchObject({ awaitingPassword: null, viewed: [a] });
+    selectDocument(c);
+    expect(useDocumentTabs.getState().viewed).toEqual([a, c]);
   });
 });

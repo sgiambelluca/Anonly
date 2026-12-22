@@ -5,7 +5,7 @@
  * Extraído a función pura: `apps/react-client` corre sus tests en Node
  * (`vitest.config.ts` raíz, sin jsdom), así que es la única forma de testear
  * esta lógica sin renderizar (mismo criterio que `entityTree.ts` y
- * `../toolbar/closeDocumentButtonVisibility.ts`).
+ * `../documents/closeRequest.ts`).
  */
 
 import { EntityType, ReplacementMode, type EntityGroup } from "@anonly/anonymization-core";

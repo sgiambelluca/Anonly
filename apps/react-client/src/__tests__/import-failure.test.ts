@@ -109,14 +109,14 @@ describe("resolveScanExit", () => {
     ).toBe("work");
   });
 
-  it("Cancelled → ②b", () => {
+  it("Cancelled → vuelve a ① (ADR-256 §6)", () => {
     expect(
       resolveScanExit({
         stage: PipelineStage.Cancelled,
         failedAtStage: null,
         ...TERMINAL_ELAPSED,
       }),
-    ).toBe("work");
+    ).toBe("load");
   });
 
   it("una etapa en curso → se queda", () => {

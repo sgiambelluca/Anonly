@@ -10,7 +10,7 @@ import {
   scannerTextMessage,
   type HeaderNotice,
 } from "../components/toolbar/headerNoticeList.js";
-import { describeOpenDocument } from "../components/toolbar/openDocumentLine.js";
+import { describeDocumentDetail } from "../components/toolbar/openDocumentLine.js";
 import {
   A4_POINTS,
   columnWidth,
@@ -140,13 +140,19 @@ describe("las etiquetas de página (pageLabels)", () => {
   });
 });
 
-describe("la línea del encabezado (describeOpenDocument)", () => {
-  it("suma el formato y las páginas del texto que no se ve", () => {
-    expect(describeOpenDocument("contrato.docx", 9, { formatName: "Word", unseenPages: 1 })).toBe(
-      "contrato.docx · Word · 9 páginas y 1 de texto que no se ve",
+describe("el renglón de la barra (describeDocumentDetail)", () => {
+  it("dice el formato y las páginas, y aparte las del texto que no se ve", () => {
+    expect(describeDocumentDetail({ formatName: "Word", documentPages: 9, unseenPages: 1 })).toBe(
+      "Word · 9 páginas y 1 de texto que no se ve",
     );
-    expect(describeOpenDocument("planilla.xlsx", 6, { formatName: "Excel", unseenPages: 0 })).toBe(
-      "planilla.xlsx · Excel · 6 páginas",
+    expect(describeDocumentDetail({ formatName: "Excel", documentPages: 1, unseenPages: 0 })).toBe(
+      "Excel · 1 página",
+    );
+  });
+
+  it("sin páginas todavía, solo el formato", () => {
+    expect(describeDocumentDetail({ formatName: "PDF", documentPages: 0, unseenPages: 0 })).toBe(
+      "PDF",
     );
   });
 });
@@ -189,10 +195,17 @@ describe("la ranura de avisos del encabezado (headerNoticeList)", () => {
     });
   });
 
-  it("con un aviso de la 1.1 y uno nuevo, la ranura tiene dos y dice «2 avisos»", () => {
+  it("con un aviso de la 1.1 y uno nuevo, la barra dice «Análisis incompleto» y el globo trae los dos", () => {
     const notices = buildHeaderNotices({ legacy, scannerTextPages: [0], figureText: false });
     expect(notices.map((notice) => notice.id)).toEqual(["incomplete", "scanner-text"]);
-    expect(noticesSummary(notices.length)).toBe("2 avisos");
+    expect(noticesSummary(notices)).toBe("Análisis incompleto");
+  });
+
+  it("los avisos que no son graves se resumen con cuántos hay", () => {
+    const one = buildHeaderNotices({ legacy: null, scannerTextPages: [0], figureText: false });
+    expect(noticesSummary(one)).toBe("1 aviso");
+    const two = buildHeaderNotices({ legacy: null, scannerTextPages: [0], figureText: true });
+    expect(noticesSummary(two)).toBe("2 avisos");
   });
 });
 

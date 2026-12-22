@@ -23,11 +23,22 @@ function isReady(tab: DocumentTab): boolean {
   return stage === PipelineStage.Ready || stage === PipelineStage.Done;
 }
 
+function hasFailed(tab: DocumentTab): boolean {
+  const { stage } = usePipelineStore.forTab(tab).getState();
+  return stage === PipelineStage.Failed || stage === PipelineStage.Cancelled;
+}
+
+/** Devuelve si el turno de la pestaña esperaba una contraseña, y lo da por atendido. */
+function takeAwaitingPassword(tab: DocumentTab): boolean {
+  if (useDocumentTabs.getState().awaitingPassword !== tab) return false;
+  useDocumentTabs.setState({ awaitingPassword: null });
+  return true;
+}
+
 // ADR-253. La promesa también es la barrera entre descargar y volver a cargar
 // el mismo PDF si el usuario cambia rápido de pestaña.
 const suspended = new WeakMap<DocumentTab, Promise<void>>();
 const deferred = new WeakSet<DocumentTab>();
-const awaitingPassword = new WeakSet<DocumentTab>();
 const recentBudget = 64 * 1024 * 1024;
 
 function fitsRecentBudget(tab: DocumentTab): boolean {
@@ -66,7 +77,11 @@ function suspend(tab: DocumentTab): Promise<void> {
 function activate(tab: DocumentTab): void {
   const unloading = suspended.get(tab);
   restorePage(tab);
-  useDocumentTabs.setState({ selected: tab, restoring: unloading ? "loading" : null });
+  useDocumentTabs.setState(({ viewed }) => ({
+    selected: tab,
+    restoring: unloading ? "loading" : null,
+    viewed: viewed.includes(tab) ? viewed : [...viewed, tab],
+  }));
   if (!unloading) return;
   void unloading.then(async () => {
     if (useDocumentTabs.getState().selected !== tab) return;
@@ -85,17 +100,23 @@ function activate(tab: DocumentTab): void {
 
 export function selectDocument(tab: DocumentTab): void {
   const { tabs, running, selected, recent, restoring } = useDocumentTabs.getState();
-  if (restoring === "loading" || !tabs.includes(tab) || tab === running || !isReady(tab)) return;
+  if (restoring === "loading" || !tabs.includes(tab) || tab === running) return;
+  // ADR-256 §5. Una pestaña fallida se abre para leer el motivo.
+  if (!isReady(tab) && !hasFailed(tab)) return;
   if (selected === tab) {
     if (restoring === "failed") activate(tab);
     return;
   }
-  if (selected && (!isReady(selected) || useHistoryStore.forTab(selected).getState().busy)) return;
+  if (selected && !hasFailed(selected)) {
+    if (!isReady(selected) || useHistoryStore.forTab(selected).getState().busy) return;
+    const keep = !suspended.has(selected) && fitsRecentBudget(selected) ? selected : null;
+    if (recent && recent !== tab) void suspend(recent);
+    if (!keep && !suspended.has(selected)) void suspend(selected);
+    useDocumentTabs.setState({ recent: keep });
+  } else if (recent === tab) {
+    useDocumentTabs.setState({ recent: null });
+  }
   dismissToast();
-  const keep = selected && !suspended.has(selected) && fitsRecentBudget(selected) ? selected : null;
-  if (recent && recent !== tab) void suspend(recent);
-  if (selected && !keep && !suspended.has(selected)) void suspend(selected);
-  useDocumentTabs.setState({ recent: keep });
   activate(tab);
 }
 
@@ -104,17 +125,38 @@ function restorePage(tab: DocumentTab): void {
   if (viewer.currentPageIndex > 0) viewer.requestPageJump(viewer.currentPageIndex);
 }
 
+/** El análisis del documento individual, para que la cola pueda esperarlo. */
+let singleTurn: Promise<void> = Promise.resolve();
+
+export function trackSingleTurn(turn: Promise<void>): Promise<void> {
+  singleTurn = turn;
+  return turn;
+}
+
 export function enqueueDocuments(files: readonly File[]): void {
   if (files.length === 0) return;
   const state = useDocumentTabs.getState();
-  let selected = state.selected;
+  let { selected, viewed, pausedAnalysis } = state;
+  let adopted: DocumentTab | null = null;
   const tabs = [...state.tabs];
-  // Al sumar archivos desde el editor, el primero ya tiene stores e historial.
+  // El primero ya tiene stores e historial. Listo, es la pestaña que se
+  // revisa. Si todavía se analiza, pasa a ser el turno en curso (ADR-256 §7).
   const { id, name } = useDocumentStore.getState();
+  let paused = state.paused;
   if (tabs.length === 0 && id !== null) {
-    selected = { id, name: name ?? "", scope: null };
-    restorePage(selected);
-    tabs.push(selected);
+    // Un reanálisis no es un turno de la cola: hay que esperar a que termine.
+    if (usePipelineStore.getState().reanalyzeInFlight) return;
+    const single = { id, name: name ?? "", scope: null };
+    tabs.push(single);
+    if (isReady(single)) {
+      selected = single;
+      viewed = [single];
+      paused = false;
+      restorePage(single);
+    } else {
+      adopted = single;
+      if (paused) pausedAnalysis = single;
+    }
   }
   const pending = [...state.pending];
   for (const file of files) {
@@ -122,13 +164,67 @@ export function enqueueDocuments(files: readonly File[]): void {
     tabs.push(tab);
     pending.push({ tab, file });
   }
-  useDocumentTabs.setState({ tabs, selected, pending });
-  startNext();
+  useDocumentTabs.setState({
+    tabs,
+    selected,
+    pending,
+    viewed,
+    paused,
+    pausedAnalysis,
+    ...(adopted ? { running: adopted } : {}),
+  });
+  if (adopted) void runTurn(adopted, () => singleTurn);
+  else startNext();
 }
 
 export function pauseQueue(paused: boolean): void {
   useDocumentTabs.setState({ paused });
   if (!paused) startNext();
+}
+
+/** ADR-255. Independiente de la pausa entre turnos. */
+export function pauseAnalysis(tab: DocumentTab, paused: boolean): boolean {
+  const { running, cancelling } = useDocumentTabs.getState();
+  if (running !== tab || cancelling || isReady(tab)) return false;
+  if (useDocumentTabs.getState().awaitingPassword === tab) return false;
+  if (useDocumentStore.forTab(tab).getState().id === null) return false;
+  if (!getCore().orchestrator.setAnalysisPaused(tab.id, paused)) return false;
+  useDocumentTabs.setState({ pausedAnalysis: paused ? tab : null });
+  return true;
+}
+
+/**
+ * ADR-256 §4. El único «Pausar» de la interfaz: el turno en curso y la cola
+ * juntos. Sirve también con un documento individual, que no tiene cola.
+ */
+export function pauseWork(paused: boolean): void {
+  const { tabs, running } = useDocumentTabs.getState();
+  if (tabs.length === 0) {
+    const { id } = useDocumentStore.getState();
+    if (id === null) return;
+    const accepted = getCore().orchestrator.setAnalysisPaused(id, paused);
+    useDocumentTabs.setState({ paused: paused && accepted });
+    return;
+  }
+  if (running && useDocumentStore.forTab(running).getState().id === null) {
+    // Todavía se lee el archivo: el turno espera antes de entrar al Core.
+    useDocumentTabs.setState({ pausedAnalysis: paused ? running : null });
+  } else if (running) {
+    pauseAnalysis(running, paused);
+  }
+  pauseQueue(paused);
+}
+
+/** Se cumple cuando el turno de la pestaña no está en pausa. */
+function whenResumed(tab: DocumentTab): Promise<void> {
+  if (useDocumentTabs.getState().pausedAnalysis !== tab) return Promise.resolve();
+  return new Promise((resolve) => {
+    const stop = useDocumentTabs.subscribe((state) => {
+      if (state.pausedAnalysis === tab) return;
+      stop();
+      resolve();
+    });
+  });
 }
 
 /** ADR-252 §5. El destino es su posición anterior al movimiento. */
@@ -149,6 +245,33 @@ export function movePendingDocument(tab: DocumentTab, target: DocumentTab): bool
   return true;
 }
 
+/**
+ * ADR-256 §6. Quita un documento en espera y devuelve cómo reponerlo en su
+ * lugar, o `null` si ya no estaba esperando.
+ */
+export function removePendingDocument(tab: DocumentTab): (() => void) | null {
+  const { pending, tabs } = useDocumentTabs.getState();
+  const item = pending.find((candidate) => candidate.tab === tab);
+  if (!item) return null;
+  const nextWaiting = pending[pending.indexOf(item) + 1]?.tab;
+  const nextTab = tabs[tabs.indexOf(tab) + 1];
+  detachTab(tab);
+  return () => {
+    const state = useDocumentTabs.getState();
+    if (state.tabs.includes(tab)) return;
+    // Se cerró todo mientras tanto: vuelve a entrar como un archivo nuevo.
+    if (state.tabs.length === 0) return enqueueDocuments([item.file]);
+    const restoredPending = [...state.pending];
+    const at = restoredPending.findIndex((candidate) => candidate.tab === nextWaiting);
+    restoredPending.splice(at < 0 ? restoredPending.length : at, 0, item);
+    const restoredTabs = [...state.tabs];
+    const tabAt = nextTab ? restoredTabs.indexOf(nextTab) : -1;
+    restoredTabs.splice(tabAt < 0 ? restoredTabs.length : tabAt, 0, tab);
+    useDocumentTabs.setState({ pending: restoredPending, tabs: restoredTabs });
+    startNext();
+  };
+}
+
 /** Cancela exclusivamente el archivo indicado, aunque se esté editando otro. */
 export function cancelQueuedDocument(tab: DocumentTab): boolean {
   const { running, pending, cancelling } = useDocumentTabs.getState();
@@ -164,11 +287,11 @@ export function cancelQueuedDocument(tab: DocumentTab): boolean {
     detachTab(tab);
     return true;
   }
-  useDocumentTabs.setState({ cancelling: tab });
+  useDocumentTabs.setState({ cancelling: tab, pausedAnalysis: null });
   getCore().bus.emit(EventChannel.Pipeline, EngineEvents.CANCEL_REQUESTED, { documentId: tab.id });
   // Si el Core devolvió el control para pedir una clave, ya no hay operación
   // en vuelo. En los demás casos runTurn espera que termine antes de cerrar.
-  if (awaitingPassword.delete(tab)) void finishCancellation(tab);
+  if (takeAwaitingPassword(tab)) void finishCancellation(tab);
   return true;
 }
 
@@ -195,6 +318,8 @@ function startNext(): void {
     const buffer = await file.arrayBuffer();
     if (useDocumentTabs.getState().running !== tab) return;
     const core = await getCoreWhenReady();
+    // ADR-256 §4. El Core no conoce el archivo todavía: la pausa espera acá.
+    await whenResumed(tab);
     if (useDocumentTabs.getState().running !== tab) return;
     const deferPreview = useDocumentTabs.getState().selected !== null;
     if (deferPreview) deferred.add(tab);
@@ -217,11 +342,15 @@ async function runTurn(tab: DocumentTab, operation: () => Promise<void>): Promis
   }
   if (useDocumentTabs.getState().running !== tab) return;
   if (useDocumentTabs.getState().cancelling === tab) return finishCancellation(tab);
+  if (useDocumentTabs.getState().pausedAnalysis === tab) {
+    getCore().orchestrator.setAnalysisPaused(tab.id, false);
+    useDocumentTabs.setState({ pausedAnalysis: null });
+  }
   const stage = pipeline.getState().stage;
   // Un archivo protegido devuelve el control antes de terminar. Conserva
   // el turno hasta el reintento o el cierre explícito del diálogo.
   if (stage === PipelineStage.Importing || stage === PipelineStage.Extracting) {
-    awaitingPassword.add(tab);
+    useDocumentTabs.setState({ awaitingPassword: tab });
     return;
   }
   if (!isReady(tab) && useDocumentStore.forTab(tab).getState().id !== null) {
@@ -231,14 +360,32 @@ async function runTurn(tab: DocumentTab, operation: () => Promise<void>): Promis
   if (isReady(tab) && deferred.delete(tab)) await suspend(tab);
   if (useDocumentTabs.getState().running !== tab) return;
   if (!useDocumentTabs.getState().selected && isReady(tab)) activate(tab);
-  useDocumentTabs.setState({ running: null });
+  // Terminó aunque se hubiera pedido la pausa: sin otros en espera no queda
+  // nada en pausa, y un archivo que se agregue después empieza solo.
+  useDocumentTabs.setState(({ paused, pending }) => ({
+    running: null,
+    paused: paused && pending.length > 0,
+  }));
   startNext();
+  showFailureIfNothingElse();
+}
+
+/** Sin nada para revisar ni por analizar, queda a la vista el motivo del fallo. */
+function showFailureIfNothingElse(): void {
+  const { tabs, selected, running, pending } = useDocumentTabs.getState();
+  if (selected || running || pending.length > 0) return;
+  const failed = tabs.find(hasFailed);
+  if (failed) activate(failed);
 }
 
 export function retryQueuedDocument(tab: DocumentTab, password: string): Promise<void> {
   const { running, cancelling } = useDocumentTabs.getState();
-  if (tab !== running || cancelling || !awaitingPassword.delete(tab)) return Promise.resolve();
-  return runTurn(tab, () => getCore().orchestrator.retryWithPassword(tab.id, password));
+  if (tab !== running || cancelling || !takeAwaitingPassword(tab)) return Promise.resolve();
+  const turn = runTurn(tab, () => getCore().orchestrator.retryWithPassword(tab.id, password));
+  // Pedir la contraseña soltó la pausa del documento (ADR-255). Si el usuario
+  // no reanudó, el análisis que sigue la respeta.
+  if (useDocumentTabs.getState().paused) pauseAnalysis(tab, true);
+  return turn;
 }
 
 export function closeTab(tab: DocumentTab): void {
@@ -276,21 +423,28 @@ function detachTab(tab: DocumentTab): void {
     tabs: remaining,
     pending: waiting,
     selected: next,
+    viewed: useDocumentTabs.getState().viewed.filter((item) => item !== tab),
+    ...(useDocumentTabs.getState().awaitingPassword === tab ? { awaitingPassword: null } : {}),
     recent: recent === tab || recent === next ? null : recent,
     ...(!next ? { restoring: null } : {}),
     running: running === tab ? null : running,
+    ...(running === tab ? { pausedAnalysis: null } : {}),
     cancelling: cancelling === tab ? null : cancelling,
-    paused: waiting.length > 0 && useDocumentTabs.getState().paused,
+    paused:
+      (waiting.length > 0 || (running !== null && running !== tab)) &&
+      useDocumentTabs.getState().paused,
   });
   if (remaining.length === 0) {
     applyDeferredSettings();
-  } else if (running === tab) {
-    startNext();
+    return;
   }
+  if (running === tab) startNext();
+  showFailureIfNothingElse();
 }
 
 /** La sesión individual se reutiliza. Las demás se sueltan al quitar la pestaña. */
 export function resetSingleDocument(): void {
+  if (useDocumentTabs.getState().tabs.length === 0) useDocumentTabs.setState({ paused: false });
   useDocumentStore.forTab(null).getState().reset();
   useEntitiesStore.forTab(null).getState().reset();
   useRulesStore.forTab(null).getState().reset();
@@ -305,4 +459,19 @@ export function applyDeferredSettings(): void {
   recreateCoreIfOverridesChanged(
     deriveCoreOverrides(useSettingsStore.getState(), useDetectionStore.getState().saved),
   );
+}
+
+// Las operaciones sin controles visuales también se ejercitan en Electron.
+if (import.meta.env.VITE_E2E === "1") {
+  Object.assign(globalThis, {
+    __anonlyQueue: {
+      state: useDocumentTabs.getState,
+      pauseAnalysis,
+      pauseQueue,
+      pauseWork,
+      cancelQueuedDocument,
+      movePendingDocument,
+      closeTab,
+    },
+  });
 }

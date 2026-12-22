@@ -1,34 +1,28 @@
 /**
- * App — routing de los tres momentos (ADR-087 §1, `ui/UX_Guidelines.md` §2).
+ * App — qué se ve en cada momento (ADR-087 §1, ADR-256,
+ * `ui/UX_Guidelines.md` §2).
  *
- * `useAppPhase()` decide cuál se monta:
+ * - **Sin documentos**: `LoadScreen` a pantalla completa.
+ * - **Con al menos uno**: `AppHeader` arriba, con una pestaña por documento, y
+ *   debajo lo que corresponda al que se ve: `ScanScreen` durante su primer
+ *   análisis, `FailedDocument` si no se pudo abrir o el panel de trabajo
+ *   (`DocumentBar`, entidades y visor).
  *
- * - `load` → `LoadScreen` a pantalla completa. **No monta `Toolbar`**: sin
- *   documento, sus controles no tienen sobre qué operar, y el `ImportButton`
- *   de la toolbar dejaría dos caminos de carga compitiendo con la zona de
- *   drop —que es exactamente el problema que ADR-087 Contexto §1 hallazgo 5
- *   documenta, con la zona grande inerte y el botón chico funcionando.
- * - `scan` → `ScanScreen` a pantalla completa, **tampoco con `Toolbar`**: esa
- *   pantalla ya trae estado, progreso y "Cancelar" propios, y montar la
- *   toolbar arriba dejaba dos barras de progreso del mismo pipeline y dos
- *   botones "Cancelar" en pantalla a la vez.
- * - `work` → `Toolbar` + el panel de trabajo (árbol de entidades + visores).
+ * Un documento suelto y una cola son dos recorridos del adapter (ADR-252): el
+ * primero lo resuelve `useAppPhase` y el segundo el estado de las pestañas.
+ * Los dos dibujan lo mismo.
  *
  * El panel de Reglas se retiró del layout (ADR-087 §3): su función vive ahora
  * en los tres niveles de modo del propio árbol.
  *
- * **`PasswordDialog` se monta acá, fuera de las tres fases**, y no adentro de
- * `Toolbar` como antes. Vivía ahí apoyado en que la toolbar estaba siempre en
- * pantalla —su propio comentario decía "se monta siempre acá, no depende de
- * `stage`"—, y este ADR rompió esa premisa al sacar la toolbar de `load` y de
- * `scan`. `PDF_PASSWORD_REQUIRED` llega durante `Extracting`, o sea **dentro
- * de la fase `scan`**: con el diálogo montado en la toolbar, un PDF protegido
- * dejaba de poder abrirse y la pantalla de escaneo giraba para siempre sin
- * pedir nada. Lo encontró el Escenario 3 de E2E.
+ * **`PasswordDialog` se monta fuera de las fases**: `PDF_PASSWORD_REQUIRED`
+ * llega durante `Extracting`, o sea con `ScanScreen` en pantalla, y con varios
+ * documentos puede ser de uno en segundo plano. Dentro de una fase, un PDF
+ * protegido no podía abrirse (lo encontró el Escenario 3 de E2E).
  */
 
-import type { TextMatch } from "@anonly/anonymization-core";
-import { FileTextIcon, PanelLeftIcon } from "lucide-react";
+import { PipelineStage, type TextMatch } from "@anonly/anonymization-core";
+import { FileTextIcon } from "lucide-react";
 import type { ReactNode } from "react";
 import { useEffect, useState } from "react";
 
@@ -37,11 +31,14 @@ import { Button } from "./components/common/Button.js";
 import { ToastHost } from "./components/common/ToastHost.js";
 import { UpdateNotice } from "./components/common/UpdateNotice.js";
 import { ManualOverlapDialogHost } from "./components/conflicts/ManualOverlapDialogHost.js";
+import { AppHeader } from "./components/documents/AppHeader.js";
+import { DocumentsDialogs } from "./components/documents/DocumentsDialogs.js";
+import { DropOverlay } from "./components/documents/DropOverlay.js";
+import { FailedDocument } from "./components/documents/FailedDocument.js";
+import { useOpenDocuments } from "./components/documents/useOpenDocuments.js";
 import { EmptyEntitiesHeader } from "./components/entities/EmptyEntitiesHeader.js";
 import { EntitiesPanel } from "./components/entities/EntitiesPanel.js";
 import { hasAnyGroup } from "./components/entities/entityTree.js";
-import type { AppPhase } from "./components/screens/appPhase.js";
-import { DocumentTabs } from "./components/screens/DocumentTabs.js";
 import { EntitiesDrawer } from "./components/screens/EntitiesDrawer.js";
 import { LoadScreen } from "./components/screens/LoadScreen.js";
 import { ScanScreen } from "./components/screens/ScanScreen.js";
@@ -49,20 +46,19 @@ import { TooNarrowScreen } from "./components/screens/TooNarrowScreen.js";
 import { useAppPhase } from "./components/screens/useAppPhase.js";
 import { useHistoryShortcuts } from "./components/screens/useHistoryShortcuts.js";
 import { useLayoutMode } from "./components/screens/useLayoutMode.js";
-import { CloseDocumentButton } from "./components/toolbar/CloseDocumentButton.js";
+import { DocumentBar } from "./components/toolbar/DocumentBar.js";
 import { PasswordDialog } from "./components/toolbar/PasswordDialog.js";
-import { Toolbar } from "./components/toolbar/Toolbar.js";
-import { DocumentSearchBox } from "./components/viewer/DocumentSearchBox.js";
 import { PdfViewer } from "./components/viewer/PdfViewer.js";
+import { PreviewPlaceholder } from "./components/viewer/PreviewPlaceholder.js";
 import { SelectionHintCard } from "./components/viewer/SelectionHintCard.js";
-import { ViewerModeToggle } from "./components/viewer/ViewerModeToggle.js";
-import { ZoomControls } from "./components/viewer/ZoomControls.js";
-import { selectDocument } from "./core-adapter/documentQueue.js";
+import { pauseWork, selectDocument } from "./core-adapter/documentQueue.js";
 import { initCore } from "./core-adapter/index.js";
 import { deriveCoreOverrides } from "./core-adapter/settingsToEngineConfig.js";
 import { useDetectionStore } from "./store/detection.store.js";
-import { useDocumentTabs } from "./store/documentTabs.js";
+import { useDocumentStore } from "./store/document.store.js";
+import { useDocumentTabs, type DocumentTab } from "./store/documentTabs.js";
 import { useEntitiesStore } from "./store/entities.store.js";
+import { usePipelineStore } from "./store/pipeline.store.js";
 import {
   installsWithoutAsking,
   searchesAutomatically,
@@ -114,21 +110,28 @@ export function App() {
   }, []);
 
   const queued = useDocumentTabs((state) => state.tabs.length > 0);
+  const hasDocuments = useOpenDocuments().length > 0;
 
   return (
     <>
-      {queued ? <QueuedDocuments /> : <SingleDocument />}
-      {/*
-        Fuera del `switch` de fases a propósito — ver la cabecera. Se abre sola
-        con `PDF_PASSWORD_REQUIRED`, que llega durante `Extracting`, y esa
-        etapa cae en la fase `scan`.
-      */}
+      <div className="flex h-screen flex-col overflow-hidden">
+        {hasDocuments ? <AppHeader /> : null}
+        <div className="min-h-0 flex-1">{queued ? <QueuedDocuments /> : <SingleDocument />}</div>
+      </div>
+      {hasDocuments ? <DropOverlay /> : null}
+      <DocumentsDialogs />
+      {/* Fuera de las fases a propósito — ver la cabecera. */}
       <PasswordDialog />
       {/*
-        Fuera del `switch` de fases, mismo criterio que `PasswordDialog`: una
-        actualización puede quedar lista mientras el usuario está en cualquier
-        pantalla, incluida la de análisis. Se renderiza a sí mismo como
-        flotante, así que no altera el layout de ninguna fase.
+        De la ventana y no de una pantalla: «Deshacer» de quitar un documento o
+        «Ir a ese documento» tienen que sobrevivir al cambio de pantalla. Un
+        aviso que es de un documento lo cierra quien cambia de documento.
+      */}
+      <ToastHost />
+      {/*
+        Mismo criterio que `PasswordDialog`: una actualización puede quedar
+        lista en cualquier pantalla, incluida la de análisis. Flota, así que no
+        altera el layout de ninguna.
       */}
       <UpdateNotice />
     </>
@@ -136,81 +139,46 @@ export function App() {
 }
 
 function SingleDocument() {
-  return renderPhase(useAppPhase());
+  switch (useAppPhase()) {
+    case "load":
+      return <LoadScreen />;
+    case "scan":
+      return <ScanScreen />;
+    case "work":
+      return <WorkLayout />;
+  }
 }
 
 function QueuedDocuments() {
-  const { selected, running, pending, restoring } = useDocumentTabs();
-  if (!selected && running) {
-    return (
-      <div className="h-screen overflow-hidden">
-        <ScanScreen key={running.id} />
-      </div>
-    );
-  }
-  return (
-    <div className="flex h-screen flex-col overflow-hidden">
-      <DocumentTabs />
-      <div className="min-h-0 flex-1">
-        {selected && restoring ? (
-          <div
-            role="status"
-            className="flex h-full items-center justify-center gap-3 text-sm text-text-secondary"
-          >
-            {restoring === "loading" ? (
-              "Cargando vista previa…"
-            ) : (
-              <>
-                No se pudo cargar la vista previa. Tus cambios se conservan.
-                <Button onClick={() => selectDocument(selected)}>Reintentar</Button>
-                <CloseDocumentButton />
-              </>
-            )}
-          </div>
-        ) : selected ? (
-          <WorkLayout key={selected.id} />
-        ) : (
-          <div
-            role="status"
-            className="flex h-full items-center justify-center text-sm text-text-secondary"
-          >
-            {pending.length
-              ? "La cola está en pausa."
-              : "No quedan documentos para revisar. Podés agregar otros archivos o quitar los de la lista."}
-          </div>
-        )}
-      </div>
-    </div>
-  );
+  const selected = useDocumentTabs((state) => state.selected);
+  const running = useDocumentTabs((state) => state.running);
+  if (selected) return <SelectedDocument key={selected.id} tab={selected} />;
+  if (running) return <ScanScreen key={running.id} />;
+  return <PausedQueue />;
 }
 
-function renderPhase(phase: AppPhase): ReactNode {
-  if (phase === "load") {
-    return (
-      <div className="h-screen overflow-hidden">
-        <LoadScreen />
-        {/* La pantalla de carga emite el aviso «Formatos guardados»: necesita su propio host. */}
-        <ToastHost />
-      </div>
-    );
-  }
+function SelectedDocument({ tab }: { readonly tab: DocumentTab }) {
+  const failed = usePipelineStore((state) => state.stage === PipelineStage.Failed);
+  // Sin resumen nunca terminó un análisis: no hay nada que revisar. Un
+  // reanálisis que falla sí tiene documento, y su error va en la barra.
+  const reviewed = useDocumentStore((state) => state.overview !== null);
+  return failed && !reviewed ? <FailedDocument tab={tab} /> : <WorkLayout />;
+}
 
-  if (phase === "scan") {
-    // Sin `Toolbar`: `ScanScreen` ya muestra estado, progreso y "Cancelar", y
-    // montar la toolbar acá los duplicaba —dos barras de progreso del mismo
-    // pipeline y dos botones "Cancelar" en pantalla al mismo tiempo—.
-    // Verificado en el browser antes de corregirlo.
-    return (
-      <div className="h-screen overflow-hidden">
-        <ScanScreen />
-      </div>
-    );
-  }
-
+/** La cola en pausa antes de que haya algo para revisar (ADR-256 §4). */
+function PausedQueue() {
+  const waiting = useDocumentTabs((state) => state.pending.length);
+  if (waiting === 0) return null;
   return (
-    <div className="h-screen">
-      <WorkLayout />
-    </div>
+    <main className="flex h-full flex-col items-center justify-center gap-3 bg-bg-primary p-6 text-center">
+      <h2 className="text-lg font-semibold text-text-primary">En pausa</h2>
+      <p role="status" className="text-sm text-text-secondary">
+        {waiting === 1 ? "Falta analizar 1 documento." : `Falta analizar ${waiting} documentos.`}
+      </p>
+      <Button variant="primary" onClick={() => pauseWork(false)}>
+        Reanudar
+      </Button>
+    </main>
   );
 }
 
@@ -229,73 +197,94 @@ function WorkLayout() {
   // Un solo listener, acá: solo existe mientras se ve la pantalla de trabajo.
   useHistoryShortcuts();
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const restoring = useDocumentTabs((state) => state.restoring);
+  // El resultado activo de la lupa: lo elige la lupa (en la barra) y lo
+  // muestra el visor (debajo). `scrollNonce` fuerza el salto aunque dos
+  // resultados caigan en la misma página.
+  const [activeMatch, setActiveMatch] = useState<TextMatch | null>(null);
+  const [scrollNonce, setScrollNonce] = useState(0);
+
+  function handleActiveMatchChange(match: TextMatch | null): void {
+    setActiveMatch(match);
+    if (match !== null) setScrollNonce((nonce) => nonce + 1);
+  }
 
   useEffect(() => {
     if (layout !== "drawer") setDrawerOpen(false);
   }, [layout]);
 
-  if (layout === "too-narrow") {
-    return (
-      <div className="h-full overflow-hidden">
-        <TooNarrowScreen />
-      </div>
-    );
-  }
+  if (layout === "too-narrow") return <TooNarrowScreen />;
 
-  if (layout === "drawer") {
-    return (
-      <div className="flex h-full flex-col overflow-hidden">
-        <Toolbar />
-        {/* `relative`: es el marco de referencia del cajón y su fondo. */}
-        <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
-          <div className="flex items-center border-b border-border px-3 py-1.5">
-            <button
-              type="button"
-              aria-expanded={drawerOpen}
-              onClick={() => setDrawerOpen(true)}
-              className="flex items-center gap-2 rounded-md px-2 py-1 text-sm font-medium text-text-primary hover:bg-bg-tertiary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
-            >
-              <PanelLeftIcon className="h-4 w-4 text-text-secondary" aria-hidden />
-              Entidades
-            </button>
-          </div>
-          <RightPanel />
-          <EntitiesDrawer open={drawerOpen} onOpenChange={setDrawerOpen}>
-            <SidebarContent />
-          </EntitiesDrawer>
-        </div>
-        <ToastHost />
-        <ManualOverlapDialogHost />
-      </div>
+  const drawer = layout === "drawer";
+  const viewer =
+    restoring === null ? (
+      <>
+        <PdfViewer activeMatch={activeMatch} scrollNonce={scrollNonce} />
+        <SelectionHintCard />
+      </>
+    ) : (
+      <PreviewPlaceholder
+        failed={restoring === "failed"}
+        onRetry={() => {
+          const { selected } = useDocumentTabs.getState();
+          if (selected) selectDocument(selected);
+        }}
+      />
     );
-  }
 
   return (
     <div className="flex h-full flex-col overflow-hidden">
-      <Toolbar />
-      <div className="flex min-h-0 flex-1 overflow-hidden">
-        <LeftPanel />
-        <RightPanel />
+      <Inert when={restoring !== null} className="relative z-30 shrink-0">
+        <DocumentBar
+          onActiveMatchChange={handleActiveMatchChange}
+          {...(drawer ? { drawer: { open: drawerOpen, onOpen: () => setDrawerOpen(true) } } : {})}
+        />
+      </Inert>
+      {/* `relative`: es el marco de referencia del cajón y su fondo. */}
+      <div className="relative flex min-h-0 flex-1 overflow-hidden">
+        {drawer ? (
+          <EntitiesDrawer open={drawerOpen && restoring === null} onOpenChange={setDrawerOpen}>
+            <SidebarContent />
+          </EntitiesDrawer>
+        ) : (
+          <Inert
+            when={restoring !== null}
+            // `min-w` de 440 px (ADR-169 §2): con menos, el nombre —la única
+            // columna que encoge— quedaba en unas pocas letras. Es el mismo
+            // ancho que la parte izquierda de `DocumentBar`.
+            className="flex w-[38%] min-w-[440px] max-w-[520px] flex-col border-r border-border bg-bg-primary"
+          >
+            <SidebarContent />
+          </Inert>
+        )}
+        <main className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
+          {viewer}
+        </main>
       </div>
-      <ToastHost />
       <ManualOverlapDialogHost />
     </div>
   );
 }
 
-function LeftPanel() {
+/** A la vista pero sin responder, mientras se rearma la vista (ADR-256 §8). */
+function Inert({
+  when,
+  className,
+  children,
+}: {
+  readonly when: boolean;
+  readonly className: string;
+  readonly children: ReactNode;
+}) {
   return (
-    // `min-w` subido de 280 a 340 px (ADR-087, Contexto §1 hallazgo 2): a 280
-    // no entraban a la vez el nombre de la entidad y su modo de reemplazo, y
-    // el que se cortaba era el nombre — el dato con el que el usuario decide.
-    // Ese mismo mínimo es lo que rompía el layout por debajo de 1024 px, y por
-    // eso ahí el ancho lo resuelve el cajón en vez de esta columna.
-    // ADR-169 §2: la lista pasó a tener columnas de ancho fijo (N.º, avisos,
-    // apariciones, género, reemplazo, ⋯); con menos de 440 px el nombre —la
-    // única columna que encoge— quedaba en unas pocas letras.
-    <aside className="flex w-[38%] min-w-[440px] max-w-[520px] flex-col border-r border-border bg-bg-primary">
-      <SidebarContent />
-    </aside>
+    <div
+      ref={(node) => {
+        if (node) node.inert = when;
+      }}
+      className={className}
+    >
+      {children}
+    </div>
   );
 }
 
@@ -314,7 +303,7 @@ function SidebarContent() {
   // §1). Lo que queda es el otro caso de esa tabla — hay documento y el
   // análisis no encontró nada — más la ventana en que el escaneo sigue
   // corriendo en segundo plano después del pase temprano (§7.2), donde el
-  // árbol vacío es transitorio y el estado real lo dice la toolbar.
+  // árbol vacío es transitorio y el estado real lo dice la barra.
   if (hasGroups) return <EntitiesPanel />;
   return (
     <>
@@ -326,45 +315,6 @@ function SidebarContent() {
         description="Si el análisis ya terminó, podés agregar los que falten a mano."
       />
     </>
-  );
-}
-
-function RightPanel() {
-  // El resultado activo de la lupa: lo elige la lupa (en la barra) y lo
-  // muestra el visor (debajo). `scrollNonce` fuerza el salto aunque dos
-  // resultados caigan en la misma página.
-  const [activeMatch, setActiveMatch] = useState<TextMatch | null>(null);
-  const [scrollNonce, setScrollNonce] = useState(0);
-
-  function handleActiveMatchChange(match: TextMatch | null): void {
-    setActiveMatch(match);
-    if (match !== null) setScrollNonce((nonce) => nonce + 1);
-  }
-
-  return (
-    <main className="flex min-h-0 flex-1 flex-col overflow-hidden">
-      {/*
-        La lupa a la izquierda (ADR-169 §7: siempre visible, en las dos
-        vistas), el toggle centrado y el zoom a la derecha (ADR-087 §2). La
-        barra no cambia al conmutar.
-
-        El toggle se centra recién desde `2xl`: con tres columnas simétricas,
-        en una ventana más angosta el campo de la lupa se quedaba sin ancho
-        (0 px a 1024, el mínimo de la ventana). Por debajo, la lupa toma todo
-        el espacio que sobra.
-      */}
-      <div className="relative z-30 grid h-[52px] shrink-0 grid-cols-[minmax(0,1fr)_auto_auto] items-center 2xl:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] gap-4 border-b border-border bg-bg-primary px-4">
-        <DocumentSearchBox onActiveMatchChange={handleActiveMatchChange} />
-        <ViewerModeToggle />
-        <div className="flex justify-end">
-          <ZoomControls />
-        </div>
-      </div>
-      <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
-        <PdfViewer activeMatch={activeMatch} scrollNonce={scrollNonce} />
-        <SelectionHintCard />
-      </div>
-    </main>
   );
 }
 

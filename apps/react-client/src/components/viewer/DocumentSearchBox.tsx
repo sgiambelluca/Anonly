@@ -6,7 +6,7 @@
  * izquierda de la barra del visor (`App.tsx`), que no cambia al conmutar.
  * Antes aparecía y desaparecía con la vista.
  *
- * - Campo *"Buscar un texto en el documento…"*, un contador en **ranura de
+ * - Campo *"Buscar en el documento"*, un contador en **ranura de
  *   ancho fijo** y un botón **"+ Agregar"** aparte, habilitado cuando hay
  *   resultados. Nada de eso cambia el ancho del campo. Enter / Shift+Enter
  *   recorren los resultados.
@@ -195,9 +195,9 @@ export function DocumentSearchBox({ onActiveMatchChange }: DocumentSearchBoxProp
             event.preventDefault();
             goTo(event.shiftKey ? activeIndex - 1 : activeIndex + 1);
           }}
-          placeholder="Buscar un texto en el documento…"
+          placeholder="Buscar en el documento"
           aria-label="Buscar en el documento"
-          className="min-w-0 flex-1 border-0 bg-transparent text-sm text-text-primary outline-none placeholder:text-text-secondary"
+          className="min-w-0 flex-1 border-0 text-ellipsis bg-transparent text-sm text-text-primary outline-none placeholder:text-text-secondary"
         />
         {/*
           Ranura de ancho fijo (UX-10): el contador no empuja el campo. En una
@@ -206,7 +206,7 @@ export function DocumentSearchBox({ onActiveMatchChange }: DocumentSearchBoxProp
         */}
         <span
           aria-live="polite"
-          className="sr-only text-right text-sm tabular-nums text-text-secondary min-[1160px]:not-sr-only min-[1160px]:w-[4.75rem] min-[1160px]:shrink-0"
+          className="sr-only text-right text-sm tabular-nums text-text-secondary min-[1400px]:not-sr-only min-[1400px]:w-[4.75rem] min-[1400px]:shrink-0"
         >
           {counter}
         </span>

@@ -21,6 +21,11 @@ interface TabsState {
   readonly restoring: "loading" | "failed" | null;
   readonly selected: DocumentTab | null;
   readonly paused: boolean;
+  readonly pausedAnalysis: DocumentTab | null;
+  /** ADR-256 §5. El turno en curso espera la contraseña de esta pestaña. */
+  readonly awaitingPassword: DocumentTab | null;
+  /** ADR-256 §1. Las que ya se abrieron: un resultado nuevo se anuncia. */
+  readonly viewed: readonly DocumentTab[];
 }
 
 export const useDocumentTabs = create<TabsState>(() => ({
@@ -32,6 +37,9 @@ export const useDocumentTabs = create<TabsState>(() => ({
   recent: null,
   restoring: null,
   paused: false,
+  pausedAnalysis: null,
+  awaitingPassword: null,
+  viewed: [],
 }));
 
 export function visibleTab(state: TabsState): DocumentTab | null {
