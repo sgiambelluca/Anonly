@@ -6,8 +6,10 @@
 
 En esta muestra, convertir tres Word con una sola apertura de LibreOffice
 ahorró **7,05 s** en la mediana del conjunto. El primero estuvo listo
-**224 ms más tarde**. Vale la pena probar lotes cortos de DOCX consecutivos.
-La aplicación sigue convirtiendo por turno.
+**224 ms más tarde**. Una segunda campaña comparó cuatro colas: convertir el
+primero solo y el resto junto ahorra entre un 18 % y un 61 % sin demorar el
+primero, salvo con Word llenos de fotos. La aplicación sigue convirtiendo por
+turno.
 
 ## Qué se midió
 
@@ -61,10 +63,53 @@ en las tres conversiones del control y solo en la primera del lote. En ambos
 brazos coincidieron los textos de las 15 páginas, incluido el identificador
 de cada Word, y la salida Word se mantuvo disponible.
 
-Antes de adoptar el cambio hay que validar archivos heterogéneos, imágenes
-incrustadas, documentos protegidos, errores, cancelación, cambios de orden
-y la limpieza del estado del conversor entre entradas. Un lote largo puede
-demorar mucho el primer resultado. La medición no cubre Excel ni PowerPoint.
+### Segunda campaña: cuatro colas y el primero solo
+
+El mismo día se comparó también el camino que eligió el mantenedor: el
+**primer Word solo y el resto en un lote**, para poder revisar cuanto antes.
+Medianas de tres rondas, con el orden de las modalidades alternado.
+
+| Cola | Modalidad | Primero (s) | Segundo (s) | Total (s) | Pico (MiB) | En espera (MB) |
+|---|---|---:|---:|---:|---:|---:|
+| Tres Word iguales, de 5 páginas | Turno | 8,7 | 15,8 | 22,9 | 2.299 | 0 |
+| | **Primero solo** | **8,6** | **15,6** | **18,9** | **2.294** | 0,02 |
+| | Todo en lote | 9,0 | 12,5 | 15,9 | 2.099 | 0,04 |
+| Diez Word cortos, de 2 páginas | Turno | 5,6 | 9,8 | 37,8 | 2.530 | 0 |
+| | **Primero solo** | **5,6** | **10,4** | **14,8** | **2.269** | 0,1 |
+| | Lotes de cuatro | 5,9 | 6,7 | 19,3 | 2.234 | 0,04 |
+| | Todo en lote | 6,3 | 6,9 | 11,5 | 2.098 | 0,1 |
+| Seis mezclados: carta, fotos, tablas, 51 páginas, cambios y denso | Turno | 5,2 | 31,1 | 67,6 | 3.196 | 0 |
+| | **Primero solo** | **5,4** | **32,1** | **55,2** | **3.096** | 0,1 |
+| | Todo en lote | 12,7 | 28,7 | 51,6 | 2.814 | 13,0 |
+| Cuatro con 12 fotos cada uno | Turno | 43,8 | 87,7 | 174,1 | 3.260 | 0 |
+| | **Primero solo** | **43,9** | **112,9** | **167,0** | **3.347** | 51,4 |
+| | Todo en lote | 83,3 | 110,9 | 165,1 | 2.346 | 77,1 |
+
+La fila «Turno» de los Word con fotos tiene dos rondas: en la primera no
+arrancó Electron y no se repitió. En cada cola, los textos coincidieron
+entre las modalidades.
+
+- **Con Word de poco peso, el primero solo gana siempre**: el primero sale
+  igual que por turno y el conjunto termina entre un 18 % y un 61 % antes. El
+  pico no sube.
+- **Con Word llenos de fotos no conviene el lote.** Convertir cada uno lleva
+  unos 13 s aun con LibreOffice abierto, así que el segundo aparece 25 s más
+  tarde que por turno, y el conjunto gana solo un 4 %. Además esperan 51 MB.
+- **De ahí sale un tope por peso** para el lote: un Word pesado se convierte
+  en su turno. El valor se fija en el ADR de la cola.
+
+El [ensayo de estado](../../../../tests/perf/tab-office-state.spec.ts)
+verificó que un lote no mezcla archivos:
+
+- cada PDF sale idéntico, byte por byte, al que da su Word convertido solo,
+  en los dos órdenes;
+- un archivo roto falla solo, con `OFFICE_CONVERT_FAILED`, y no afecta al
+  siguiente;
+- cancelar uno no afecta a los demás;
+- 40 conversiones seguidas se mantuvieron entre 75 y 100 ms cada una.
+
+No se midieron Excel, PowerPoint ni documentos protegidos, y todos los Word
+son sintéticos.
 
 ## Pausa y aislamiento
 

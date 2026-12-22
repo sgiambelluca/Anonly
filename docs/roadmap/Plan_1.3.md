@@ -102,7 +102,7 @@ dentro del análisis. La interfaz aprobada ese día integra los controles
 |---|---|
 | Alcance de la pausa | Implementada en el Core y el adaptador. La interfaz usa `pauseWork(paused)`, que une `pauseAnalysis` y `pauseQueue`. Las dos siguen separadas en el adaptador. |
 | Memoria por perfil | Repetir la campaña en el mínimo de 8 GB y ampliar la medición por perfil. Incluir colas mixtas, documentos largos, imágenes, Office, OCR y exportación simultánea. Medir pico, reposo y memoria tras cerrar. Ajustar el presupuesto de vistas con esos datos. |
-| Conversión de Office | Con tres DOCX, el lote ahorró 33,7 % del tiempo total a cambio de 224 ms más hasta el primero. Se mantiene la conversión por turno hasta validar lotes heterogéneos y cancelación. |
+| Conversión de Office | El mantenedor eligió el 2026-12-22 convertir el primero solo y el resto en un lote, para poder revisar cuanto antes. Medido: el conjunto termina entre un 18 % y un 61 % antes, sin demorar el primero. Con Word llenos de fotos el lote demora 25 s el segundo, así que lleva un tope por peso. Falta el ADR, con el valor del tope, y la implementación. Hasta entonces se convierte por turno. |
 | Estrés y aislamiento | Pasaron diez ciclos de cinco homónimos, pausa de OCR y tres repeticiones de los seis casos de pestañas. Queda seguir el crecimiento residual de 1,8 MiB del heap y repetir los gestos con los controles integrados. |
 
 Los idiomas de OCR se mantienen comunes a la cola. Las sesiones siguen en
@@ -112,7 +112,14 @@ sostenida del pico en Windows. Se conserva la liberación al entrar en OCR.
 El trabajo siguiente es la [selección automática de CPU o GPU](./Plan_Deteccion.md).
 Después se mejora la detección con ambos motores y por último se evalúa
 si hace falta ajustar o cambiar el modelo. El [roadmap §6](./Roadmap_1.x.md#6-13--varios-documentos)
-registra el orden sin asignar una versión nueva a cada paso.
+ubica esos pasos en la 1.3.1.
+
+## Convertir archivos
+
+La 1.3 suma una pantalla para pasar archivos de un formato a otro sin
+anonimizarlos. El diseño, el orden de los pasos y lo que falta para PDF a Word
+están en [ADR-257](../adr/ADR-257-Convertir-Archivos-Es-Una-Pantalla-Propia.md).
+El ADR está aceptado. Las mediciones de Word están cerradas y los contratos del paso 1, escritos. Falta el código.
 
 ## Pendiente de investigación con documentos reales
 

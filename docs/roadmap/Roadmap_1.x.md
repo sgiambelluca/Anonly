@@ -490,9 +490,9 @@ empieza el siguiente sin esperar la revisión, la exportación ni el cierre.
 
 **Orden acordado el 22 de diciembre de 2026**
 
-1. Cerrar el [análisis multidocumento](./Plan_1.3.md#cierre-de-multidocumentos).
+1. Cerrar el [análisis multidocumento](./Plan_1.3.md#cierre-de-multidocumentos) y sumar la conversión de archivos. **Son la 1.3.**
 2. Terminar la selección automática entre CPU Q8 y GPU FP16, con retorno a CPU.
-3. Mejorar el procesamiento común a los dos modelos. Priorizar la reducción de sugerencias «?» inútiles sin perder datos sensibles.
+3. Mejorar el procesamiento común a los dos modelos. Priorizar la reducción de sugerencias «?» inútiles sin perder datos sensibles. **Con el paso 2, es la 1.3.1.**
 4. Con los errores que queden, evaluar otros modelos y el ajuste fino de un modelo propio.
 
 El [plan de detección](./Plan_Deteccion.md) detalla los pasos 2 a 4.
@@ -501,13 +501,18 @@ los mismos ajustes, repetir el análisis o cambiar de equipo debería conservar
 las entidades, su categoría y las palabras protegidas. Antes de habilitar
 un motor se compararán su estabilidad, su concordancia con el otro y los
 errores de ambos frente a una referencia independiente.
-La secuencia define prioridades de desarrollo. Queda abierta la distribución
-de esos pasos entre versiones. Los ensayos de GPU ya realizados sirven de
+El mantenedor repartió así los pasos 1 a 3 el 22 de diciembre de 2026. El
+paso 4 sigue sin versión. Los ensayos de GPU ya realizados sirven de
 referencia y la aplicación sigue usando CPU por defecto.
 
 > **Pasó de la 1.2 a la 1.3 el 2026-11-23**, por decisión del mantenedor:
 > primero van los otros formatos (§5).
 
+- **Convertir archivos**, en una pantalla propia que se abre desde Inicio.
+  Pasa un archivo de un tipo a otro sin anonimizarlo. El lienzo se aprobó el
+  2026-12-22. La lista de acciones y su orden están en
+  [ADR-257](../adr/ADR-257-Convertir-Archivos-Es-Una-Pantalla-Propia.md).
+  PDF a Word es parte de la 1.3.
 - **Cola de varios documentos**, procesados de a uno. Desde la 1.2 ya no
   son solo PDF.
 - **Pausa y reanudación** entre documentos y dentro del turno actual.
@@ -538,9 +543,11 @@ referencia y la aplicación sigue usando CPU por defecto.
     spike, entre 13 KB y 334 KB.
   - Las imágenes no necesitan esa ventana: se convierten cuando les toca,
     porque un PDF intermedio de una foto puede pesar 25 MB.
-  - [Medición en 16 GB con tres DOCX](./mediciones/transversal/Multidocumentos_2026-12-22.md).
-    El lote redujo la mediana de 20,91 a 13,86 s. El primero tardó 224 ms más.
-    Validar lotes mixtos, cancelaciones y aislamiento antes de activarlo.
+  - **Decidido el 2026-12-22**: el primero se convierte solo y el resto,
+    en un lote. La [medición](./mediciones/transversal/Multidocumentos_2026-12-22.md)
+    dio entre un 18 % y un 61 % menos de tiempo total, sin demorar el primero.
+    Los Word llenos de fotos quedan fuera del lote, por un tope de peso.
+    Cancelaciones, errores y aislamiento, verificados.
   - Falta decidir qué pasa si el usuario suma documentos con la cola ya
     andando: se vuelve a abrir el conversor, o se espera al final.
 - **Escaneos con texto invisible.** Se conserva la exportación de esas
