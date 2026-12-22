@@ -1,4 +1,4 @@
-import type { DrawnImage, Word } from "@anonly/shared";
+import type { DrawnImage, OfficePdfOptions, Word } from "@anonly/shared";
 
 /**
  * Tipos públicos del Convert Engine (`core/Convert_Engine.md` §6).
@@ -79,4 +79,35 @@ export interface AlignDocxOutput {
   readonly extraPdf?: ArrayBuffer;
   /** El intermedio con las extra al final; presente si `extraPageCount > 0`. */
   readonly mergedPdf?: ArrayBuffer;
+}
+
+/** ADR-257: la pantalla «Convertir archivos» (`Convert_Engine.md` §6.8). */
+export interface OfficeToPdfInput {
+  /** El `fileId` de `Contracts.md` §3.6. */
+  readonly documentId: string;
+  /** El paquete OOXML en claro; se transfiere. */
+  readonly buffer: ArrayBuffer;
+  readonly sourceFormat: OfficeSourceFormat;
+  readonly options: OfficePdfOptions;
+}
+
+export interface InspectPdfInput {
+  /** Discrimina el payload de `pdf-tool`. */
+  readonly tool: "inspect";
+  readonly documentId: string;
+  readonly buffer: ArrayBuffer;
+  readonly password?: string;
+}
+
+export interface InspectPdfOutput {
+  readonly pageCount: number;
+  readonly signed: boolean;
+  readonly encrypted: boolean;
+}
+
+export interface MergePdfsInput {
+  readonly tool: "merge";
+  /** El primero de la lista. */
+  readonly documentId: string;
+  readonly sources: ReadonlyArray<{ readonly buffer: ArrayBuffer; readonly password?: string }>;
 }

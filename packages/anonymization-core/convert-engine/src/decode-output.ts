@@ -13,6 +13,7 @@ import type {
   ConvertOfficeOutput,
   ConvertOutput,
   DecryptOfficeOutput,
+  InspectPdfOutput,
 } from "./convert.types.js";
 
 export function isArrayBuffer(value: unknown): value is ArrayBuffer {
@@ -135,5 +136,31 @@ export function decodeAlignDocxOutput(value: unknown): AlignDocxOutput {
     extraPageCount: candidate.extraPageCount,
     extraPdf: candidate.extraPdf,
     mergedPdf: candidate.mergedPdf,
+  };
+}
+
+/** El resultado de `pdf-tool` con `tool: "inspect"` (ADR-257). */
+export function decodeInspectPdfOutput(value: unknown): InspectPdfOutput {
+  if (typeof value !== "object" || value === null) {
+    throw new InvalidInputError("El resultado de pdf-tool (inspect) no es un objeto.");
+  }
+  const candidate = value as {
+    readonly pageCount?: unknown;
+    readonly signed?: unknown;
+    readonly encrypted?: unknown;
+  };
+  if (
+    typeof candidate.pageCount !== "number" ||
+    !Number.isInteger(candidate.pageCount) ||
+    candidate.pageCount < 0 ||
+    typeof candidate.signed !== "boolean" ||
+    typeof candidate.encrypted !== "boolean"
+  ) {
+    throw new InvalidInputError("El resultado de pdf-tool (inspect) no tiene la forma esperada.");
+  }
+  return {
+    pageCount: candidate.pageCount,
+    signed: candidate.signed,
+    encrypted: candidate.encrypted,
   };
 }

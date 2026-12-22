@@ -104,6 +104,7 @@ export interface UnoDesktop {
 export interface Zetajs {
   readonly type: {
     readonly byte: unknown;
+    readonly short: unknown;
     sequence(element: unknown): unknown;
     struct(constructor: unknown): unknown;
   };
@@ -134,6 +135,10 @@ export interface UnoThreadContext {
 }
 
 const PAGE_STYLES = "PageStyles";
+/** `com.sun.star.document.MacroExecMode.NEVER_EXECUTE`. */
+const NEVER_EXECUTE_MACROS = 0;
+/** `com.sun.star.document.UpdateDocMode.NO_UPDATE`. */
+const NO_LINK_UPDATE = 0;
 
 /**
  * Una excepción UNO llega como un valor opaco de WebAssembly; sin decodificarla
@@ -218,6 +223,8 @@ export function createUnoLibreOffice(thread: UnoThreadContext): LibreOfficeApi {
         );
       }),
     hasTrackedChanges: () => guard(() => doc.getRedlines().hasElements()),
+    // Propiedad del documento, no del controlador de vista: vale con el documento oculto.
+    showTrackedChanges: (show) => guard(() => doc.setPropertyValue("ShowChanges", show)),
     sheets: () => guard(() => atIndex(doc.getSheets()).map((sheet) => sheetApi(doc, sheet))),
     slides: () => guard(() => atIndex(doc.getDrawPages()).map(slideApi)),
     exportPdf: (path, filterName, filterData) =>
@@ -234,10 +241,18 @@ export function createUnoLibreOffice(thread: UnoThreadContext): LibreOfficeApi {
   });
 
   return {
-    loadHidden(path) {
-      const doc = guard(() =>
-        desktop.loadComponentFromURL(`file://${path}`, "_blank", 0, [property("Hidden", true)]),
-      );
+    loadHidden(path, options) {
+      const doc = guard(() => {
+        const args = [property("Hidden", true)];
+        if (options?.untrusted === true) {
+          // Los dos son `short`: un número suelto viajaría como `long` y LibreOffice lo ignoraría.
+          args.push(
+            property("MacroExecutionMode", new zetajs.Any(zetajs.type.short, NEVER_EXECUTE_MACROS)),
+            property("UpdateDocMode", new zetajs.Any(zetajs.type.short, NO_LINK_UPDATE)),
+          );
+        }
+        return desktop.loadComponentFromURL(`file://${path}`, "_blank", 0, args);
+      });
       return doc === null ? null : documentApi(doc);
     },
   };

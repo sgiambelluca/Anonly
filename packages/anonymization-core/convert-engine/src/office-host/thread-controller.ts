@@ -73,6 +73,7 @@ export function attachOfficeThread(zetajs: ThreadZetajs): void {
         { input: request.inputPath, output: request.outputPath },
         {
           kind: request.kind,
+          ...(request.faithful !== undefined ? { faithful: request.faithful } : {}),
           onPhase: (next) => {
             phase = next;
             post({ cmd: "phase", id: request.id, phase: next });

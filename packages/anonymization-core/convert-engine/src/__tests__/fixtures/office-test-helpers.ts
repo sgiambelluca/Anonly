@@ -6,7 +6,13 @@
 
 import { vi, type Mock } from "vitest";
 
-import type { LibreOfficeApi, OfficeDocumentApi, SheetApi, SlideApi } from "../../office-conversion.js";
+import type {
+  LibreOfficeApi,
+  LoadOptions,
+  OfficeDocumentApi,
+  SheetApi,
+  SlideApi,
+} from "../../office-conversion.js";
 import * as portModule from "../../office-host-port.js";
 import type { OfficeHost, OfficeHostConversion } from "../../office-host-port.js";
 
@@ -112,6 +118,7 @@ export function createFakeDocument(options: FakeDocumentOptions = {}): FakeDocum
     exportCalls,
     disableChangeTracking: () => void log.push("disableChangeTracking"),
     hasTrackedChanges: () => options.trackedChanges === true,
+    showTrackedChanges: (show) => void log.push(`showTrackedChanges:${String(show)}`),
     sheets: () => options.sheets ?? [],
     slides: () => slides,
     exportPdf(path, filterName, filterData) {
@@ -131,6 +138,8 @@ export const FAKE_PATHS = { input: "/tmp/input.docx", output: "/tmp/output.pdf" 
 
 export interface FakeLibreOffice extends LibreOfficeApi {
   readonly loaded: string[];
+  /** Las opciones de cada `loadHidden`. */
+  readonly loadOptions: Array<LoadOptions | undefined>;
 }
 
 /** `LibreOfficeApi` que abre `document` (o `null`, o lanza) y recuerda qué rutas abrió. */
@@ -138,10 +147,13 @@ export function createFakeLibreOffice(
   document: OfficeDocumentApi | null | (() => never),
 ): FakeLibreOffice {
   const loaded: string[] = [];
+  const loadOptions: Array<LoadOptions | undefined> = [];
   return {
     loaded,
-    loadHidden(path) {
+    loadOptions,
+    loadHidden(path, options) {
       loaded.push(path);
+      loadOptions.push(options);
       if (typeof document === "function") return document();
       return document;
     },

@@ -4,6 +4,7 @@ export {
   decodeConvertOfficeOutput,
   decodeConvertOutput,
   decodeDecryptOfficeOutput,
+  decodeInspectPdfOutput,
 } from "./decode-output.js";
 export type {
   AlignDocxInput,
@@ -15,7 +16,11 @@ export type {
   DecryptOfficeInput,
   DecryptOfficeOutput,
   ImageSourceFormat,
+  InspectPdfInput,
+  InspectPdfOutput,
+  MergePdfsInput,
   OfficeSourceFormat,
+  OfficeToPdfInput,
 } from "./convert.types.js";
 export {
   ConvertTimeoutError,
@@ -23,5 +28,7 @@ export {
   ImageTooLargeError,
   OfficeConvertFailedError,
   OfficePasswordRequiredError,
+  PdfToolFailedError,
+  PdfToolPasswordRequiredError,
 } from "./convert.errors.js";
-export type { OfficeConvertPhase } from "./convert.errors.js";
+export type { OfficeConvertPhase, PdfTool, PdfToolFailureReason } from "./convert.errors.js";

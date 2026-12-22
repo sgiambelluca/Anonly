@@ -14,6 +14,8 @@
  * sin su dependencia de `document`.
  */
 
+import type { OfficePdfOptions } from "@anonly/shared";
+
 import {
   OfficeHostFailure,
   ZETA_RUN_THREAD_SCRIPT,
@@ -62,6 +64,7 @@ export interface HostConversion {
   /** El paquete en claro. */
   readonly bytes: Uint8Array;
   readonly onPhase: (phase: OfficeHostPhase) => void;
+  readonly faithful?: OfficePdfOptions;
 }
 
 export interface LibreOfficeHost {
@@ -194,6 +197,7 @@ export async function startLibreOffice(
           kind: conversion.kind,
           inputPath,
           outputPath: OUTPUT_PATH,
+          ...(conversion.faithful !== undefined ? { faithful: conversion.faithful } : {}),
         };
         port.postMessage(request);
       });

@@ -121,3 +121,25 @@ describe("uno-adapter", () => {
     expect(uno.log.at(-1)).toBe("close:false");
   });
 });
+
+describe("adaptador UNO — el camino fiel (§6.8)", () => {
+  it("shows or hides tracked changes through the document property", () => {
+    for (const show of [true, false]) {
+      const uno = createFakeUno({ redlines: 2 });
+      createUnoLibreOffice(uno.thread).loadHidden("/tmp/input.docx")?.showTrackedChanges(show);
+      expect(uno.properties.get("ShowChanges")).toBe(show);
+      expect(uno.log.some((entry) => entry.startsWith("dispatch"))).toBe(false);
+    }
+  });
+
+  it("an untrusted load disables macros and link updates; a plain one only hides", () => {
+    const uno = createFakeUno();
+    const api = createUnoLibreOffice(uno.thread);
+    api.loadHidden("/tmp/input.docx");
+    api.loadHidden("/tmp/input.docx", { untrusted: true });
+    expect(uno.log.filter((entry) => entry.startsWith("load:"))).toEqual([
+      "load:file:///tmp/input.docx:_blank:0:Hidden",
+      "load:file:///tmp/input.docx:_blank:0:Hidden,MacroExecutionMode,UpdateDocMode",
+    ]);
+  });
+});

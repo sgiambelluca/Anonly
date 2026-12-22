@@ -18,8 +18,9 @@ import { PDFDocument } from "@cantoo/pdf-lib";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ConvertEngine } from "../convert.engine.js";
-import { decodeConvertOutput } from "../decode-output.js";
+import { decodeConvertOutput, decodeInspectPdfOutput } from "../decode-output.js";
 import type { OfficeHostConversion } from "../office-host-port.js";
+import { createNativeRecoder } from "../recode-native.js";
 
 import { blankPdf, buildWord, installRecoder, wordsFor } from "./fixtures/docx-fixture.js";
 import {
@@ -40,6 +41,7 @@ import {
   zipEntryNames,
 } from "./fixtures/office-fixtures.js";
 import { hostMock, installFakeHost } from "./fixtures/office-test-helpers.js";
+import { PDF_OWNER_PASSWORD, buildPdf } from "./fixtures/pdf-tool-fixtures.js";
 import { createConvertContext, decoded, inspectPdf, nativeMock } from "./fixtures/test-helpers.js";
 
 vi.mock("../decode-native.js", () => ({
@@ -414,5 +416,98 @@ describe("ConvertEngine — el Word limpio (ADR-243)", () => {
     );
     expect(new TextDecoder().decode(small?.data)).toContain("Cuadro de texto: ");
     expect(new TextDecoder().decode(small?.data)).toContain("Cuadro invisible");
+  });
+});
+
+describe("ConvertEngine — contrato de «Convertir archivos» (ADR-257)", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  const OPTIONS = {
+    wordComments: true,
+    wordTrackedChanges: true,
+    excelSheetPerPage: false,
+    powerPointNotes: false,
+  };
+
+  it("officeToPdf sends the original package without cleaning it", async () => {
+    // Si `cleanDocx` corriera, pediría el recodificador y sacaría `docProps/core.xml`.
+    installRecoder();
+    const ctx = createConvertContext();
+    const engine = await createEngine(ctx);
+    const original = await buildWord();
+    const sent: OfficeHostConversion[] = [];
+    const host = installFakeHost((conversion) => {
+      sent.push(conversion);
+      return blankPdf(2);
+    });
+
+    const out = await engine.officeToPdf(
+      { documentId: "f", buffer: original.slice(0), sourceFormat: "docx", options: OPTIONS },
+      ctx,
+    );
+
+    expect(new Uint8Array(sent[0]?.bytes ?? new ArrayBuffer(0))).toEqual(new Uint8Array(original));
+    expect(sent[0]?.faithful).toEqual(OPTIONS);
+    expect(createNativeRecoder).not.toHaveBeenCalled();
+    expect(out.pageCount).toBe(2);
+    expect(out).not.toHaveProperty("cleanPackage");
+    expect(host.terminate).not.toHaveBeenCalled();
+    await engine.dispose();
+    expect(host.terminate).toHaveBeenCalledTimes(1);
+  });
+
+  it("inspectPdf returns the page count and detects a signature and encryption", async () => {
+    const ctx = createConvertContext();
+    const engine = await createEngine(ctx);
+    const inspect = async (buffer: ArrayBuffer, password?: string) =>
+      decodeInspectPdfOutput(
+        await engine.inspectPdf(
+          { tool: "inspect", documentId: "f", buffer, ...(password ? { password } : {}) },
+          ctx,
+        ),
+      );
+
+    const plain = await buildPdf({ pages: [{ size: [200, 300] }, { size: [300, 200] }] });
+    expect(await inspect(plain)).toEqual({ pageCount: 2, signed: false, encrypted: false });
+    expect(await inspect(await buildPdf({ signature: true }))).toEqual({
+      pageCount: 1,
+      signed: true,
+      encrypted: false,
+    });
+    const restricted = await buildPdf({ encrypt: { userPassword: "", modifying: false } });
+    expect(await inspect(restricted, PDF_OWNER_PASSWORD)).toEqual({
+      pageCount: 1,
+      signed: false,
+      encrypted: true,
+    });
+    // Cifrado que no restringe la edición: se abre sin contraseña.
+    const open = await buildPdf({ encrypt: { userPassword: "", modifying: true } });
+    expect(await inspect(open)).toEqual({ pageCount: 1, signed: false, encrypted: true });
+  });
+
+  it("mergePdfs keeps the order, size and rotation of every page", async () => {
+    const ctx = createConvertContext();
+    const engine = await createEngine(ctx);
+    const first = await buildPdf({ pages: [{ size: [200, 300], rotation: 90 }] });
+    const second = await buildPdf({
+      pages: [{ size: [400, 100] }, { size: [120, 130], rotation: 270 }],
+    });
+
+    const out = await engine.mergePdfs(
+      { tool: "merge", documentId: "a", sources: [{ buffer: first }, { buffer: second }] },
+      ctx,
+    );
+
+    expect(out.pageCount).toBe(3);
+    const pages = (await PDFDocument.load(out.pdf)).getPages();
+    expect(
+      pages.map((p) => [p.getSize().width, p.getSize().height, p.getRotation().angle]),
+    ).toEqual([
+      [200, 300, 90],
+      [400, 100, 0],
+      [120, 130, 270],
+    ]);
   });
 });

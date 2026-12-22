@@ -7,6 +7,8 @@
  * del pool `convert`. Terminar ese Worker termina también el anidado.
  */
 
+import type { OfficePdfOptions } from "@anonly/shared";
+
 import type { OfficeSourceFormat } from "./convert.types.js";
 import {
   OfficeHostFailure,
@@ -21,6 +23,8 @@ export interface OfficeHostConversion {
   readonly extension: OfficeSourceFormat;
   /** El paquete en claro; se transfiere al host. */
   readonly bytes: ArrayBuffer;
+  /** Solo el camino de §6.8: viaja tal cual en el pedido. */
+  readonly faithful?: OfficePdfOptions;
 }
 
 export interface OfficeHost {

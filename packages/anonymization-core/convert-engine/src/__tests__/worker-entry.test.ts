@@ -35,6 +35,7 @@ import type * as ConvertWorkerEntryModule from "../worker/entry.js";
 import { buildGif, buildPng, buildTiff, solidPixels } from "./fixtures/image-fixtures.js";
 import { OFFICE_PASSWORD, encryptedFixture, pdfWithExtras } from "./fixtures/office-fixtures.js";
 import { installFakeHost } from "./fixtures/office-test-helpers.js";
+import { buildPdf } from "./fixtures/pdf-tool-fixtures.js";
 import { decoded, nativeMock } from "./fixtures/test-helpers.js";
 
 vi.mock("../decode-native.js", () => ({
@@ -359,5 +360,72 @@ describe("ConvertWorker entry-point (ADR-239 §1, ADR-036 §3)", () => {
       cache.clear();
       expect(cache.size).toBe(0);
     });
+  });
+});
+
+describe("ConvertWorker — «Convertir archivos» (ADR-257)", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.resetModules();
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  async function start(): Promise<FakeWorkerSelf> {
+    const fakeSelf = createFakeSelf();
+    vi.stubGlobal("self", fakeSelf);
+    await import("../worker/entry.js");
+    return fakeSelf;
+  }
+
+  it("answers pdf-tool (inspect and merge) and office-to-pdf", async () => {
+    const pdf = await buildPdf();
+    const rendered = await buildPdf();
+    const fakeSelf = await start();
+    // Tras `resetModules`, el worker importa su propia copia del mock del host.
+    const port = await import("../office-host-port.js");
+    vi.mocked(port.createOfficeHost).mockReturnValue({
+      convert: vi.fn(() => Promise.resolve(rendered.slice(0))),
+      terminate: vi.fn(),
+    });
+    const completed = async (jobId: string, jobType: string, payload: unknown) => {
+      fakeSelf.emitMessage({
+        type: "RUN",
+        jobId,
+        signalId: jobId,
+        jobType: jobType as "pdf-tool",
+        payload,
+      });
+      return vi.waitFor(() => {
+        const message = outbound(fakeSelf).find((m) => m.type === "COMPLETED" && m.jobId === jobId);
+        if (message?.type !== "COMPLETED") throw new Error("sin COMPLETED");
+        return message.result;
+      });
+    };
+
+    expect(
+      await completed("i", "pdf-tool", { tool: "inspect", documentId: "f", buffer: pdf.slice(0) }),
+    ).toEqual({ pageCount: 1, signed: false, encrypted: false });
+    expect(
+      await completed("m", "pdf-tool", {
+        tool: "merge",
+        documentId: "f",
+        sources: [{ buffer: pdf.slice(0) }, { buffer: pdf.slice(0) }],
+      }),
+    ).toMatchObject({ pageCount: 2 });
+    expect(
+      await completed("o", "office-to-pdf", {
+        documentId: "f",
+        buffer: new Uint8Array([1]).buffer,
+        sourceFormat: "pptx",
+        options: {
+          wordComments: false,
+          wordTrackedChanges: false,
+          excelSheetPerPage: false,
+          powerPointNotes: true,
+        },
+      }),
+    ).toMatchObject({ pageCount: 1 });
   });
 });

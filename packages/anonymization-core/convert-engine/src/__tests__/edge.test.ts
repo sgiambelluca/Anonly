@@ -14,6 +14,7 @@ import {
   InvalidInputError,
   type EngineContext,
 } from "@anonly/shared";
+import { createMockLogger } from "@anonly/test-utils";
 import type * as UtifTypes from "utif2";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -24,6 +25,7 @@ import {
   decodeConvertOfficeOutput,
   decodeConvertOutput,
   decodeDecryptOfficeOutput,
+  decodeInspectPdfOutput,
 } from "../decode-output.js";
 import { convertWithLibreOffice } from "../office-conversion.js";
 import { OfficeHostFailure } from "../office-host/protocol.js";
@@ -50,6 +52,7 @@ import {
   hostMock,
   installFakeHost,
 } from "./fixtures/office-test-helpers.js";
+import { PDF_PASSWORD, buildPdf } from "./fixtures/pdf-tool-fixtures.js";
 import {
   createConvertConfig,
   createConvertContext,
@@ -989,5 +992,164 @@ describe("ConvertEngine — el Word limpio, casos de borde (ADR-243)", () => {
       extraPdf: buffer,
       mergedPdf: buffer,
     });
+  });
+});
+
+describe("ConvertEngine — casos límite de «Convertir archivos» (ADR-257)", () => {
+  async function engineWith(ctx: EngineContext): Promise<ConvertEngine> {
+    const engine = new ConvertEngine();
+    await engine.init(ctx);
+    return engine;
+  }
+
+  const source = (buffer: ArrayBuffer, password?: string) => ({
+    tool: "inspect" as const,
+    documentId: "f",
+    buffer,
+    ...(password !== undefined ? { password } : {}),
+  });
+
+  it("a missing or wrong PDF password throws PDF_PASSWORD_REQUIRED with incorrect", async () => {
+    const logger = createMockLogger();
+    const ctx = createConvertContext({ logger });
+    const engine = await engineWith(ctx);
+    const locked = await buildPdf({ encrypt: { userPassword: PDF_PASSWORD, modifying: true } });
+    const restricted = await buildPdf({ encrypt: { userPassword: "", modifying: false } });
+    const cases = [
+      { buffer: locked, password: undefined, incorrect: false },
+      { buffer: locked, password: "otra-clave", incorrect: true },
+      // Se abre sin contraseña, pero restringe la edición: también la pide.
+      { buffer: restricted, password: undefined, incorrect: false },
+      { buffer: restricted, password: "", incorrect: false },
+      { buffer: restricted, password: "otra-clave", incorrect: true },
+    ];
+    for (const { buffer, password, incorrect } of cases) {
+      for (const run of [
+        () => engine.inspectPdf(source(buffer.slice(0), password), ctx),
+        () =>
+          engine.mergePdfs(
+            {
+              tool: "merge",
+              documentId: "f",
+              sources: [
+                { buffer: buffer.slice(0), ...(password !== undefined ? { password } : {}) },
+              ],
+            },
+            ctx,
+          ),
+      ]) {
+        const error = await run().then(
+          () => undefined,
+          (err: unknown) => err as EngineError,
+        );
+        expect(error).toMatchObject({
+          code: EngineErrorCode.PDF_PASSWORD_REQUIRED,
+          engineId: "convert",
+          retryable: false,
+          details: { incorrect },
+        });
+        expect(JSON.stringify(error?.serialize())).not.toContain("otra-clave");
+      }
+    }
+    const logged = JSON.stringify(
+      [logger.debug, logger.info, logger.warn, logger.error].map((fn) => vi.mocked(fn).mock.calls),
+    );
+    expect(logged).not.toContain("otra-clave");
+    expect(logged).not.toContain(PDF_PASSWORD);
+  });
+
+  it("an unreadable PDF throws PDF_TOOL_FAILED with reason open", async () => {
+    const ctx = createConvertContext();
+    const engine = await engineWith(ctx);
+    const garbage = () => new TextEncoder().encode("esto no es un PDF").buffer;
+    await expect(engine.inspectPdf(source(garbage()), ctx)).rejects.toMatchObject({
+      code: EngineErrorCode.PDF_TOOL_FAILED,
+      details: { tool: "inspect", reason: "open" },
+    });
+    await expect(
+      engine.mergePdfs({ tool: "merge", documentId: "f", sources: [{ buffer: garbage() }] }, ctx),
+    ).rejects.toMatchObject({
+      code: EngineErrorCode.PDF_TOOL_FAILED,
+      details: { tool: "merge", reason: "open" },
+    });
+  });
+
+  it("a PDF over maxPageCount throws PDF_TOOL_FAILED with reason pages", async () => {
+    const ctx = createConvertContext(undefined, createConvertConfig({ maxPageCount: 2 }));
+    const engine = await engineWith(ctx);
+    const three = await buildPdf({
+      pages: [{ size: [100, 100] }, { size: [100, 100] }, { size: [100, 100] }],
+    });
+    const two = await buildPdf({ pages: [{ size: [100, 100] }, { size: [100, 100] }] });
+    await expect(engine.inspectPdf(source(three.slice(0)), ctx)).rejects.toMatchObject({
+      details: { tool: "inspect", reason: "pages" },
+    });
+    // Al unir, lo que no puede pasar el tope es el PDF que sale.
+    await expect(
+      engine.mergePdfs(
+        {
+          tool: "merge",
+          documentId: "f",
+          sources: [{ buffer: two.slice(0) }, { buffer: two.slice(0) }],
+        },
+        ctx,
+      ),
+    ).rejects.toMatchObject({
+      code: EngineErrorCode.PDF_TOOL_FAILED,
+      details: { tool: "merge", reason: "pages" },
+    });
+  });
+
+  it("decodeInspectPdfOutput rejects malformed values", () => {
+    const valid = { pageCount: 1, signed: false, encrypted: false };
+    expect(decodeInspectPdfOutput(valid)).toEqual(valid);
+    for (const value of [
+      null,
+      {},
+      { ...valid, pageCount: "1" },
+      { ...valid, pageCount: -1 },
+      { ...valid, pageCount: 1.5 },
+      { ...valid, signed: undefined },
+      { ...valid, encrypted: "no" },
+      { output: valid },
+    ]) {
+      expect(() => decodeInspectPdfOutput(value)).toThrow(InvalidInputError);
+    }
+  });
+
+  it("merge and the tools reject empty input and honour cancellation", async () => {
+    const ctx = createConvertContext();
+    const engine = await engineWith(ctx);
+    await expect(
+      engine.mergePdfs({ tool: "merge", documentId: "f", sources: [] }, ctx),
+    ).rejects.toThrow(InvalidInputError);
+    await expect(engine.inspectPdf(source(new ArrayBuffer(0)), ctx)).rejects.toThrow(
+      InvalidInputError,
+    );
+    await expect(
+      engine.officeToPdf(
+        {
+          documentId: "f",
+          buffer: new ArrayBuffer(1),
+          sourceFormat: "docx",
+          options: undefined as never,
+        },
+        ctx,
+      ),
+    ).rejects.toThrow(InvalidInputError);
+
+    const controller = new AbortController();
+    controller.abort();
+    const aborted = createConvertContext({ abortSignal: controller.signal });
+    const pdf = await buildPdf();
+    await expect(engine.inspectPdf(source(pdf.slice(0)), aborted)).rejects.toMatchObject({
+      code: EngineErrorCode.CANCELLED,
+    });
+    await expect(
+      engine.mergePdfs(
+        { tool: "merge", documentId: "f", sources: [{ buffer: pdf.slice(0) }] },
+        aborted,
+      ),
+    ).rejects.toMatchObject({ code: EngineErrorCode.CANCELLED });
   });
 });

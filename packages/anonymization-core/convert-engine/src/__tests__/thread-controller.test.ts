@@ -29,6 +29,25 @@ describe("thread-controller", () => {
     vi.resetModules();
   });
 
+  it("takes the faithful path when the request brings the options", async () => {
+    const { zetajs, port, uno } = createFakeThreadZetajs();
+    attachOfficeThread(zetajs);
+
+    port.send({
+      ...REQUEST,
+      faithful: {
+        wordComments: true,
+        wordTrackedChanges: false,
+        excelSheetPerPage: false,
+        powerPointNotes: false,
+      },
+    });
+    await settle();
+
+    expect(uno.properties.get("ShowChanges")).toBe(false);
+    expect(uno.properties.has("RecordChanges")).toBe(false);
+  });
+
   it("announces start and converts a request, reporting each phase", async () => {
     const { zetajs, port, uno } = createFakeThreadZetajs();
     attachOfficeThread(zetajs);

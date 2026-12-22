@@ -204,6 +204,7 @@ export function createFakeUno(options: FakeUnoOptions = {}): FakeUno {
     zetajs: {
       type: {
         byte: "byte",
+        short: "short",
         sequence: (element) => `sequence<${String(element)}>`,
         struct: () => "struct",
       },

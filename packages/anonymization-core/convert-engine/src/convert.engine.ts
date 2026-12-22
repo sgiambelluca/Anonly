@@ -32,8 +32,9 @@ import {
   UnsupportedFormatError,
   type EngineContext,
   type IEngine,
+  type OfficePdfOptions,
 } from "@anonly/shared";
-import type { PDFDocument } from "@cantoo/pdf-lib";
+import { PDFDocument } from "@cantoo/pdf-lib";
 
 import {
   ConvertTimeoutError,
@@ -41,6 +42,7 @@ import {
   ImageTooLargeError,
   OfficeConvertFailedError,
   OfficePasswordRequiredError,
+  PdfToolFailedError,
 } from "./convert.errors.js";
 import type {
   AlignDocxInput,
@@ -52,7 +54,11 @@ import type {
   DecryptOfficeInput,
   DecryptOfficeOutput,
   ImageSourceFormat,
+  InspectPdfInput,
+  InspectPdfOutput,
+  MergePdfsInput,
   OfficeSourceFormat,
+  OfficeToPdfInput,
 } from "./convert.types.js";
 import { decodeNative, probeNative, thumbnailNative } from "./decode-native.js";
 import { isArrayBuffer } from "./decode-output.js";
@@ -70,6 +76,7 @@ import { computePageSize, orientedDpi } from "./page-size.js";
 import { appendJpegPage, appendRasterPage, createIntermediatePdf, savePdf } from "./pdf-builder.js";
 import { cleanIntermediatePdf } from "./pdf-clean.js";
 import { appendPdfPages, countPdfPages } from "./pdf-merge.js";
+import { appendDocument, hasSignature, openPdf } from "./pdf-tools.js";
 import { rgbaToRaster, type Raster } from "./pixels.js";
 import { createNativeRecoder } from "./recode-native.js";
 import { decodeTiffPage, readTiffIfds, type TiffIfd } from "./tiff.js";
@@ -341,6 +348,104 @@ export class ConvertEngine implements IEngine {
     }
   }
 
+  /**
+   * ADR-257 §2 (`Convert_Engine.md` §6.8): el camino fiel. LibreOffice convierte
+   * el paquete original, sin `cleanDocx`, sin preproceso y sin limpiar el PDF.
+   * El conversor queda abierto para el archivo siguiente; tras una falla o una
+   * cancelación se cierra.
+   */
+  async officeToPdf(input: OfficeToPdfInput, ctx: EngineContext): Promise<ConvertOutput> {
+    this.assertUsable();
+    this.validateOfficeInput(input);
+    const { documentId } = input;
+    if (typeof input.options !== "object" || input.options === null) {
+      throw new InvalidInputError("options vacío.", { documentId });
+    }
+    if (ctx.abortSignal.aborted) throw new CancelledError(documentId);
+    try {
+      return await guardPage(
+        () => this.runOfficeToPdf(input, ctx),
+        documentId,
+        undefined,
+        ctx.config.workerPool.timeouts["office-to-pdf"],
+        ctx.abortSignal,
+      );
+    } catch (err: unknown) {
+      this.closeOfficeHost();
+      throw err;
+    }
+  }
+
+  /** ADR-257 (`Convert_Engine.md` §6.9): páginas, cifrado y firma. No cambia nada. */
+  async inspectPdf(input: InspectPdfInput, ctx: EngineContext): Promise<InspectPdfOutput> {
+    this.assertUsable();
+    this.validatePdfSource(input, input?.documentId);
+    const { documentId, password } = input;
+    if (ctx.abortSignal.aborted) throw new CancelledError(documentId);
+    return guardPage(
+      async () => {
+        const { doc, encrypted } = await openPdf(new Uint8Array(input.buffer), password, "inspect");
+        let pageCount: number;
+        let signed: boolean;
+        try {
+          pageCount = doc.getPageCount();
+          signed = hasSignature(doc);
+        } catch {
+          throw new PdfToolFailedError("inspect", "open");
+        }
+        if (pageCount > ctx.config.pdf.maxPageCount) {
+          throw new PdfToolFailedError("inspect", "pages");
+        }
+        return { pageCount, signed, encrypted };
+      },
+      documentId,
+      undefined,
+      ctx.config.workerPool.timeouts["pdf-tool"],
+      ctx.abortSignal,
+    );
+  }
+
+  /**
+   * ADR-257 (`Convert_Engine.md` §6.9): un PDF nuevo con las páginas de cada
+   * fuente, en orden y sin contraseña. El plazo es por archivo.
+   */
+  async mergePdfs(input: MergePdfsInput, ctx: EngineContext): Promise<ConvertOutput> {
+    this.assertUsable();
+    if (input == null || input.sources == null || input.sources.length === 0) {
+      throw new InvalidInputError("merge sin fuentes.", { engineId: EngineId.Convert });
+    }
+    const { documentId, sources } = input;
+    for (const source of sources) this.validatePdfSource(source, documentId);
+    if (ctx.abortSignal.aborted) throw new CancelledError(documentId);
+    const timeoutMs = ctx.config.workerPool.timeouts["pdf-tool"];
+    const guard = <T>(run: () => Promise<T>): Promise<T> =>
+      guardPage(run, documentId, undefined, timeoutMs, ctx.abortSignal);
+
+    const target = await PDFDocument.create();
+    for (const source of sources) {
+      await guard(async () => {
+        const { doc } = await openPdf(new Uint8Array(source.buffer), source.password, "merge");
+        if (target.getPageCount() + doc.getPageCount() > ctx.config.pdf.maxPageCount) {
+          throw new PdfToolFailedError("merge", "pages");
+        }
+        try {
+          await appendDocument(target, doc);
+        } catch {
+          throw new PdfToolFailedError("merge", "write");
+        }
+      });
+      await yieldToEventLoop(this.pendingYields);
+      if (this.disposed || ctx.abortSignal.aborted) throw new CancelledError(documentId);
+    }
+    return guard(async () => {
+      try {
+        return { pdf: await savePdf(target), pageCount: target.getPageCount() };
+      } catch {
+        throw new PdfToolFailedError("merge", "write");
+      }
+    });
+  }
+
   dispose(): Promise<void> {
     this.closeOfficeHost();
     this.disposed = true;
@@ -376,6 +481,19 @@ export class ConvertEngine implements IEngine {
       throw new InvalidInputError("sourceFormat no es un formato de Office.", {
         documentId: input.documentId,
       });
+    }
+  }
+
+  private validatePdfSource(
+    source: { readonly buffer: ArrayBuffer; readonly password?: string },
+    documentId: string,
+  ): void {
+    if (source == null) {
+      throw new InvalidInputError("Input es null o undefined.", { engineId: EngineId.Convert });
+    }
+    this.validateBase({ documentId, buffer: source.buffer });
+    if (source.password !== undefined && typeof source.password !== "string") {
+      throw new InvalidInputError("password no es un texto.", { documentId });
     }
   }
 
@@ -579,7 +697,6 @@ export class ConvertEngine implements IEngine {
     ctx: EngineContext,
   ): Promise<ConvertOfficeOutput> {
     const { sourceFormat } = input;
-    const timeoutMs = ctx.config.workerPool.timeouts["convert-office"];
     // Con un Word, lo que convierte LibreOffice es el paquete limpio, no el original (ADR-243 §1).
     let toConvert = input.buffer;
     let word:
@@ -604,7 +721,7 @@ export class ConvertEngine implements IEngine {
     }
     let rendered: ArrayBuffer;
     try {
-      rendered = await this.convertWithHost(toConvert, sourceFormat, timeoutMs, ctx);
+      rendered = await this.convertWithHost(toConvert, sourceFormat, ctx);
     } catch (err: unknown) {
       if (err instanceof OfficeHostFailure)
         throw new OfficeConvertFailedError(err.phase, err.message);
@@ -638,8 +755,8 @@ export class ConvertEngine implements IEngine {
   private async convertWithHost(
     bytes: ArrayBuffer,
     sourceFormat: OfficeSourceFormat,
-    timeoutMs: number,
     ctx: EngineContext,
+    faithful?: OfficePdfOptions,
   ): Promise<ArrayBuffer> {
     const host = (this.officeHost ??= createOfficeHost(
       ctx.config.convert.officeAssetsBase ?? DEFAULT_OFFICE_ASSETS_BASE,
@@ -648,7 +765,29 @@ export class ConvertEngine implements IEngine {
       kind: OFFICE_KIND_BY_FORMAT[sourceFormat],
       extension: sourceFormat,
       bytes,
+      ...(faithful !== undefined ? { faithful } : {}),
     });
+  }
+
+  private async runOfficeToPdf(
+    input: OfficeToPdfInput,
+    ctx: EngineContext,
+  ): Promise<ConvertOutput> {
+    let pdf: ArrayBuffer;
+    try {
+      pdf = await this.convertWithHost(input.buffer, input.sourceFormat, ctx, input.options);
+    } catch (err: unknown) {
+      if (err instanceof OfficeHostFailure)
+        throw new OfficeConvertFailedError(err.phase, err.message);
+      throw err;
+    }
+    try {
+      const pageCount = await countPdfPages(new Uint8Array(pdf));
+      if (pageCount < 1) throw new Error("el PDF no tiene páginas");
+      return { pdf, pageCount };
+    } catch (err: unknown) {
+      throw new OfficeConvertFailedError("export", causeOf(err));
+    }
   }
 
   private async runAlignDocx(input: AlignDocxInput, ctx: EngineContext): Promise<AlignDocxOutput> {
@@ -689,8 +828,7 @@ export class ConvertEngine implements IEngine {
       }
       // Las páginas del texto que no se ve: el mismo conversor, abierto de nuevo si estaba cerrado.
       const small = await buildUnseenDocx(aligned.unseenPieces);
-      const timeoutMs = ctx.config.workerPool.timeouts["align-docx"];
-      const rendered = await this.convertWithHost(small, "docx", timeoutMs, ctx);
+      const rendered = await this.convertWithHost(small, "docx", ctx);
       const extra = await cleanIntermediatePdf(new Uint8Array(rendered));
       if (extra.pageCount < 1) throw new Error("el PDF de las páginas extra no tiene páginas");
       const merged = await appendPdfPages(new Uint8Array(input.intermediatePdf), extra.pdf);

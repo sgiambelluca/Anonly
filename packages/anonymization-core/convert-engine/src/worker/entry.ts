@@ -1,9 +1,10 @@
 /**
  * ConvertWorker — entry-point que corre `ConvertEngine` (`convertImage`,
- * `decryptOffice` y `convertOffice`) dentro de un Web Worker de SO real
+ * `decryptOffice`, `convertOffice`, y los de «Convertir archivos») dentro de un Web Worker de SO real
  * (ADR-239 §1, ADR-240 §2, ADR-242 §1, `05_Worker_Architecture.md` §1.1). Un
- * solo worker acepta los tres trabajos `convert-image`, `decrypt-office` y
- * `convert-office` y `align-docx` (`extraJobTypes`); `ctx.jobType` dice cuál llegó.
+ * solo worker acepta `convert-image`, `decrypt-office`, `convert-office`,
+ * `align-docx`, `office-to-pdf` y `pdf-tool` (`extraJobTypes`); `ctx.jobType` dice
+ * cuál llegó.
  * Es pura mensajería: envuelve el motor real sin tocar su lógica (patrón de
  * ADR-036 §3 y de `pdf-engine`).
  *
@@ -45,6 +46,9 @@ import type {
   ConvertImageInput,
   ConvertOfficeInput,
   DecryptOfficeInput,
+  InspectPdfInput,
+  MergePdfsInput,
+  OfficeToPdfInput,
 } from "../convert.types.js";
 
 const WORKER_CAPABILITIES: WorkerCapabilities = { maxPageBatchSize: 1 };
@@ -212,7 +216,7 @@ let engineInitialized: Promise<void> = engine.init(buildInitContext(new AbortCon
 startWorkerEntry({
   workerId: "convert",
   jobType: "convert-image",
-  extraJobTypes: ["decrypt-office", "convert-office", "align-docx"],
+  extraJobTypes: ["decrypt-office", "convert-office", "align-docx", "office-to-pdf", "pdf-tool"],
   capabilities: WORKER_CAPABILITIES,
   ready: engineInitialized,
 
@@ -236,6 +240,15 @@ startWorkerEntry({
         return engine.convertOffice(payload as ConvertOfficeInput, engineCtx);
       case "align-docx":
         return engine.alignDocx(payload as AlignDocxInput, engineCtx);
+      case "office-to-pdf":
+        return engine.officeToPdf(payload as OfficeToPdfInput, engineCtx);
+      case "pdf-tool": {
+        // `tool` distingue las dos operaciones del mismo trabajo (ADR-257).
+        const toolInput = payload as InspectPdfInput | MergePdfsInput;
+        return toolInput.tool === "merge"
+          ? engine.mergePdfs(toolInput, engineCtx)
+          : engine.inspectPdf(toolInput, engineCtx);
+      }
       default:
         return engine.convertImage(payload as ConvertImageInput, engineCtx);
     }

@@ -7,6 +7,7 @@
  * llamadas sin cambiar su comportamiento; `@cantoo/pdf-lib` real.
  */
 
+import { readZip } from "@anonly/ooxml";
 import {
   EngineErrorCode,
   EngineEvents,
@@ -14,7 +15,7 @@ import {
   type EngineContext,
   type EngineError,
 } from "@anonly/shared";
-import { PDFDocument } from "@cantoo/pdf-lib";
+import { PDFDict, PDFDocument, PDFName } from "@cantoo/pdf-lib";
 import type * as UtifTypes from "utif2";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -35,10 +36,12 @@ import {
   PDF_EXPORT_FILTER,
   PDF_FILTER_DATA,
   convertWithLibreOffice,
+  faithfulFilterData,
 } from "../office-conversion.js";
 import { OfficeCryptoError, parseEncryptionInfo } from "../office-crypto.js";
 import { OfficeHostFailure } from "../office-host/protocol.js";
 import { startLibreOffice } from "../office-host/uno-bridge.js";
+import type { OfficeHostConversion } from "../office-host-port.js";
 import { OleFormatError, isOle, readOle } from "../ole.js";
 import { A4_LONG_SIDE_PT, computePageSize, orientedDpi, pageSizeFromHeader } from "../page-size.js";
 import { cleanIntermediatePdf } from "../pdf-clean.js";
@@ -77,6 +80,7 @@ import {
   hostMock,
   installFakeHost,
 } from "./fixtures/office-test-helpers.js";
+import { PDF_OWNER_PASSWORD, PDF_PASSWORD, buildPdf } from "./fixtures/pdf-tool-fixtures.js";
 import {
   containsBytes,
   createConvertConfig,
@@ -1038,5 +1042,236 @@ describe("ConvertEngine — alignDocx (ADR-243 §6.7)", () => {
     );
     expect(out.extraPageCount).toBe(0);
     expect(out.alignment.byteLength).toBeGreaterThan(0);
+  });
+});
+
+describe("ConvertEngine — «Convertir archivos» (ADR-257)", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  const OPTIONS = {
+    wordComments: false,
+    wordTrackedChanges: false,
+    excelSheetPerPage: false,
+    powerPointNotes: false,
+  };
+
+  async function engineWith(ctx: EngineContext): Promise<ConvertEngine> {
+    const engine = new ConvertEngine();
+    await engine.init(ctx);
+    return engine;
+  }
+
+  const officeInput = (sourceFormat: OfficeSourceFormat = "docx") => ({
+    documentId: "f",
+    buffer: new Uint8Array([1, 2, 3]).buffer,
+    sourceFormat,
+    options: OPTIONS,
+  });
+
+  it("officeToPdf maps each option to its export filter data", async () => {
+    const cases = [
+      ["writer", "wordComments", "ExportNotesInMargin"],
+      ["calc", "excelSheetPerPage", "SinglePageSheets"],
+      ["impress", "powerPointNotes", "ExportNotesPages"],
+    ] as const;
+    for (const [kind, option, property] of cases) {
+      for (const value of [true, false]) {
+        const doc = createFakeDocument();
+        await convertWithLibreOffice(createFakeLibreOffice(doc), FAKE_PATHS, {
+          kind,
+          faithful: { ...OPTIONS, [option]: value },
+        });
+        expect(doc.exportCalls[0]?.filterName).toBe(PDF_EXPORT_FILTER[kind]);
+        expect(doc.exportCalls[0]?.filterData).toEqual({ UseTaggedPDF: false, [property]: value });
+      }
+    }
+    expect(faithfulFilterData("writer", { ...OPTIONS, wordComments: true })).toEqual({
+      UseTaggedPDF: false,
+      ExportNotesInMargin: true,
+    });
+  });
+
+  it("officeToPdf shows or hides tracked changes without accepting them", async () => {
+    for (const show of [true, false]) {
+      const doc = createFakeDocument({ trackedChanges: true });
+      const api = createFakeLibreOffice(doc);
+      await convertWithLibreOffice(api, FAKE_PATHS, {
+        kind: "writer",
+        faithful: { ...OPTIONS, wordTrackedChanges: show },
+      });
+      // Ni control de cambios pendientes, ni ninguna otra llamada que los toque.
+      expect(doc.log).toEqual([`showTrackedChanges:${String(show)}`, "export", "close"]);
+      expect(api.loadOptions).toEqual([{ untrusted: true }]);
+    }
+    // Excel y PowerPoint no preprocesan nada: las notas quedan.
+    const sheet = createFakeSheet({ comments: 2 });
+    const calc = createFakeDocument({ sheets: [sheet] });
+    await convertWithLibreOffice(createFakeLibreOffice(calc), FAKE_PATHS, {
+      kind: "calc",
+      faithful: OPTIONS,
+    });
+    expect(sheet.log).toEqual([]);
+    const impress = createFakeDocument({ slideComments: [3] });
+    await convertWithLibreOffice(createFakeLibreOffice(impress), FAKE_PATHS, {
+      kind: "impress",
+      faithful: OPTIONS,
+    });
+    expect(impress.log).toEqual(["export", "close"]);
+  });
+
+  it("officeToPdf keeps the PDF metadata and annotations", async () => {
+    const ctx = createConvertContext();
+    const engine = await engineWith(ctx);
+    const rendered = await pdfWithExtras();
+    installFakeHost(() => Promise.resolve(rendered.slice().buffer));
+
+    const out = await engine.officeToPdf(officeInput(), ctx);
+
+    // Byte a byte lo que dibujó LibreOffice: no pasa por `pdf-clean.ts`.
+    expect(new Uint8Array(out.pdf)).toEqual(new Uint8Array(rendered));
+  });
+
+  it("officeToPdf reuses the open converter and reopens it after a failure", async () => {
+    const ctx = createConvertContext();
+    const engine = await engineWith(ctx);
+    let fail = false;
+    const pdf = await blankPdf(1);
+    const host = installFakeHost(() =>
+      fail
+        ? Promise.reject(new OfficeHostFailure("export", "falló"))
+        : Promise.resolve(pdf.slice(0)),
+    );
+
+    await engine.officeToPdf(officeInput(), ctx);
+    await engine.officeToPdf(officeInput("xlsx"), ctx);
+    expect(hostMock.create).toHaveBeenCalledTimes(1);
+    expect(host.terminate).not.toHaveBeenCalled();
+
+    fail = true;
+    await expect(engine.officeToPdf(officeInput(), ctx)).rejects.toMatchObject({
+      code: EngineErrorCode.OFFICE_CONVERT_FAILED,
+      details: { phase: "export" },
+    });
+    expect(host.terminate).toHaveBeenCalledTimes(1);
+
+    fail = false;
+    await engine.officeToPdf(officeInput(), ctx);
+    expect(hostMock.create).toHaveBeenCalledTimes(2);
+  });
+
+  it("officeToPdf closes the converter when it is cancelled or it times out", async () => {
+    const controller = new AbortController();
+    const ctx = createConvertContext({ abortSignal: controller.signal });
+    const engine = await engineWith(ctx);
+    const host = installFakeHost(() => new Promise<ArrayBuffer>(() => undefined));
+    const pending = engine.officeToPdf(officeInput(), ctx);
+    controller.abort();
+    await expect(pending).rejects.toMatchObject({ code: EngineErrorCode.CANCELLED });
+    expect(host.terminate).toHaveBeenCalledTimes(1);
+
+    const short = createConvertContext(
+      undefined,
+      createConvertConfig({ timeouts: { "office-to-pdf": 5 } }),
+    );
+    await expect(engine.officeToPdf(officeInput(), short)).rejects.toMatchObject({
+      code: EngineErrorCode.CONVERT_TIMEOUT,
+      details: {},
+    });
+  });
+
+  it("convertOffice still cleans a Word with comments and tracked changes", async () => {
+    installRecoder();
+    const ctx = createConvertContext();
+    const engine = await engineWith(ctx);
+    const docx = await buildWord({
+      body: '<w:p><w:commentRangeStart w:id="0"/><w:r><w:t>Texto comentado</w:t></w:r><w:commentRangeEnd w:id="0"/><w:r><w:commentReference w:id="0"/></w:r></w:p><w:p><w:del w:id="1"><w:r><w:delText>borradoSecreto</w:delText></w:r></w:del></w:p>',
+    });
+    const pdf = await blankPdf(1);
+    const sent: OfficeHostConversion[] = [];
+    installFakeHost((conversion) => {
+      sent.push(conversion);
+      return Promise.resolve(pdf.slice(0));
+    });
+
+    await engine.convertOffice({ documentId: "d", buffer: docx, sourceFormat: "docx" }, ctx);
+
+    expect(sent[0]).not.toHaveProperty("faithful");
+    const parts = await readZip(sent[0]?.bytes ?? new ArrayBuffer(0));
+    const xml = new TextDecoder().decode(parts.find((p) => p.name === "word/document.xml")?.data);
+    expect(xml).toContain("Texto comentado");
+    expect(xml).not.toContain("borradoSecreto");
+    expect(xml).not.toContain("comment");
+    // Y su preproceso y sus FilterData son los de siempre.
+    const doc = createFakeDocument();
+    const api = createFakeLibreOffice(doc);
+    await convertWithLibreOffice(api, FAKE_PATHS, { kind: "writer" });
+    expect(doc.log).toEqual(["disableChangeTracking", "export", "close"]);
+    expect(doc.exportCalls[0]?.filterData).toEqual(PDF_FILTER_DATA);
+    expect(api.loadOptions).toEqual([undefined]);
+  });
+
+  it("mergePdfs flattens form fields and leaves no signature", async () => {
+    const ctx = createConvertContext();
+    const engine = await engineWith(ctx);
+    const signed = await buildPdf({ signature: true });
+
+    const out = await engine.mergePdfs(
+      { tool: "merge", documentId: "f", sources: [{ buffer: signed }] },
+      ctx,
+    );
+
+    const doc = await PDFDocument.load(out.pdf);
+    expect(doc.catalog.lookup(PDFName.of("AcroForm"))).toBeUndefined();
+    expect(doc.getPage(0).node.Annots()?.size() ?? 0).toBe(0);
+    const types = doc.context
+      .enumerateIndirectObjects()
+      .flatMap(([, object]) =>
+        object instanceof PDFDict ? [String(object.get(PDFName.of("Type")) ?? "")] : [],
+      );
+    expect(types).not.toContain("/Sig");
+    // El valor del campo y el sello de la firma quedan dibujados en la página.
+    const xobjects = doc.getPage(0).node.Resources()?.lookup(PDFName.of("XObject"), PDFDict);
+    expect(xobjects?.keys().length).toBe(2);
+  });
+
+  it("inspectPdf finds a signature whose type is inherited from a parent field", async () => {
+    const ctx = createConvertContext();
+    const engine = await engineWith(ctx);
+    const doc = await PDFDocument.create();
+    doc.addPage([100, 100]);
+    const { context } = doc;
+    const kid = context.register(context.obj({ V: context.obj({ Type: "Sig" }) }));
+    const parent = context.register(context.obj({ FT: "Sig", Kids: [kid] }));
+    doc.catalog.set(PDFName.of("AcroForm"), context.obj({ Fields: [parent] }));
+    const buffer = (await doc.save()).slice().buffer;
+
+    await expect(
+      engine.inspectPdf({ tool: "inspect", documentId: "f", buffer }, ctx),
+    ).resolves.toMatchObject({ signed: true });
+  });
+
+  it("mergePdfs opens an encrypted source with its password and saves without one", async () => {
+    const ctx = createConvertContext();
+    const engine = await engineWith(ctx);
+    const locked = await buildPdf({ encrypt: { userPassword: PDF_PASSWORD, modifying: true } });
+    const restricted = await buildPdf({ encrypt: { userPassword: "", modifying: false } });
+
+    const out = await engine.mergePdfs(
+      {
+        tool: "merge",
+        documentId: "f",
+        sources: [
+          { buffer: locked, password: PDF_PASSWORD },
+          { buffer: restricted, password: PDF_OWNER_PASSWORD },
+        ],
+      },
+      ctx,
+    );
+
+    const doc = await PDFDocument.load(out.pdf);
+    expect(doc.isEncrypted).toBe(false);
+    expect(doc.getPageCount()).toBe(2);
   });
 });

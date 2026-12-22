@@ -8,6 +8,8 @@
  * motor, y el conversor solo recibe el paquete en claro (ADR-242 §1).
  */
 
+import type { OfficePdfOptions } from "@anonly/shared";
+
 import type { OfficeConvertPhase } from "../convert.errors.js";
 import type { OfficeSourceFormat } from "../convert.types.js";
 
@@ -31,6 +33,8 @@ export interface OfficeHostConvertRequest {
   readonly extension: OfficeSourceFormat;
   /** El paquete en claro; se transfiere. */
   readonly bytes: ArrayBuffer;
+  /** ADR-257 §2: el camino fiel. Ausente es el de §6.6, sin ningún cambio. */
+  readonly faithful?: OfficePdfOptions;
 }
 
 export type OfficeHostRequest = OfficeHostConvertRequest;
@@ -79,6 +83,8 @@ export interface ThreadConvertRequest {
   /** Rutas del sistema de archivos en memoria: el host ya escribió `inputPath`. */
   readonly inputPath: string;
   readonly outputPath: string;
+  /** Como en `OfficeHostConvertRequest.faithful`. */
+  readonly faithful?: OfficePdfOptions;
 }
 
 export type ThreadResponse =
