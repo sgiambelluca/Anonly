@@ -481,6 +481,7 @@ export class PipelineOrchestrator implements IPipelineOrchestrator {
     { readonly total: number; readonly current: number }
   >();
   private activeDocumentId: string | undefined;
+  private analysisPause: { wait: Promise<void>; resume: () => void } | undefined;
   private disposed = false;
 
   constructor(options: PipelineOrchestratorOptions) {
@@ -520,6 +521,25 @@ export class PipelineOrchestrator implements IPipelineOrchestrator {
 
   // ─── IPipelineOrchestrator ───
 
+  setAnalysisPaused(documentId: string, paused: boolean): boolean {
+    if (this.disposed || documentId !== this.activeDocumentId) return false;
+    if (!paused) {
+      this.resumeAnalysis();
+    } else if (!this.analysisPause) {
+      let resume = (): void => {};
+      const wait = new Promise<void>((resolve) => {
+        resume = resolve;
+      });
+      this.analysisPause = { wait, resume };
+    }
+    return true;
+  }
+
+  private resumeAnalysis(): void {
+    this.analysisPause?.resume();
+    this.analysisPause = undefined;
+  }
+
   async importDocument(input: ImportDocumentInput): Promise<void> {
     this.assertNotDisposed();
     this.validateImportInput(input);
@@ -549,6 +569,8 @@ export class PipelineOrchestrator implements IPipelineOrchestrator {
     // igual que PDF_INVALID (caso 4bis): PIPELINE_FAILED inmediato, sin despachar
     // nada al pool pdf.
     const recognized = await this.recognizeSourceFormat(input.buffer);
+    const pause = ctx.waitForResume?.();
+    if (pause) await pause;
     if (ctx.abortSignal.aborted || !this.state.has(documentId)) return;
     if (recognized instanceof UnsupportedFormatError) {
       this.failPipeline(documentId, recognized);
@@ -1777,6 +1799,7 @@ export class PipelineOrchestrator implements IPipelineOrchestrator {
     this.disposed = true;
 
     this.abortRegistry.clear();
+    this.resumeAnalysis();
     this.cache.deleteByPrefix(OCR_WORDS_PREFIX);
     this.pools.disposeAll();
     this.blobTracker.revokeAll();
@@ -1840,6 +1863,9 @@ export class PipelineOrchestrator implements IPipelineOrchestrator {
       });
     }
     try {
+      const pause = ctx.waitForResume?.();
+      if (pause) await pause;
+      if (ctx.abortSignal.aborted) throw new CancelledError(documentId);
       // v1.2.1 (bug #6, Orchestrator.md nota de cabecera / §12 / caso 23): el
       // motor puede dejar detached el buffer que recibe (pdfjs-dist lo
       // transfiere a su worker interno) — se entrega siempre una copia, el
@@ -1894,6 +1920,11 @@ export class PipelineOrchestrator implements IPipelineOrchestrator {
           payload: pdfParsePayload,
         }),
       );
+      // Si se cancela en esta espera también hay que liberar el conversor
+      // que Word conserva hasta la alineación.
+      const afterExtraction = ctx.waitForResume?.();
+      if (afterExtraction) await afterExtraction;
+      if (ctx.abortSignal.aborted) throw new CancelledError(documentId);
     } catch (err: unknown) {
       // El Word que falla acá ya no llega a `align-docx`: el pool `convert` se termina.
       this.pools.disposePool("convert");
@@ -1923,6 +1954,9 @@ export class PipelineOrchestrator implements IPipelineOrchestrator {
     if (pdfOutput.textlessPages.length > 0 || pdfOutput.ocrRegions.length > 0) {
       this.setStage(documentId, PipelineStage.OCRing);
       try {
+        const beforeOcr = ctx.waitForResume?.();
+        if (beforeOcr) await beforeOcr;
+        if (ctx.abortSignal.aborted) return;
         await this.runOcrStage(documentId, pdfOutput.textlessPages, pdfOutput.ocrRegions, ctx);
       } catch (err: unknown) {
         if (this.handleCancellationIfAny(documentId, err)) return;
@@ -1957,6 +1991,9 @@ export class PipelineOrchestrator implements IPipelineOrchestrator {
     // no bloqueante).
 
     this.setStage(documentId, PipelineStage.Detecting);
+    const beforeDetection = ctx.waitForResume?.();
+    if (beforeDetection) await beforeDetection;
+    if (ctx.abortSignal.aborted) return;
     this.engines.grouping.startSession(documentId);
 
     try {
@@ -3157,8 +3194,18 @@ export class PipelineOrchestrator implements IPipelineOrchestrator {
     }
   }
 
+  private async waitWhilePaused(documentId: string): Promise<void> {
+    while (this.activeDocumentId === documentId && this.analysisPause) {
+      await this.analysisPause.wait;
+    }
+  }
+
   private ctxFor(signal: AbortSignal, documentId: string): EngineContext {
     return {
+      waitForResume: () =>
+        this.analysisPause && this.activeDocumentId === documentId
+          ? this.waitWhilePaused(documentId)
+          : undefined,
       bus: this.bus,
       logger: this.logger,
       cache: this.cache,
@@ -3241,7 +3288,9 @@ export class PipelineOrchestrator implements IPipelineOrchestrator {
   }
 
   private releaseActiveDocument(documentId: string): void {
-    if (this.activeDocumentId === documentId) this.activeDocumentId = undefined;
+    if (this.activeDocumentId !== documentId) return;
+    this.resumeAnalysis();
+    this.activeDocumentId = undefined;
   }
 
   /** Idempotente: si ya está en Failed, no vuelve a emitir PIPELINE_FAILED. */

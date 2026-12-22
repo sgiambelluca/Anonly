@@ -98,6 +98,8 @@ export interface ManualEntityResult {
 }
 
 export interface IPipelineOrchestrator {
+  /** ADR-255. Solo para la importación activa. La pausa es cooperativa. */
+  setAnalysisPaused(documentId: string, paused: boolean): boolean;
   /** Dispara etapas 0..7 (hasta Ready). Resuelve en Ready, Failed o Cancelled. */
   importDocument(input: ImportDocumentInput): Promise<void>;
   retryWithPassword(documentId: string, password: string): Promise<void>;
