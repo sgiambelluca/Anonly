@@ -171,6 +171,8 @@ export interface IEngine {
 }
 
 export interface EngineContext {
+  /** ADR-255. Espera local opcional entre trabajos de análisis. */
+  readonly waitForResume?: () => Promise<void> | undefined;
   readonly bus: IEventBus;
   readonly logger: ILogger;
   readonly cache: ICache;
@@ -316,6 +318,7 @@ export interface ManualEntityResult {
 }
 
 export interface IPipelineOrchestrator {
+  setAnalysisPaused(documentId: string, paused: boolean): boolean; // ADR-255
   importDocument(input: ImportDocumentInput): Promise<void>;   // etapas 0..7 (hasta Ready)
   // Un PDF protegido (ADR-050) o un Office cifrado (ADR-242 §3), con la misma
   // firma. Con un Office, la contraseña no se retiene (ADR-242 §3, paso 6).

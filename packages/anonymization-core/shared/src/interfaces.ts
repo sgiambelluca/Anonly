@@ -21,6 +21,8 @@ export interface IEngine {
 }
 
 export interface EngineContext {
+  /** ADR-255. Espera local opcional entre trabajos de análisis. */
+  readonly waitForResume?: () => Promise<void> | undefined;
   readonly bus: IEventBus;
   readonly logger: ILogger;
   readonly cache: ICache;
