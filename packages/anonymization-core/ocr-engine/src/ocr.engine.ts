@@ -995,6 +995,8 @@ export class OcrEngine implements IEngine {
         nextIndex += 1;
         const request = requests[index];
         if (request === undefined) return;
+        const pause = ctx.waitForResume?.();
+        if (pause) await pause;
         // ADR-143 §6: al abortar, se deja de pedir descriptores nuevos.
         if (ctx.abortSignal.aborted) {
           throw new CancelledError(documentId);
