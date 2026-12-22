@@ -36,6 +36,8 @@
 **Ubicación**: `packages/anonymization-core/shared/`
 **Reglas**: inmutable, ESM, TS estricto, sin dependencias externas, sin React, sin network, sin DOM.
 
+> **1.3 / ADR-257, aceptado el 2026-12-22**: la pantalla «Convertir archivos». §3.5 gana `files`; §3.6 declara `IFileTools` y sus tipos; §4, `PDF_TOOL_FAILED`; §5, `WorkerJobType` `"office-to-pdf"` y `"pdf-tool"`; §6, sus defaults. Sin eventos nuevos. **Contrato del paso 1 escrito, implementación pendiente.**
+
 ---
 
 ## 1. Engine ID
@@ -280,6 +282,7 @@ export interface IAnonymizationCore {
     readonly convert: ConvertEngine;   // ADR-239 §1; spec: core/Convert_Engine.md
   };
   readonly orchestrator: IPipelineOrchestrator;
+  readonly files: IFileTools;          // ADR-257 §8; §3.6
   dispose(): Promise<void>;
 }
 
@@ -550,6 +553,94 @@ export function validateFormatsFile(text: string, country: CountryCode): Formats
 
 ---
 
+### 3.6 Convertir archivos (`IFileTools`, ADR-257)
+
+El puerto de la pantalla «Convertir archivos». No crea un `Document`, no tiene etapas de pipeline y no
+emite eventos: cada llamada devuelve su resultado. Los tipos viven en `@anonly/shared`. Este es el paso 1
+de ADR-257 §7; los pasos siguientes suman variantes a `FileToolRequest`.
+
+```ts
+export interface IFileTools {
+  // Reconoce el formato por el contenido (ADR-238 §2), descifra un Office con
+  // contraseña y lee los datos de un PDF. El buffer queda retenido hasta close.
+  open(input: OpenFileInput): Promise<OpenedFile>;
+  // PNG de una página, para la grilla. Solo con un PDF; si no, InvalidInputError.
+  // El lado más largo mide maxSidePx píxeles.
+  pageThumbnail(fileId: string, pageIndex: number, maxSidePx: number): Promise<EncodedPageImage>;
+  // De a una por vez: con otra en curso, InvalidInputError. Cancelar rechaza
+  // con CancelledError y deja los archivos abiertos.
+  run(request: FileToolRequest, options?: FileToolRunOptions): Promise<FileToolResult>;
+  // Suelta el buffer y las miniaturas. Idempotente.
+  close(fileId: string): Promise<void>;
+}
+
+export interface OpenFileInput {
+  readonly fileId: string;        // UUID v4 del caller, distinto de todo documentId
+  readonly name: string;
+  readonly buffer: ArrayBuffer;
+  readonly password?: string;
+}
+
+export interface OpenedFile {
+  readonly fileId: string;
+  readonly sourceFormat: SourceFormat;
+  readonly pageCount?: number;    // solo con un PDF
+  readonly signed?: true;         // solo con un PDF: tiene al menos una firma digital
+  readonly encrypted?: true;      // se abrió con contraseña
+}
+
+export type FileToolRequest =
+  | { readonly kind: "to-pdf"; readonly fileIds: ReadonlyArray<string>; readonly office: OfficePdfOptions }
+  // El PDF sale en el orden de fileIds.
+  | { readonly kind: "merge-pdf"; readonly fileIds: ReadonlyArray<string>; readonly office: OfficePdfOptions };
+
+// ADR-257 §2. Cada opción vale solo para su tipo de archivo.
+export interface OfficePdfOptions {
+  readonly wordComments: boolean;      // en el margen
+  readonly wordTrackedChanges: boolean; // false: el texto sale como si estuvieran aceptados
+  readonly excelSheetPerPage: boolean;
+  readonly powerPointNotes: boolean;
+}
+
+export interface FileToolRunOptions {
+  readonly signal?: AbortSignal;
+  readonly onProgress?: (progress: FileToolProgress) => void;
+}
+
+export interface FileToolProgress {
+  readonly fileId: string;             // el que terminó, bien o mal
+  readonly done: number;
+  readonly total: number;
+}
+
+export interface FileToolOutput {
+  readonly fileIds: ReadonlyArray<string>; // de qué archivos sale; el nombre lo arma la UI
+  readonly extension: "pdf";
+  readonly bytes: ArrayBuffer;
+}
+
+export interface FileToolFailure {
+  readonly fileId: string;
+  readonly error: EngineError;
+}
+
+export interface FileToolResult {
+  readonly outputs: ReadonlyArray<FileToolOutput>;
+  readonly failures: ReadonlyArray<FileToolFailure>;
+}
+```
+
+- **`open` sin la contraseña, o con una equivocada**, rechaza con `PDF_PASSWORD_REQUIRED` u
+  `OFFICE_PASSWORD_REQUIRED`, los dos con `details: { incorrect: boolean }`, y no retiene nada. El caller vuelve
+  a llamar con la contraseña. Un formato que no entra rechaza con `FORMAT_UNSUPPORTED`.
+- **`to-pdf`** da un PDF por archivo. Un PDF en la lista sale igual que entró.
+- **`merge-pdf` no entrega un PDF incompleto**: si un archivo falla, `outputs` queda vacío y `failures` dice
+  cuál. Los demás archivos se intentan igual, para informar todas las fallas juntas.
+- **La contraseña** de un PDF queda en memoria mientras el archivo está abierto, porque hace falta para dibujarlo.
+  La de un Office no se retiene (ADR-242 §3). Nunca va a un log, a un error ni a un evento.
+
+---
+
 ## 4. Error codes y clases
 
 ```ts
@@ -576,6 +667,8 @@ export enum EngineErrorCode {
   // Convert, Office (ADR-240 §8, ADR-242 §4, ADR-243 §7), engineId "convert", retryable false
   OFFICE_CONVERT_FAILED = "OFFICE_CONVERT_FAILED",       // details: { phase: "decrypt" | "clean" | "load" | "preprocess" | "export" | "align" }
   OFFICE_PASSWORD_REQUIRED = "OFFICE_PASSWORD_REQUIRED", // details: { incorrect: boolean }; no lo reintenta el pool (ADR-049 §4)
+  // Convert, herramientas de PDF (ADR-257), engineId "convert", retryable false
+  PDF_TOOL_FAILED = "PDF_TOOL_FAILED", // details: { tool: "inspect" | "merge", reason: "open" | "pages" | "write" }
   // OCR
   OCR_PAGE_FAILED = "OCR_PAGE_FAILED",
   OCR_TIMEOUT = "OCR_TIMEOUT",
@@ -929,7 +1022,9 @@ export type WorkerJobType =
   | "convert-image" // ADR-239 §1: pool propio de un worker
   | "convert-office" // ADR-240 §2: limpia (ADR-243 §1) y convierte, en el pool convert
   | "decrypt-office" // ADR-242 §1: descifra sin cargar el conversor, en el pool convert
-  | "align-docx"; // ADR-243 §7: alinea y convierte las páginas del texto que no se ve
+  | "align-docx" // ADR-243 §7: alinea y convierte las páginas del texto que no se ve
+  | "office-to-pdf" // ADR-257 §2: convierte un Office tal cual, sin limpiarlo; pool file-tools
+  | "pdf-tool"; // ADR-257 §8: lee o cambia un PDF; el payload dice cuál herramienta
 
 // ADR-091 §1: el léxico de nombres de pila deja de ser de un motor.
 // Claves PRE-NORMALIZADAS con `normalizeForComparison` (§6): quien
@@ -1433,6 +1528,11 @@ Con un Word, el Orchestrator deja vivo el pool entre `convert-office` y
 host como `NerWasmPaths`, y los dos números del Word limpio,
 `docxCloseWorkerChars` y `docxMaxChars` (ADR-243 §9), con valores medidos
 en Windows el 2026-12-19 (ADR-243 §11).
+
+**ADR-257 (1.3)**: `WorkerJobType` gana dos trabajos, los dos con `maxRetries` **0** y `timeouts`
+**120000** por archivo: `office-to-pdf` y `pdf-tool`. Corren en un pool propio, `file-tools`, de tamaño fijo 1 y
+con la misma factory que `convert`: así ni el Orchestrator puede terminar una conversión de la pantalla ni al
+revés. También corre ahí el `convert-image` de la pantalla. No agrega claves a `maxQueuePerPool`.
 
 ```ts
 export interface WorkerPoolConfig {

@@ -201,6 +201,7 @@ export interface IAnonymizationCore {
     readonly convert: ConvertEngine; // ADR-239 §2: el octavo motor
   };
   readonly orchestrator: IPipelineOrchestrator;
+  readonly files: IFileTools; // ADR-257 §8: §6.1
   dispose(): Promise<void>;
 }
 
@@ -274,6 +275,41 @@ Notas:
 - **Export y tipos propios** (ADR-219 §6): `ExportEngineInput.userTypes` lleva los tipos guardados y los del documento. `RenderPageProvider.renderLegend` delega en `RenderEngine.renderLegendPages` y devuelve sus imágenes.
 - **`validateFormatsFile(text, country)`** (ADR-223 §6) vive en `src/formats-file.ts`: parsea el JSON y valida `kind`, `version`, la forma, cada tipo con `validateUserEntityType` contra `country` y los demás tipos del archivo, y cada formato con `validateFormat` contra los tipos del archivo. No lanza: devuelve `FormatsFileValidation`.
 - **Tope de las copias de literales** (hallazgo N-4 del revisor, ADR-172 §1): cuando Grouping desaloja el punto más viejo al pasar `MAX_EDIT_CHECKPOINTS`, el Orchestrator descarta también la copia de literales retenidos de ese id. Nunca guarda más copias que puntos vivos tiene Grouping.
+
+
+### 6.1 `files`: convertir archivos (ADR-257)
+
+`IFileTools` (`Contracts.md` §3.6) lo implementa el façade en `src/file-tools.ts`, aparte del Orchestrator:
+no comparten estado, y `createCore` construye los dos.
+
+- **Pool propio**: `file-tools`, un `WorkerPool` de tamaño 1 con la factory `runtime.workers.convert`. `PoolKey` gana
+  la clave y `ManagedPoolKey` la excluye, como la orientación del OCR. Al terminar cada `run`, bien, mal o
+  cancelado, se termina el worker para devolver la memoria de LibreOffice.
+- **`open`**: `detectSourceFormat` sobre los bytes, la misma función que `importDocument`. Un Office cifrado se
+  descifra con `decrypt-office` y se retiene el paquete en claro. Un PDF pasa por `pdf-tool` con `tool: "inspect"` y
+  se carga en el Render Engine con el `fileId`. Si algo falla, no queda nada retenido.
+- **`pageThumbnail`**: `render.rasterizePage`, con la escala que da `maxSidePx`. No emite eventos ni usa la caché de
+  vistas previas (ADR-034 §1).
+- **`run`**: un archivo por vez y en orden, con una **copia** del buffer retenido. Una imagen usa `convert-image`; un
+  Office, `office-to-pdf`; un PDF pasa sin tocarse. `merge-pdf` hace lo mismo y une al final. Una falla va a
+  `failures` y sigue el próximo.
+- **Los eventos del bus** que emite el motor al convertir una imagen llevan el `fileId`. El Orchestrator ignora los
+  de un id que no es un documento suyo. `files` no traduce nada a eventos de pipeline.
+- **`close`** y `dispose` sueltan los buffers y descargan el PDF del Render Engine. Cerrar un archivo con un `run` en
+  curso que lo usa lo cancela.
+
+| Nombre | Archivo |
+|---|---|
+| `files.open recognizes the format by content and reads a PDF` | `file-tools.test.ts` |
+| `files.open rejects a missing or wrong password and retains nothing` | `file-tools.test.ts` |
+| `files.run to-pdf converts each file in order and reports progress` | `file-tools.test.ts` |
+| `files.run keeps going after a file fails` | `file-tools.test.ts` |
+| `files.run merge-pdf returns no output when a file fails` | `file-tools.test.ts` |
+| `files.run rejects a second run while one is active` | `file-tools.test.ts` |
+| `cancelling files.run leaves the files open and ends the worker` | `file-tools.test.ts` |
+| `files.pageThumbnail scales the longest side and rejects a non-PDF` | `file-tools.test.ts` |
+| `files.close and dispose release buffers and rendered documents` | `file-tools.test.ts` |
+| `files emits no pipeline events` | `file-tools.test.ts` |
 
 ---
 

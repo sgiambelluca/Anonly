@@ -1,4 +1,4 @@
-<!-- CONTEXT: scope=motor-convert | dependencias=core/Contracts.md,adr/ADR-238-El-Formato-De-Origen-Se-Reconoce-Por-El-Contenido-Y-La-Salida-Se-Elige-Al-Exportar.md,adr/ADR-239-Una-Imagen-Suelta-Entra-Como-Un-PDF-Armado-Por-Un-Motor-Nuevo.md,adr/ADR-163-El-DPI-De-OCR-No-Supera-Al-Raster-Fuente.md,adr/ADR-196-Las-Licencias-Del-Software-De-Terceros-Viajan-Con-El-Instalador.md,architecture/05_Worker_Architecture.md,architecture/06_Pipeline.md,roadmap/formatos/Spike_Imagenes_2026-11-23.md,adr/ADR-240-Word-Excel-Y-PowerPoint-Entran-Por-Un-LibreOffice-Compilado-Por-Nosotros.md,adr/ADR-242-Un-Office-Con-Contrasena-Se-Descifra-Antes-De-Convertir.md,adr/ADR-243-El-Word-Se-Limpia-Al-Entrar-Y-El-Word-Limpio-Sale-De-Ese-Paquete.md,adr/ADR-246-PDF-A-Sale-Del-Fork-De-Pdf-Lib-Que-Reemplaza-Al-Original.md,core/OOXML.md | audiencia=IA-implementador | fase=1.2 -->
+<!-- CONTEXT: scope=motor-convert | dependencias=core/Contracts.md,adr/ADR-238-El-Formato-De-Origen-Se-Reconoce-Por-El-Contenido-Y-La-Salida-Se-Elige-Al-Exportar.md,adr/ADR-239-Una-Imagen-Suelta-Entra-Como-Un-PDF-Armado-Por-Un-Motor-Nuevo.md,adr/ADR-163-El-DPI-De-OCR-No-Supera-Al-Raster-Fuente.md,adr/ADR-196-Las-Licencias-Del-Software-De-Terceros-Viajan-Con-El-Instalador.md,architecture/05_Worker_Architecture.md,architecture/06_Pipeline.md,roadmap/formatos/Spike_Imagenes_2026-11-23.md,adr/ADR-240-Word-Excel-Y-PowerPoint-Entran-Por-Un-LibreOffice-Compilado-Por-Nosotros.md,adr/ADR-242-Un-Office-Con-Contrasena-Se-Descifra-Antes-De-Convertir.md,adr/ADR-243-El-Word-Se-Limpia-Al-Entrar-Y-El-Word-Limpio-Sale-De-Ese-Paquete.md,adr/ADR-246-PDF-A-Sale-Del-Fork-De-Pdf-Lib-Que-Reemplaza-Al-Original.md,core/OOXML.md,adr/ADR-257-Convertir-Archivos-Es-Una-Pantalla-Propia.md | audiencia=IA-implementador | fase=1.3 -->
 
 # Convert Engine — Spec
 
@@ -65,13 +65,13 @@
 
 ## 3. Fuera de alcance
 
-- Reconocer el formato: lo hace el Orchestrator (ADR-238 §2). Este motor
+- Reconocer el formato: lo hace el façade (ADR-238 §2). Este motor
   confía en el `sourceFormat` que recibe, pero igual falla limpio si la
   cabecera no coincide (§11).
 - Parsear el PDF que arma, hacer OCR o detectar entidades. Las palabras y
   las imágenes de cada página de un Word las lee el PDF Engine, y le llegan
   por el Orchestrator (ADR-243 §7 y §9).
-- Anonimizar nada: el PDF intermedio nunca sale de la app; el export se
+- Anonimizar nada: el PDF intermedio de un documento nunca sale de la app; el export se
   rearma desde los renders (ADR-009). El Word limpio lo escribe el Export
   Engine (ADR-243 §5).
 - Decidir si un Word es demasiado grande para el Word limpio: lo decide el
@@ -198,6 +198,33 @@ export interface AlignDocxOutput {
   readonly mergedPdf?: ArrayBuffer;         // el intermedio con las extra al final; presente si extraPageCount > 0
 }
 
+// ADR-257: la pantalla «Convertir archivos»
+export interface OfficeToPdfInput {
+  readonly documentId: string;    // el fileId de Contracts.md §3.6
+  readonly buffer: ArrayBuffer;   // el paquete OOXML en claro; se transfiere
+  readonly sourceFormat: "docx" | "xlsx" | "pptx";
+  readonly options: OfficePdfOptions; // Contracts.md §3.6
+}
+
+export interface InspectPdfInput {
+  readonly tool: "inspect";       // discrimina el payload de pdf-tool
+  readonly documentId: string;
+  readonly buffer: ArrayBuffer;
+  readonly password?: string;
+}
+
+export interface InspectPdfOutput {
+  readonly pageCount: number;
+  readonly signed: boolean;
+  readonly encrypted: boolean;
+}
+
+export interface MergePdfsInput {
+  readonly tool: "merge";
+  readonly documentId: string;    // el primero de la lista
+  readonly sources: ReadonlyArray<{ readonly buffer: ArrayBuffer; readonly password?: string }>;
+}
+
 export class ConvertEngine implements IEngine {
   readonly id = EngineId.Convert;
   init(ctx: EngineContext): Promise<void>;
@@ -205,6 +232,9 @@ export class ConvertEngine implements IEngine {
   decryptOffice(input: DecryptOfficeInput, ctx: EngineContext): Promise<DecryptOfficeOutput>;
   convertOffice(input: ConvertOfficeInput, ctx: EngineContext): Promise<ConvertOfficeOutput>;
   alignDocx(input: AlignDocxInput, ctx: EngineContext): Promise<AlignDocxOutput>;
+  officeToPdf(input: OfficeToPdfInput, ctx: EngineContext): Promise<ConvertOutput>; // §6.8
+  inspectPdf(input: InspectPdfInput, ctx: EngineContext): Promise<InspectPdfOutput>; // §6.9
+  mergePdfs(input: MergePdfsInput, ctx: EngineContext): Promise<ConvertOutput>;      // §6.9
   dispose(): Promise<void>;       // termina también el conversor anidado (§6.4)
 }
 
@@ -215,10 +245,13 @@ export function decodeConvertOutput(value: unknown): ConvertOutput;
 export function decodeDecryptOfficeOutput(value: unknown): DecryptOfficeOutput;
 export function decodeConvertOfficeOutput(value: unknown): ConvertOfficeOutput;
 export function decodeAlignDocxOutput(value: unknown): AlignDocxOutput;
+export function decodeInspectPdfOutput(value: unknown): InspectPdfOutput;
 ```
 
 Cada método corre en un trabajo propio del pool `convert`: `convert-image`,
-`decrypt-office`, `convert-office` y `align-docx` (`Contracts.md` §5).
+`decrypt-office`, `convert-office` y `align-docx` (`Contracts.md` §5). Los de la
+pantalla «Convertir archivos» corren en el pool `file-tools`: `office-to-pdf`, y
+`pdf-tool` para `inspectPdf` y `mergePdfs`, que el worker distingue por `tool`.
 
 ### 6.1 Lectores de cabecera
 
@@ -376,6 +409,49 @@ Si algo de esto falla, `OFFICE_CONVERT_FAILED` con `phase: "align"`, o
 `CONVERT_TIMEOUT` al vencer `timeouts["align-docx"]`. El Orchestrator no lo
 propaga: el documento sigue sin el Word limpio (ADR-243 §9, punto 5).
 
+### 6.8 `officeToPdf`
+
+ADR-257 §2. El camino fiel de la pantalla «Convertir archivos». **No usa
+`cleanDocx`, el preproceso de §6.6 ni la limpieza del PDF**: el archivo sale con
+todo su contenido. `convertOffice` no cambia y nunca llama a este método.
+
+1. **Abrir** el paquete como en §6.6, paso 2, sin ejecutar macros ni actualizar
+   vínculos externos.
+2. **Preparar la vista**, solo con un Word: los cambios registrados se muestran si
+   `wordTrackedChanges`; si no, se ocultan y el texto sale como si estuvieran
+   aceptados. No se acepta ni se borra ninguno.
+3. **Exportar** con el filtro de su aplicación y `UseTaggedPDF=false`, más:
+   - Word: `ExportNotesInMargin` = `wordComments`;
+   - Excel: `SinglePageSheets` = `excelSheetPerPage`;
+   - PowerPoint: `ExportNotesPages` = `powerPointNotes`.
+4. **Devolver** el PDF y `pageCount`.
+
+El host de LibreOffice (§6.4) **queda abierto** entre un archivo y el siguiente,
+porque abrirlo cuesta unos 3 s. Lo cierra el façade al terminar el pool. Tras una
+falla o una cancelación se cierra, y el archivo siguiente abre uno nuevo.
+
+El host recibe el modo en el mensaje: `OfficeHostConvertRequest` y
+`ThreadConvertRequest` ganan `faithful?: OfficePdfOptions`. Ausente es el camino de
+§6.6, sin ningún cambio.
+
+### 6.9 `inspectPdf` y `mergePdfs`
+
+ADR-257, con `@cantoo/pdf-lib`, en un trabajo `pdf-tool`.
+
+- **`inspectPdf`**: cuenta las páginas, y dice si el archivo está cifrado y si tiene
+  una firma digital (un campo `Sig` con `V` en el `AcroForm`). No cambia nada.
+- **`mergePdfs`**: un PDF nuevo con las páginas de cada fuente, en orden, con
+  `copyPages`. Conserva el tamaño y el giro de cada página. No conserva los
+  marcadores, el título ni las firmas de las fuentes. Los campos de formulario
+  quedan con el valor que se ve, sin poder editarse. El resultado sale sin
+  contraseña.
+- **La contraseña**: si falta o no sirve, `PDF_PASSWORD_REQUIRED` con
+  `details: { incorrect }`. Un PDF cifrado que se abre sin contraseña, pero
+  restringe la edición, también la pide.
+- **Un PDF que `@cantoo/pdf-lib` no lee**: `PDF_TOOL_FAILED` con `reason: "open"`.
+  Con más páginas que `pdf.maxPageCount`, `reason: "pages"`. Si falla al armar o
+  guardar, `reason: "write"`.
+
 ---
 
 ## 7. Eventos que emite
@@ -478,6 +554,8 @@ documento sin el Word limpio (`core/Orchestrator.md` §2).
 | `OFFICE_CONVERT_FAILED` | `OfficeConvertFailedError` | ADR-240 §8, ADR-242 §4 y ADR-243 §7. `details: { phase }`: `"decrypt"` (OLE, `EncryptionInfo` o HMAC), `"clean"` (§6.6, paso 1), `"load"` (`loadComponentFromURL` da `null`), `"preprocess"` (quedan cambios), `"export"` (el filtro falla), `"align"` (§6.7). Un `RuntimeError` del WebAssembly, o el host anidado que se cae, cuenta en la fase en la que estaba | no | la UI dice que el archivo no se pudo abrir, sin decir que está dañado; en `"align"`, el Orchestrator no lo propaga |
 | `OFFICE_PASSWORD_REQUIRED` | `OfficePasswordRequiredError` | §6.5. `details: { incorrect }` | no lo reintenta el pool (ADR-049 §4) | el Orchestrator espera `retryWithPassword` |
 | `FORMAT_UNSUPPORTED` | `UnsupportedFormatError` (de `@anonly/shared`, `engineId: "core"`) | §6.5: cifrado Extensible, RC4 o IRM. `details: { reason: "office-encryption" }` | no | la UI dice que se guarde el archivo sin contraseña desde Office |
+| `PDF_TOOL_FAILED` | `PdfToolFailedError` | §6.9. `details: { tool, reason }` | no | la UI lo muestra en la fila del archivo |
+| `PDF_PASSWORD_REQUIRED` | `PdfToolPasswordRequiredError` | §6.9. `details: { incorrect }`. Mismo código que el PDF Engine, sin su evento: el façade discrimina por `code` | no | la UI pide la contraseña |
 | `INVALID_INPUT` | `InvalidInputError` | §9, o un decoder de §6 recibe algo que no tiene la forma de su salida | no | bug del caller o del transporte |
 | `CANCELLED` | `CancelledError` | cancelación | — | flujo normal |
 
@@ -645,6 +723,20 @@ datos inventados; los Word cifrados son los cuatro del árbol de LibreOffice.
 | `decodeDecryptOfficeOutput, decodeConvertOfficeOutput and decodeAlignDocxOutput reject malformed values` | `edge.test.ts` | edge | §6, patrón ADR-055, los mismos casos que `decodeConvertOutput` |
 | `un Word, un Excel y un PowerPoint se importan, se anonimizan y se exportan en PDF` | `tests/e2e/office-import.spec.ts` | e2e | frente 8; app empaquetada, LibreOffice real, CSP real |
 | `un Word cifrado pide la contraseña, rechaza la equivocada y abre con la correcta` | `tests/e2e/office-import.spec.ts` | e2e | frente 8; ADR-242 §3 |
+| `officeToPdf sends the original package without cleaning it` | `contract.test.ts` | contract | §6.8: lo que recibe el host son los bytes de entrada, y no se llama a `cleanDocx` |
+| `officeToPdf maps each option to its export filter data` | `unit.test.ts` | unit | §6.8, paso 3: los tres tipos, con cada opción en los dos valores |
+| `officeToPdf shows or hides tracked changes without accepting them` | `unit.test.ts` | unit | §6.8, paso 2 |
+| `officeToPdf keeps the PDF metadata and annotations` | `unit.test.ts` | unit | §6.8: no pasa por `pdf-clean.ts` |
+| `officeToPdf reuses the open converter and reopens it after a failure` | `unit.test.ts` | unit | §6.8: un host para dos archivos, y uno nuevo tras una falla |
+| `convertOffice still cleans a Word with comments and tracked changes` | `unit.test.ts` | unit | §6.6 y §6.8: el camino de anonimizar no cambia y su pedido va sin `faithful` |
+| `inspectPdf returns the page count and detects a signature and encryption` | `contract.test.ts` | contract | §6.9 |
+| `mergePdfs keeps the order, size and rotation of every page` | `contract.test.ts` | contract | §6.9 |
+| `mergePdfs flattens form fields and leaves no signature` | `unit.test.ts` | unit | §6.9 |
+| `mergePdfs opens an encrypted source with its password and saves without one` | `unit.test.ts` | unit | §6.9 |
+| `a missing or wrong PDF password throws PDF_PASSWORD_REQUIRED with incorrect` | `edge.test.ts` | edge | §6.9, y la contraseña no aparece en el error ni en el logger |
+| `an unreadable PDF throws PDF_TOOL_FAILED with reason open` | `edge.test.ts` | edge | §6.9, en `inspect` y en `merge` |
+| `a PDF over maxPageCount throws PDF_TOOL_FAILED with reason pages` | `edge.test.ts` | edge | §6.9 |
+| `decodeInspectPdfOutput rejects malformed values` | `edge.test.ts` | edge | §6, patrón ADR-055 |
 
 Cobertura ≥ 85 % de líneas del paquete (R-13), con su glob en
 `vitest.config.ts` en el mismo PR.
@@ -675,6 +767,7 @@ Cobertura ≥ 85 % de líneas del paquete (R-13), con su glob en
   (§6.7).
 - [x] 15. Los artefactos de LibreOffice en `assets.lock.json` y la receta en
   `tools/lowa/` (ADR-240 §1 y §6), y su aviso de licencias.
+- [ ] 16. `officeToPdf`, `inspectPdf` y `mergePdfs` (§6.8 y §6.9, ADR-257, paso 1).
 
 ---
 
