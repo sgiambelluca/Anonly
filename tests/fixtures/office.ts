@@ -92,7 +92,34 @@ export function wordFile(
   );
 }
 
-export function excelFile(): Promise<ArrayBuffer> {
+/** Un Word con un cambio agregado, otro borrado y un comentario, los tres sin resolver. */
+export function reviewedWordFile(): Promise<ArrayBuffer> {
+  const ns = `xmlns:w="${NS}/wordprocessingml/2006/main"`;
+  const by = 'w:author="Prueba" w:date="2026-01-01T00:00:00Z"';
+  return pack(
+    "docx",
+    xml(
+      "word/document.xml",
+      `<w:document ${ns}><w:body><w:p>
+    <w:commentRangeStart w:id="1"/><w:r><w:t xml:space="preserve">Texto fijo </w:t></w:r><w:commentRangeEnd w:id="1"/>
+    <w:r><w:commentReference w:id="1"/></w:r>
+    <w:ins w:id="2" ${by}><w:r><w:t xml:space="preserve">AGREGADO </w:t></w:r></w:ins>
+    <w:del w:id="3" ${by}><w:r><w:delText>BORRADO</w:delText></w:r></w:del></w:p>
+    <w:sectPr><w:pgSz w:w="11906" w:h="16838"/></w:sectPr></w:body></w:document>`,
+    ),
+    [
+      relationships("word/_rels/document.xml.rels", [["comments", "comments.xml"]]),
+      xml(
+        "word/comments.xml",
+        `<w:comments ${ns}><w:comment w:id="1" ${by}><w:p><w:r><w:t>COMENTARIO</w:t></w:r></w:p></w:comment></w:comments>`,
+      ),
+    ],
+    `<Override PartName="/word/comments.xml" ContentType="${MIME}wordprocessingml.comments+xml"/>`,
+  );
+}
+
+/** Con más de una columna, la hoja no entra en el ancho de una página. */
+export function excelFile(columns = 1): Promise<ArrayBuffer> {
   const ns = NS + "/spreadsheetml/2006/main";
   return pack(
     "xlsx",
@@ -104,8 +131,12 @@ export function excelFile(): Promise<ArrayBuffer> {
       relationships("xl/_rels/workbook.xml.rels", [["worksheet", "worksheets/sheet1.xml"]]),
       xml(
         "xl/worksheets/sheet1.xml",
-        `<worksheet xmlns="${ns}"><cols><col min="1" max="1" width="52" customWidth="1"/></cols>
-    <sheetData><row r="1"><c r="A1" t="inlineStr"><is><t>${LINE}</t></is></c></row></sheetData></worksheet>`,
+        `<worksheet xmlns="${ns}"><cols><col min="1" max="${columns}" width="52" customWidth="1"/></cols>
+    <sheetData><row r="1"><c r="A1" t="inlineStr"><is><t>${LINE}</t></is></c>${Array.from(
+      { length: columns - 1 },
+      (_, i) =>
+        `<c r="${String.fromCharCode(66 + i)}1" t="inlineStr"><is><t>Columna ${i + 2}</t></is></c>`,
+    ).join("")}</row></sheetData></worksheet>`,
       ),
     ],
     `<Override PartName="/xl/worksheets/sheet1.xml" ContentType="${MIME}spreadsheetml.worksheet+xml"/>`,
