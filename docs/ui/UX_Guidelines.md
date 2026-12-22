@@ -30,12 +30,20 @@
 ### 2.0. Varios documentos (1.3, ADR-252)
 
 La zona de carga dice «Arrastrá uno o varios documentos acá» y «Elegir
-archivos». El primer resultado abre el editor con todas las pestañas
-visibles. Un reloj identifica los documentos que todavía no se pueden
-abrir. El texto distingue «En espera» del avance de página («Página 3 de
-10») o de la etapa, si todavía no hay contador. El archivo listo pasa a
-estar disponible sin quitarle el foco al usuario. «Pausar cola» deja que
-termine el turno en curso y «Reanudar cola» habilita el siguiente.
+archivos». Desde que hay un documento, el encabezado muestra las pestañas, y
+debajo va el momento que corresponda: escanear o revisar. El diseño aprobado
+es [ADR-256](../adr/ADR-256-La-Interfaz-De-Varios-Documentos.md). Reglas que valen para todo lo que se agregue:
+
+- **El estado se dice con ícono y texto**, nunca solo con color: «Listo para
+  revisar», «Sin exportar», «Exportado», «Página 3 de 10», «En pausa», «En
+  espera», «Pide contraseña», «No se pudo abrir».
+- **Nada interrumpe la revisión.** Un documento que termina, falla o pide
+  contraseña en segundo plano cambia su pestaña. La vista no se mueve sola.
+- **Una sola pausa.** «Pausar» detiene el documento en curso y la cola.
+- **Confirmar solo si hay algo que perder.** Un documento en espera se quita
+  con «Deshacer». Uno listo o en análisis pide confirmación.
+- **Arrastrar tiene otro camino**: las flechas del teclado y «Analizar primero».
+
 El recorrido completo está en [Plan_1.3](../roadmap/Plan_1.3.md).
 
 > **Reemplaza al layout de 4 paneles.** La versión anterior de esta sección describía cuatro
@@ -602,8 +610,8 @@ Hay **tres vías**, y todas terminan en lo mismo — cambia de dónde sale el va
   y no desaparece** hasta que se agrega, se cancela, se hace otra selección, se presiona Escape, se
   conmuta a Anonimizado o se cierra el documento. El globo "Agregar «X» como…" es flotante y usa el
   mismo `EntityTypePicker`.
-- **Lupa** (vía 3): **siempre visible y habilitada, en las dos vistas**. Campo *"Buscar un texto en el
-  documento…"*, contador en ranura fija y un botón **"+ Agregar"** aparte, habilitado con resultados.
+- **Lupa** (vía 3): **siempre visible y habilitada, en las dos vistas**. Campo *"Buscar en el
+  documento"*, contador en ranura fija y un botón **"+ Agregar"** aparte, habilitado con resultados.
   Cada resultado muestra página, la frase alrededor (`getPageWords` + `wordSpan`) y su estado:
   **oculto como Persona N.º 02** (cae sobre un miembro de un grupo, comparando contra
   `fragments` cuando los hay, ADR-074) o **Sin ocultar** con "Agregar como…" en globo flotante. El

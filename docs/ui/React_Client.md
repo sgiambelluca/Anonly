@@ -35,6 +35,16 @@ Durante la cancelación en el motor, `useDocumentTabs` mantiene `running` y
 Los controles de una pestaña en segundo plano deben pasar esa pestaña
 explícitamente. `actions.cancel()` sigue dirigido al documento visible.
 
+**Interfaz de la cola, [ADR-256](../adr/ADR-256-La-Interfaz-De-Varios-Documentos.md).** `pauseWork(paused)` une
+`pauseQueue` y `pauseAnalysis`, y sirve también para el documento único. Si se
+pausa durante la lectura del archivo, el turno espera antes de entrar al Core.
+`removePendingDocument(tab)` quita uno en espera y devuelve la función que lo
+repone en su lugar. `useDocumentTabs` suma `awaitingPassword` (la pestaña cuyo
+turno espera una contraseña) y `viewed` (las que ya se abrieron). Una pestaña
+fallida se puede seleccionar: muestra su motivo. Un documento único que todavía
+se analiza entra a la cola como turno en curso al agregar otros. El estado de
+pantalla de la lista y los diálogos vive en `store/documentsUi.ts`.
+
 **1.3, ADR-252.** La cola separa el turno de análisis de la pestaña
 seleccionada. Los stores del §3 que pertenecen al documento se crean por
 pestaña. Los eventos con id se entregan a su destinatario aunque esté en

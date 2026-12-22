@@ -75,9 +75,28 @@ apps/react-client/src/components/
 ## 2. Componentes del Toolbar
 
 **1.3, ADR-252.** La zona de carga admite selección y arrastre múltiples.
-La fila de pestañas muestra el estado de cada documento. Permite agregar
-archivos, cambiar de documento y pausar la cola después del turno actual.
 Un error de importación en una tanda queda en la pestaña correspondiente.
+
+**1.3, [ADR-256](../adr/ADR-256-La-Interfaz-De-Varios-Documentos.md).** El encabezado y la barra del documento reemplazan a la
+`Toolbar` (§2.1) y a la barra del visor. Donde el resto de §2 dice `Toolbar`,
+vale esta tabla:
+
+| Componente | Qué hace |
+|---|---|
+| `documents/AppHeader` | Encabezado de 56 px: logo, pestañas, «Agregar documentos», botón de la cola y configuración. Se monta en escanear y revisar |
+| `documents/DocumentTabs` | Una pestaña por documento, con su estado y su × |
+| `documents/DocumentsButton` y `DocumentsPopover` | El resumen de la cola y la lista flotante: pausar, reordenar, adelantar, quitar |
+| `documents/DocumentsDialogs` | La confirmación de cerrar o cancelar cualquier documento |
+| `documents/AddDocumentsButton` y `PauseButton` | El «+» (`Ctrl/Cmd+O`) y la pausa del análisis en curso |
+| `documents/FailedDocument` | El documento que no se pudo abrir, con su motivo |
+| `documents/DropOverlay` | Soltar archivos sobre la pantalla de trabajo |
+| `toolbar/DocumentBar` | Barra de 56 px: nombre, formato, páginas, estado (`PipelineStatus`), buscar, vista, zoom y `ExportButton` |
+
+Las decisiones van en módulos puros con test: `documents/tabStatus.ts` (estado,
+texto y tono de una pestaña), `documents/queueSummary.ts` (texto del botón y
+secciones de la lista), `documents/closeRequest.ts` (qué confirma cada ×) y
+`documents/exportFollowUp.ts` (cuál nombra el aviso después de exportar).
+`CloseDocumentButton` (§2.8) e `ImportButton` (§2.2) salen del repo.
 
 ### 2.1 `Toolbar`
 
@@ -879,9 +898,9 @@ existen. Lo que se retira es la superficie de UI, no el modelo.
 
 > **1.1 (ADR-229 §2):** el selector lista los tipos propios y ofrece «Nuevo tipo» en línea. Ver §13b.7.
 
-> **Ancho de la barra (2026-10-01).** El conmutador de vista se centra recién desde 1536 px de ventana (`2xl`). Por debajo, la lupa toma todo el espacio que sobra, y por debajo de 1160 px el contador de resultados queda solo para lectores de pantalla. Con tres columnas simétricas el campo de texto medía 0 px a 1024 px, el ancho mínimo de la ventana. Lo cubre `tests/e2e/search-box-narrow-window.spec.ts`.
+> **Ancho de la barra (2026-10-01).** El conmutador de vista se centra recién desde 1536 px de ventana (`2xl`). Por debajo, la lupa toma todo el espacio que sobra, y por debajo de 1400 px (ADR-256 §2; antes, 1160) el contador de resultados queda solo para lectores de pantalla. Desde ADR-256 la lupa comparte la barra con el nombre y «Exportar»: por debajo de 1240 px la parte izquierda mide 300 px y el estado terminado se ve como una tilde. Con tres columnas simétricas el campo de texto medía 0 px a 1024 px, el ancho mínimo de la ventana. Lo cubre `tests/e2e/search-box-narrow-window.spec.ts`.
 
-- **Ubicación** (ADR-169 §7): a la izquierda de la barra del visor, **siempre visible y habilitada, en Original y en Anonimizado** — antes aparecía y desaparecía al conmutar. Campo *"Buscar un texto en el documento…"*, un contador en **ranura de ancho fijo** y un botón **"+ Agregar"** aparte, habilitado cuando hay resultados.
+- **Ubicación** (ADR-169 §7): a la izquierda de la barra del visor, **siempre visible y habilitada, en Original y en Anonimizado** — antes aparecía y desaparecía al conmutar. Campo *"Buscar en el documento"*, un contador en **ranura de ancho fijo** (desde 1400 px) y un botón **"+ Agregar"** aparte, habilitado cuando hay resultados.
 - **La consulta vive en `viewer.store.searchQuery`** (ADR-084 §1), no en el estado local del componente: "Ver ocurrencias" del panel de entidades (§3.5) la escribe desde el otro extremo del árbol. **No es por panel** —a diferencia de `currentPageIndex`/`visibleRange` desde ADR-054 §1— porque el buscador existe una sola vez, sobre el `original`. El resto de su estado (matches, `activeIndex`, el tipo del "Agregar como…") **sigue siendo local**: es trabajo interno suyo.
 - **Acción**: `actions.findText(query)` → `TextMatch[]` con bbox por coincidencia (el adaptador resuelve el documento activo por su cuenta, igual que `getPageWords`/`getPageSize`). Consulta **sincrónica** y de solo lectura: buscar no crea grupos ni modifica la sesión (errata de ADR-061 §8).
 - **El debounce es de este componente**: `findText` es sincrónica y recorre todas las palabras del documento en el main thread, así que una llamada por tecla se nota en documentos largos. El Core no amortigua —es una función de consulta, sin estado ni cache (`Regex_Engine.md` §12)—, así que la caja de búsqueda debe hacerlo, mismo criterio que el re-render del zoom (§5.5). Los resultados vienen en orden documental, así que "anterior/siguiente" navega el array tal cual, sin re-ordenar.

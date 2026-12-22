@@ -5,6 +5,7 @@
 - **Estado**: Aceptado por el mantenedor el 2026-12-11, con el lienzo
   aprobado el mismo día.
 - **Enmendado por ADR-250** (2026-12-17, interfaz sin ruido): §2: los chips de formato llevan el ícono de documento en su color, sale la línea «PDF, Word, Excel, PowerPoint o una imagen…», y el paso 3 de «Cómo funciona» pasa a «Exportás una copia limpia». Ver ADR-250 §2.
+- **Enmendado por ADR-256** (2026-12-22, varios documentos): §3: los avisos se resumen en un botón que abre el globo, también con uno solo.
 - **Fecha**: 2026-12-11.
 - **Decidido por**: el mantenedor aprobó el lienzo «Anonly 1.2 — UI de
   otros formatos», en claro y en oscuro, y respondió las cuatro preguntas
