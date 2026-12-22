@@ -225,6 +225,21 @@ export interface MergePdfsInput {
   readonly sources: ReadonlyArray<{ readonly buffer: ArrayBuffer; readonly password?: string }>;
 }
 
+// ADR-258 §9, paso 2
+export type LayoutTarget =
+  | { readonly format: "docx" | "md" | "txt" }
+  | { readonly format: "xlsx"; readonly sheets: ExcelSheetsMode };
+
+export interface LayoutToFileInput {
+  readonly documentId: string;
+  readonly pages: ReadonlyArray<LayoutPage>; // Contracts.md §3.6.1
+  readonly target: LayoutTarget;
+}
+
+export interface LayoutToFileOutput {
+  readonly bytes: ArrayBuffer;
+}
+
 export class ConvertEngine implements IEngine {
   readonly id = EngineId.Convert;
   init(ctx: EngineContext): Promise<void>;
@@ -235,6 +250,7 @@ export class ConvertEngine implements IEngine {
   officeToPdf(input: OfficeToPdfInput, ctx: EngineContext): Promise<ConvertOutput>; // §6.8
   inspectPdf(input: InspectPdfInput, ctx: EngineContext): Promise<InspectPdfOutput>; // §6.9
   mergePdfs(input: MergePdfsInput, ctx: EngineContext): Promise<ConvertOutput>;      // §6.9
+  layoutToFile(input: LayoutToFileInput, ctx: EngineContext): Promise<LayoutToFileOutput>; // §6.10
   dispose(): Promise<void>;       // termina también el conversor anidado (§6.4)
 }
 
@@ -246,12 +262,14 @@ export function decodeDecryptOfficeOutput(value: unknown): DecryptOfficeOutput;
 export function decodeConvertOfficeOutput(value: unknown): ConvertOfficeOutput;
 export function decodeAlignDocxOutput(value: unknown): AlignDocxOutput;
 export function decodeInspectPdfOutput(value: unknown): InspectPdfOutput;
+export function decodeLayoutToFileOutput(value: unknown): LayoutToFileOutput;
 ```
 
 Cada método corre en un trabajo propio del pool `convert`: `convert-image`,
 `decrypt-office`, `convert-office` y `align-docx` (`Contracts.md` §5). Los de la
-pantalla «Convertir archivos» corren en el pool `file-tools`: `office-to-pdf`, y
-`pdf-tool` para `inspectPdf` y `mergePdfs`, que el worker distingue por `tool`.
+pantalla «Convertir archivos» corren en el pool `file-tools`: `office-to-pdf`;
+`pdf-tool` para `inspectPdf` y `mergePdfs`, que el worker distingue por `tool`, y
+`layout-to-file` para `layoutToFile`.
 
 ### 6.1 Lectores de cabecera
 
@@ -463,6 +481,19 @@ ADR-257, con `@cantoo/pdf-lib`, en un trabajo `pdf-tool`.
   con letras fuera de WinAnsi (cirílico, por ejemplo), sale unido con «?» en su
   lugar. El español entra completo en WinAnsi.
 
+### 6.10 `layoutToFile`
+
+ADR-257 §5 y §6. Recibe las páginas que leyó el PDF Engine, con las palabras del
+OCR y las imágenes de los dibujos ya puestas por el façade, y llama al escritor de
+`@anonly/ooxml` que corresponde (`core/OOXML.md` §6.9). No abre LibreOffice.
+
+- `md` y `txt` salen en UTF-8, sin BOM el primero y con BOM el segundo: sin él, el
+  Bloc de notas de Windows y Excel pueden leer mal las tildes.
+- **Sin tablas** o **sin texto**: `PDF_TOOL_FAILED` con `reason: "no-tables"` (solo
+  `xlsx`) o `"no-text"` (solo `md` y `txt`). Cualquier otra falla del escritor,
+  `reason: "write"`. `tool` es `"word"`, `"excel"`, `"markdown"` o `"text"`.
+- Plazo: `timeouts["layout-to-file"]`, con `CONVERT_TIMEOUT` y `details: {}`.
+
 ---
 
 ## 7. Eventos que emite
@@ -561,11 +592,11 @@ documento sin el Word limpio (`core/Orchestrator.md` §2).
 |---|---|---|---|---|
 | `IMAGE_TOO_LARGE` | `ImageTooLargeError` | pasa el tope de §9. `details`: `{ reason: "pixels" \| "side" \| "pages", width?, height?, pageIndex?, pageCount? }` | no | la UI muestra el aviso de ADR-239 §6 |
 | `IMAGE_DECODE_FAILED` | `ImageDecodeFailedError` | la cabecera no es válida o no coincide con `sourceFormat`; `createImageBitmap` o `utif2` fallan; un JPEG aritmético; un TIFF que `utif2` no lee. `details`: `{ pageIndex }` | no | idem |
-| `CONVERT_TIMEOUT` | `ConvertTimeoutError` | una página tarda más que `workerPool.timeouts["convert-image"]` (default 30 000 ms), con `details: { pageIndex }`; o un documento pasa `timeouts["convert-office"]`, `["office-to-pdf"]`, `["pdf-tool"]`, `["decrypt-office"]` o `["align-docx"]`, con `details: {}` | no | idem; en `align-docx`, el Orchestrator no lo propaga (§6.7) |
+| `CONVERT_TIMEOUT` | `ConvertTimeoutError` | una página tarda más que `workerPool.timeouts["convert-image"]` (default 30 000 ms), con `details: { pageIndex }`; o un documento pasa `timeouts["convert-office"]`, `["office-to-pdf"]`, `["pdf-tool"]`, `["layout-to-file"]`, `["decrypt-office"]` o `["align-docx"]`, con `details: {}` | no | idem; en `align-docx`, el Orchestrator no lo propaga (§6.7) |
 | `OFFICE_CONVERT_FAILED` | `OfficeConvertFailedError` | ADR-240 §8, ADR-242 §4 y ADR-243 §7. `details: { phase }`: `"decrypt"` (OLE, `EncryptionInfo` o HMAC), `"clean"` (§6.6, paso 1), `"load"` (`loadComponentFromURL` da `null`), `"preprocess"` (quedan cambios), `"export"` (el filtro falla), `"align"` (§6.7). Un `RuntimeError` del WebAssembly, o el host anidado que se cae, cuenta en la fase en la que estaba | no | la UI dice que el archivo no se pudo abrir, sin decir que está dañado; en `"align"`, el Orchestrator no lo propaga |
 | `OFFICE_PASSWORD_REQUIRED` | `OfficePasswordRequiredError` | §6.5. `details: { incorrect }` | no lo reintenta el pool (ADR-049 §4) | el Orchestrator espera `retryWithPassword` |
 | `FORMAT_UNSUPPORTED` | `UnsupportedFormatError` (de `@anonly/shared`, `engineId: "core"`) | §6.5: cifrado Extensible, RC4 o IRM. `details: { reason: "office-encryption" }` | no | la UI dice que se guarde el archivo sin contraseña desde Office |
-| `PDF_TOOL_FAILED` | `PdfToolFailedError` | §6.9. `details: { tool, reason }` | no | la UI lo muestra en la fila del archivo |
+| `PDF_TOOL_FAILED` | `PdfToolFailedError` | §6.9 y §6.10. `details: { tool, reason }` | no | la UI lo muestra en la fila del archivo |
 | `PDF_PASSWORD_REQUIRED` | `PdfToolPasswordRequiredError` | §6.9. `details: { incorrect }`. Mismo código que el PDF Engine, sin su evento: el façade discrimina por `code` | no | la UI pide la contraseña |
 | `INVALID_INPUT` | `InvalidInputError` | §9, o un decoder de §6 recibe algo que no tiene la forma de su salida | no | bug del caller o del transporte |
 | `CANCELLED` | `CancelledError` | cancelación | — | flujo normal |
@@ -748,6 +779,10 @@ datos inventados; los Word cifrados son los cuatro del árbol de LibreOffice.
 | `an unreadable PDF throws PDF_TOOL_FAILED with reason open` | `edge.test.ts` | edge | §6.9, en `inspect` y en `merge` |
 | `a PDF over maxPageCount throws PDF_TOOL_FAILED with reason pages` | `edge.test.ts` | edge | §6.9 |
 | `decodeInspectPdfOutput rejects malformed values` | `edge.test.ts` | edge | §6, patrón ADR-055 |
+| `layoutToFile writes each format without opening LibreOffice` | `contract.test.ts` | contract | §6.10 |
+| `layoutToFile fails without tables or without text` | `edge.test.ts` | edge | §6.10, y un Word sin texto sale |
+| `layoutToFile over its timeout throws CONVERT_TIMEOUT` | `edge.test.ts` | edge | §6.10 |
+| `decodeLayoutToFileOutput rejects malformed values` | `edge.test.ts` | edge | §6, patrón ADR-055 |
 
 Cobertura ≥ 85 % de líneas del paquete (R-13), con su glob en
 `vitest.config.ts` en el mismo PR.
@@ -778,7 +813,8 @@ Cobertura ≥ 85 % de líneas del paquete (R-13), con su glob en
   (§6.7).
 - [x] 15. Los artefactos de LibreOffice en `assets.lock.json` y la receta en
   `tools/lowa/` (ADR-240 §1 y §6), y su aviso de licencias.
-- [ ] 16. `officeToPdf`, `inspectPdf` y `mergePdfs` (§6.8 y §6.9, ADR-257, paso 1).
+- [x] 16. `officeToPdf`, `inspectPdf` y `mergePdfs` (§6.8 y §6.9, ADR-257, paso 1).
+- [ ] 17. `layoutToFile` (§6.10, ADR-258 §9, paso 2) y su trabajo en el worker.
 
 ---
 

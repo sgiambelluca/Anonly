@@ -294,6 +294,20 @@ no comparten estado, y `createCore` construye los dos.
 - **`run`**: un archivo por vez y en orden, con una **copia** del buffer retenido. Una imagen usa `convert-image`; un
   Office, `office-to-pdf`; un PDF pasa sin tocarse. `merge-pdf` hace lo mismo y une al final. Una falla va a
   `failures` y sigue el próximo.
+- **De un PDF a otro formato** (ADR-258 §9, paso 2), por archivo:
+  1. `pdf.readLayout` en un trabajo `pdf-layout`, con `images: true` solo para Word. Corre en otro pool propio,
+     `file-tools-pdf`, de tamaño 1 y con la factory `runtime.workers.pdf`. `PoolKey` gana la clave y `ManagedPoolKey`
+     la excluye. Se termina junto con el otro.
+  2. Las páginas con `needsOcr` van a `ocr.processSession`, con las imágenes de `render.rasterizePage` a
+     `config.ocr.dpi` y los idiomas de `config.ocr.languages`. Al terminar se llama a `releaseIdleWorkers`. El
+     `ctx` lleva **un bus propio**, que el façade crea para eso: los eventos `OCR_*` no llegan al bus de la
+     aplicación, y cada `OCR_PAGE_FINISHED` da un `onProgress` con `reading`. Si una página falla, falla el archivo:
+     no se entrega un texto incompleto sin decirlo.
+  3. Cada zona de `drawings` se dibuja con `render.rasterizePage` y su `region`, a 220 ppp. Una zona que falla se
+     descarta con un aviso al logger, sin contenido.
+  4. `convert.layoutToFile` en un trabajo `layout-to-file`.
+
+  Un archivo que no es un PDF en el pedido es `InvalidInputError` antes de empezar.
 - **Los eventos del bus** que emite el motor al convertir una imagen (`CONVERSION_PAGE_FINISHED`) o al descifrar un
   Office (`OFFICE_PASSWORD_REQUIRED`) llevan el `fileId`. El Orchestrator y la UI ignoran los de un id que no es un
   documento suyo. `files` no traduce nada a eventos de pipeline.
@@ -313,6 +327,13 @@ no comparten estado, y `createCore` construye los dos.
 | `files.pageThumbnail scales the longest side and rejects a non-PDF` | `file-tools.test.ts` |
 | `files.close and dispose release buffers and rendered documents` | `file-tools.test.ts` |
 | `files emits no pipeline events` | `file-tools.test.ts` |
+| `files.run converts a PDF to each format` | `file-tools-layout.test.ts` |
+| `files.run reads scanned pages with OCR and reports reading` | `file-tools-layout.test.ts` |
+| `files.run keeps OCR events off the application bus` | `file-tools-layout.test.ts` |
+| `files.run fails the file when a scanned page cannot be read` | `file-tools-layout.test.ts` |
+| `files.run rasterizes drawings only for Word` | `file-tools-layout.test.ts` |
+| `files.run rejects a non-PDF in a PDF conversion` | `file-tools-layout.test.ts` |
+| `cancelling a PDF conversion ends both workers and the OCR` | `file-tools-layout.test.ts` |
 
 ---
 

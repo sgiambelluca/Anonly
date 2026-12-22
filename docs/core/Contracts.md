@@ -38,6 +38,8 @@
 
 > **1.3 / ADR-257, aceptado el 2026-12-22**: la pantalla «Convertir archivos». §3.5 gana `files`; §3.6 declara `IFileTools` y sus tipos; §4, `PDF_TOOL_FAILED`; §5, `WorkerJobType` `"office-to-pdf"` y `"pdf-tool"`; §6, sus defaults. Sin eventos nuevos. **Paso 1 implementado.**
 
+> **1.3 / ADR-258 §9, paso 2 (2026-12-22)**: un PDF pasa a Word, Excel, Markdown o texto. §3.6 gana cuatro variantes de `FileToolRequest`, `FileToolProgress.reading`, las extensiones de `FileToolOutput` y los tipos de la forma de una página (`PageLayout` y los suyos); §4, valores nuevos en los `details` de `PDF_TOOL_FAILED`; §5, `WorkerJobType` `"pdf-layout"` y `"layout-to-file"`; §6, sus defaults. Sin eventos nuevos.
+
 ---
 
 ## 1. Engine ID
@@ -556,8 +558,8 @@ export function validateFormatsFile(text: string, country: CountryCode): Formats
 ### 3.6 Convertir archivos (`IFileTools`, ADR-257)
 
 El puerto de la pantalla «Convertir archivos». No crea un `Document`, no tiene etapas de pipeline y no
-emite eventos: cada llamada devuelve su resultado. Los tipos viven en `@anonly/shared`. Este es el paso 1
-de ADR-257 §7; los pasos siguientes suman variantes a `FileToolRequest`.
+emite eventos: cada llamada devuelve su resultado. Los tipos viven en `@anonly/shared`. Están los pasos 1 y 2
+de ADR-258 §9; los siguientes suman variantes a `FileToolRequest`.
 
 ```ts
 export interface IFileTools {
@@ -592,7 +594,12 @@ export interface OpenedFile {
 export type FileToolRequest =
   | { readonly kind: "to-pdf"; readonly fileIds: ReadonlyArray<string>; readonly office: OfficePdfOptions }
   // El PDF sale en el orden de fileIds.
-  | { readonly kind: "merge-pdf"; readonly fileIds: ReadonlyArray<string>; readonly office: OfficePdfOptions };
+  | { readonly kind: "merge-pdf"; readonly fileIds: ReadonlyArray<string>; readonly office: OfficePdfOptions }
+  // ADR-257 §5 y §6, ADR-258 §1. Solo con PDF; si no, InvalidInputError.
+  | { readonly kind: "pdf-to-word" | "pdf-to-markdown" | "pdf-to-text"; readonly fileIds: ReadonlyArray<string> }
+  | { readonly kind: "pdf-to-excel"; readonly fileIds: ReadonlyArray<string>; readonly sheets: ExcelSheetsMode };
+
+export type ExcelSheetsMode = "per-table" | "single"; // una hoja por tabla, o todas en una
 
 // ADR-257 §2. Cada opción vale solo para su tipo de archivo.
 export interface OfficePdfOptions {
@@ -608,15 +615,18 @@ export interface FileToolRunOptions {
 }
 
 export interface FileToolProgress {
-  readonly fileId: string;             // el que terminó, bien o mal
+  readonly fileId: string;             // el que terminó, bien o mal; con reading, el que se está leyendo
   readonly failed?: true;              // no se pudo; el motivo va en failures
+  // Solo mientras el OCR lee un escaneo: cuántas páginas leyó de las que hacen
+  // falta. El archivo no terminó, y done no cambia.
+  readonly reading?: { readonly done: number; readonly total: number };
   readonly done: number;
   readonly total: number;
 }
 
 export interface FileToolOutput {
   readonly fileIds: ReadonlyArray<string>; // de qué archivos sale; el nombre lo arma la UI
-  readonly extension: "pdf";
+  readonly extension: "pdf" | "docx" | "xlsx" | "md" | "txt";
   readonly bytes: ArrayBuffer;
 }
 
@@ -639,6 +649,74 @@ export interface FileToolResult {
   cuál. Los demás archivos se intentan igual, para informar todas las fallas juntas.
 - **La contraseña** de un PDF queda en memoria mientras el archivo está abierto, porque hace falta para dibujarlo.
   La de un Office no se retiene (ADR-242 §3). Nunca va a un log, a un error ni a un evento.
+- **De un PDF a otro formato** da un archivo por PDF, sin contraseña. Un PDF sin tablas no da un Excel vacío, ni uno
+  sin texto un `.md` o un `.txt` vacíos: van a `failures` con `PDF_TOOL_FAILED` y `reason` `"no-tables"` o
+  `"no-text"`. Un Word sin texto sale con sus imágenes.
+
+#### 3.6.1 La forma de una página
+
+Lo que el PDF Engine lee de cada página (`PDF_Engine.md` §6) y `@anonly/ooxml` convierte (`OOXML.md` §6.9). Los
+tipos van en `@anonly/shared` porque pasan por el façade y el Convert Engine. Medidas en puntos, en el marco de
+`03_Data_Model.md` §6: la página como se ve, con su giro ya aplicado.
+
+```ts
+export interface PageLayout {
+  readonly pageIndex: number;
+  readonly width: number;
+  readonly height: number;
+  readonly runs: ReadonlyArray<LayoutRun>;      // en el orden en que se dibujan
+  readonly rules: ReadonlyArray<LayoutRule>;    // trazos rectos: bordes de tabla, subrayados
+  readonly fills: ReadonlyArray<LayoutFill>;    // rectángulos de color
+  readonly images: ReadonlyArray<LayoutImage>;
+  readonly drawings: ReadonlyArray<BoundingBox>; // zonas que se conservan como imagen
+  readonly links: ReadonlyArray<LayoutLink>;
+  readonly needsOcr: boolean;                   // su texto hay que leerlo con OCR
+}
+
+export interface LayoutRun {
+  readonly text: string;            // solo lo que se ve en la página
+  readonly bbox: BoundingBox;
+  readonly baseline: number;        // y de la línea de base; con ángulo, la del centro de la caja
+  readonly angle: number;           // grados, en el sentido del reloj; 0 es horizontal
+  readonly fontSize: number;
+  readonly fontName: string;        // sin el prefijo de subconjunto ("ABCDEF+") ni el estilo
+  readonly fontFamily: "sans" | "serif" | "mono";
+  readonly bold: boolean;
+  readonly italic: boolean;
+  readonly color: string;           // "#rrggbb"
+}
+
+export interface LayoutRule {
+  readonly x1: number;
+  readonly y1: number;
+  readonly x2: number;
+  readonly y2: number;              // horizontal (y1 === y2) o vertical (x1 === x2)
+  readonly width: number;
+  readonly color: string;
+}
+
+export interface LayoutFill {
+  readonly bbox: BoundingBox;
+  readonly color: string;
+}
+
+export interface LayoutImage {
+  readonly bbox: BoundingBox;       // lo que se ve, después del recorte
+  readonly image: EncodedPageImage; // ya derecha, con el giro y el espejo aplicados
+}
+
+export interface LayoutLink {
+  readonly bbox: BoundingBox;
+  readonly url: string;             // solo http, https o mailto
+}
+
+// Una página lista para convertir. Lo que falta de layout lo completa el façade.
+export interface LayoutPage {
+  readonly layout: PageLayout;
+  readonly ocrWords?: ReadonlyArray<Word>;                  // con needsOcr
+  readonly drawingImages: ReadonlyArray<EncodedPageImage>;  // una por layout.drawings, en orden
+}
+```
 
 ---
 
@@ -669,7 +747,7 @@ export enum EngineErrorCode {
   OFFICE_CONVERT_FAILED = "OFFICE_CONVERT_FAILED",       // details: { phase: "decrypt" | "clean" | "load" | "preprocess" | "export" | "align" }
   OFFICE_PASSWORD_REQUIRED = "OFFICE_PASSWORD_REQUIRED", // details: { incorrect: boolean }; no lo reintenta el pool (ADR-049 §4)
   // Convert, herramientas de PDF (ADR-257), engineId "convert", retryable false
-  PDF_TOOL_FAILED = "PDF_TOOL_FAILED", // details: { tool: "inspect" | "merge", reason: "open" | "pages" | "write" }
+  PDF_TOOL_FAILED = "PDF_TOOL_FAILED", // details: { tool: "inspect" | "merge" | "word" | "excel" | "markdown" | "text", reason: "open" | "pages" | "write" | "no-tables" | "no-text" }
   // OCR
   OCR_PAGE_FAILED = "OCR_PAGE_FAILED",
   OCR_TIMEOUT = "OCR_TIMEOUT",
@@ -1025,7 +1103,9 @@ export type WorkerJobType =
   | "decrypt-office" // ADR-242 §1: descifra sin cargar el conversor, en el pool convert
   | "align-docx" // ADR-243 §7: alinea y convierte las páginas del texto que no se ve
   | "office-to-pdf" // ADR-257 §2: convierte un Office tal cual, sin limpiarlo; pool file-tools
-  | "pdf-tool"; // ADR-257 §8: lee o cambia un PDF; el payload dice cuál herramienta
+  | "pdf-tool" // ADR-257 §8: lee o cambia un PDF; el payload dice cuál herramienta
+  | "pdf-layout" // ADR-257 §5: lee la forma de las páginas; pool file-tools-pdf
+  | "layout-to-file"; // ADR-257 §5: arma el Word, el Excel, el Markdown o el texto; pool file-tools
 
 // ADR-091 §1: el léxico de nombres de pila deja de ser de un motor.
 // Claves PRE-NORMALIZADAS con `normalizeForComparison` (§6): quien
@@ -1534,6 +1614,10 @@ en Windows el 2026-12-19 (ADR-243 §11).
 **120000** por archivo: `office-to-pdf` y `pdf-tool`. Corren en un pool propio, `file-tools`, de tamaño fijo 1 y
 con la misma factory que `convert`: así ni el Orchestrator puede terminar una conversión de la pantalla ni al
 revés. También corre ahí el `convert-image` de la pantalla. No agrega claves a `maxQueuePerPool`.
+
+**ADR-258 §9, paso 2 (1.3)**: `WorkerJobType` gana `pdf-layout`, con `timeouts` **30000** por página, y
+`layout-to-file`, con **120000** por archivo; los dos con `maxRetries` **0**. `pdf-layout` corre en otro pool
+propio, `file-tools-pdf`, de tamaño fijo 1 y con la factory `pdf`.
 
 ```ts
 export interface WorkerPoolConfig {

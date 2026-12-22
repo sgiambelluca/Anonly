@@ -2,8 +2,8 @@
 
 # ADR-258 — Convertir archivos suma comparar, limpiar, firmar y el clic derecho
 
-- **Estado**: Alcance aceptado por el mantenedor el 2026-12-22. Las pantallas
-  nuevas necesitan su prototipo aprobado antes del código.
+- **Estado**: Aceptado por el mantenedor el 2026-12-22, con el lienzo aprobado el
+  mismo día (§10).
 - **Fecha**: 2026-12-22.
 - **Alcance**: la pantalla de ADR-257 y, para el clic derecho,
   `apps/desktop-shell` y el instalador. Cambia contratos: van primero, un paso
@@ -27,7 +27,7 @@ hacer sin red y con las piezas que ya tiene Anonly.
 | Pasar a Markdown o a texto | Uno o varios PDF | Usa la lectura de PDF a Word (ADR-257 §5) |
 | Reparar | Un PDF que no abre | §3 |
 | Pasar al formato actual | `.doc`, `.xls` y `.ppt` | Da `.docx`, `.xlsx` y `.pptx`. Se suma a pasar a PDF |
-| Comparar | Dos PDF | §4 |
+| Comparar | Uno o dos PDF | §4 |
 | Completar y firmar | Un PDF | §8 |
 | Pasar a PowerPoint | Uno o varios PDF | §6 |
 
@@ -51,19 +51,22 @@ se recuperaron. Si no se recupera ninguna, no se guarda nada.
 
 ### 4. Comparar
 
-Con dos PDF cargados, el menú ofrece «Comparar». El usuario indica cuál es el
-original. Anonly compara el texto y marca, sobre las páginas de los dos, lo que
+Con dos PDF cargados, el menú ofrece «Comparar los dos». Con uno solo ofrece
+«Comparar con otro PDF» y pide el que falta: si no, nadie se enteraría de que la
+acción existe. El usuario indica cuál es el original. Anonly compara el texto y marca, sobre las páginas de los dos, lo que
 se agregó, lo que se sacó y lo que cambió.
 
 - Un cambio de renglón o de página no es una diferencia: se compara el texto
   seguido, no la posición.
 - Un escaneo pasa antes por el OCR, y un error de lectura puede aparecer como
   una diferencia. El detalle lo avisa.
-- Una diferencia que está solo en una foto o en un dibujo no se detecta con el
-  texto. El prototipo tiene que decidir cómo se muestra, porque decir «son
-  iguales» sería falso.
+- Una foto, un sello o una firma que cambió también es una diferencia, aunque el
+  texto sea el mismo. Se compara la imagen de la página y se marca la zona. Decir
+  «son iguales» mirando solo el texto sería falso.
 
-La pantalla lleva su propio prototipo.
+Las dos versiones se ven lado a lado, con la lista de diferencias a la derecha.
+Cada una dice con palabras si algo cambió, se agregó o se quitó: el color no es la
+única señal. Comparar no genera un archivo.
 
 ### 5. Opciones nuevas en acciones que ya estaban
 
@@ -73,6 +76,7 @@ La pantalla lleva su propio prototipo.
 | Ordenar páginas | Insertar páginas de otro PDF |
 | Imágenes a PDF | Tamaño de la hoja (el de la imagen o A4), orientación y margen |
 | Excel a PDF | Ajustar al ancho de la página. Queda junto a «Cada hoja en una sola página»: se elige una u otra, o ninguna |
+| Comprimir | Que no pase de cierto peso, además de «Equilibrado» y «Lo más liviano posible». Baja la calidad de las fotos solo lo necesario. Si no llega, dice hasta cuánto llegó. Al terminar muestra cuánto pesaba y cuánto pesa |
 | Poner contraseña | Impedir imprimir y copiar. Es un pedido que el lector de PDF puede ignorar, y el detalle lo dice |
 
 ### 6. PDF a PowerPoint
@@ -121,9 +125,9 @@ Reglas:
 
 - **La firma es una imagen.** No es una firma digital con certificado, y el
   detalle lo dice.
-- **La firma no se guarda en el disco.** Dura mientras la pantalla está abierta. La
-  aplicación no guarda nada de un documento (`08_Security_Model.md`), y una firma
-  es un dato muy sensible.
+- **La firma no se guarda en el disco.** Dura mientras la pantalla está abierta. Es
+  una cuestión de seguridad: la aplicación no guarda nada de un documento
+  (`08_Security_Model.md`). Confirmado por el mantenedor el 2026-12-22.
 - **Lo agregado queda fijo en la página** al guardar, también los casilleros:
   quien recibe el archivo no los puede cambiar con un clic. No es una protección
   contra alguien que quiera editarlo.
@@ -141,16 +145,32 @@ Reemplaza la lista de ADR-257 §7. El paso 1 ya está implementado.
 2. PDF a Word, a Excel, y a Markdown o texto.
 3. Las páginas y el archivo: lo de ADR-257, más insertar páginas, separar por
    peso, extraer imágenes, limpiar datos ocultos y las opciones de §5.
-4. «Hacer que se pueda buscar», «Achicar», «Preparar para archivar», reparar y
-   los formatos viejos.
+4. «Hacer que se pueda buscar», comprimir, PDF/A, reparar y los formatos viejos.
 5. Completar y firmar.
 6. Comparar.
 7. Clic derecho en Windows.
 8. PDF a PowerPoint.
 
-Todo entra en la 1.3. El menú de un PDF pasa a tener más de quince acciones: un
-solo prototipo muestra el menú completo y todas las pantallas nuevas, y se
-aprueba antes de escribir el código del paso 2.
+Todo entra en la 1.3.
+
+### 10. La pantalla
+
+El mantenedor aprobó el lienzo «Convertir archivos» con todas las acciones el
+2026-12-22, salvo el botón para agregar archivos, que se rehízo.
+
+- **El menú de un PDF** tiene cuatro grupos: «Pasar a», con un botón por formato;
+  «Páginas»; «Completar y proteger», y «Archivo». Van en dos columnas para que
+  entren sin desplazarse en una ventana de 720 px de alto.
+- **El panel derecho** pasa de 352 a 456 px, y la pantalla usa todo el ancho de la
+  ventana. El menú y el detalle miden lo mismo, así que nada se mueve al elegir.
+- **Agregar archivos** es, debajo de la lista, una zona punteada como la de carga:
+  se arrastra ahí o se hace clic. Con muchos archivos, la lista se desplaza y la
+  zona queda siempre a la vista. Con un solo PDF es un botón de color en el
+  encabezado.
+- **Dos nombres de ADR-257 cambian**, porque no se entendían: «Achicar el archivo»
+  es «Comprimir», y «Preparar para archivar» es «Pasar a PDF/A». El detalle de
+  PDF/A explica para qué sirve y que, si nadie lo pidió, no hace falta. Las páginas
+  que quedaron como imagen se avisan al terminar.
 
 ## Consecuencias
 

@@ -5,7 +5,9 @@
 > Extrae texto y posiciones de cada página del PDF. Marca las páginas sin texto para que OCR las procese. Descarta metadata sensible.
 
 **EngineId**: `pdf` (valor del enum `EngineId`)
-**Versión del spec**: 1.23.0 (ADR-244 y ADR-245: la relectura del PDF exportado y el escaneo con capa invisible)
+**Versión del spec**: 1.24.0 (ADR-258 §9, paso 2: `readLayout`; antes ADR-244 y ADR-245: la relectura del PDF exportado y el escaneo con capa invisible)
+
+> **Nota (v1.24.0, ADR-257 §5 y ADR-258 §9, 2026-12-22 — la forma de una página)**: el motor gana `readLayout`, para pasar un PDF a otro formato desde «Convertir archivos». Es un camino aparte: no arma un `Document`, no emite eventos y no cambia nada de `process`. Ver §6.1.
 
 > **Nota (v1.23.0, ADR-245 §2-§3 y ADR-244 §7, 2026-12-03 — el escaneo con capa invisible y la relectura del PDF con texto)**: en el mismo recorrido del operator list, `parsePage` reconoce un escaneo con capa invisible: una imagen que cubre al menos el 60 % de la página y al menos un carácter que no se ve por cómo está escrito. `PdfEngineInput` gana `readHiddenLayer`, que el Orchestrator pasa desde la config efectiva. Prendida, la página va al OCR de página entera, con la capa en `Page.hiddenLayer`; apagada, queda como hasta la 1.1 y lleva `Page.hiddenLayerInWords`. La función pura nueva `applyHiddenLayerOption` hace ese paso en los dos sentidos, para el parseo y para `reanalyze`, y `fuseOcrPage` conserva `hiddenLayer`. Además, el motor gana `readExportedText`, que relee el PDF que armó el Export Engine para su verificación, sin eventos. Ver §6, §9, §10, §12, §13 casos 73 a 84, §14 y §15 ítems 37 y 38.
 
@@ -167,7 +169,16 @@ export class PdfEngine implements IEngine {
   // eventos, sin compuertas de OCR, sin la regla del escaneo con capa y sin
   // anotaciones. El buffer llega clonado. Ver la semántica abajo.
   readExportedText(buffer: ArrayBuffer, ctx: EngineContext): Promise<ReadonlyArray<ReadonlyArray<Word>>>;
+  // ADR-257 §5: la forma de cada página, para pasar el PDF a otro formato (§6.1).
+  readLayout(input: ReadLayoutInput, ctx: EngineContext): Promise<ReadonlyArray<PageLayout>>;
   dispose(): Promise<void>;
+}
+
+export interface ReadLayoutInput {
+  readonly documentId: string;          // el fileId de Contracts.md §3.6
+  readonly buffer: ArrayBuffer;         // una copia; se transfiere
+  readonly password?: string;
+  readonly images: boolean;             // false para Excel, Markdown y texto: images y drawings salen vacíos
 }
 
 // ADR-245 §3 y §5: función pura y síncrona, del mismo perfil que fuseOcrPage
@@ -256,6 +267,10 @@ export function decodePdfEngineOutput(value: unknown): PdfEngineOutput;
 // página, sin recorrer las palabras. Ante otra forma lanza InvalidInputError
 // con details.receivedShape; nunca devuelve un default.
 export function decodeExportedText(value: unknown): ReadonlyArray<ReadonlyArray<Word>>;
+
+// El decoder del resultado de readLayout: un arreglo de páginas, cada una con
+// sus medidas y sus listas, sin recorrerlas. Mismo criterio que los de arriba.
+export function decodePageLayouts(value: unknown): ReadonlyArray<PageLayout>;
 ```
 
 Semántica de `readExportedText` (ADR-244 §7, la relectura del PDF con texto):
@@ -266,6 +281,75 @@ Semántica de `readExportedText` (ADR-244 §7, la relectura del PDF con texto):
 - **El buffer llega clonado**: el Export Engine lo tiene que entregar después. Se lee con `getDocument` sin contraseña; el motor lo descarta con `destroy()` al terminar, también si falla.
 - **Transporte**: en el PdfPool, como un job `pdf-parse` con su propio payload, `ReadExportedTextPayload` (`03_Data_Model.md` §18), que el entry-point del PdfWorker distingue por forma. Sin `WorkerJobType` nuevo. El plazo es `timeouts["pdf-parse"]` por página leída.
 - **Si falla**, lanza el error de pdfjs como `PdfCorruptedError`, sin emitir `PDF_INVALID`: no es el documento del usuario. El Export Engine lo convierte en `EXPORT_FAILED` (`core/Export_Engine.md` §10.2, paso 6).
+
+### 6.1 `readLayout`: la forma de una página
+
+ADR-257 §5. Lee lo que hace falta para rearmar el documento en otro formato. Los tipos están en
+`Contracts.md` §3.6.1. Corre como un trabajo `pdf-layout` del PdfWorker, y devuelve una entrada por página, en orden.
+
+**Regla general: solo pasa lo que se ve.** Un texto que en la página no se ve no puede aparecer en el archivo nuevo.
+
+1. **Textos** (`runs`). Salen de `getTextContent`, con el espacio que separa dos palabras, y toman el color, la
+   opacidad y el modo de dibujo del operator list, con el emparejamiento por glifo que ya usa el motor. No entra un
+   texto:
+   - con modo de dibujo 3 o 7, u opacidad 0;
+   - fuera de la página o del recorte vigente;
+   - del mismo color que su fondo: el último relleno liso que lo contiene, o blanco si no hay ninguno. «Del mismo
+     color» es un contraste menor a 1,1. Sobre una imagen no se decide: el texto queda;
+   - tapado por una imagen opaca o un relleno opaco dibujado después, que cubre toda su caja.
+2. **Tipografía**: el nombre real de la fuente, que está en `commonObjs`. De ahí salen `bold`, `italic` y la familia,
+   y si el nombre no lo dice, de las marcas de la fuente. Un glifo de viñeta de Symbol o Wingdings pasa a su signo
+   Unicode (`•`, `▪`, `✓`).
+3. **Trazos** (`rules`): cada segmento recto horizontal o vertical, y cada rectángulo de menos de 2,5 pt de alto o de
+   ancho. Un rectángulo con borde da sus cuatro lados. Un trazo invisible o blanco sobre blanco no entra.
+4. **Rellenos** (`fills`): los rectángulos lisos que no son blancos sobre blanco y no son un trazo.
+5. **Imágenes** (`images`): se dibujan con su matriz en un `OffscreenCanvas`, así que salen derechas, y se recortan
+   al rectángulo de recorte vigente. Hasta 220 ppp en el tamaño en que se ven. PNG si tienen transparencia o pocos
+   colores (256 o menos); si no, JPEG de calidad 0,9. Una imagen de menos de 6 pt de lado no entra. La máscara de un
+   color (`paintImageMaskXObject`) es una imagen con transparencia. La codificación va detrás de un puerto interno,
+   para poder probarla en Node.
+6. **Dibujos** (`drawings`): zonas que no se pueden rearmar como texto y se conservan como imagen. El motor solo da la
+   caja; la imagen la hace el façade con el Render Engine. Son:
+   - un grupo de trazos con curvas, o de más de 12 segmentos que no forman una grilla, de más de 12 pt de lado: un
+     logo, un gráfico;
+   - un texto con una tipografía de código de barras o QR, o cuyos caracteres son en su mayoría de uso privado.
+
+   El texto que cae entero en un dibujo queda en la imagen y sale de `runs`. Si el dibujo contiene más de 20
+   palabras, o corta un renglón que sigue afuera, no es un dibujo: es un fondo, y el texto manda.
+7. **Vínculos** (`links`): las anotaciones `Link` con una dirección `http`, `https` o `mailto`. Las demás se ignoran.
+8. **Campos de formulario y anotaciones**: el valor que se ve de un campo entra como un texto más, con la caja del
+   campo. Las notas no pasan.
+9. **`needsOcr`**: `true` si la página no tiene ningún texto visible y dibuja algo, o si una imagen cubre el 60 % de la
+   página o más y tiene menos de 200 caracteres visibles. Una página en blanco da `false`. La capa invisible de un
+   escaneo no cuenta como texto: es el criterio de ADR-245.
+
+- **Páginas giradas**: funcionan. `PDF_PAGE_ROTATED` no aplica acá, porque todo sale en el marco de la página que se ve.
+- **Memoria**: una página por vez, con `cleanup()` al terminar cada una. No retiene nada: el documento se cierra con
+  `destroy()`, también si falla o se cancela.
+- **Con `images: false`** no se decodifica ninguna imagen ni se arma `drawings`, y el texto de un código de barras
+  igual se deja afuera. `needsOcr` da lo mismo que con `true`.
+- **Errores**: `PdfInvalidError`, `PdfCorruptedError`, `PdfPasswordRequiredError` y `PdfTimeoutError` (por página, con
+  `timeouts["pdf-layout"]`), sin emitir ningún evento.
+
+| Nombre | Archivo | Tipo |
+|---|---|---|
+| `readLayout returns one entry per page without events` | `layout.test.ts` | contract |
+| `runs carry font, size, style, color and baseline` | `layout.test.ts` | unit |
+| `text that is not visible never reaches the layout` | `layout.test.ts` | unit |
+| `white text over a dark fill is kept` | `layout.test.ts` | unit |
+| `text covered later by an opaque box is dropped` | `layout.test.ts` | unit |
+| `rules come from lines, thin rectangles and borders` | `layout.test.ts` | unit |
+| `fills skip white on white` | `layout.test.ts` | unit |
+| `images are clipped, upright and capped in resolution` | `layout.test.ts` | unit |
+| `a vector drawing and a barcode font become drawings` | `layout.test.ts` | unit |
+| `a background with a paragraph over it is not a drawing` | `layout.test.ts` | edge |
+| `a rotated page is read in the frame that is seen` | `layout.test.ts` | unit |
+| `slanted and vertical text keeps its angle` | `layout.test.ts` | unit |
+| `needsOcr covers scans and outlined text but not a blank page` | `layout.test.ts` | unit |
+| `links keep only web and mail addresses` | `layout.test.ts` | unit |
+| `with images false no image is decoded` | `layout.test.ts` | unit |
+| `readLayout destroys the document on failure and on cancel` | `layout.test.ts` | edge |
+| `decodePageLayouts rejects malformed values` | `layout.test.ts` | edge |
 
 ---
 
@@ -753,6 +837,7 @@ PdfEngineOutput {
 - [x] 38. (1.2, frente 6 — **ADR-244 §7**) `readExportedText` (§6), con su `ReadExportedTextPayload` en `@anonly/shared` y su caso en el entry-point del PdfWorker. Casos 83-84 y sus filas de §14.
 - [x] 39. (1.2, frente 1 — **ADR-238 §3**) `PdfEngineInput.sourceFormat`, copiado a `Document.sourceFormat` y a `DocumentParsed.sourceFormat`; sin `pdfVersion` cuando no es `"pdf"`. Sus filas de §14.
 - [x] 40. (1.2, frente 4 — **ADR-243 §9**) `pageIndexOffset`, `pageOrigin` y `drawnImages` (§6 y §10), con la miniatura leída antes del `cleanup()` de ADR-230. Sus filas de §14.
+- [ ] 41. (1.3 — **ADR-258 §9, paso 2**) `readLayout` y `decodePageLayouts` (§6.1), en un archivo propio, y el trabajo `pdf-layout` en el entry-point del PdfWorker. Tests de la tabla de §6.1.
 
 ---
 
