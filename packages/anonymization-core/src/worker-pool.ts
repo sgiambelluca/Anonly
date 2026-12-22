@@ -63,14 +63,19 @@ import {
 // Orchestrator lo despacha directo (el motor convierte con su pool de un
 // worker, `Orchestrator.md` §2) y lo termina al terminar cada conversión
 // (`disposePool`), sin esperar `idleDisposeMs`.
-export type PoolKey = "pdf" | "ocr" | "ocr-orientation" | "ner" | "render" | "export" | "convert";
+//
+// "file-tools" (ADR-257): el worker de la pantalla «Convertir archivos», con el
+// código del de `convert`. Lo maneja `file-tools.ts`, aparte del manager, para
+// que ni el Orchestrator ni la pantalla terminen la conversión del otro.
+export type PoolKey =
+  "pdf" | "ocr" | "ocr-orientation" | "ner" | "render" | "export" | "convert" | "file-tools";
 
 // Unión de los pools que gestiona `WorkerPoolManager` (creación perezosa; los
 // cuatro "de verdad" se disponen por idle, "convert" lo termina el
 // Orchestrator al terminar cada conversión). Excluye "export": ese `WorkerPool` lo
 // construye e inyecta `create-core.ts` directo al `ExportEngine` (ADR-047
 // §2, espejo de `ocrPool`/`nerPool`), sin pasar por el manager.
-export type ManagedPoolKey = Exclude<PoolKey, "export" | "ocr-orientation">;
+export type ManagedPoolKey = Exclude<PoolKey, "export" | "ocr-orientation" | "file-tools">;
 
 const WORKER_OUTBOUND_TYPES: ReadonlySet<string> = new Set([
   "READY",

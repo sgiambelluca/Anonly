@@ -21,6 +21,7 @@ import type { CoreRuntimeOptions, EngineConfigOverrides } from "@anonly/shared";
 
 import { LruCache } from "./cache.js";
 import { mergeEngineConfig, sanitizeDetectionConfig } from "./config.js";
+import { FileTools } from "./file-tools.js";
 import { createNullLogger } from "./logger.js";
 import { PipelineOrchestrator } from "./orchestrator.js";
 import type { AnonymizationCoreEngines, IAnonymizationCore } from "./types.js";
@@ -252,12 +253,26 @@ export async function createCore(
     ...(runtime !== undefined ? { runtime } : {}),
   });
 
+  // ADR-257: la pantalla «Convertir archivos», con su propio worker (el código
+  // del de `convert`) y sin estado compartido con el Orchestrator.
+  const files = new FileTools({
+    bus,
+    logger,
+    cache,
+    config: mergedConfig,
+    engines: { convert: engines.convert, render: engines.render },
+    ...(runtime?.workers?.convert !== undefined ? { workerFactory: runtime.workers.convert } : {}),
+  });
+
   return {
     bus,
     engines,
     orchestrator,
+    files,
     dispose: async (): Promise<void> => {
       initAbortController.abort();
+      // Antes que el pool de render: descarga los PDF que abrió la pantalla.
+      await files.dispose();
       renderPool.dispose();
       ocrPool.dispose();
       orientationPool.dispose();

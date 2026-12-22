@@ -19,6 +19,7 @@ import type {
   EditPreview,
   EditPreviewRequest,
   IEventBus,
+  IFileTools,
   ManualEntityRequest,
   PipelineState,
   ReanalyzeConfigPatch,
@@ -64,6 +65,8 @@ export interface IAnonymizationCore {
   readonly bus: IEventBus;
   readonly engines: AnonymizationCoreEngines;
   readonly orchestrator: IPipelineOrchestrator;
+  /** ADR-257: «Convertir archivos», aparte del Orchestrator (`Contracts.md` §3.6). */
+  readonly files: IFileTools;
   dispose(): Promise<void>;
 }
 
