@@ -16,7 +16,15 @@ queda bajo `.measure/tab-validation/`. El proceso falla si falla cualquier tanda
   (`ANONLY_OFFICE_ROUNDS`, 3 por defecto). Solo el ensayo de lote entrega
   `INIT` al worker, mantiene abierto el conversor y adelanta los dos DOCX
   siguientes. Se verifica si se abrió el host en cada conversión. Comprueba
-  el texto de las 15 páginas y la disponibilidad de la salida Word.
+  el texto de todas las páginas y la disponibilidad de la salida Word.
+  `ANONLY_OFFICE_ARMS` elige las modalidades (`turn`, `first`, `batch`,
+  `batch4`) y `ANONLY_OFFICE_SCENARIOS`, las colas (`uniforme`, `mixta`,
+  `cortos`, `fotos`), separadas por comas. `ANONLY_OFFICE_RESULTS` es la
+  carpeta de salida. La tanda completa con fotos lleva unos 26 minutos.
+- `tab-office-state.spec.ts` no mide tiempos de la cola: comprueba que un
+  lote dé los mismos PDF que cada Word solo, que un archivo roto o cancelado no
+  afecte a los demás y que el conversor aguante `ANONLY_OFFICE_REPEATS`
+  conversiones seguidas (40 por defecto). Se corre por archivo explícito.
 - `tab-stress.spec.ts` reutiliza la ventana durante cinco tandas por defecto
   (`ANONLY_STRESS_CYCLES`). Revisa las salidas con texto, las ediciones, el
   orden de los eventos, los cierres, las URL y la memoria. El registro
