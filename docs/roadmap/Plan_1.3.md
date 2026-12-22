@@ -119,7 +119,14 @@ ubica esos pasos en la 1.3.1.
 La 1.3 suma una pantalla para pasar archivos de un formato a otro sin
 anonimizarlos. El diseño, el orden de los pasos y lo que falta para PDF a Word
 están en [ADR-257](../adr/ADR-257-Convertir-Archivos-Es-Una-Pantalla-Propia.md).
-El ADR está aceptado. Las mediciones de Word están cerradas y los contratos del paso 1, escritos. Falta el código.
+El paso 1 (Office e imágenes a PDF, y unir) está implementado y falta su revisión.
+
+El 22 de diciembre se sumaron más acciones después de recorrer iLovePDF:
+comparar dos PDF, limpiar datos ocultos, extraer imágenes, pasar a Markdown y a
+PowerPoint, reparar, actualizar formatos viejos y el clic derecho de Windows. El
+alcance y el orden vigente están en
+[ADR-258](../adr/ADR-258-Convertir-Archivos-Suma-Comparar-Limpiar-Y-El-Clic-Derecho.md).
+Todo entra en la 1.3, también «Completar y firmar» y PDF a PowerPoint.
 
 ## Pendiente de investigación con documentos reales
 

@@ -510,8 +510,10 @@ referencia y la aplicación sigue usando CPU por defecto.
 
 - **Convertir archivos**, en una pantalla propia que se abre desde Inicio.
   Pasa un archivo de un tipo a otro sin anonimizarlo. El lienzo se aprobó el
-  2026-12-22. La lista de acciones y su orden están en
-  [ADR-257](../adr/ADR-257-Convertir-Archivos-Es-Una-Pantalla-Propia.md).
+  2026-12-22. Las acciones están en
+  [ADR-257](../adr/ADR-257-Convertir-Archivos-Es-Una-Pantalla-Propia.md) y
+  [ADR-258](../adr/ADR-258-Convertir-Archivos-Suma-Comparar-Limpiar-Y-El-Clic-Derecho.md),
+  que fija el orden.
   PDF a Word es parte de la 1.3.
 - **Cola de varios documentos**, procesados de a uno. Desde la 1.2 ya no
   son solo PDF.
@@ -571,6 +573,9 @@ Pensado para quien usa el documento anonimizado con un asistente de IA y
 después necesita volver a los nombres reales.
 
 ### 7.1 Export a `.md`
+
+> La 1.3 suma pasar un PDF a Markdown sin anonimizar (ADR-258). Lo de acá es la
+> salida ya anonimizada.
 
 Solo el texto, con los reemplazos aplicados. Para que la IA no tenga que leer
 una imagen escaneada.
