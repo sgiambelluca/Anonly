@@ -33,6 +33,8 @@ const DEFAULT_TIMEOUTS: Readonly<Record<WorkerJobType, number>> = {
   "align-docx": 60_000,
   "office-to-pdf": 120_000,
   "pdf-tool": 120_000,
+  "pdf-layout": 30_000,
+  "layout-to-file": 120_000,
 };
 
 const DEFAULT_MAX_RETRIES: Readonly<Record<WorkerJobType, number>> = {
@@ -48,6 +50,8 @@ const DEFAULT_MAX_RETRIES: Readonly<Record<WorkerJobType, number>> = {
   "align-docx": 0,
   "office-to-pdf": 0,
   "pdf-tool": 0,
+  "pdf-layout": 0,
+  "layout-to-file": 0,
 };
 
 // ADR-034 §7: default 32 para PDF/Render, 8 para OCR/NER.

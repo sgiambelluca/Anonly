@@ -318,6 +318,7 @@ export { synthesize } from "./synthesizer.js";
 
 // Convertir archivos (Contracts.md §3.6, ADR-257)
 export type {
+  ExcelSheetsMode,
   FileToolFailure,
   FileToolOutput,
   FileToolProgress,
@@ -325,7 +326,14 @@ export type {
   FileToolResult,
   FileToolRunOptions,
   IFileTools,
+  LayoutFill,
+  LayoutImage,
+  LayoutLink,
+  LayoutPage,
+  LayoutRule,
+  LayoutRun,
   OfficePdfOptions,
   OpenedFile,
   OpenFileInput,
+  PageLayout,
 } from "./file-tools.js";

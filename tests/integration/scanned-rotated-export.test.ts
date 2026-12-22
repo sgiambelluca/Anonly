@@ -255,6 +255,8 @@ describe("integración B-5 (ADR-140 §2) — hoja escaneada con /Rotate 90, de l
               "align-docx": 60000,
               "office-to-pdf": 120000,
               "pdf-tool": 120000,
+              "pdf-layout": 30000,
+              "layout-to-file": 120000,
             },
             maxRetries: {
               "pdf-parse": 1,
@@ -269,6 +271,8 @@ describe("integración B-5 (ADR-140 §2) — hoja escaneada con /Rotate 90, de l
               "align-docx": 0,
               "office-to-pdf": 0,
               "pdf-tool": 0,
+              "pdf-layout": 0,
+              "layout-to-file": 0,
             },
             baseRetryDelayMs: 250,
             maxRetryDelayMs: 2000,

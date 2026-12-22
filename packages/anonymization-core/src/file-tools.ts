@@ -207,6 +207,10 @@ export class FileTools implements IFileTools {
       throw new InvalidInputError("Ya hay una conversión en curso.");
     }
     const entries = this.validateRequest(request);
+    // El paso 2 de ADR-258 §9 todavía no está implementado.
+    if (request.kind !== "to-pdf" && request.kind !== "merge-pdf") {
+      throw new InvalidInputError("Pedido de conversión desconocido.");
+    }
     if (options?.signal?.aborted === true) throw new CancelledError();
 
     const controller = new AbortController();
@@ -509,10 +513,7 @@ export class FileTools implements IFileTools {
   }
 
   private validateRequest(request: FileToolRequest): ReadonlyArray<FileEntry> {
-    if (request == null || (request.kind !== "to-pdf" && request.kind !== "merge-pdf")) {
-      throw new InvalidInputError("Pedido de conversión desconocido.");
-    }
-    if (request.fileIds == null || request.fileIds.length === 0) {
+    if (request?.fileIds == null || request.fileIds.length === 0) {
       throw new InvalidInputError("Pedido de conversión sin archivos.");
     }
     return request.fileIds.map((fileId) => this.requireFile(fileId));
