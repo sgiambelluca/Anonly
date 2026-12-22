@@ -1,0 +1,205 @@
+dense | 01 | ADDRESS | "Buenos Aires" | 8 | 10 | 261.116,38.384,74.700,11.100
+dense | 01 | ADDRESS | "San Martín 1240" | 14 | 17 | 94.364,53.384,92.052,11.100
+dense | 01 | PERSON | "Juan Pérez" | 5 | 7 | 180.404,38.384,60.696,11.100
+dense | 01 | PERSON | "María López" | 0 | 2 | 35.000,38.384,66.696,11.100
+dense | 02 | ADDRESS | "Belgrano 123" | 13 | 15 | 358.631,40.538,56.034,8.325
+dense | 02 | ADDRESS | "Córdoba" | 11 | 12 | 276.605,40.538,37.017,8.325
+dense | 02 | ADDRESS | "Dirección" | 12 | 13 | 316.124,40.538,40.005,8.325
+dense | 02 | PERSON | "Ana González" | 6 | 8 | 155.537,40.538,56.529,8.325
+dense | 02 | PERSON | "Carlos García" | 3 | 5 | 90.521,40.538,55.512,8.325
+dense | 03 | ADDRESS | "Rosario" | 9 | 10 | 255.590,40.538,31.005,8.325
+dense | 03 | PERSON | "José Fernández" | 3 | 5 | 96.020,40.538,64.530,8.325
+dense | 03 | PERSON | "Laura Torres" | 0 | 2 | 35.000,40.538,51.516,8.325
+dense | 04 | ADDRESS | "Mendoza" | 4 | 5 | 138.041,40.538,39.519,8.325
+dense | 04 | PERSON | "Daniel Rodríguez" | 0 | 2 | 35.000,40.538,69.525,8.325
+dense | 04 | PERSON | "Sofía Ramírez" | 5 | 7 | 180.062,40.538,57.519,8.325
+dense | 05 | ADDRESS | "Mar del Plata" | 12 | 15 | 327.122,40.538,55.521,8.325
+dense | 05 | PERSON | "Nicolás Romero" | 3 | 5 | 113.039,40.538,64.008,8.325
+dense | 05 | PERSON | "Valentina Suárez" | 0 | 2 | 35.000,40.538,68.535,8.325
+long | 01 | ADDRESS | "Buenos Aires" | 8 | 10 | 261.116,38.384,74.700,11.100
+long | 01 | ADDRESS | "San Martín 1240" | 14 | 17 | 94.364,53.384,92.052,11.100
+long | 01 | PERSON | "Juan Pérez" | 5 | 7 | 180.404,38.384,60.696,11.100
+long | 01 | PERSON | "María López" | 0 | 2 | 35.000,38.384,66.696,11.100
+long | 02 | ADDRESS | "Belgrano 123" | 13 | 15 | 91.676,53.384,74.712,11.100
+long | 02 | ADDRESS | "Córdoba. Dirección" | 11 | 13 | 35.000,38.384,371.496,26.100
+long | 02 | PERSON | "Ana González" | 6 | 8 | 195.716,38.384,75.372,11.100
+long | 02 | PERSON | "Carlos García" | 3 | 5 | 109.028,38.384,74.016,11.100
+long | 03 | ADDRESS | "Rosario" | 9 | 10 | 329.120,38.384,41.340,11.100
+long | 03 | PERSON | "José Fernández" | 3 | 5 | 116.360,38.384,86.040,11.100
+long | 03 | PERSON | "Laura Torres" | 0 | 2 | 35.000,38.384,68.688,11.100
+long | 04 | ADDRESS | "Mendoza" | 4 | 5 | 172.388,38.384,52.692,11.100
+long | 04 | PERSON | "Daniel Rodríguez" | 0 | 2 | 35.000,38.384,92.700,11.100
+long | 04 | PERSON | "Sofía Ramírez" | 5 | 7 | 228.416,38.384,76.692,11.100
+long | 05 | ADDRESS | "Mar del Plata" | 12 | 15 | 89.696,53.384,74.028,11.100
+long | 05 | PERSON | "Nicolás Romero" | 3 | 5 | 139.052,38.384,85.344,11.100
+long | 05 | PERSON | "Valentina Suárez" | 0 | 2 | 35.000,38.384,91.380,11.100
+long | 06 | ADDRESS | "Buenos Aires" | 8 | 10 | 261.116,38.384,74.700,11.100
+long | 06 | ADDRESS | "Martín 1240" | 15 | 17 | 119.048,53.384,67.368,11.100
+long | 06 | PERSON | "Juan Pérez" | 5 | 7 | 180.404,38.384,60.696,11.100
+long | 06 | PERSON | "María López" | 0 | 2 | 35.000,38.384,66.696,11.100
+long | 07 | ADDRESS | "Belgrano 123" | 13 | 15 | 91.676,53.384,74.712,11.100
+long | 07 | ADDRESS | "Córdoba. Dirección" | 11 | 13 | 35.000,38.384,371.496,26.100
+long | 07 | PERSON | "Ana González" | 6 | 8 | 195.716,38.384,75.372,11.100
+long | 07 | PERSON | "Carlos García" | 3 | 5 | 109.028,38.384,74.016,11.100
+long | 08 | ADDRESS | "Rosario" | 9 | 10 | 329.120,38.384,41.340,11.100
+long | 08 | PERSON | "José Fernández" | 3 | 5 | 116.360,38.384,86.040,11.100
+long | 08 | PERSON | "Laura Torres" | 0 | 2 | 35.000,38.384,68.688,11.100
+long | 09 | ADDRESS | "Mendoza" | 4 | 5 | 172.388,38.384,52.692,11.100
+long | 09 | PERSON | "Daniel Rodríguez" | 0 | 2 | 35.000,38.384,92.700,11.100
+long | 09 | PERSON | "Sofía Ramírez" | 5 | 7 | 228.416,38.384,76.692,11.100
+long | 10 | ADDRESS | "Mar del Plata" | 12 | 15 | 89.696,53.384,74.028,11.100
+long | 10 | PERSON | "Nicolás Romero" | 3 | 5 | 139.052,38.384,85.344,11.100
+long | 10 | PERSON | "Valentina Suárez" | 0 | 2 | 35.000,38.384,91.380,11.100
+long | 11 | ADDRESS | "Buenos Aires" | 8 | 10 | 261.116,38.384,74.700,11.100
+long | 11 | ADDRESS | "Martín 1240" | 15 | 17 | 119.048,53.384,67.368,11.100
+long | 11 | PERSON | "Juan Pérez" | 5 | 7 | 180.404,38.384,60.696,11.100
+long | 11 | PERSON | "María López" | 0 | 2 | 35.000,38.384,66.696,11.100
+long | 12 | ADDRESS | "Belgrano 123" | 13 | 15 | 91.676,53.384,74.712,11.100
+long | 12 | ADDRESS | "Córdoba. Dirección" | 11 | 13 | 35.000,38.384,371.496,26.100
+long | 12 | PERSON | "Ana González" | 6 | 8 | 195.716,38.384,75.372,11.100
+long | 12 | PERSON | "Carlos García" | 3 | 5 | 109.028,38.384,74.016,11.100
+long | 13 | ADDRESS | "Rosario" | 9 | 10 | 329.120,38.384,41.340,11.100
+long | 13 | PERSON | "José Fernández" | 3 | 5 | 116.360,38.384,86.040,11.100
+long | 13 | PERSON | "Laura Torres" | 0 | 2 | 35.000,38.384,68.688,11.100
+long | 14 | ADDRESS | "Mendoza" | 4 | 5 | 172.388,38.384,52.692,11.100
+long | 14 | PERSON | "Daniel Rodríguez" | 0 | 2 | 35.000,38.384,92.700,11.100
+long | 14 | PERSON | "Sofía Ramírez" | 5 | 7 | 228.416,38.384,76.692,11.100
+long | 15 | ADDRESS | "Mar del Plata" | 12 | 15 | 89.696,53.384,74.028,11.100
+long | 15 | PERSON | "Nicolás Romero" | 3 | 5 | 139.052,38.384,85.344,11.100
+long | 15 | PERSON | "Valentina Suárez" | 0 | 2 | 35.000,38.384,91.380,11.100
+long | 16 | ADDRESS | "Buenos Aires" | 8 | 10 | 261.116,38.384,74.700,11.100
+long | 16 | ADDRESS | "Martín 1240" | 15 | 17 | 119.048,53.384,67.368,11.100
+long | 16 | PERSON | "Juan Pérez" | 5 | 7 | 180.404,38.384,60.696,11.100
+long | 16 | PERSON | "María López" | 0 | 2 | 35.000,38.384,66.696,11.100
+long | 17 | ADDRESS | "Belgrano 123" | 13 | 15 | 91.676,53.384,74.712,11.100
+long | 17 | ADDRESS | "Córdoba. Dirección" | 11 | 13 | 35.000,38.384,371.496,26.100
+long | 17 | PERSON | "Ana González" | 6 | 8 | 195.716,38.384,75.372,11.100
+long | 17 | PERSON | "Carlos García" | 3 | 5 | 109.028,38.384,74.016,11.100
+long | 18 | ADDRESS | "Rosario" | 9 | 10 | 329.120,38.384,41.340,11.100
+long | 18 | PERSON | "José Fernández" | 3 | 5 | 116.360,38.384,86.040,11.100
+long | 18 | PERSON | "Laura Torres" | 0 | 2 | 35.000,38.384,68.688,11.100
+long | 19 | ADDRESS | "Mendoza" | 4 | 5 | 172.388,38.384,52.692,11.100
+long | 19 | PERSON | "Daniel Rodríguez" | 0 | 2 | 35.000,38.384,92.700,11.100
+long | 19 | PERSON | "Sofía Ramírez" | 5 | 7 | 228.416,38.384,76.692,11.100
+long | 20 | ADDRESS | "Mar del Plata" | 12 | 15 | 89.696,53.384,74.028,11.100
+long | 20 | PERSON | "Nicolás Romero" | 3 | 5 | 139.052,38.384,85.344,11.100
+long | 20 | PERSON | "Valentina Suárez" | 0 | 2 | 35.000,38.384,91.380,11.100
+long | 21 | ADDRESS | "Buenos Aires" | 8 | 10 | 261.116,38.384,74.700,11.100
+long | 21 | PERSON | "Juan Pérez" | 5 | 7 | 180.404,38.384,60.696,11.100
+long | 21 | PERSON | "María López" | 0 | 2 | 35.000,38.384,66.696,11.100
+long | 22 | ADDRESS | "Belgrano 123" | 13 | 15 | 91.676,53.384,74.712,11.100
+long | 22 | ADDRESS | "Córdoba. Dirección" | 11 | 13 | 35.000,38.384,371.496,26.100
+long | 22 | PERSON | "Ana González" | 6 | 8 | 195.716,38.384,75.372,11.100
+long | 22 | PERSON | "Carlos García" | 3 | 5 | 109.028,38.384,74.016,11.100
+long | 23 | ADDRESS | "Rosario" | 9 | 10 | 329.120,38.384,41.340,11.100
+long | 23 | PERSON | "José Fernández" | 3 | 5 | 116.360,38.384,86.040,11.100
+long | 23 | PERSON | "Laura Torres" | 0 | 2 | 35.000,38.384,68.688,11.100
+long | 24 | ADDRESS | "Mendoza" | 4 | 5 | 172.388,38.384,52.692,11.100
+long | 24 | PERSON | "Daniel Rodríguez" | 0 | 2 | 35.000,38.384,92.700,11.100
+long | 24 | PERSON | "Sofía Ramírez" | 5 | 7 | 228.416,38.384,76.692,11.100
+long | 25 | ADDRESS | "Mar del Plata" | 12 | 15 | 89.696,53.384,74.028,11.100
+long | 25 | PERSON | "Nicolás Romero" | 3 | 5 | 139.052,38.384,85.344,11.100
+long | 25 | PERSON | "Valentina Suárez" | 0 | 2 | 35.000,38.384,91.380,11.100
+long | 26 | ADDRESS | "Buenos Aires" | 8 | 10 | 261.116,38.384,74.700,11.100
+long | 26 | ADDRESS | "San Martín 1240" | 14 | 17 | 94.364,53.384,92.052,11.100
+long | 26 | PERSON | "Juan Pérez" | 5 | 7 | 180.404,38.384,60.696,11.100
+long | 26 | PERSON | "María López" | 0 | 2 | 35.000,38.384,66.696,11.100
+long | 27 | ADDRESS | "Belgrano 123" | 13 | 15 | 91.676,53.384,74.712,11.100
+long | 27 | ADDRESS | "Córdoba. Dirección" | 11 | 13 | 35.000,38.384,371.496,26.100
+long | 27 | PERSON | "Ana González" | 6 | 8 | 195.716,38.384,75.372,11.100
+long | 27 | PERSON | "Carlos García" | 3 | 5 | 109.028,38.384,74.016,11.100
+long | 28 | ADDRESS | "Rosario" | 9 | 10 | 329.120,38.384,41.340,11.100
+long | 28 | PERSON | "José Fernández" | 3 | 5 | 116.360,38.384,86.040,11.100
+long | 28 | PERSON | "Laura Torres" | 0 | 2 | 35.000,38.384,68.688,11.100
+long | 29 | ADDRESS | "Mendoza" | 4 | 5 | 172.388,38.384,52.692,11.100
+long | 29 | PERSON | "Daniel Rodríguez" | 0 | 2 | 35.000,38.384,92.700,11.100
+long | 29 | PERSON | "Sofía Ramírez" | 5 | 7 | 228.416,38.384,76.692,11.100
+long | 30 | ADDRESS | "Mar del Plata" | 12 | 15 | 89.696,53.384,74.028,11.100
+long | 30 | PERSON | "Nicolás Romero" | 3 | 5 | 139.052,38.384,85.344,11.100
+long | 30 | PERSON | "Valentina Suárez" | 0 | 2 | 35.000,38.384,91.380,11.100
+long | 31 | ADDRESS | "Buenos Aires" | 8 | 10 | 261.116,38.384,74.700,11.100
+long | 31 | ADDRESS | "San Martín 1240" | 14 | 17 | 94.364,53.384,92.052,11.100
+long | 31 | PERSON | "Juan Pérez" | 5 | 7 | 180.404,38.384,60.696,11.100
+long | 31 | PERSON | "María López" | 0 | 2 | 35.000,38.384,66.696,11.100
+long | 32 | ADDRESS | "Belgrano 123" | 13 | 15 | 91.676,53.384,74.712,11.100
+long | 32 | ADDRESS | "Córdoba. Dirección" | 11 | 13 | 35.000,38.384,371.496,26.100
+long | 32 | PERSON | "Ana González" | 6 | 8 | 195.716,38.384,75.372,11.100
+long | 32 | PERSON | "Carlos García" | 3 | 5 | 109.028,38.384,74.016,11.100
+long | 33 | ADDRESS | "Rosario" | 9 | 10 | 329.120,38.384,41.340,11.100
+long | 33 | PERSON | "José Fernández" | 3 | 5 | 116.360,38.384,86.040,11.100
+long | 33 | PERSON | "Laura Torres" | 0 | 2 | 35.000,38.384,68.688,11.100
+long | 34 | ADDRESS | "Mendoza" | 4 | 5 | 172.388,38.384,52.692,11.100
+long | 34 | PERSON | "Daniel Rodríguez" | 0 | 2 | 35.000,38.384,92.700,11.100
+long | 34 | PERSON | "Sofía Ramírez" | 5 | 7 | 228.416,38.384,76.692,11.100
+long | 35 | ADDRESS | "Mar del Plata" | 12 | 15 | 89.696,53.384,74.028,11.100
+long | 35 | PERSON | "Nicolás Romero" | 3 | 5 | 139.052,38.384,85.344,11.100
+long | 35 | PERSON | "Valentina Suárez" | 0 | 2 | 35.000,38.384,91.380,11.100
+long | 36 | ADDRESS | "Buenos Aires" | 8 | 10 | 261.116,38.384,74.700,11.100
+long | 36 | ADDRESS | "Martín 1240" | 15 | 17 | 119.048,53.384,67.368,11.100
+long | 36 | PERSON | "Juan Pérez" | 5 | 7 | 180.404,38.384,60.696,11.100
+long | 36 | PERSON | "María López" | 0 | 2 | 35.000,38.384,66.696,11.100
+long | 37 | ADDRESS | "Belgrano 123" | 13 | 15 | 91.676,53.384,74.712,11.100
+long | 37 | ADDRESS | "Córdoba. Dirección" | 11 | 13 | 35.000,38.384,371.496,26.100
+long | 37 | PERSON | "Ana González" | 6 | 8 | 195.716,38.384,75.372,11.100
+long | 37 | PERSON | "Carlos García" | 3 | 5 | 109.028,38.384,74.016,11.100
+long | 38 | ADDRESS | "Rosario" | 9 | 10 | 329.120,38.384,41.340,11.100
+long | 38 | PERSON | "José Fernández" | 3 | 5 | 116.360,38.384,86.040,11.100
+long | 38 | PERSON | "Laura Torres" | 0 | 2 | 35.000,38.384,68.688,11.100
+long | 39 | ADDRESS | "Mendoza" | 4 | 5 | 172.388,38.384,52.692,11.100
+long | 39 | PERSON | "Daniel Rodríguez" | 0 | 2 | 35.000,38.384,92.700,11.100
+long | 39 | PERSON | "Sofía Ramírez" | 5 | 7 | 228.416,38.384,76.692,11.100
+long | 40 | ADDRESS | "Mar del Plata" | 12 | 15 | 89.696,53.384,74.028,11.100
+long | 40 | PERSON | "Nicolás Romero" | 3 | 5 | 139.052,38.384,85.344,11.100
+long | 40 | PERSON | "Valentina Suárez" | 0 | 2 | 35.000,38.384,91.380,11.100
+long | 41 | ADDRESS | "Buenos Aires" | 8 | 10 | 261.116,38.384,74.700,11.100
+long | 41 | ADDRESS | "Martín 1240" | 15 | 17 | 119.048,53.384,67.368,11.100
+long | 41 | PERSON | "Juan Pérez" | 5 | 7 | 180.404,38.384,60.696,11.100
+long | 41 | PERSON | "María López" | 0 | 2 | 35.000,38.384,66.696,11.100
+long | 42 | ADDRESS | "Belgrano 123" | 13 | 15 | 91.676,53.384,74.712,11.100
+long | 42 | ADDRESS | "Córdoba. Dirección" | 11 | 13 | 35.000,38.384,371.496,26.100
+long | 42 | PERSON | "Ana González" | 6 | 8 | 195.716,38.384,75.372,11.100
+long | 42 | PERSON | "Carlos García" | 3 | 5 | 109.028,38.384,74.016,11.100
+long | 43 | ADDRESS | "Rosario" | 9 | 10 | 329.120,38.384,41.340,11.100
+long | 43 | PERSON | "José Fernández" | 3 | 5 | 116.360,38.384,86.040,11.100
+long | 43 | PERSON | "Laura Torres" | 0 | 2 | 35.000,38.384,68.688,11.100
+long | 44 | ADDRESS | "Mendoza" | 4 | 5 | 172.388,38.384,52.692,11.100
+long | 44 | PERSON | "Daniel Rodríguez" | 0 | 2 | 35.000,38.384,92.700,11.100
+long | 44 | PERSON | "Sofía Ramírez" | 5 | 7 | 228.416,38.384,76.692,11.100
+long | 45 | ADDRESS | "Mar del Plata" | 12 | 15 | 89.696,53.384,74.028,11.100
+long | 45 | PERSON | "Nicolás Romero" | 3 | 5 | 139.052,38.384,85.344,11.100
+long | 45 | PERSON | "Valentina Suárez" | 0 | 2 | 35.000,38.384,91.380,11.100
+long | 46 | ADDRESS | "Buenos Aires" | 8 | 10 | 261.116,38.384,74.700,11.100
+long | 46 | ADDRESS | "Martín 1240" | 15 | 17 | 119.048,53.384,67.368,11.100
+long | 46 | PERSON | "Juan Pérez" | 5 | 7 | 180.404,38.384,60.696,11.100
+long | 46 | PERSON | "María López" | 0 | 2 | 35.000,38.384,66.696,11.100
+long | 47 | ADDRESS | "Belgrano 123" | 13 | 15 | 91.676,53.384,74.712,11.100
+long | 47 | ADDRESS | "Córdoba" | 11 | 12 | 357.140,38.384,49.356,11.100
+long | 47 | ADDRESS | "Dirección" | 12 | 13 | 35.000,53.384,53.340,11.100
+long | 47 | PERSON | "Ana González" | 6 | 8 | 195.716,38.384,75.372,11.100
+long | 47 | PERSON | "Carlos García" | 3 | 5 | 109.028,38.384,74.016,11.100
+long | 48 | ADDRESS | "Rosario" | 9 | 10 | 329.120,38.384,41.340,11.100
+long | 48 | PERSON | "José Fernández" | 3 | 5 | 116.360,38.384,86.040,11.100
+long | 48 | PERSON | "Laura Torres" | 0 | 2 | 35.000,38.384,68.688,11.100
+long | 49 | ADDRESS | "Mendoza" | 4 | 5 | 172.388,38.384,52.692,11.100
+long | 49 | PERSON | "Daniel Rodríguez" | 0 | 2 | 35.000,38.384,92.700,11.100
+long | 49 | PERSON | "Sofía Ramírez" | 5 | 7 | 228.416,38.384,76.692,11.100
+long | 50 | ADDRESS | "Mar del Plata" | 12 | 15 | 89.696,53.384,74.028,11.100
+long | 50 | PERSON | "Nicolás Romero" | 3 | 5 | 139.052,38.384,85.344,11.100
+long | 50 | PERSON | "Valentina Suárez" | 0 | 2 | 35.000,38.384,91.380,11.100
+long | 51 | ADDRESS | "Buenos Aires" | 8 | 10 | 261.116,38.384,74.700,11.100
+long | 51 | ADDRESS | "San Martín 1240" | 14 | 17 | 94.364,53.384,92.052,11.100
+long | 51 | PERSON | "Juan Pérez" | 5 | 7 | 180.404,38.384,60.696,11.100
+long | 51 | PERSON | "María López" | 0 | 2 | 35.000,38.384,66.696,11.100
+variable | 02 | ADDRESS | "Belgrano 123" | 13 | 15 | 91.676,53.384,74.712,11.100
+variable | 02 | ADDRESS | "Córdoba" | 11 | 12 | 357.140,38.384,49.356,11.100
+variable | 02 | PERSON | "Ana González" | 6 | 8 | 195.716,38.384,75.372,11.100
+variable | 02 | PERSON | "Carlos García" | 3 | 5 | 109.028,38.384,74.016,11.100
+variable | 03 | ADDRESS | "Rosario" | 9 | 10 | 329.120,38.384,41.340,11.100
+variable | 03 | PERSON | "José Fernández" | 3 | 5 | 116.360,38.384,86.040,11.100
+variable | 03 | PERSON | "Laura Torres" | 0 | 2 | 35.000,38.384,68.688,11.100
+variable | 04 | ADDRESS | "Mendoza" | 4 | 5 | 138.041,40.538,39.519,8.325
+variable | 04 | PERSON | "Daniel Rodríguez" | 0 | 2 | 35.000,40.538,69.525,8.325
+variable | 04 | PERSON | "Sofía Ramírez" | 5 | 7 | 180.062,40.538,57.519,8.325
+variable | 05 | ADDRESS | "Mar del Plata" | 12 | 15 | 327.122,40.538,55.521,8.325
+variable | 05 | PERSON | "Nicolás Romero" | 3 | 5 | 113.039,40.538,64.008,8.325
+variable | 05 | PERSON | "Valentina Suárez" | 0 | 2 | 35.000,40.538,68.535,8.325

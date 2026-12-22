@@ -25,8 +25,11 @@ export function tabText(target: number, i: number): string {
   return (start + phrase.repeat(Math.ceil(target / phrase.length))).slice(0, target).trimEnd();
 }
 
-export function tabLines(target: number, i: number): string[] {
+export function tabLines(target: number, i: number, prefix = ""): string[] {
   let remaining = tabText(target, i);
+  if (prefix && prefix.length < target) {
+    remaining = (prefix + " " + remaining).slice(0, target).trimEnd();
+  }
   const lines: string[] = [];
   while (remaining) {
     const max = target > 2500 ? 92 : 67;
@@ -39,14 +42,14 @@ export function tabLines(target: number, i: number): string[] {
   return lines;
 }
 
-export async function tabPdf(lengths: number[]): Promise<Buffer> {
+export async function tabPdf(lengths: number[], prefixes: readonly string[] = []): Promise<Buffer> {
   const pdf = await PDFDocument.create();
   const font = await pdf.embedFont(StandardFonts.Helvetica);
   for (const [i, target] of lengths.entries()) {
     const page = pdf.addPage([595, 842]);
     const size = target > 2500 ? 9 : 12;
     let y = 795;
-    for (const line of tabLines(target, i)) {
+    for (const line of tabLines(target, i, prefixes[i])) {
       if (y < 35 || font.widthOfTextAtSize(line, size) > 525)
         throw new Error("Texto fuera de página");
       page.drawText(line, { x: 35, y, font, size });

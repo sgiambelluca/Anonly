@@ -4,6 +4,32 @@
 
 Dos instrumentos, un mismo arnés (`tests/e2e/support/electronApp.ts`): `pipeline-timing.spec.ts` mide tiempos (H-07, ADR-149) y `memory.spec.ts` mide memoria M1/M2 (H-10, ADR-146). `memory-attribution.spec.ts` son corridas de atribución del exceso encontrado en P2 — no forman parte de la caracterización base.
 
+## Validación de multidocumentos
+
+`pnpm test:tab-validation` prepara los recursos, compila para pruebas y ejecuta
+una cola de Electron con un solo proceso de pruebas, sin reintentos. Con el
+build de pruebas ya actualizado se puede ejecutar directamente
+`node --import tsx tests/perf/run-tab-validation.ts`. La salida por ejecución
+queda bajo `.measure/tab-validation/`. El proceso falla si falla cualquier tanda.
+
+- `tab-office-batch.spec.ts` alterna el orden de las dos modalidades por ronda
+  (`ANONLY_OFFICE_ROUNDS`, 3 por defecto). Solo el ensayo de lote entrega
+  `INIT` al worker, mantiene abierto el conversor y adelanta los dos DOCX
+  siguientes. Se verifica si se abrió el host en cada conversión. Comprueba
+  el texto de las 15 páginas y la disponibilidad de la salida Word.
+- `tab-stress.spec.ts` reutiliza la ventana durante cinco tandas por defecto
+  (`ANONLY_STRESS_CYCLES`). Revisa las salidas con texto, las ediciones, el
+  orden de los eventos, los cierres, las URL y la memoria. El registro
+  `seen` cuenta pestañas, documentos y buffers, en ese orden. `live` indica
+  cuántas referencias siguen vivas tras la recolección. Un caso separado
+  rasteriza seis páginas para verificar la pausa durante el OCR.
+- `document-tabs.spec.ts` repite tres veces los escenarios de la interfaz
+  existente, incluidos error, contraseña, exportación simultánea y Word.
+
+Los documentos son sintéticos. Los perfiles de densidad están en
+`support/tabPdf.ts`. La campaña de memoria por cantidad de pestañas sigue en
+`pnpm test:tab-memory`.
+
 ## Qué corre `pnpm test:perf`
 
 **Solo `tests/perf/pipeline-timing.spec.ts`** (decisión del humano, 2026-09-29; `07_Performance_Strategy.md` §11.4). Todo lo demás de este directorio son campañas y arneses de medición que se corren **por archivo explícito** —con sus `run-*.sh` o con `pnpm exec playwright test --config=playwright.perf.config.ts <archivo>`— y no forman parte del gate. Ningún `run-*.sh` invoca `pnpm test:perf`; si uno lo hiciera, su archivo se sumaría a `pipeline-timing.spec.ts` en vez de reemplazarlo.
