@@ -111,6 +111,8 @@ La segunda pesa más. La primera ronda de devoluciones lo dejó claro: limpiar n
 
 ## 5. Cómo se aplica
 
+- Un cambio de diseño arranca por un prototipo en un artifact. Con el visto bueno del mantenedor, lo
+  implementa la sesión principal, no un subagente (`CLAUDE.md`, «La UI»).
 - El lienzo «Anonly — Interfaz sin ruido» muestra cada pantalla antes y después.
 - Rediseñar no es retocar: se puede rehacer una pantalla entera. Lo que no se puede es perder
   información (§2).

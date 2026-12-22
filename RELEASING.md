@@ -62,19 +62,6 @@ del instalador.
 completo y las limitaciones conocidas siguen yendo en las notas del release
 de GitHub.
 
-**Preparación de la 1.2.0**
-
-El [PR #90](https://github.com/sgiambelluca/Anonly/pull/90) incluye el paso 3.
-Ya se aplicó el changeset de la 1.2.0 a los 15 paquetes y se escribió la
-entrada de Novedades. Una vez integrado, comprobá que la versión del shell
-y la fecha de la entrada coincidan con el lanzamiento previsto. Si no se
-agregaron cambios para otra versión, seguí con el paso 4.
-
-Para revisar el menú y las salidas de la 1.2 en Electron con los recursos
-locales disponibles, corré `pnpm test:e2e release-notes image-import office-import`.
-La [medición en hardware de 8 GB](./docs/roadmap/formatos/Cierre_1.2_2026-12-19.md)
-sigue pendiente y está indicada en las notas de la versión.
-
 **4. Probás la versión y promovés `develop` a `main` con un merge commit.**
 Es el único caso donde se usa Create a merge commit (ADR-209). Así los commits
 de `develop` entran a `main` con el mismo SHA, y la próxima promoción solo trae
