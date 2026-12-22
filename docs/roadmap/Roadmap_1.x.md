@@ -488,27 +488,42 @@ La cola de varios documentos queda para la 1.3 (§6). La interfaz en inglés y l
 El mantenedor eligió pestañas independientes. Al terminar un análisis
 empieza el siguiente sin esperar la revisión, la exportación ni el cierre.
 
+**Orden acordado el 22 de diciembre de 2026**
+
+1. Cerrar el [análisis multidocumento](./Plan_1.3.md#cierre-de-multidocumentos).
+2. Terminar la selección automática entre CPU Q8 y GPU FP16, con retorno a CPU.
+3. Mejorar el procesamiento común a los dos modelos. Priorizar la reducción de sugerencias «?» inútiles sin perder datos sensibles.
+4. Con los errores que queden, evaluar otros modelos y el ajuste fino de un modelo propio.
+
+El [plan de detección](./Plan_Deteccion.md) detalla los pasos 2 a 4.
+La prioridad transversal es el determinismo. Para el mismo documento y
+los mismos ajustes, repetir el análisis o cambiar de equipo debería conservar
+las entidades, su categoría y las palabras protegidas. Antes de habilitar
+un motor se compararán su estabilidad, su concordancia con el otro y los
+errores de ambos frente a una referencia independiente.
+La secuencia define prioridades de desarrollo. Queda abierta la distribución
+de esos pasos entre versiones. Los ensayos de GPU ya realizados sirven de
+referencia y la aplicación sigue usando CPU por defecto.
+
 > **Pasó de la 1.2 a la 1.3 el 2026-11-23**, por decisión del mantenedor:
 > primero van los otros formatos (§5).
 
 - **Cola de varios documentos**, procesados de a uno. Desde la 1.2 ya no
   son solo PDF.
-- **Pausa y reanudación** del análisis.
+- **Pausa y reanudación** entre documentos y dentro del turno actual.
+  El [ADR-255](../adr/ADR-255-Pausa-Del-Analisis.md) describe los puntos de espera.
 - **Idiomas del OCR compartidos** en toda la cola. La 1.3 no incorpora
   configuración de idiomas por pestaña.
-- **Prueba de WebGPU para el modelo de NER.** Es una campaña de medición: se
-  adopta solo si los números lo justifican, con respaldo en WASM.
-- **Recall y precisión de NER como gate**, en la misma campaña de medición.
-  Recall es qué porcentaje de las entidades reales detecta el modelo;
-  precisión, qué porcentaje de lo que detecta es correcto. Como gate, una
-  versión no se publica si baja de un umbral. Hoy se mide y se informa, sin
-  bloquear.
+- **Calidad de la detección**. La prueba de regresión compara resultados
+  con CPU Q8. Para fijar umbrales de precisión y exhaustividad que puedan
+  impedir una publicación hace falta una referencia anotada más amplia.
 
-**Para decidir al llegar**
+**Decisiones de la cola**
 
 - Qué se conserva en memoria de cada documento de la cola, y cómo convive con
   los techos por perfil (ADR-192, ADR-194).
-- Cómo conviven en una misma cola documentos de formatos distintos (§5).
+- Los documentos de distintos formatos comparten la cola. Cada conversión
+  se realiza hoy al iniciar el turno del archivo.
 - **Cuándo se convierte cada Office de la cola.** En la 1.2 el conversor
   usa ~1,2 GB mientras convierte y se cierra antes de que empiece el
   análisis, así que no se suma al pico (`roadmap/Plan_1.2.md` §8.1). Con
@@ -523,26 +538,14 @@ empieza el siguiente sin esperar la revisión, la exportación ni el cierre.
     spike, entre 13 KB y 334 KB.
   - Las imágenes no necesitan esa ventana: se convierten cuando les toca,
     porque un PDF intermedio de una foto puede pesar 25 MB.
-  - Antes de adoptar esta variante, comparar ambas en el mismo equipo con
-    archivos y orden idénticos. Medir tiempo hasta el primer resultado
-    editable, tiempo total, pico de memoria y memoria en espera.
+  - [Medición en 16 GB con tres DOCX](./mediciones/transversal/Multidocumentos_2026-12-22.md).
+    El lote redujo la mediana de 20,91 a 13,86 s. El primero tardó 224 ms más.
+    Validar lotes mixtos, cancelaciones y aislamiento antes de activarlo.
   - Falta decidir qué pasa si el usuario suma documentos con la cola ya
     andando: se vuelve a abrir el conversor, o se espera al final.
-- **El escaneo que ya trae una capa de texto invisible, con varios
-  documentos.** En el PDF con texto, esas páginas no pueden usar su capa
-  (ADR-244 §4). Las salidas seguras son leerlas con OCR al exportar o
-  dejarlas sin texto. El mantenedor pidió medir las dos en tiempo, memoria y
-  calidad de detección, y decidir el camino de fondo al diseñar esta
-  versión: con varios documentos en memoria, volver a cargar el OCR al
-  exportar puede no ser eficiente (2026-11-25, `roadmap/Plan_1.2.md` §3).
-- Qué significa pausar en cada etapa. Hoy cancelar conserva las ediciones
-  (ADR-038); pausar es otra cosa.
-- El gate de NER necesita un conjunto de referencia que lo sostenga: el
-  actual tiene 78 entidades en 26 documentos sintéticos. Hay que decidir el
-  umbral y si el conjunto alcanza.
-- WebGPU: la medición de hilos de NER dio resultados opuestos en macOS y en
-  Windows (`mediciones/ner/Hilos_NER_Medicion.md`). La de WebGPU también
-  puede depender del equipo, y tocaría los perfiles.
+- **Escaneos con texto invisible.** Se conserva la exportación de esas
+  páginas como imagen (ADR-244 §4). El ensayo de OCR sobre la imagen ya
+  anonimizada queda para una [campaña posterior con documentos reales](./Plan_1.3.md#pendiente-de-investigación-con-documentos-reales).
 - **C-2b, posible optimización de la cola.** Con la cola, el documento
   siguiente arranca con el modelo de NER del anterior cargado: es el caso
   caliente. C-2 (ADR-231) suelta el modelo al empezar el OCR. La variante C-2b
@@ -551,7 +554,9 @@ empieza el siguiente sin esperar la revisión, la exportación ni el cierre.
     no sumó nada medible.
   - Por eso no se adoptó
     (`memoria/Reduccion_De_Pico_Nube_2026-11.md` §6.2 y §6.4).
-  - Se vuelve a medir con la cola real, sobre el brazo `c2b` del arnés de pico.
+  - En diciembre se probó la cola en Windows con 16 GB. En tres pares
+    de corridas, el pico mediano de RSS sumado pasó de 2.270 a 2.359 MiB
+    al adelantar la liberación. Se mantiene la liberación al entrar en OCR.
 
 ## 7. 1.4 — Trabajo con IA
 

@@ -11,16 +11,17 @@ documentos tengan el mismo nombre o contenido.
 
 ## Recorrido acordado
 
-Al soltar tres archivos juntos, Anonly empieza con la pantalla de análisis
-habitual. Cuando termina el primero, abre su editor y muestra las tres pestañas.
+Al soltar tres archivos juntos, Anonly muestra las tres pestañas y, debajo, la
+pantalla de análisis habitual. Cuando termina el primero, abre su editor. El
+diseño completo está en [ADR-256](../adr/ADR-256-La-Interfaz-De-Varios-Documentos.md).
 
 | Pestaña | Qué ve el usuario | Qué puede hacer |
 |---|---|---|
-| Informe.pdf | Listo | Revisar, editar, deshacer, exportar o cerrar |
-| Anexos.pdf | Reloj y avance, por ejemplo «Página 15 de 72» | Esperar a que se habilite. Si el motor aún desconoce el total, se muestra la etapa |
-| Contrato.pdf | Reloj y «En espera» | Dejarlo en cola o quitarlo antes de que empiece |
+| Informe.pdf | «Sin exportar» | Revisar, editar, deshacer, exportar o cerrar |
+| Anexos.pdf | Reloj y avance, por ejemplo «Página 15 de 72» | Pausarlo, cancelarlo o ver la lista. Si el motor aún desconoce el total, se muestra la etapa |
+| Contrato.pdf | Reloj y «En espera» | Cambiarlo de lugar, analizarlo primero o quitarlo |
 
-Al terminar Anexos, su pestaña queda habilitada y empieza Contrato. El
+Al terminar Anexos, su pestaña dice «Listo para revisar» y empieza Contrato. El
 editor sigue en Informe. El usuario elige cuándo cambiar de pestaña.
 La cola avanza aunque todavía no se haya exportado ningún documento.
 
@@ -29,9 +30,13 @@ La cola avanza aunque todavía no se haya exportado ningún documento.
 - La selección y el arrastre admiten varios archivos. El botón «Agregar
   documentos» suma archivos al final, también desde un documento individual.
 - Un turno comprende la lectura, la conversión si corresponde y el análisis.
-  La pausa permite terminar el archivo en curso y detiene el inicio del siguiente.
-- El adaptador permite reordenar pendientes y cancelar un archivo por vez.
-  La conexión de estos controles a las pestañas queda para el trabajo de interfaz.
+  La pausa de la cola deja terminar el archivo en curso. Por separado,
+  [la pausa del análisis](../adr/ADR-255-Pausa-Del-Analisis.md) espera entre
+  trabajos de OCR, lotes de NER y etapas. Los trabajos ya enviados terminan.
+- Los pendientes se reordenan y cada archivo se cancela por separado, desde la
+  lista «Documentos» ([ADR-256](../adr/ADR-256-La-Interfaz-De-Varios-Documentos.md) §3).
+- Un solo botón «Pausar» detiene el análisis en curso y la cola
+  ([ADR-256](../adr/ADR-256-La-Interfaz-De-Varios-Documentos.md) §4).
 - Los resultados y las ediciones se conservan en memoria. El cierre de una
   pestaña libera su sesión. Cerrar la última devuelve a la pantalla de carga.
 - Si un archivo falla, se indica en su pestaña y continúa la cola. Si el
@@ -82,18 +87,44 @@ para fijar un límite de RAM ni estimar el costo adicional de exportar.
 | Exportación durante el OCR con medición de la memoria de Electron | `tests/perf/tab-export.spec.ts` (caso `overlap`) |
 | Suspensión, vuelta rápida, error de recuperación y límites de vista | `apps/react-client/src/__tests__/document-queue.test.ts` |
 | Memoria por cantidad de pestañas, reposo y cierre | `tests/perf/tab-memory.spec.ts` |
+| Pausa durante OCR y NER, estrés con homónimos y conversión de Word | [Resultados y reproducción](./mediciones/transversal/Multidocumentos_2026-12-22.md) |
+| Regresión de NER contra las 205 detecciones de WASM Q8 anteriores al ensayo WebGPU | [Prueba en Electron](../../tests/e2e/ner-regression.spec.ts) |
 
-## Antes de publicar
+## Cierre de multidocumentos
 
-1. Medir el pico y la memoria retenida al acumular y cerrar pestañas en cada
-   perfil. Incluir escaneos, imágenes grandes, Word, PDF largos y una
-   exportación mientras se analiza otro documento. Decidir límites con esas mediciones.
-2. Comparar la conversión de Office por turno con una conversión conjunta
-   previa. Medir tiempo hasta poder editar el primer documento y tiempo total.
-3. Definir la pausa dentro de una etapa, incluida la reanudación de OCR.
-   En la 1.3 se mantienen los idiomas de lectura comunes para toda la cola.
-   Queda fuera del alcance configurarlos por documento.
-4. Completar las campañas del [roadmap §6](./Roadmap_1.x.md#6-13--varios-documentos)
-   sobre OCR, WebGPU y los umbrales de calidad del detector de nombres.
-5. Una vez integrados los controles de la cola, ejecutar las pruebas de
-   estrés de apertura, cancelación, reordenamiento, exportación y cierre.
+**Estado al 22 de diciembre de 2026.** El núcleo de la cola funciona. Se
+puede revisar o exportar un resultado mientras avanza el siguiente. Ya hay
+lógica para reordenar, cancelar, suspender vistas y pausar entre turnos o
+dentro del análisis. La interfaz aprobada ese día integra los controles
+([ADR-256](../adr/ADR-256-La-Interfaz-De-Varios-Documentos.md)).
+
+| Área | Estado y verificación |
+|---|---|
+| Alcance de la pausa | Implementada en el Core y el adaptador. La interfaz usa `pauseWork(paused)`, que une `pauseAnalysis` y `pauseQueue`. Las dos siguen separadas en el adaptador. |
+| Memoria por perfil | Repetir la campaña en el mínimo de 8 GB y ampliar la medición por perfil. Incluir colas mixtas, documentos largos, imágenes, Office, OCR y exportación simultánea. Medir pico, reposo y memoria tras cerrar. Ajustar el presupuesto de vistas con esos datos. |
+| Conversión de Office | Con tres DOCX, el lote ahorró 33,7 % del tiempo total a cambio de 224 ms más hasta el primero. Se mantiene la conversión por turno hasta validar lotes heterogéneos y cancelación. |
+| Estrés y aislamiento | Pasaron diez ciclos de cinco homónimos, pausa de OCR y tres repeticiones de los seis casos de pestañas. Queda seguir el crecimiento residual de 1,8 MiB del heap y repetir los gestos con los controles integrados. |
+
+Los idiomas de OCR se mantienen comunes a la cola. Las sesiones siguen en
+RAM. La prueba de liberación anticipada del detector no mostró una reducción
+sostenida del pico en Windows. Se conserva la liberación al entrar en OCR.
+
+El trabajo siguiente es la [selección automática de CPU o GPU](./Plan_Deteccion.md).
+Después se mejora la detección con ambos motores y por último se evalúa
+si hace falta ajustar o cambiar el modelo. El [roadmap §6](./Roadmap_1.x.md#6-13--varios-documentos)
+registra el orden sin asignar una versión nueva a cada paso.
+
+## Pendiente de investigación con documentos reales
+
+Evaluar en una campaña posterior la reconstrucción de texto buscable en
+escaneos con capa invisible. Usar una muestra real más amplia y variada,
+con colas largas, documentos de distintos tamaños y calidad de imagen,
+y exportaciones mientras se procesan otros archivos. Trabajar localmente
+y publicar únicamente resultados agregados.
+
+Comparar la salida actual de solo imagen con OCR sobre los píxeles finales
+ya anonimizados. Nunca reutilizar la capa de origen. Comprobar el texto
+extraíble, la búsqueda y el copiado, incluidos datos tapados y datos que
+solo existían en la capa oculta. Medir filtraciones, legibilidad, errores
+de reconocimiento, tiempo y pico de memoria. Ante una duda de validación
+conservar la página como imagen. La decisión de habilitarlo queda pendiente.

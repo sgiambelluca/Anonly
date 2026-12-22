@@ -16,6 +16,7 @@ consulta, salvo que su fila diga otra cosa.
 | [`Plan_1.1.md`](./Plan_1.1.md) | La 1.1: decisiones del mantenedor, ADR-219 a ADR-224 (aceptados), qué falta antes de implementar y los frentes |
 | [`Plan_1.2.md`](./Plan_1.2.md) | La 1.2 incorpora Office, imágenes, PDF/A e Iniciales. Implementación completa y [pruebas de cierre en Windows](./formatos/Cierre_1.2_2026-12-19.md). Sigue pendiente repetir el PNG de 50 MP en un equipo de 8 GB |
 | [`Plan_1.3.md`](./Plan_1.3.md) | En desarrollo. Análisis en cola y revisión en pestañas independientes, pruebas y decisiones pendientes |
+| [`Plan_Deteccion.md`](./Plan_Deteccion.md) | Después de multidocumentos. Selección CPU/GPU, mejoras compartidas de detección y evaluación de modelos |
 | [`Plan_1.1.1.md`](./Plan_1.1.1.md) | Los veinte países y la interfaz en inglés (ADR-236). **En pausa y sin versión** desde el 2026-11-23 (ADR-237); conserva el número viejo en el nombre |
 | [`Version_2.0.md`](./Version_2.0.md) | Lo que queda para una versión mayor |
 | [`Future_Ideas.md`](./Future_Ideas.md) | Ideas sin versión asignada |
