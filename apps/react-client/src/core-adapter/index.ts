@@ -340,6 +340,8 @@ const JOB_TYPE_KEYS = [
   "convert-office",
   "decrypt-office",
   "align-docx",
+  "office-to-pdf",
+  "pdf-tool",
 ] as const satisfies ReadonlyArray<WorkerJobType>;
 const POOL_KEYS = ["pdf", "ocr", "ner", "render"] as const satisfies ReadonlyArray<
   keyof EngineConfig["workerPool"]["maxQueuePerPool"]

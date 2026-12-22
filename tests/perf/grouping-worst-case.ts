@@ -54,6 +54,8 @@ function config(): EngineContext["config"] {
         "convert-office": 120_000,
         "decrypt-office": 60_000,
         "align-docx": 60_000,
+        "office-to-pdf": 120_000,
+        "pdf-tool": 120_000,
       },
       maxRetries: {
         "pdf-parse": 0,
@@ -66,6 +68,8 @@ function config(): EngineContext["config"] {
         "convert-office": 0,
         "decrypt-office": 0,
         "align-docx": 0,
+        "office-to-pdf": 0,
+        "pdf-tool": 0,
       },
       baseRetryDelayMs: 0,
       maxRetryDelayMs: 0,

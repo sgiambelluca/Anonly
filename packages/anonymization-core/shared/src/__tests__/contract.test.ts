@@ -357,6 +357,7 @@ describe("@anonly/shared — Contracts", () => {
         "CONVERT_TIMEOUT",
         "OFFICE_CONVERT_FAILED", // ADR-240 §8
         "OFFICE_PASSWORD_REQUIRED", // ADR-242 §3
+        "PDF_TOOL_FAILED", // ADR-257
         // OCR (3)
         "OCR_PAGE_FAILED",
         "OCR_TIMEOUT",
@@ -2054,6 +2055,8 @@ describe("@anonly/shared — Contracts", () => {
             "convert-office": 120000,
             "decrypt-office": 60000,
             "align-docx": 60000,
+            "office-to-pdf": 120000,
+            "pdf-tool": 120000,
           },
           maxRetries: {
             "pdf-parse": 1,
@@ -2066,6 +2069,8 @@ describe("@anonly/shared — Contracts", () => {
             "convert-office": 0,
             "decrypt-office": 0,
             "align-docx": 0,
+            "office-to-pdf": 0,
+            "pdf-tool": 0,
           },
           baseRetryDelayMs: 250,
           maxRetryDelayMs: 2000,

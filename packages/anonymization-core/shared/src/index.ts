@@ -315,3 +315,17 @@ export type { Transferable } from "./transferable.js";
 
 // Sintetizador (ADR-012-Replacement-Modes.md, Contracts.md §5-§6, ADR-072 §2)
 export { synthesize } from "./synthesizer.js";
+
+// Convertir archivos (Contracts.md §3.6, ADR-257)
+export type {
+  FileToolFailure,
+  FileToolOutput,
+  FileToolProgress,
+  FileToolRequest,
+  FileToolResult,
+  FileToolRunOptions,
+  IFileTools,
+  OfficePdfOptions,
+  OpenedFile,
+  OpenFileInput,
+} from "./file-tools.js";

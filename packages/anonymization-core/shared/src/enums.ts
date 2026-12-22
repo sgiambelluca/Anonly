@@ -206,7 +206,9 @@ export type WorkerJobType =
   | "convert-image" // ADR-239 §1: pool propio de un worker
   | "convert-office" // ADR-240 §2: convierte un Office, en el pool convert
   | "decrypt-office" // ADR-242 §1: descifra sin cargar el conversor, en el pool convert
-  | "align-docx"; // ADR-243 §7: alinea y convierte las páginas del texto que no se ve
+  | "align-docx" // ADR-243 §7: alinea y convierte las páginas del texto que no se ve
+  | "office-to-pdf" // ADR-257 §2: convierte un Office tal cual, sin limpiarlo; pool file-tools
+  | "pdf-tool"; // ADR-257 §8: lee o cambia un PDF; el payload dice cuál herramienta
 
 /**
  * Códigos de error canónicos del Core.
@@ -236,6 +238,8 @@ export enum EngineErrorCode {
   // Convert, Office (ADR-240 §8, ADR-242 §4), engineId "convert", retryable false
   OFFICE_CONVERT_FAILED = "OFFICE_CONVERT_FAILED", // details: { phase: "decrypt" | "clean" | "load" | "preprocess" | "export" | "align" }
   OFFICE_PASSWORD_REQUIRED = "OFFICE_PASSWORD_REQUIRED", // details: { incorrect: boolean }; no lo reintenta el pool (ADR-049 §4)
+  // Convert, herramientas de PDF (ADR-257), engineId "convert", retryable false
+  PDF_TOOL_FAILED = "PDF_TOOL_FAILED", // details: { tool: "inspect" | "merge", reason: "open" | "pages" | "write" }
   // OCR
   OCR_PAGE_FAILED = "OCR_PAGE_FAILED",
   OCR_TIMEOUT = "OCR_TIMEOUT",

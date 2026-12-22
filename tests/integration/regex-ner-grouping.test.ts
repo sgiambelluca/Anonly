@@ -66,6 +66,8 @@ function createConfig(): EngineConfig {
         "convert-office": 120000,
         "decrypt-office": 60000,
         "align-docx": 60000,
+        "office-to-pdf": 120000,
+        "pdf-tool": 120000,
       },
       maxRetries: {
         "pdf-parse": 1,
@@ -78,6 +80,8 @@ function createConfig(): EngineConfig {
         "convert-office": 0,
         "decrypt-office": 0,
         "align-docx": 0,
+        "office-to-pdf": 0,
+        "pdf-tool": 0,
       },
       baseRetryDelayMs: 250,
       maxRetryDelayMs: 2000,

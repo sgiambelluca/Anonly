@@ -164,6 +164,8 @@ const ALL_JOB_TYPES = [
   "convert-office",
   "decrypt-office",
   "align-docx",
+  "office-to-pdf",
+  "pdf-tool",
 ] as const;
 
 function jobMap(value: number): Record<(typeof ALL_JOB_TYPES)[number], number> {
