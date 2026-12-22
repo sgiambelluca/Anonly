@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { PDFDocument } from "pdf-lib";
 
 import { installBlobUrlTracker, liveBlobUrlCount } from "../e2e/support/blobUrlTracker.js";
+import { closeVisibleDocument } from "../e2e/support/closeDocument.js";
 import { captureDownload, expect, openApp, test } from "../e2e/support/electronApp.js";
 import { rasterizeToScannedPdf } from "../e2e/support/scannedPdf.js";
 
@@ -49,7 +50,7 @@ test("exportación durante el OCR / overlap", async ({ page, electronApp, electr
         { timeout: 180000 },
       )
       .toBe(true);
-    await expect(tabs.nth(1)).toBeDisabled();
+    await expect(tabs.nth(1)).not.toContainText("Listo para revisar");
     await page.getByRole("button", { name: "Exportar", exact: true }).click();
     const dialog = page.getByRole("dialog", { name: "Exportar documento anonimizado" });
     await dialog.getByRole("button", { name: "Exportar", exact: true }).click();
@@ -62,7 +63,7 @@ test("exportación durante el OCR / overlap", async ({ page, electronApp, electr
     );
     expect((await PDFDocument.load(bytes)).getPageCount()).toBe(tabProfiles.dense.length);
     await dialog.getByRole("button", { name: "Listo" }).click();
-    await expect(tabs.nth(1)).toBeEnabled({ timeout: 300000 });
+    await expect(tabs.nth(1)).toContainText("Listo para revisar", { timeout: 300000 });
     await expect(tabs.nth(0)).toHaveAttribute("aria-selected", "true");
 
     const events = await timeline.evaluate((read) => read());
@@ -100,11 +101,7 @@ test("exportación durante el OCR / overlap", async ({ page, electronApp, electr
       }),
     );
     for (let left = 1; left >= 0; left--) {
-      await page.getByRole("button", { name: "Cerrar documento" }).click();
-      await page
-        .getByRole("dialog", { name: "Cerrar documento" })
-        .getByRole("button", { name: "Cerrar documento" })
-        .click();
+      await closeVisibleDocument(page);
       await expect(tabs).toHaveCount(left);
     }
     await expect.poll(() => liveBlobUrlCount(page), { timeout: 15000 }).toBe(0);

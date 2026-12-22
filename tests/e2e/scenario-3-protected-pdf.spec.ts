@@ -75,25 +75,16 @@ test("Escenario 3: cargar PDF protegido → UI pide password → reintenta → s
   // normal — nunca tuvo el bug). Con el bug de ADR-049 vivo, este `expect`
   // podía ganarle la carrera al cierre espurio; las aserciones de abajo
   // (fill/click sobre un diálogo ya cerrado) son la guarda real.
-  const passwordDialog = page.getByRole("dialog", { name: "El documento tiene contraseña" });
+  const passwordDialog = page.getByRole("dialog", { name: /tiene contraseña$/ });
   await expect(passwordDialog).toBeVisible({ timeout: 30_000 });
 
-  // Núcleo de la regresión (ADR-049): nunca debe aparecer el banner
-  // genérico de pipeline fallido (`PipelineStatus` → "Cerrar documento").
-  //
-  // El locator se acota al banner y no a la página entera: desde ADR-051 el
-  // Toolbar tiene su propio "Cerrar documento" (`CloseDocumentButton`,
-  // visible con `stage ∈ {Ready, Done, Failed, Cancelled}`), así que un
-  // `page.getByRole("button", ...)` suelto ya no significa "hay banner de
-  // error" — significa "hay algún botón con ese nombre". Hoy los tres
-  // checkpoints son mid-pipeline y el botón del Toolbar está oculto, pero la
-  // aserción decía algo distinto de lo que quería decir. Mismo patrón que
-  // `scenario-6-corrupt-pdf.spec.ts`. El filtro es por contenido y no solo
-  // por `role="alert"` porque el propio `PasswordDialog` usa ese rol para su
-  // mensaje de "La contraseña no es correcta.".
+  // Núcleo de la regresión (ADR-049): nunca debe aparecer el aviso de análisis
+  // fallido (`PipelineStatus`, «El análisis falló»). El filtro es por contenido
+  // y no solo por `role="alert"` porque el propio `PasswordDialog` usa ese rol
+  // para su mensaje de "La contraseña no es correcta.".
   const pipelineErrorBanner = page
     .getByRole("alert")
-    .filter({ has: page.getByRole("button", { name: "Cerrar documento" }) });
+    .filter({ has: page.getByRole("button", { name: "El análisis falló" }) });
   await expect(pipelineErrorBanner).toHaveCount(0);
 
   const passwordInput = passwordDialog.locator("#pdf-password");

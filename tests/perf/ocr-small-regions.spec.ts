@@ -5,6 +5,7 @@ import { join, resolve } from "node:path";
 
 import { chromium, type ElectronApplication, type Page } from "@playwright/test";
 
+import { closeVisibleDocument } from "../e2e/support/closeDocument.js";
 import { captureDownload, expect, openApp, test } from "../e2e/support/electronApp.js";
 import {
   assertMixedFixtureTextLayer,
@@ -123,13 +124,7 @@ function pagePresentedRect(item: SmallRegionCase): SmallRegionCase["imageRect"] 
 }
 
 async function closeMeasuredDocument(page: Page): Promise<void> {
-  const closeButton = page.locator('button[aria-label="Cerrar documento"]:visible');
-  const dialog = page.getByRole("dialog", { name: "Cerrar documento" });
-  await closeButton.waitFor({ state: "visible", timeout: 30_000 });
-  await closeButton.click();
-  await dialog.waitFor({ state: "visible" });
-  await dialog.getByRole("button", { name: "Cerrar documento" }).click();
-  await dialog.waitFor({ state: "hidden" });
+  await closeVisibleDocument(page);
 }
 
 function rssInEpochWindow(

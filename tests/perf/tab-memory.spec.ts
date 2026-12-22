@@ -5,6 +5,7 @@ import type { IPipelineOrchestrator } from "@anonly/anonymization-core";
 import type { Page } from "@playwright/test";
 
 import { installBlobUrlTracker, liveBlobUrlCount } from "../e2e/support/blobUrlTracker.js";
+import { closeVisibleDocument } from "../e2e/support/closeDocument.js";
 import { expect, openApp, test } from "../e2e/support/electronApp.js";
 import { rasterizeToScannedPdf } from "../e2e/support/scannedPdf.js";
 import { officeMime, wordFile } from "../fixtures/office.js";
@@ -165,14 +166,9 @@ for (const [profile, lengths] of Object.entries(profiles)) {
           buffer,
         }));
         await page.locator('input[type="file"][multiple]').setInputFiles(files);
-        if (n === 1)
-          await page
-            .getByRole("button", { name: "Agregar documentos" })
-            .waitFor({ timeout: 300000 });
-        else
-          await expect(bar.locator('[role="tab"]:enabled')).toHaveCount(n, {
-            timeout: 1_800_000,
-          });
+        await expect(tabs.filter({ hasText: /Listo para revisar|Sin exportar/ })).toHaveCount(n, {
+          timeout: n === 1 ? 300_000 : 1_800_000,
+        });
         await settle(2200);
         await report(n, "analizados");
         // Comparar los dos extremos antes de visitar otras pestañas, dejando
@@ -193,11 +189,7 @@ for (const [profile, lengths] of Object.entries(profiles)) {
       await settle(18000);
       await report(limit, "reposo");
       for (let left = limit - 1; left >= 0; left--) {
-        await page.getByRole("button", { name: "Cerrar documento" }).click();
-        await page
-          .getByRole("dialog", { name: "Cerrar documento" })
-          .getByRole("button", { name: "Cerrar documento" })
-          .click();
+        await closeVisibleDocument(page);
         await expect(tabs).toHaveCount(left);
       }
       await expect.poll(() => liveBlobUrlCount(page), { timeout: 15000 }).toBe(0);

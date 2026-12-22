@@ -76,7 +76,7 @@ test("un Word cifrado pide la contraseña, rechaza la equivocada y abre con la c
   await page
     .locator('input[type="file"]')
     .setInputFiles({ name: "cifrado.docx", mimeType: officeMime.docx, buffer });
-  const dialog = page.getByRole("dialog", { name: "El documento tiene contraseña" });
+  const dialog = page.getByRole("dialog", { name: /tiene contraseña$/ });
   const input = dialog.locator("#pdf-password");
   const submit = dialog.getByRole("button", { name: "Abrir" });
   await expect(dialog).toBeVisible({ timeout: 30_000 });

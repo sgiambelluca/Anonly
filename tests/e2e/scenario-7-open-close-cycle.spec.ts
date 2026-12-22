@@ -12,9 +12,8 @@
  * ese ADR no existía ningún control de UI para cerrar un documento que llegó
  * a `Ready` (solo el banner de `Failed` y el "Cancelar" de `PasswordDialog`),
  * así que este escenario no era ejercitable — ver el historial de git de este
- * archivo para el diagnóstico completo que dejó PR17. `CloseDocumentButton`
- * (`apps/react-client/src/components/toolbar/CloseDocumentButton.tsx`) lo
- * desbloquea.
+ * archivo para el diagnóstico completo que dejó PR17. Desde
+ * ADR-256 se cierra con la × de la pestaña.
  *
  * Fixture: `manyNeutralPagesFile(3)` (`support/fixtures.ts`, ya usado por
  * `scenario-11-zoom.spec.ts`) + `nerEnabled: false` (`installSettingsOverride`,
@@ -71,7 +70,7 @@ test("Escenario 7: abrir y cerrar 10 documentos consecutivos, estado limpio por 
 
   const importButton = page.getByRole("button", { name: "Elegir archivo" });
   const closeButton = page.getByRole("button", { name: "Cerrar documento" });
-  const confirmDialog = page.getByRole("dialog", { name: "Cerrar documento" });
+  const confirmDialog = page.getByRole("dialog", { name: /^Cerrar / });
   const originalPreview = page.getByRole("img", { name: "Página 1, original" });
 
   for (let cycle = 1; cycle <= CYCLES; cycle += 1) {
@@ -93,15 +92,12 @@ test("Escenario 7: abrir y cerrar 10 documentos consecutivos, estado limpio por 
     await expect.poll(() => liveBlobUrlCount(page), { timeout: 15_000 }).toBeGreaterThan(0);
 
     // Pipeline detenido (sin NER, Regex sin entidades en este fixture):
-    // `CloseDocumentButton` decide su propia visibilidad por `stage`
-    // (`closeDocumentButtonVisibility.ts`, ADR-051 §1).
-    await expect(closeButton, `ciclo ${cycle}: CloseDocumentButton visible en Ready`).toBeVisible({
+    // mientras analiza, la × dice «Cancelar el análisis» (ADR-256 §6).
+    await expect(closeButton, `ciclo ${cycle}: la × dice cerrar en Ready`).toBeVisible({
       timeout: 30_000,
     });
 
-    // Cerrar pasa por `ConfirmDialog` (ADR-051 §2 — a diferencia del
-    // "Cerrar documento" del banner de `Failed`, que no aplica acá porque
-    // este ciclo nunca falla).
+    // Cerrar un documento en revisión siempre confirma (ADR-256 §6).
     await closeButton.click();
     await expect(confirmDialog, `ciclo ${cycle}: ConfirmDialog visible`).toBeVisible();
     await confirmDialog.getByRole("button", { name: "Cerrar documento" }).click();
@@ -115,7 +111,7 @@ test("Escenario 7: abrir y cerrar 10 documentos consecutivos, estado limpio por 
       `ciclo ${cycle}: "Elegir archivo" reaparece (Idle de nuevo, sin recargar la pestaña)`,
     ).toBeVisible();
     await expect(originalPreview, `ciclo ${cycle}: preview desmontado`).toHaveCount(0);
-    await expect(closeButton, `ciclo ${cycle}: CloseDocumentButton desmontado`).toHaveCount(0);
+    await expect(closeButton, `ciclo ${cycle}: la pestaña desaparece`).toHaveCount(0);
     // Margen generoso (mismo criterio que `scenario-1-*`/`scenario-9-*`):
     // la revocación corre dentro del `await this.engines.render.unloadDocument(...)`
     // del Orchestrator (roundtrip real por Worker, ADR-043), así que bajo
