@@ -35,7 +35,7 @@ export function WhatItFinds({ onOpenFormats }: WhatItFindsProps) {
         {WHAT_IT_FINDS.map((row) => (
           <li
             key={row.type}
-            className="grid h-10 grid-cols-[1.25rem_minmax(0,1fr)_auto] items-center gap-x-3 border-b border-border text-sm text-text-primary last:border-b-0 [@media(max-height:760px)]:h-9"
+            className="grid h-10 grid-cols-[1.25rem_minmax(0,1fr)_auto] items-center gap-x-3 border-b border-border text-sm text-text-primary last:border-b-0 [@media(min-height:741px)_and_(max-height:840px)]:h-9 [@media(max-height:740px)]:h-8"
           >
             <EntityTypeIcon type={row.type} />
             <span className="truncate">{ENTITY_TYPE_LABEL[row.type]}</span>

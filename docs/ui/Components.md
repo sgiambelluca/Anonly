@@ -2131,6 +2131,49 @@ los vio en la app, en claro y en oscuro, y quedan así:
 - **Hover (§13d.7)**: el botón rojo usa el hover genérico, y un disparador de globo
   (`data-tip-trigger`) no lleva `filter`.
 
+
+---
+
+## 13e. Convertir archivos (1.3, ADR-257)
+
+> Fuente visual: el lienzo «Anonly — Convertir archivos», en claro y en oscuro, aprobado por el
+> mantenedor el 2026-12-22. Acá está el paso 1 de ADR-257 §7: pasar a PDF y unir. Cada paso suma
+> sus acciones a esta sección.
+
+```
+apps/react-client/src/components/
+├── common/
+│   ├── IconButton.tsx          // botón de 32 px con solo un ícono y su nombre
+│   └── PasswordFormDialog.tsx  // el formulario de contraseña, también de PasswordDialog
+├── screens/HomeHeader.tsx      // la barra de Inicio y de esta pantalla
+└── convert/
+    ├── ConvertEntry.tsx        // la tarjeta de Inicio, debajo de «Qué encuentra»
+    ├── ConvertScreen.tsx       // la pantalla: zona de carga, o archivos y panel
+    ├── ConvertFileList.tsx     // la lista, con el avance y las fallas en cada fila
+    ├── PdfPageGrid.tsx         // las páginas, con un solo PDF
+    ├── ConvertPanel.tsx        // menú, detalle, avance y resultado
+    ├── AddFilesButton.tsx · FileKindIcon.tsx
+    ├── convertModel.ts         // qué se ofrece y todos los textos (puro)
+    └── saveOutputs.ts          // guardar uno, o varios en una carpeta
+```
+
+- **`ConvertScreen`** se ve en lugar de `LoadScreen` cuando `convert.store.open`. Reusa la `DropZone`
+  con sus textos (`idle`) y el `DropOverlay` para agregar soltando.
+- **Al abrir**: el primer archivo se abre en la zona de carga. Si es el único y falla, el motivo va ahí.
+  Con varios, cada uno se abre en su fila y el panel espera a que termine el último.
+- **`ConvertPanel`**: con una sola acción posible entra directo a su detalle. Agregar o quitar archivos
+  rehace el menú, y conserva la acción elegida si todavía sirve. Los botones quedan siempre abajo.
+- **`ConvertFileList`**: al unir, las filas se ordenan arrastrando o con «Subir» y «Bajar». Una falla queda
+  marcada al volver al detalle, para saber qué quitar.
+- **`PdfPageGrid`**: cada miniatura se pide cuando su lugar entra en pantalla, de a una.
+- **Guardar**: uno solo, como el export. Varios, en una carpeta que se elige una vez; si el nombre existe,
+  el nuevo lleva un número («Nota (2).pdf»).
+
+| Pieza | Dato |
+|---|---|
+| Abrir, quitar, miniaturas y convertir | `IAnonymizationCore.files` (`Contracts.md` §3.6), por `core-adapter/fileTools.ts` |
+| Motivo de una falla | `EngineError.code` y `details`, con los textos de §13c.1 y los de `failureMessage` |
+
 ---
 
 ## 14. Referencias

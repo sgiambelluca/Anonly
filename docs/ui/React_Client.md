@@ -854,6 +854,16 @@ readonly skippedFormats: ReadonlyArray<{ readonly formatId: string; readonly pag
 
 ---
 
+### 3.13 `convert.store.ts` (1.3, ADR-257)
+
+El estado de «Convertir archivos». Es de la ventana, no de un documento, y se vacía al salir de la
+pantalla. Lo escribe `core-adapter/fileTools.ts`, que abre los archivos de a uno por `core.files`:
+
+- **Contraseña**: `asking` dice qué archivo la espera. Lo escrito no pasa por el store.
+- **Salir o vaciar** cancela lo que corre y suelta los archivos. Lo que termine después se descarta.
+- **Ajustes**: con archivos cargados, guardar la configuración no recrea el Core, porque los soltaría. El
+  cambio se aplica al quedar la lista vacía (`applyDeferredSettings`).
+
 ## 4. API pública del Core (consumida por el adapter)
 
 > **1.1:** el adapter usa además `defineDocumentEntityType`, `getDocumentEntityTypes`,

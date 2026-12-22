@@ -1,20 +1,25 @@
-/** Soltar archivos sobre la pantalla de trabajo los suma a la cola (ADR-256 §7). */
+/**
+ * Soltar archivos sobre la pantalla los agrega: a la cola en la de trabajo
+ * (ADR-256 §7), o a la lista en «Convertir archivos» (ADR-257).
+ */
 
 import { PlusIcon } from "lucide-react";
 import { useEffect, useState } from "react";
 
-import { enqueueDocuments } from "../../core-adapter/documentQueue.js";
-
 import { isModalOpen } from "./modalOpen.js";
-import { useCanAddDocuments } from "./useOpenDocuments.js";
 
 function hasFiles(event: DragEvent): boolean {
   return event.dataTransfer?.types.includes("Files") === true;
 }
 
-export function DropOverlay() {
+export interface DropOverlayProps {
+  readonly canAdd: boolean;
+  readonly onFiles: (files: readonly File[]) => void;
+  readonly note?: string;
+}
+
+export function DropOverlay({ canAdd, onFiles, note }: DropOverlayProps) {
   const [active, setActive] = useState(false);
-  const canAdd = useCanAddDocuments();
 
   useEffect(() => {
     // Entrar a un hijo dispara `dragenter` antes que el `dragleave` del padre:
@@ -40,7 +45,7 @@ export function DropOverlay() {
       const accepted = depth > 0;
       depth = 0;
       setActive(false);
-      if (accepted) enqueueDocuments(Array.from(event.dataTransfer?.files ?? []));
+      if (accepted) onFiles(Array.from(event.dataTransfer?.files ?? []));
     }
     window.addEventListener("dragenter", onEnter);
     window.addEventListener("dragleave", onLeave);
@@ -52,7 +57,7 @@ export function DropOverlay() {
       window.removeEventListener("dragover", onOver);
       window.removeEventListener("drop", onDrop);
     };
-  }, [canAdd]);
+  }, [canAdd, onFiles]);
 
   if (!active) return null;
   return (
@@ -62,9 +67,7 @@ export function DropOverlay() {
         <p className="text-lg font-semibold text-text-primary">
           Soltá los archivos para agregarlos
         </p>
-        <p className="text-sm text-text-secondary">
-          Se analizan después de los que ya están en espera.
-        </p>
+        {note !== undefined ? <p className="text-sm text-text-secondary">{note}</p> : null}
       </div>
     </div>
   );

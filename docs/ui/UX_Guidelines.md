@@ -1431,6 +1431,17 @@ formulario. Un Word sin Word limpio desde que se abrió lo muestra deshabilitado
 La casilla de los escaneos que ya traen texto no dice «OCR» ni «capa»: dice qué es ese texto, qué
 riesgo tiene y cuánto tarda la alternativa. Viene destildada (ADR-245 §1).
 
+## 11d. Convertir archivos (1.3, ADR-257)
+
+- **Primero el archivo, después el menú.** Nadie tiene que saber el nombre de una herramienta para
+  empezar. Se ofrece solo lo que sirve para lo que se cargó.
+- **Convertir no anonimiza, y se dice una vez**, en la zona de carga.
+- **Lo que el archivo nuevo pierde se dice en el detalle**, antes de convertir: la firma digital o la
+  contraseña. Si no pierde nada, no hay aviso.
+- **Uno que falla no frena a los demás**, salvo al unir: un PDF incompleto no se entrega. La pantalla
+  dice cuál falló y deja quitarlo.
+- **Nunca se pisa un archivo** y el original no se toca.
+
 ## 12. Referencias
 
 - `adr/ADR-247-La-Interfaz-De-La-1.2-Carga-Revisa-Y-Exporta-Otros-Formatos.md` — la 1.2, §11c

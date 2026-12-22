@@ -18,7 +18,7 @@
  */
 
 import { FileIcon, ImageIcon, RefreshCwIcon, TriangleAlertIcon, UploadIcon } from "lucide-react";
-import { useRef, useState, type DragEvent } from "react";
+import { useRef, useState, type DragEvent, type ReactNode } from "react";
 
 import { FORMAT_CHIPS } from "../load/formatChips.js";
 
@@ -31,9 +31,16 @@ export interface DropZoneProps {
   readonly error: DropZoneError | null;
   /** Se conserva el orden de selección. El Core reconoce cada formato. */
   readonly onFiles: (files: readonly File[]) => void;
+  /** «Convertir archivos» reusa la zona con sus textos (ADR-257 §1 y §2). */
+  readonly idle?: {
+    readonly icon: ReactNode;
+    readonly title: string;
+    readonly hint: string;
+    readonly note: string;
+  };
 }
 
-export function DropZone({ openingFileName, error, onFiles }: DropZoneProps) {
+export function DropZone({ openingFileName, error, onFiles, idle }: DropZoneProps) {
   const inputRef = useRef<HTMLInputElement>(null);
   const [dragging, setDragging] = useState(false);
   const opening = openingFileName !== null;
@@ -119,14 +126,14 @@ export function DropZone({ openingFileName, error, onFiles }: DropZoneProps) {
           <div className="relative flex flex-col items-center gap-2.5 text-center">
             <div className="relative h-16 w-16">
               <div className="anonly-dz-ring flex h-16 w-16 items-center justify-center rounded-2xl bg-accent/10 text-accent">
-                <UploadIcon className="anonly-dz-bob h-7 w-7" aria-hidden />
+                {idle?.icon ?? <UploadIcon className="anonly-dz-bob h-7 w-7" aria-hidden />}
               </div>
-              <GhostPdf />
+              {idle === undefined ? <GhostPdf /> : null}
             </div>
             <p className="mt-1 text-lg font-semibold text-text-primary">
-              Arrastrá uno o varios documentos acá
+              {idle?.title ?? "Arrastrá uno o varios documentos acá"}
             </p>
-            <p className="text-sm text-text-secondary">o</p>
+            <p className="text-sm text-text-secondary">{idle?.hint ?? "o"}</p>
             <button
               type="button"
               className="anonly-button-primary min-h-10 px-5"
@@ -161,6 +168,9 @@ export function DropZone({ openingFileName, error, onFiles }: DropZoneProps) {
                 </li>
               ))}
             </ul>
+            {idle !== undefined ? (
+              <p className="mt-3 text-[13px] text-text-secondary">{idle.note}</p>
+            ) : null}
           </div>
         </>
       ) : null}

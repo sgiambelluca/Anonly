@@ -14,7 +14,8 @@
  *   caja animada «Cómo funciona» y a la fila de garantías.
  * - **`WhatItFinds`**: «Qué encuentra», en la columna derecha. Reemplaza a la
  *   tarjeta «Detección automática» y abre `DetectionFormatsDialog` desde su
- *   enlace (ADR-227 §1).
+ *   enlace (ADR-227 §1). Debajo, `ConvertEntry` lleva a «Convertir archivos»
+ *   (ADR-257 §1).
  * - **Pie**: el botón de versión que abre "Novedades" (`ReleaseNotesMenu`,
  *   ADR-216), la licencia, "Acerca de…" (`AboutDialog`, ADR-168 §3) y
  *   "Reportar un problema".
@@ -34,14 +35,14 @@ import { useEffect, useState } from "react";
 
 import { actions } from "../../core-adapter/actions.js";
 import { enqueueDocuments } from "../../core-adapter/documentQueue.js";
-import { Logo } from "../common/Logo.js";
 import { showToast } from "../common/toast.js";
+import { ConvertEntry } from "../convert/ConvertEntry.js";
 import { DetectionFormatsDialog } from "../formats/DetectionFormatsDialog.js";
-import { SettingsButton } from "../toolbar/SettingsButton.js";
 
 import { AboutDialog } from "./AboutDialog.js";
 import { DropZone } from "./DropZone.js";
 import { PRODUCT_LICENSE, REPORT_ISSUE_URL } from "./externalLinks.js";
+import { HomeHeader } from "./HomeHeader.js";
 import { HowItWorksSteps } from "./HowItWorksSteps.js";
 import { clearImportFailure, peekImportFailure, type DropZoneError } from "./importFailure.js";
 import { ReleaseNotesMenu } from "./ReleaseNotesMenu.js";
@@ -78,21 +79,7 @@ export function LoadScreen() {
   return (
     <div className="h-full overflow-y-auto">
       <div className="mx-auto flex min-h-full w-full max-w-6xl flex-col gap-3 px-4 py-4 sm:px-6 [@media(max-height:760px)]:py-3">
-        <header className="anonly-rise flex items-center justify-between rounded-xl border border-border bg-bg-primary py-1.5 pl-4 pr-3 shadow-sm">
-          <div className="flex items-center gap-3">
-            {/*
-              El logo se dibuja censurando su propio renglón (`animated`): la
-              marca hace lo que la app hace. Una sola vez al montar.
-            */}
-            <Logo size={28} animated />
-            <span className="text-lg font-semibold tracking-tight text-text-primary">Anonly</span>
-          </div>
-          {/*
-            ADR-125 §1: Configuración desde la pantalla de carga, que es cuando
-            se elige con qué analizar el documento.
-          */}
-          <SettingsButton />
-        </header>
+        <HomeHeader animated />
 
         <main className="grid flex-1 grid-cols-1 gap-3 lg:grid-cols-[minmax(0,1fr)_25rem]">
           <section
@@ -115,8 +102,9 @@ export function LoadScreen() {
             <HowItWorksSteps />
           </section>
 
-          <div className="anonly-rise anonly-rise-2 flex flex-col">
+          <div className="anonly-rise anonly-rise-2 flex flex-col gap-3">
             <WhatItFinds onOpenFormats={() => setFormatsOpen(true)} />
+            <ConvertEntry />
           </div>
         </main>
 

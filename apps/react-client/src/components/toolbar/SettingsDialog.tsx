@@ -58,6 +58,7 @@ import {
   readShellPlatform,
   sameEngineConfigOverrides,
 } from "../../core-adapter/settingsToEngineConfig.js";
+import { useConvertStore } from "../../store/convert.store.js";
 import { useDetectionStore } from "../../store/detection.store.js";
 import { useDocumentStore } from "../../store/document.store.js";
 import { useDocumentTabs } from "../../store/documentTabs.js";
@@ -327,6 +328,8 @@ export function SettingsDialog({ open, onClose }: SettingsDialogProps) {
     const needsRecreate =
       documentId === null &&
       !queued &&
+      // Recrear el Core soltaría los archivos de «Convertir archivos» (ADR-257).
+      useConvertStore.getState().files.length === 0 &&
       !sameEngineConfigOverrides(
         deriveCoreOverrides(previous, detection, deviceSignals),
         nextOverrides,

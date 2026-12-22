@@ -9,6 +9,7 @@
 import { XIcon } from "lucide-react";
 import { useEffect, useRef, useState, type HTMLAttributes } from "react";
 
+import { movePendingDocument } from "../../core-adapter/documentQueue.js";
 import { useHistoryStore } from "../../core-adapter/history.js";
 import { useDocumentTabs, type DocumentTab } from "../../store/documentTabs.js";
 import { usePipelineStore } from "../../store/pipeline.store.js";
@@ -36,7 +37,7 @@ export function DocumentTabs() {
   const tabs = useOpenDocuments();
   const kinds = useTabKinds(tabs);
   const visible = useVisibleDocument();
-  const { dragging, dragProps } = useDragReorder();
+  const { dragging, dragProps } = useDragReorder(movePendingDocument);
   const strip = useRef<HTMLDivElement>(null);
   const [fade, setFade] = useState({ start: false, end: false });
 

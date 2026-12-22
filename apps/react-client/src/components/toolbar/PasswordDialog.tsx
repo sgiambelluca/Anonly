@@ -50,11 +50,8 @@ import { useDocumentStore } from "../../store/document.store.js";
 import { useDocumentsUi } from "../../store/documentsUi.js";
 import { useDocumentTabs } from "../../store/documentTabs.js";
 import { usePipelineStore } from "../../store/pipeline.store.js";
-import { Button } from "../common/Button.js";
 import { ConfirmDialog } from "../common/ConfirmDialog.js";
-import { Dialog } from "../common/Dialog.js";
-import { FieldHint } from "../common/FieldHint.js";
-import { fieldBorderClass } from "../common/fieldHintText.js";
+import { PasswordFormDialog } from "../common/PasswordFormDialog.js";
 import { dismissToastIfCurrent, showToast } from "../common/toast.js";
 
 interface Asking {
@@ -71,7 +68,6 @@ function close(): void {
 export function PasswordDialog() {
   const requested = useDocumentsUi((state) => state.passwordOpen);
   const [asking, setAsking] = useState<Asking | null>(null);
-  const [password, setPassword] = useState("");
   const [confirmCloseOpen, setConfirmCloseOpen] = useState(false);
   const submittedFor = useRef<string | null>(null);
   const toastId = useRef<number | null>(null);
@@ -96,7 +92,6 @@ export function PasswordDialog() {
       const target = useDocumentStore.forTab(tab).getState();
       if (next.documentId !== target.id) return;
       setAsking(next);
-      setPassword("");
       if (selected === null || submittedFor.current === next.documentId) {
         useDocumentsUi.setState({ passwordOpen: true });
         return;
@@ -145,7 +140,6 @@ export function PasswordDialog() {
     if (asking === null || waiting) return;
     close();
     setAsking(null);
-    setPassword("");
     setConfirmCloseOpen(false);
     submittedFor.current = null;
   }, [asking, waiting]);
@@ -157,74 +151,31 @@ export function PasswordDialog() {
     toastId.current = null;
   }, [waiting, open]);
 
-  function handleSubmit(): void {
-    if (password.length === 0) return;
+  function handleSubmit(password: string): void {
     submittedFor.current = targetId;
     setAsking((current) => (current === null ? null : { ...current, wrong: false }));
     void actions.retryWithPassword(password);
-    // El password nunca se persiste ni se loguea (08_Security_Model.md §7):
-    // se descarta del estado local apenas se envía.
-    setPassword("");
   }
 
   /** En segundo plano queda esperando; si es el que se ve, salir es cerrarlo. */
   function handleDismiss(): void {
     if (background) {
-      setPassword("");
       close();
     } else {
       setConfirmCloseOpen(true);
     }
   }
 
-  const wrong = asking?.wrong === true;
   return (
     <>
-      <Dialog
+      <PasswordFormDialog
         open={open}
-        onClose={handleDismiss}
-        title={`${fileName} tiene contraseña`}
-        description="Anonly la usa solo para abrir el archivo y no la guarda."
-        hideCloseButton
-      >
-        <form
-          onSubmit={(event) => {
-            event.preventDefault();
-            handleSubmit();
-          }}
-          className="flex flex-col gap-3"
-        >
-          <div className="flex flex-col gap-1">
-            <label htmlFor="pdf-password" className="text-sm font-medium text-text-secondary">
-              Contraseña
-            </label>
-            <input
-              id="pdf-password"
-              type="password"
-              autoComplete="off"
-              value={password}
-              onChange={(event) => setPassword(event.target.value)}
-              aria-invalid={wrong}
-              aria-describedby="pdf-password-hint"
-              className={`rounded-md border ${fieldBorderClass(wrong)} px-3 py-1.5 text-sm text-text-primary focus:outline-none focus:ring-2 focus:ring-accent`}
-            />
-            {/* Línea de ayuda (§11b.17): siempre ocupa su renglón. */}
-            <FieldHint
-              id="pdf-password-hint"
-              help="Distingue mayúsculas de minúsculas."
-              error={wrong ? "La contraseña no es correcta. Probá de nuevo." : null}
-            />
-          </div>
-          <div className="flex justify-end gap-2 pt-1">
-            <Button type="button" variant="secondary" onClick={handleDismiss}>
-              {background ? "Ahora no" : "Cancelar"}
-            </Button>
-            <Button type="submit" variant="primary" disabled={password.length === 0}>
-              Abrir
-            </Button>
-          </div>
-        </form>
-      </Dialog>
+        fileName={fileName}
+        wrong={asking?.wrong === true}
+        dismissLabel={background ? "Ahora no" : "Cancelar"}
+        onDismiss={handleDismiss}
+        onSubmit={handleSubmit}
+      />
 
       <ConfirmDialog
         open={confirmCloseOpen && open}

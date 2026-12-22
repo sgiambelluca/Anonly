@@ -28,7 +28,7 @@ export function DocumentsPopover({
   readonly kinds: readonly TabKind[];
 }) {
   const paused = useDocumentTabs((state) => state.paused);
-  const { dragging, dragProps } = useDragReorder();
+  const { dragging, dragProps } = useDragReorder(movePendingDocument);
   const [announcement, setAnnouncement] = useState("");
   const sections = queueSections(
     tabs.map((item, index) => ({ item, kind: kinds[index] ?? "waiting" })),

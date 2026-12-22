@@ -2,7 +2,8 @@
  * App — qué se ve en cada momento (ADR-087 §1, ADR-256,
  * `ui/UX_Guidelines.md` §2).
  *
- * - **Sin documentos**: `LoadScreen` a pantalla completa.
+ * - **Sin documentos**: `LoadScreen` a pantalla completa, o `ConvertScreen` si
+ *   se entró a «Convertir archivos» (ADR-257).
  * - **Con al menos uno**: `AppHeader` arriba, con una pestaña por documento, y
  *   debajo lo que corresponda al que se ve: `ScanScreen` durante su primer
  *   análisis, `FailedDocument` si no se pudo abrir o el panel de trabajo
@@ -31,11 +32,12 @@ import { Button } from "./components/common/Button.js";
 import { ToastHost } from "./components/common/ToastHost.js";
 import { UpdateNotice } from "./components/common/UpdateNotice.js";
 import { ManualOverlapDialogHost } from "./components/conflicts/ManualOverlapDialogHost.js";
+import { ConvertScreen } from "./components/convert/ConvertScreen.js";
 import { AppHeader } from "./components/documents/AppHeader.js";
 import { DocumentsDialogs } from "./components/documents/DocumentsDialogs.js";
 import { DropOverlay } from "./components/documents/DropOverlay.js";
 import { FailedDocument } from "./components/documents/FailedDocument.js";
-import { useOpenDocuments } from "./components/documents/useOpenDocuments.js";
+import { useCanAddDocuments, useOpenDocuments } from "./components/documents/useOpenDocuments.js";
 import { EmptyEntitiesHeader } from "./components/entities/EmptyEntitiesHeader.js";
 import { EntitiesPanel } from "./components/entities/EntitiesPanel.js";
 import { hasAnyGroup } from "./components/entities/entityTree.js";
@@ -51,9 +53,10 @@ import { PasswordDialog } from "./components/toolbar/PasswordDialog.js";
 import { PdfViewer } from "./components/viewer/PdfViewer.js";
 import { PreviewPlaceholder } from "./components/viewer/PreviewPlaceholder.js";
 import { SelectionHintCard } from "./components/viewer/SelectionHintCard.js";
-import { pauseWork, selectDocument } from "./core-adapter/documentQueue.js";
+import { enqueueDocuments, pauseWork, selectDocument } from "./core-adapter/documentQueue.js";
 import { initCore } from "./core-adapter/index.js";
 import { deriveCoreOverrides } from "./core-adapter/settingsToEngineConfig.js";
+import { useConvertStore } from "./store/convert.store.js";
 import { useDetectionStore } from "./store/detection.store.js";
 import { useDocumentStore } from "./store/document.store.js";
 import { useDocumentTabs, type DocumentTab } from "./store/documentTabs.js";
@@ -111,6 +114,7 @@ export function App() {
 
   const queued = useDocumentTabs((state) => state.tabs.length > 0);
   const hasDocuments = useOpenDocuments().length > 0;
+  const canAdd = useCanAddDocuments();
 
   return (
     <>
@@ -118,7 +122,13 @@ export function App() {
         {hasDocuments ? <AppHeader /> : null}
         <div className="min-h-0 flex-1">{queued ? <QueuedDocuments /> : <SingleDocument />}</div>
       </div>
-      {hasDocuments ? <DropOverlay /> : null}
+      {hasDocuments ? (
+        <DropOverlay
+          canAdd={canAdd}
+          onFiles={enqueueDocuments}
+          note="Se analizan después de los que ya están en espera."
+        />
+      ) : null}
       <DocumentsDialogs />
       {/* Fuera de las fases a propósito — ver la cabecera. */}
       <PasswordDialog />
@@ -139,9 +149,10 @@ export function App() {
 }
 
 function SingleDocument() {
+  const converting = useConvertStore((state) => state.open);
   switch (useAppPhase()) {
     case "load":
-      return <LoadScreen />;
+      return converting ? <ConvertScreen /> : <LoadScreen />;
     case "scan":
       return <ScanScreen />;
     case "work":

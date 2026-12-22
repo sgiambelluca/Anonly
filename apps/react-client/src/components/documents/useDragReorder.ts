@@ -1,16 +1,16 @@
 /**
- * Arrastrar un documento en espera, en las pestañas o en la lista (ADR-256 §3).
+ * Arrastrar una fila de una lista: un documento en espera, en las pestañas o en
+ * la lista (ADR-256 §3), o un archivo por unir (ADR-257).
  * El orden cambia mientras se arrastra: lo que se ve es lo que queda.
  */
 import { useState, type DragEvent } from "react";
 
-import { movePendingDocument } from "../../core-adapter/documentQueue.js";
-import type { DocumentTab } from "../../store/documentTabs.js";
+export function useDragReorder<T extends { readonly name: string }>(
+  move: (item: T, target: T) => void,
+) {
+  const [dragging, setDragging] = useState<T | null>(null);
 
-export function useDragReorder() {
-  const [dragging, setDragging] = useState<DocumentTab | null>(null);
-
-  function dragProps(tab: DocumentTab, sortable: boolean) {
+  function dragProps(tab: T, sortable: boolean) {
     return {
       draggable: sortable,
       onDragStart: (event: DragEvent) => {
@@ -23,7 +23,7 @@ export function useDragReorder() {
         if (dragging === null || !sortable) return;
         event.preventDefault();
         event.dataTransfer.dropEffect = "move";
-        if (dragging !== tab) movePendingDocument(dragging, tab);
+        if (dragging !== tab) move(dragging, tab);
       },
       onDrop: (event: DragEvent) => {
         if (dragging !== null) event.preventDefault();
