@@ -139,6 +139,9 @@ const PAGE_STYLES = "PageStyles";
 const NEVER_EXECUTE_MACROS = 0;
 /** `com.sun.star.document.UpdateDocMode.NO_UPDATE`. */
 const NO_LINK_UPDATE = 0;
+/** `com.sun.star.document.RedlineDisplayType`: `NONE` e `INSERTED_AND_REMOVED`. */
+const HIDE_CHANGES = 0;
+const SHOW_CHANGES = 2;
 
 /**
  * Una excepción UNO llega como un valor opaco de WebAssembly; sin decodificarla
@@ -223,8 +226,16 @@ export function createUnoLibreOffice(thread: UnoThreadContext): LibreOfficeApi {
         );
       }),
     hasTrackedChanges: () => guard(() => doc.getRedlines().hasElements()),
-    // Propiedad del documento, no del controlador de vista: vale con el documento oculto.
-    showTrackedChanges: (show) => guard(() => doc.setPropertyValue("ShowChanges", show)),
+    // Es del documento, no de la vista: vale con el documento oculto. Escribir
+    // `ShowChanges` no sirve: LibreOffice lo acepta y no lo aplica. Por eso se relee.
+    showTrackedChanges: (show) =>
+      guard(() => {
+        const display = show ? SHOW_CHANGES : HIDE_CHANGES;
+        doc.setPropertyValue("RedlineDisplayType", new zetajs.Any(zetajs.type.short, display));
+        if (doc.getPropertyValue("ShowChanges") !== show) {
+          throw new Error("LibreOffice no aplicó cómo mostrar los cambios");
+        }
+      }),
     sheets: () => guard(() => atIndex(doc.getSheets()).map((sheet) => sheetApi(doc, sheet))),
     slides: () => guard(() => atIndex(doc.getDrawPages()).map(slideApi)),
     exportPdf: (path, filterName, filterData) =>

@@ -132,6 +132,12 @@ describe("adaptador UNO — el camino fiel (§6.8)", () => {
     }
   });
 
+  it("fails when LibreOffice does not apply hiding the tracked changes", () => {
+    const uno = createFakeUno({ redlines: 2, ignoresRedlineDisplay: true });
+    const doc = createUnoLibreOffice(uno.thread).loadHidden("/tmp/input.docx");
+    expect(() => doc?.showTrackedChanges(false)).toThrow("no aplicó");
+  });
+
   it("an untrusted load disables macros and link updates; a plain one only hides", () => {
     const uno = createFakeUno();
     const api = createUnoLibreOffice(uno.thread);

@@ -32,6 +32,8 @@ export interface FakeUnoOptions {
   readonly slides?: ReadonlyArray<number>;
   readonly noFrame?: boolean;
   readonly noDispatch?: boolean;
+  /** `RedlineDisplayType` no da error, pero tampoco se aplica. */
+  readonly ignoresRedlineDisplay?: boolean;
   readonly opens?: boolean;
   /** Lanza una excepción UNO (un valor opaco) en `storeToURL`. */
   readonly storeThrows?: boolean;
@@ -59,6 +61,13 @@ function enumeration<T>(items: readonly T[]): UnoEnumeration<T> {
 /** Lo que `catchUnoException` reconoce como una excepción UNO. */
 export class FakeUnoException extends Error {
   readonly uno = true;
+}
+
+class Any {
+  constructor(
+    readonly type: unknown,
+    readonly value: unknown,
+  ) {}
 }
 
 export function createFakeUno(options: FakeUnoOptions = {}): FakeUno {
@@ -139,7 +148,13 @@ export function createFakeUno(options: FakeUnoOptions = {}): FakeUno {
 
   const doc: UnoDocument = {
     getPropertyValue: (name) => properties.get(name),
-    setPropertyValue: (name, value) => void properties.set(name, value),
+    setPropertyValue: (name, value) => {
+      properties.set(name, value);
+      // Como el LibreOffice real: `ShowChanges` solo cambia por `RedlineDisplayType`.
+      if (name === "RedlineDisplayType" && options.ignoresRedlineDisplay !== true) {
+        properties.set("ShowChanges", value instanceof Any && value.value === 2);
+      }
+    },
     getRedlines: () => ({
       hasElements: () => {
         if (accepted) {
@@ -192,13 +207,6 @@ export function createFakeUno(options: FakeUnoOptions = {}): FakeUno {
       return options.opens === false ? null : doc;
     },
   };
-
-  class Any {
-    constructor(
-      readonly type: unknown,
-      readonly value: unknown,
-    ) {}
-  }
 
   const thread: UnoThreadContext = {
     zetajs: {

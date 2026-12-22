@@ -1072,7 +1072,7 @@ describe("ConvertEngine — «Convertir archivos» (ADR-257)", () => {
 
   it("officeToPdf maps each option to its export filter data", async () => {
     const cases = [
-      ["writer", "wordComments", "ExportNotesInMargin"],
+      ["writer", "wordComments", "ExportNotes"],
       ["calc", "excelSheetPerPage", "SinglePageSheets"],
       ["impress", "powerPointNotes", "ExportNotesPages"],
     ] as const;
@@ -1084,12 +1084,16 @@ describe("ConvertEngine — «Convertir archivos» (ADR-257)", () => {
           faithful: { ...OPTIONS, [option]: value },
         });
         expect(doc.exportCalls[0]?.filterName).toBe(PDF_EXPORT_FILTER[kind]);
-        expect(doc.exportCalls[0]?.filterData).toEqual({ UseTaggedPDF: false, [property]: value });
+        expect(doc.exportCalls[0]?.filterData).toEqual({
+          UseTaggedPDF: false,
+          ExportNotes: false,
+          [property]: value,
+        });
       }
     }
     expect(faithfulFilterData("writer", { ...OPTIONS, wordComments: true })).toEqual({
       UseTaggedPDF: false,
-      ExportNotesInMargin: true,
+      ExportNotes: true,
     });
   });
 

@@ -47,14 +47,15 @@ export const PDF_FILTER_DATA: Readonly<Record<string, boolean>> = {
 
 /**
  * Los `FilterData` del camino fiel (§6.8, paso 3): sin etiquetas, y la opción de
- * cada aplicación.
+ * cada aplicación. `ExportNotesInMargin` no sirve: el LibreOffice de WebAssembly
+ * falla al dibujar la columna de comentarios.
  */
 export function faithfulFilterData(
   kind: OfficeDocumentKind,
   options: OfficePdfOptions,
 ): Readonly<Record<string, boolean>> {
-  const base = { UseTaggedPDF: false };
-  if (kind === "writer") return { ...base, ExportNotesInMargin: options.wordComments };
+  const base = { UseTaggedPDF: false, ExportNotes: false };
+  if (kind === "writer") return { ...base, ExportNotes: options.wordComments };
   if (kind === "calc") return { ...base, SinglePageSheets: options.excelSheetPerPage };
   return { ...base, ExportNotesPages: options.powerPointNotes };
 }
