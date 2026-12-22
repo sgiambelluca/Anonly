@@ -63,6 +63,7 @@ export interface FileToolRunOptions {
 
 export interface FileToolProgress {
   readonly fileId: string; // el que terminó, bien o mal
+  readonly failed?: true; // no se pudo; el motivo va en failures
   readonly done: number;
   readonly total: number;
 }
