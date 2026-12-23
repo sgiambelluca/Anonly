@@ -543,7 +543,7 @@ actual, sin rasterizar el documento entero ni emitir otro PIPELINE_READY.
 62. **Un Word con una marca de agua o un WordArt** (ADR-243 §10.2): `docxFigureText: true` → `Document.figureText: true`, también con `docxUnavailable`. Con `false`, y en cualquier otro formato, `figureText` no está.
 63. **Los Word en lote** (ADR-260). Con `waitingWords` y un documento que es un `.docx` en claro de hasta `WORD_BATCH_MAX_FILE_BYTES`, todavía en `Importing`: se convierte con `keepOfficeOpen: true` y, sin terminar el pool, se convierten después los que esperan, en orden y de a uno. Antes de cada uno se respeta la pausa y la cancelación, y se saltea el que ya se cerró. `read()` se llama recién ahí. Entra el que `detectSourceFormat` reconoce como `docx` y pesa hasta el tope; los demás, y los ya preparados, se saltean sin avisar. El lote termina con `WORD_BATCH_MAX_FILES` archivos, contando el del turno, o al superar `WORD_BATCH_MAX_HELD_BYTES` entre los PDF y los paquetes limpios retenidos. Al final **siempre** se termina el pool, antes de `Extracting`: `align-docx` corre en uno nuevo. Nada de esto emite eventos con el id de los que esperan. El progreso va de 0 a la cantidad del lote.
 64. **Importar un Word ya preparado** (ADR-260): `importDocument` con ese `documentId` usa el PDF intermedio, el paquete limpio, el largo del texto y la marca de figuras retenidos, sin despachar `convert-office`, y los suelta. El resto es igual que con cualquier Word, incluido `align-docx`. `closeDocument` de un id que solo está preparado lo suelta, sin error, y `dispose` suelta todos.
-65. **Un Word del lote que falla** no queda preparado y no afecta a los demás: se convierte en su turno. Si falla el del turno, su `PIPELINE_FAILED` es el de siempre y no se prepara ninguno. Un error que mató el Worker o LibreOffice corta el lote; los ya preparados quedan.
+65. **Un Word del lote que falla** no queda preparado y no afecta a los demás: se convierte en su turno. Si falla el del turno, su `PIPELINE_FAILED` es el de siempre y no se prepara ninguno. `WORKER_CRASHED` y `CONVERT_TIMEOUT` cortan el lote; los ya preparados quedan. Con cualquier otro error, el lote sigue: el siguiente abre LibreOffice de nuevo si hace falta.
 
 ---
 
@@ -801,7 +801,7 @@ Los tests de contract/unit/edge mockean los motores (interfaces de `Contracts.md
 - [x] 46. (1.2, frentes 3 y 5 — **ADR-240 y ADR-242**) Un Office pasa por `convert-office`, y uno cifrado antes por `decrypt-office` con `OFFICE_PASSWORD_REQUIRED` y `retryWithPassword`. Casos 4quater y 4quinquies y sus filas de §14.
 - [x] 47. (1.2, frente 4 — **ADR-243 §7 y §9**) El Word: `align-docx` con el techo `docxMaxChars`, las páginas extra con `pageIndexOffset` y `pageOrigin`, `docxUnavailable`, y `coverImagePart` en el `RenderPageProvider` del export. Caso 4sexies y sus filas de §14.
 - [x] 48. (1.2, frente 7 — **ADR-249**) `getDocumentOverview(documentId)`: copia de `Document.pageCount`, `docxUnavailable`, `figureText` y, por página, `width`, `height`, `origin` y `hiddenLayerInWords`. Síncrono, sin emitir; `documentId` desconocido → `InvalidInputError`.
-- [ ] 49. (1.3 — **ADR-260**) Los Word en lote: `waitingWords`, lo preparado por `documentId` y sus topes en `@anonly/shared`. Casos 63 a 65.
+- [x] 49. (1.3 — **ADR-260**) Los Word en lote: `waitingWords`, lo preparado por `documentId` y sus topes en `@anonly/shared`. Casos 63 a 65.
 
 ---
 

@@ -447,9 +447,10 @@ Por página, en este orden:
    de la página o más: es la foto de la hoja, y su texto ya está. Si el OCR trae menos de 3 palabras, la página queda como
    estaba, con su imagen, y en Markdown y texto esas palabras salen en un párrafo.
 2. **Página acostada**: si más de la mitad de los caracteres tienen el mismo ángulo recto, se gira todo el marco para
-   leerla derecha.
+   leerla derecha. No cuenta lo que va de costado en el 15 % de cada margen: es el sello de una firma digital, que puede
+   tener más letras que una carátula.
 3. **Renglones**: los textos horizontales con la misma línea de base (hasta 0,35 del cuerpo más chico). Entre dos
-   textos va un espacio si el hueco pasa 0,1 del cuerpo y ninguno lo trae. Un subrayado es un trazo pegado debajo del
+   textos va un espacio si el hueco pasa 0,1 del cuerpo y ninguno lo trae. Un hueco de 1,2 cuerpos separa columnas, salvo en un renglón justificado: ahí los huecos son iguales aunque las palabras midan distinto. Un subrayado es un trazo pegado debajo del
    texto: va como formato y no cuenta como borde.
 4. **Encabezados y pies**: un renglón en el 12 % de arriba o de abajo de la página, que se repite a la misma altura
    (±3 pt) en 3 páginas o más, y en más de la mitad de las que tienen texto. Dos renglones son el mismo si solo
@@ -478,9 +479,14 @@ Por página, en este orden:
   `Heading3`, con el formato del original. Viñetas y números quedan como texto, con sangría francesa.
 - **Tipografía**: el nombre del original si es de las que trae Windows u Office; si no, Arial, Times New Roman o
   Courier New, según su familia. Color, negrita, cursiva y subrayado.
+- **Ancho de letra** (`w:w`): un renglón tiene que ocupar lo mismo que en la página, o el texto pasa a otra hoja. Se
+  compara lo que mide el texto con lo que mediría en Arial, Times New Roman o Courier New, por tipografía y para todo
+  el documento. Con otra tipografía no hay con qué comparar. También compensa el cuerpo, que Word redondea a medios
+  puntos. Un párrafo que igual llevaría más renglones que en la página se aprieta hasta un 12 % más.
 - **Tablas** de Word con ancho fijo, celdas unidas, color de fondo, y borde solo donde hay un trazo.
 - **Imágenes y dibujos** anclados a la página, en su lugar y con su tamaño, detrás del texto.
-- **Texto girado** en un cuadro de texto con su ángulo.
+- **Texto girado** en un cuadro de texto con su ángulo. Un cuarto de vuelta va como texto vertical: LibreOffice no gira
+  el texto de un cuadro girado.
 - **Vínculos** como hipervínculos.
 - **Columnas de texto** con `w:cols`, en una sección continua.
 - **Sin datos de más**: `docProps` lleva solo la aplicación. Ni autor, ni fecha, ni nombre del archivo.
@@ -529,6 +535,7 @@ Por página, en este orden:
 | `a hyphenated word is joined across lines` | `layout-blocks.test.ts` | unit |
 | `repeated lines become header and footer with the page number` | `layout-blocks.test.ts` | unit |
 | `a ruled table keeps merged cells and shading` | `layout-blocks.test.ts` | unit |
+| `the wide spaces of a justified line are not columns` | `layout-blocks.test.ts` | unit |
 | `an unruled table is found by its gaps` | `layout-blocks.test.ts` | unit |
 | `two text columns are read one after the other and are not a table` | `layout-blocks.test.ts` | unit |
 | `headings come from the size of the text` | `layout-blocks.test.ts` | unit |
@@ -538,6 +545,8 @@ Por página, en este orden:
 | `each page size gets its own section and page break` | `layout-docx.test.ts` | unit |
 | `images, drawings and rotated text keep their place` | `layout-docx.test.ts` | unit |
 | `the Word carries no author, date or file name` | `layout-docx.test.ts` | contract |
+| `text is narrowed to take the same width as on the page` | `layout-docx.test.ts` | unit |
+| `a paragraph is tightened to keep the lines it had on the page` | `layout-docx.test.ts` | unit |
 | `links become hyperlinks` | `layout-docx.test.ts` | unit |
 | `numbers are typed by the separator of the document` | `layout-xlsx.test.ts` | unit |
 | `identifiers, dates and leading zeros stay as text` | `layout-xlsx.test.ts` | edge |

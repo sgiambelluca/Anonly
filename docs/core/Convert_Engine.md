@@ -382,7 +382,7 @@ dentro del Worker del pool `convert`:
 - **Se cierra solo** en estos casos, con `terminate()`:
   - al terminar `convertOffice` de un Word con `docxTextLength ≥
     docxCloseWorkerChars`, para liberar su memoria antes de alinear
-    (ADR-243 §3), salvo con `keepOfficeOpen: true` (ADR-260 §7);
+    (ADR-243 §3), salvo con `keepOfficeOpen: true` (ADR-260 §7), y ahí también si falla;
   - al terminar `convertOffice` de un Excel o un PowerPoint, que no siguen
     con `align-docx`;
   - en `dispose()`, y si el host se cae (§11).
@@ -938,4 +938,4 @@ Cobertura ≥ 85 % de líneas del paquete (R-13), con su glob en
   `Spike_LOWA_2026-11-23.md`, `Casos_Borde_Conversor_2026-11-24.md`,
   `Preproceso_Y_Cifrado_2026-11-24.md` y
   `Word_Limpio_Escritura_2026-11-24.md`: las mediciones.
-- [ ] 19. `keepOfficeOpen` (§6.4, ADR-260).
+- [x] 19. `keepOfficeOpen` (§6.4, ADR-260).
