@@ -338,8 +338,8 @@ no comparten estado, y `createCore` construye los dos.
 - **Formatos viejos**: `detectSourceFormat` los sigue rechazando, y su resultado gana `legacy?: LegacyOfficeFormat`. Solo
   `files.open` lo mira; `importDocument` no cambia, y un test lo comprueba. `to-pdf` y `merge-pdf` los aceptan;
   `update-office` usa `convert.updateOffice`.
-- **`convert-images`**: `convert.convertImage` no hace falta: cada imagen se decodifica y se guarda con `recodeImage`, que
-  gana `format`. Un TIFF de varias páginas da una imagen por página.
+- **`convert-images`**: por archivo, `convert.recodeFile` en un trabajo `recode-image`. Un TIFF de varias páginas da una
+  imagen por página, con `part`. Una sola página va sin `part`.
 - **`formFields`**: `convert.readFormFields`. Se guarda hasta `close`.
 - **`compare`**: lee los dos como para el Word, de a uno, y manda `compareFiles` en un trabajo `compare-files`. Al terminar
   suelta las fotos: solo quedan las diferencias.

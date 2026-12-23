@@ -291,6 +291,14 @@ export interface RecodeImageInput {
   readonly image: EncodedPageImage;
 }
 
+// Una imagen de la lista a PNG o JPEG. Comparte el trabajo recode-image y se reconoce por sourceFormat.
+export interface RecodeFileInput {
+  readonly documentId: string;
+  readonly buffer: ArrayBuffer;
+  readonly sourceFormat: ImageSourceFormat;
+  readonly format: "png" | "jpeg";
+}
+
 // Las cuatro que siguen llevan en el mensaje `tool: "extract" | "repair" | "pdfa-check" | "fields"`.
 export interface PdfSourceInput {
   readonly documentId: string;
@@ -338,6 +346,7 @@ export class ConvertEngine implements IEngine {
   editPdf(input: EditPdfInput, ctx: EngineContext): Promise<EditPdfOutput>;                // §6.11
   splitPoints(input: SplitPointsInput, ctx: EngineContext): Promise<SplitPointsOutput>;    // §6.11
   recodeImage(input: RecodeImageInput, ctx: EngineContext): Promise<EncodedPageImage>;     // §6.11, a JPEG
+  recodeFile(input: RecodeFileInput, ctx: EngineContext): Promise<ReadonlyArray<EncodedPageImage>>; // §6.11, una por página
   extractImages(input: PdfSourceInput, ctx: EngineContext): Promise<ExtractImagesOutput>;  // §6.13
   repairPdf(input: PdfSourceInput, ctx: EngineContext): Promise<RepairPdfOutput>;          // §6.14
   checkPdfa(input: PdfSourceInput, ctx: EngineContext): Promise<PdfaCheckOutput>;          // §6.17
@@ -676,6 +685,10 @@ puede saber.
 cada página, sin contar dos veces los compartidos, y comprueba guardando la parte. `editPdf` llama a la misma función:
 lo que se dibuja antes es lo que sale.
 
+**`recodeFile`**: decodifica una imagen como `convertImage` (§6.1: los mismos topes, la misma orientación del EXIF y un TIFF
+página por página) y la guarda en el formato pedido. A PNG conserva la transparencia; a JPEG va con calidad 0,9 sobre
+blanco. Un GIF animado da su primer cuadro. No copia los datos de la foto, como el lugar o la fecha.
+
 **`recodeImage`**: de PNG a JPEG con calidad 0,9 y fondo blanco, con `recode-native.ts`. Plazo:
 `timeouts["recode-image"]`.
 
@@ -707,7 +720,14 @@ ADR-258 §2. **`clean`** saca del PDF:
 - el contenido de las capas apagadas (`OCProperties/D`), cortado con §6.12; después, `OCProperties`;
 - de cada JPEG, los bloques `APP1`, `APP13` y `COM`: ahí van la ubicación, el autor y la miniatura. `APP14` queda, porque
   dice cómo leer el color;
-- con `removeHiddenText`, los textos en modo 3 o 7.
+- `ActualText`, `Alt` y `E` de los bloques marcados del contenido (`BDC`), por lo mismo;
+- con `removeHiddenText`, los textos en modo 3. El modo 7 queda: no es texto escondido, sino un recorte con forma de letras,
+  y sacarlo cambiaría la página.
+
+Los marcadores, los destinos con nombre y lo escrito en un casillero **quedan**: el lector los muestra. Con una de las 14
+tipografías estándar sin `Widths`, el ancho de lo que se corta sale de sus medidas conocidas; con cualquier otra sin anchos, si
+después sigue texto en el mismo renglón, falla. Un formulario (`Form`) usado varias veces se corta una sola vez, con el
+estado de su primer uso.
 
 Un texto blanco sobre blanco o tapado por una imagen **no** se busca: no hay forma segura de saberlo. El detalle no
 lo promete. Al final se barren los objetos sin referencia. **Falla cerrado**: si el contenido de una página no se puede leer y
@@ -1126,6 +1146,9 @@ datos inventados; los Word cifrados son los cuatro del árbol de LibreOffice.
 | `a single page over the limit is marked` | `pdf-edit.test.ts` | edge | §6.11 |
 | `every edit removes the digital signature and keeps its stamp` | `pdf-edit.test.ts` | edge | §6.11 |
 | `recodeImage returns a JPEG on white` | `pdf-edit.test.ts` | unit | §6.11 |
+| `recodeFile keeps transparency in PNG and flattens it in JPEG` | `pdf-edit.test.ts` | unit | §6.11 |
+| `recodeFile returns one image per TIFF page` | `pdf-edit.test.ts` | unit | §6.11 |
+| `clean keeps text that clips a drawing` | `pdf-clean-tool.test.ts` | unit | §6.13 |
 | `layoutToFile reports the pages it could not read` | `scan-pictures.test.ts` | unit | §6.10, `imagePages` y `unreadPages` |
 | `an image goes centered on A4 with its margin` | `unit.test.ts` | unit | §6.11 |
 | `cutting a content stream keeps every other byte` | `pdf-content.test.ts` | unit | §6.12, con una imagen incrustada |
