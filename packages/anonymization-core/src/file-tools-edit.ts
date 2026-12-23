@@ -57,7 +57,8 @@ export type PageToolRequest = Extract<
       | "unprotect-pdf"
       | "pdf-to-images"
       | "clean-pdf"
-      | "extract-images";
+      | "extract-images"
+      | "compress-pdf";
   }
 >;
 
@@ -75,6 +76,7 @@ const PAGE_TOOLS: ReadonlySet<string> = new Set<PageToolRequest["kind"]>([
   "pdf-to-images",
   "clean-pdf",
   "extract-images",
+  "compress-pdf",
 ]);
 
 /** Lo que estas herramientas necesitan de un PDF abierto. */
@@ -211,11 +213,13 @@ export function contentBoxes(layouts: ReadonlyArray<PageLayout>): ReadonlyArray<
   });
 }
 
-async function editPdf<F extends OpenPdfFile>(
+export async function editPdf<F extends OpenPdfFile>(
   host: PageToolHost<F>,
-  files: ReadonlyArray<F>,
+  files: ReadonlyArray<Pick<F, "fileId" | "buffer" | "password">>,
   edit: PdfEdit,
   signal: AbortSignal,
+  /** Lo que el propio pedido lleva además de los PDF, y se puede entregar. */
+  transfer: ReadonlyArray<ArrayBuffer> = [],
 ): ReturnType<ConvertEngine["editPdf"]> {
   const sources = files.map(({ buffer, password }) => ({
     buffer: buffer.slice(0),
@@ -225,7 +229,7 @@ async function editPdf<F extends OpenPdfFile>(
   const raw = await host.dispatch(
     "pdf-tool",
     payload,
-    sources.map((source) => source.buffer),
+    [...sources.map((source) => source.buffer), ...transfer],
     (ctx) => host.convert.editPdf(payload, ctx),
     signal,
   );
@@ -257,6 +261,8 @@ async function editOf<F extends OpenPdfFile>(
       return { tool: "unprotect" };
     case "clean-pdf":
       return { tool: "clean", removeHiddenText: request.removeHiddenText };
+    case "compress-pdf":
+      return { tool: "compress", level: request.level };
   }
 }
 
@@ -384,7 +390,7 @@ export async function runPageTool<F extends OpenPdfFile>(
       } else {
         const edit = await editOf(host, request, file, signal);
         const { parts } = await editPdf(host, [file], edit, signal);
-        parts.forEach(({ pdf, overLimit }, i) => {
+        parts.forEach(({ pdf, overLimit, unchanged }, i) => {
           outputs.push({
             fileIds: [fileId],
             extension: "pdf",
@@ -393,6 +399,7 @@ export async function runPageTool<F extends OpenPdfFile>(
               ? { part: { number: i + 1, total: parts.length } }
               : {}),
             ...(overLimit === true ? { overLimit } : {}),
+            ...(unchanged === true ? { alreadySmall: true as const } : {}),
           });
         });
       }

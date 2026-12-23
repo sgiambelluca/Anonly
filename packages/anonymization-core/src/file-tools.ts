@@ -80,6 +80,14 @@ import {
   validatePageRequest,
   type PageToolHost,
 } from "./file-tools-edit.js";
+import {
+  isDamaged,
+  makeSearchable,
+  repairPdfFile,
+  toPdfa,
+  type FinalToolHost,
+  type PdfBytes,
+} from "./file-tools-final.js";
 import { detectSourceFormat } from "./source-format.js";
 import { WorkerPool } from "./worker-pool.js";
 
@@ -139,6 +147,7 @@ type FileEntry = RetainedFile &
         readonly textlessPages: number;
         readonly hiddenTextPages: number;
         readonly password?: string;
+        readonly repaired?: { readonly pages: number };
         /** El tamaño en puntos de las páginas que ya se miraron. */
         readonly pageSizes: Map<number, PageSize>;
         /** Las cajas de recorte ya calculadas: `run` usa las que se mostraron. */
@@ -177,6 +186,7 @@ function describeFile(entry: FileEntry): OpenedFile {
         }
       : {}),
     ...(entry.kind === "pdf" && entry.signed ? { signed: true as const } : {}),
+    ...(entry.kind === "pdf" && entry.repaired !== undefined ? { repaired: entry.repaired } : {}),
     ...(entry.encrypted ? { encrypted: true as const } : {}),
   };
 }
@@ -341,6 +351,16 @@ export class FileTools implements IFileTools {
       if (entries.some((entry) => entry.kind !== "image")) {
         throw new InvalidInputError("Solo una imagen cambia de formato de imagen.");
       }
+    } else if (request.kind === "make-searchable") {
+      if (this.requirePdfs(entries).some((entry) => entry.textlessPages === 0)) {
+        throw new InvalidInputError("Ese PDF ya se puede buscar.");
+      }
+    } else if (request.kind === "pdf-to-pdfa") {
+      this.requirePdfs(entries);
+    } else if (request.kind === "repair-pdf") {
+      if (this.requirePdfs(entries).some((entry) => entry.repaired === undefined)) {
+        throw new InvalidInputError("Ese PDF no hizo falta repararlo.");
+      }
     } else if (!makesPdf(request)) {
       layoutTargetOf(request);
       if (entries.some((entry) => entry.kind !== "pdf")) {
@@ -373,15 +393,24 @@ export class FileTools implements IFileTools {
         if (signal.aborted) throw new CancelledError();
         const { fileId } = entry;
         let failed = false;
+        const onReading = (reading: ReadingProgress): void =>
+          options?.onProgress?.({ fileId, reading, done: index, total: entries.length });
         try {
           if (request.kind === "convert-images") {
             converted.push(...(await this.recode(entry, request.format, signal)));
+          } else if (request.kind === "repair-pdf") {
+            const bytes = entry.buffer.slice(0);
+            converted.push({ fileIds: [fileId], extension: "pdf", bytes });
+          } else if (request.kind === "make-searchable" || request.kind === "pdf-to-pdfa") {
+            const run = request.kind === "make-searchable" ? makeSearchable : toPdfa;
+            const [file] = this.requirePdfs([entry]);
+            converted.push(
+              await run(this.finalToolHost(), file as PdfFileEntry, signal, onReading),
+            );
           } else {
             const output = makesPdf(request)
               ? { extension: "pdf" as const, bytes: await this.toPdf(entry, request, signal) }
-              : await this.fromPdf(entry, layoutTargetOf(request), signal, (reading) =>
-                  options?.onProgress?.({ fileId, reading, done: index, total: entries.length }),
-                );
+              : await this.fromPdf(entry, layoutTargetOf(request), signal, onReading);
             converted.push({ fileIds: [fileId], ...output });
           }
         } catch (err: unknown) {
@@ -458,6 +487,42 @@ export class FileTools implements IFileTools {
     if (isOfficeFormat(format)) return { ...base, kind: "office", format };
     if (format !== "pdf") return { ...base, kind: "image", format };
 
+    const source: PdfBytes = { fileId, buffer, ...(password !== undefined ? { password } : {}) };
+    let pdf = buffer;
+    let repaired: { readonly pages: number } | undefined;
+    let inspected: ReturnType<typeof decodeInspectPdfOutput>;
+    try {
+      inspected = await this.inspect(source, signal);
+    } catch (err: unknown) {
+      if (input.repair !== true || signal.aborted || !isDamaged(err)) throw err;
+      const rebuilt = await repairPdfFile(this.finalToolHost(), source, signal);
+      pdf = rebuilt.pdf;
+      repaired = { pages: rebuilt.pages };
+      inspected = await this.inspect({ ...source, buffer: pdf }, signal);
+    }
+    // Otra copia: pdf.js se queda con el buffer que recibe.
+    await this.options.engines.render.loadDocument(fileId, pdf.slice(0), password);
+    const opened = inspected.encrypted && password !== undefined && password.length > 0;
+    return {
+      ...base,
+      buffer: pdf,
+      ...(repaired !== undefined ? { repaired } : {}),
+      encrypted: opened,
+      kind: "pdf",
+      pageCount: inspected.pageCount,
+      signed: inspected.signed,
+      textlessPages: inspected.textlessPages,
+      hiddenTextPages: inspected.hiddenTextPages,
+      ...(opened ? { password } : {}),
+      pageSizes: new Map(),
+      cropCache: new Map(),
+    };
+  }
+
+  private async inspect(
+    { fileId, buffer, password }: PdfBytes,
+    signal: AbortSignal,
+  ): Promise<ReturnType<typeof decodeInspectPdfOutput>> {
     const payload: InspectPdfInput = {
       tool: "inspect",
       documentId: fileId,
@@ -471,22 +536,7 @@ export class FileTools implements IFileTools {
       (ctx) => this.options.engines.convert.inspectPdf(payload, ctx),
       signal,
     );
-    const inspected = decodeInspectPdfOutput(raw);
-    // Otra copia: pdf.js se queda con el buffer que recibe.
-    await this.options.engines.render.loadDocument(fileId, buffer.slice(0), password);
-    const opened = inspected.encrypted && password !== undefined && password.length > 0;
-    return {
-      ...base,
-      encrypted: opened,
-      kind: "pdf",
-      pageCount: inspected.pageCount,
-      signed: inspected.signed,
-      textlessPages: inspected.textlessPages,
-      hiddenTextPages: inspected.hiddenTextPages,
-      ...(opened ? { password } : {}),
-      pageSizes: new Map(),
-      cropCache: new Map(),
-    };
+    return decodeInspectPdfOutput(raw);
   }
 
   private async readEncryptedOffice(
@@ -671,7 +721,7 @@ export class FileTools implements IFileTools {
   }
 
   private async readLayouts(
-    entry: PdfFileEntry,
+    entry: PdfBytes,
     images: boolean,
     signal: AbortSignal,
   ): Promise<ReadonlyArray<PageLayout>> {
@@ -805,6 +855,15 @@ export class FileTools implements IFileTools {
     };
   }
 
+  private finalToolHost(): FinalToolHost<PdfFileEntry> {
+    return {
+      ...this.pageToolHost(),
+      readLayouts: (file, signal) => this.readLayouts(file, false, signal),
+      readScans: (fileId, layouts, signal, onReading) =>
+        this.readScans(fileId, layouts, signal, onReading),
+    };
+  }
+
   private async boxesFor(
     entry: PdfFileEntry,
     crop: PdfCrop,
@@ -878,15 +937,12 @@ export class FileTools implements IFileTools {
     });
   }
 
-  /**
-   * Termina los workers. El de `convert` queda marcado si un `open` todavía lo
-   * necesita; el de `pdf` no lo usa ningún `open`.
-   */
+  /** Termina los workers, o los deja marcados si un `open` todavía los necesita. */
   private releaseWorker(): void {
-    this.pdfPool?.dispose();
-    this.pdfPool = undefined;
     this.workerIsStale = this.opening.size > 0;
     if (this.workerIsStale) return;
+    this.pdfPool?.dispose();
+    this.pdfPool = undefined;
     this.pool?.dispose();
     this.pool = undefined;
   }
