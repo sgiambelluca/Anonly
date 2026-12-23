@@ -169,6 +169,7 @@ export interface ConvertOfficeInput {
   readonly documentId: string;
   readonly buffer: ArrayBuffer;   // el paquete OOXML (en claro); se transfiere
   readonly sourceFormat: "docx" | "xlsx" | "pptx";
+  readonly keepOfficeOpen?: boolean; // ADR-260 §7: quedan más Word por convertir
 }
 
 export interface ConvertOfficeOutput extends ConvertOutput {
@@ -381,7 +382,7 @@ dentro del Worker del pool `convert`:
 - **Se cierra solo** en estos casos, con `terminate()`:
   - al terminar `convertOffice` de un Word con `docxTextLength ≥
     docxCloseWorkerChars`, para liberar su memoria antes de alinear
-    (ADR-243 §3);
+    (ADR-243 §3), salvo con `keepOfficeOpen: true` (ADR-260 §7);
   - al terminar `convertOffice` de un Excel o un PowerPoint, que no siguen
     con `align-docx`;
   - en `dispose()`, y si el host se cae (§11).
@@ -869,6 +870,7 @@ datos inventados; los Word cifrados son los cuatro del árbol de LibreOffice.
 | `a PDF over maxPageCount throws PDF_TOOL_FAILED with reason pages` | `edge.test.ts` | edge | §6.9 |
 | `decodeInspectPdfOutput rejects malformed values` | `edge.test.ts` | edge | §6, patrón ADR-055 |
 | `layoutToFile writes each format without opening LibreOffice` | `contract.test.ts` | contract | §6.10 |
+| `a Word with keepOfficeOpen leaves LibreOffice open for the next one (ADR-260)` | `unit.test.ts` | unit | §6.4 |
 | `layoutToFile fails without tables or without text` | `edge.test.ts` | edge | §6.10, y un Word sin texto sale |
 | `layoutToFile over its timeout throws CONVERT_TIMEOUT` | `edge.test.ts` | edge | §6.10 |
 | `editPdf decodes its outputs` | `pdf-edit.test.ts` | contract | §6.11, los tres decodificadores |
@@ -936,3 +938,4 @@ Cobertura ≥ 85 % de líneas del paquete (R-13), con su glob en
   `Spike_LOWA_2026-11-23.md`, `Casos_Borde_Conversor_2026-11-24.md`,
   `Preproceso_Y_Cifrado_2026-11-24.md` y
   `Word_Limpio_Escritura_2026-11-24.md`: las mediciones.
+- [ ] 19. `keepOfficeOpen` (§6.4, ADR-260).

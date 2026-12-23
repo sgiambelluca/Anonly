@@ -290,9 +290,22 @@ export interface IAnonymizationCore {
   dispose(): Promise<void>;
 }
 
+/** ADR-260: un Word que espera su turno. `read` se llama recién cuando le toca convertirse. */
+export interface WaitingWord {
+  readonly documentId: string;
+  readonly sizeBytes: number;
+  readonly read: () => Promise<ArrayBuffer>;
+}
+
 export interface ImportDocumentInput {
   /** ADR-253. Difiere el visor hasta resumePreview. OCR sigue disponible. */
   readonly deferPreview?: boolean;
+  /**
+   * ADR-260. Los Word que esperan detrás, en orden. Si este documento es un Word
+   * de poco peso, se convierten con la misma apertura de LibreOffice y quedan
+   * listos para su `importDocument`. Solo desde el segundo Word de la cola.
+   */
+  readonly waitingWords?: ReadonlyArray<WaitingWord>;
   // ADR-252: un análisis inicial por vez. Cada id queda reservado hasta su cierre.
   readonly documentId: string;        // UUID v4 generado por el caller
   readonly name: string;
@@ -1773,6 +1786,9 @@ export interface ExportConfig {
 | `CANCEL_SLA_MS` | `200` | `WorkerPoolConfig.cancelSlaMs` |
 | `IMAGE_MAX_PIXELS` | `50_000_000` | `ConvertConfig.maxImagePixels` (ADR-239 §3, decisión del mantenedor del 2026-11-23) |
 | `IMAGE_MAX_SIDE` | `16_384` | `ConvertConfig.maxImageSide` (ADR-239 §3: pasarlo da una página en blanco sin error) |
+| `WORD_BATCH_MAX_FILE_BYTES` | `5 * 1024 * 1024` | ADR-260 §3: un Word más pesado se convierte en su turno |
+| `WORD_BATCH_MAX_FILES` | `20` | ADR-260 §3: cuántos Word entran a un lote |
+| `WORD_BATCH_MAX_HELD_BYTES` | `64 * 1024 * 1024` | ADR-260 §3: resultados en espera; al superarlo, el lote se cierra |
 | `DOCX_CLOSE_WORKER_CHARS` | `0` | `ConvertConfig.docxCloseWorkerChars` (ADR-243 §11, con `0` todo Word cierra LibreOffice antes de alinear) |
 | `DOCX_MAX_CHARS` | `4_000_000` | `ConvertConfig.docxMaxChars` (ADR-243 §11, medido el 2026-12-19) |
 | `MAX_QUEUE_PER_POOL` | `{ pdf: 32, ocr: 8, ner: 8, render: 32 }` | `WorkerPoolConfig.maxQueuePerPool` (ADR-034 §7) |

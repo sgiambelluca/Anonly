@@ -208,6 +208,8 @@ export interface IAnonymizationCore {
 export interface ImportDocumentInput {
   /** ADR-253. Difiere el visor hasta resumePreview. OCR sigue disponible. */
   readonly deferPreview?: boolean;
+  /** ADR-260: los Word que esperan detrás (Contracts.md §3.5, caso 63). */
+  readonly waitingWords?: ReadonlyArray<WaitingWord>;
   readonly documentId: string;        // UUID v4 generado por el caller
   readonly name: string;
   readonly buffer: ArrayBuffer;       // los bytes del archivo; el formato se reconoce por el contenido (ADR-238 §2)
@@ -538,6 +540,9 @@ actual, sin rasterizar el documento entero ni emitir otro PIPELINE_READY.
 60. **Importar con `readHiddenLayer: true`** (ADR-245 §3): `PdfEngineInput.readHiddenLayer` viene de la config efectiva. Una página reconocida está en `textlessPages`, pasa por la etapa de OCR como cualquier escaneo, y después de `fuseOcrPage` conserva `hiddenLayer`. Con `false`, la página no va al OCR y lleva `hiddenLayerInWords`.
 61. **Export con `output: "pdf-text"`** (ADR-244 §3 y §7): `renderFullWithText` llama a `renderPage` con `kind: "anonymized"`, `mode: "full"`, el mismo `lineWords` que `renderFull` y `visibilityWords`, y devuelve `encoded` y `textVisibility`. `exportedPdfReader.readText` llama a `PdfEngine.readExportedText` con una copia del buffer. Un `EXPORT_FAILED` con `EXPORT_PDF_TEXT_VERIFY_FAILED` devuelve el stage al que tenía antes de `Exporting`, sin `PIPELINE_FAILED`, y un export en PDF imagen después anda.
 62. **Un Word con una marca de agua o un WordArt** (ADR-243 §10.2): `docxFigureText: true` → `Document.figureText: true`, también con `docxUnavailable`. Con `false`, y en cualquier otro formato, `figureText` no está.
+63. **Los Word en lote** (ADR-260). Con `waitingWords` y un documento que es un `.docx` en claro de hasta `WORD_BATCH_MAX_FILE_BYTES`, todavía en `Importing`: se convierte con `keepOfficeOpen: true` y, sin terminar el pool, se convierten después los que esperan, en orden y de a uno. Antes de cada uno se respeta la pausa y la cancelación, y se saltea el que ya se cerró. `read()` se llama recién ahí. Entra el que `detectSourceFormat` reconoce como `docx` y pesa hasta el tope; los demás se saltean sin avisar. El lote termina con `WORD_BATCH_MAX_FILES` archivos, contando el del turno, o al superar `WORD_BATCH_MAX_HELD_BYTES` entre los PDF y los paquetes limpios retenidos. Al final **siempre** se termina el pool, antes de `Extracting`: `align-docx` corre en uno nuevo. Nada de esto emite eventos con el id de los que esperan. El progreso va de 0 a la cantidad del lote.
+64. **Importar un Word ya preparado** (ADR-260): `importDocument` con ese `documentId` usa el PDF intermedio, el paquete limpio, el largo del texto y la marca de figuras retenidos, sin despachar `convert-office`, y los suelta. El resto es igual que con cualquier Word, incluido `align-docx`. `closeDocument` de un id que solo está preparado lo suelta, sin error, y `dispose` suelta todos.
+65. **Un Word del lote que falla** no queda preparado y no afecta a los demás: se convierte en su turno. Si falla el del turno, su `PIPELINE_FAILED` es el de siempre y no se prepara ninguno. Un error que mató el Worker o LibreOffice corta el lote; los ya preparados quedan.
 
 ---
 
@@ -633,6 +638,11 @@ la nueva clave. Fakes remotos resuelven el sobre real, no ejecutan run().
 | `the decrypted package goes through source-format before converting` | `unit.test.ts` | unit | caso 4quinquies: un `.docm` cifrado termina en `office-variant` |
 | `a Word keeps the convert pool alive until align-docx ends` | `unit.test.ts` | unit | caso 4sexies |
 | `unseen-text pages are appended last and Render loads the merged PDF` | `contract.test.ts` | contract | caso 4sexies (ADR-243 §9, punto 2): `pageIndexOffset`, `pageOrigin`, y `loadDocument` con `mergedPdf` |
+| `waiting Words are converted with one LibreOffice start and imported without converting (ADR-260)` | `word-batch.test.ts` | contract | casos 63 y 64 |
+| `a heavy, protected or non-Word file stays out of the batch (ADR-260)` | `word-batch.test.ts` | unit | caso 63 |
+| `the batch stops at its limits and always ends the pool (ADR-260)` | `word-batch.test.ts` | edge | caso 63 |
+| `a waiting Word that fails is converted in its turn (ADR-260)` | `word-batch.test.ts` | edge | caso 65 |
+| `cancelling or closing stops the batch and releases what is prepared (ADR-260)` | `word-batch.test.ts` | edge | casos 63 y 64 |
 | `a Word over docxMaxChars is marked too-large without align-docx` | `edge.test.ts` | edge | caso 4sexies |
 | `an align-docx failure marks align-failed and the pipeline goes on` | `edge.test.ts` | edge | caso 4sexies: con `OFFICE_CONVERT_FAILED` en `phase: "align"`, con `CONVERT_TIMEOUT` y con un crash |
 | `the clean package and alignment are retained and freed on close` | `unit.test.ts` | unit | §2: el `.docx` original no se retiene |
@@ -790,6 +800,7 @@ Los tests de contract/unit/edge mockean los motores (interfaces de `Contracts.md
 - [x] 46. (1.2, frentes 3 y 5 — **ADR-240 y ADR-242**) Un Office pasa por `convert-office`, y uno cifrado antes por `decrypt-office` con `OFFICE_PASSWORD_REQUIRED` y `retryWithPassword`. Casos 4quater y 4quinquies y sus filas de §14.
 - [x] 47. (1.2, frente 4 — **ADR-243 §7 y §9**) El Word: `align-docx` con el techo `docxMaxChars`, las páginas extra con `pageIndexOffset` y `pageOrigin`, `docxUnavailable`, y `coverImagePart` en el `RenderPageProvider` del export. Caso 4sexies y sus filas de §14.
 - [x] 48. (1.2, frente 7 — **ADR-249**) `getDocumentOverview(documentId)`: copia de `Document.pageCount`, `docxUnavailable`, `figureText` y, por página, `width`, `height`, `origin` y `hiddenLayerInWords`. Síncrono, sin emitir; `documentId` desconocido → `InvalidInputError`.
+- [ ] 49. (1.3 — **ADR-260**) Los Word en lote: `waitingWords`, lo preparado por `documentId` y sus topes en `@anonly/shared`. Casos 63 a 65.
 
 ---
 

@@ -102,7 +102,8 @@ dentro del análisis. La interfaz aprobada ese día integra los controles
 |---|---|
 | Alcance de la pausa | Implementada en el Core y el adaptador. La interfaz usa `pauseWork(paused)`, que une `pauseAnalysis` y `pauseQueue`. Las dos siguen separadas en el adaptador. |
 | Memoria por perfil | Repetir la campaña en el mínimo de 8 GB y ampliar la medición por perfil. Incluir colas mixtas, documentos largos, imágenes, Office, OCR y exportación simultánea. Medir pico, reposo y memoria tras cerrar. Ajustar el presupuesto de vistas con esos datos. |
-| Conversión de Office | El mantenedor eligió el 2026-12-22 convertir el primero solo y el resto en un lote, para poder revisar cuanto antes. Medido: el conjunto termina entre un 18 % y un 61 % antes, sin demorar el primero. Con Word llenos de fotos el lote demora 25 s el segundo, así que lleva un tope por peso. Falta el ADR, con el valor del tope, y la implementación. Hasta entonces se convierte por turno. |
+| Conversión de Office | El mantenedor eligió el 2026-12-22 convertir el primero solo y el resto en un lote, para poder revisar cuanto antes. Medido: el conjunto termina entre un 18 % y un 61 % antes, sin demorar el primero. Con Word llenos de fotos el lote demora 25 s el segundo, así que lleva un tope por peso, de 5 MB: [ADR-260](../adr/ADR-260-Los-Word-De-La-Cola-Se-Convierten-En-Lote.md). Falta la implementación. Hasta entonces se convierte por turno. |
+| Cancelar una exportación | Corregido el 2026-12-22: el documento quedaba en `Cancelled`, sin poder exportarse. Ahora vuelve a la etapa que tenía (`Orchestrator.md` §13, caso 9). |
 | Estrés y aislamiento | Pasaron diez ciclos de cinco homónimos, pausa de OCR y tres repeticiones de los seis casos de pestañas. Queda seguir el crecimiento residual de 1,8 MiB del heap y repetir los gestos con los controles integrados. |
 
 Los idiomas de OCR se mantienen comunes a la cola. Las sesiones siguen en
