@@ -319,6 +319,9 @@ export function failureMessage(error: SerializedEngineError, fileName: string): 
       if (error.details.reason === "no-tables") return "No encontramos tablas en este PDF.";
       if (error.details.reason === "no-text") return "Este PDF no tiene texto para pasar.";
       return "No se pudo armar el archivo nuevo.";
+    case EngineErrorCode.OCR_PAGE_FAILED:
+    case EngineErrorCode.OCR_TIMEOUT:
+      return "No se pudo leer el texto de una página escaneada.";
     case EngineErrorCode.WORKER_CRASHED:
       return "La conversión se interrumpió. Probá de nuevo.";
     default:

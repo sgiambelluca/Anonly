@@ -139,6 +139,7 @@ describe("«Convertir archivos»: resultado", () => {
         "a.pdf",
       ),
       failureMessage(engineError(EngineErrorCode.PDF_TOOL_FAILED, { reason: "no-text" }), "a.pdf"),
+      failureMessage(engineError(EngineErrorCode.OCR_PAGE_FAILED), "a.pdf"),
       failureMessage(engineError(EngineErrorCode.WORKER_CRASHED), "a.docx"),
       failureMessage(engineError(EngineErrorCode.OFFICE_CONVERT_FAILED), "a.docx"),
     ];
