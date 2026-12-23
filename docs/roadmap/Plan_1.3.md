@@ -154,9 +154,9 @@ tanda por vez; las pantallas van en paralelo, en la sesión principal:
 
 | Tanda | Qué incluye | Especificación | Estado |
 |---|---|---|---|
-| A | Páginas: ordenar, separar, recortar, numerar, marca de agua, contraseña, imágenes | `Convert_Engine.md` §6.11 | En marcha |
-| B | Limpiar, extraer imágenes, hoja y margen de una imagen, ancho de Excel | §6.11 a §6.13 | Lista para empezar |
-| C | `@anonly/pdf-text`, buscable, comprimir, PDF/A, reparar | `PDF_Text.md`, §6.14 a §6.17 | Lista para empezar |
+| A | Páginas: ordenar, separar, recortar, numerar, marca de agua, contraseña, imágenes | `Convert_Engine.md` §6.11 | Hecha |
+| B | Limpiar, extraer imágenes, hoja y margen de una imagen, ancho de Excel | §6.11 a §6.13 | Hecha |
+| C | `@anonly/pdf-text`, buscable, comprimir, PDF/A, reparar | `PDF_Text.md`, §6.14 a §6.17 | En marcha |
 | D | Formatos viejos | §6.20 | Lista para empezar |
 | E | Completar y firmar | §6.18 | Lista para empezar |
 | F | Comparar | §6.19, `OOXML.md` §6.9 | Lista para empezar |
