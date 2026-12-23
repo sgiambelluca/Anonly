@@ -91,7 +91,7 @@ export function PageSheet({
   const fit = sideways ? Math.min(1, SHEET.width / size.height, SHEET.height / size.width) : 1;
   const nudge = onNudge;
   return (
-    <span className="flex w-[92px] flex-col items-center gap-1 text-[12.5px] text-text-secondary">
+    <span className="flex w-[92px] flex-col items-center text-[12.5px] text-text-secondary">
       <span
         ref={ref}
         {...(nudge === undefined
@@ -126,10 +126,11 @@ export function PageSheet({
           {mark === null ? null : <Mark mark={mark} width={size.width} height={size.height} />}
         </span>
       </span>
+      {/* El mismo alto con botones y sin ellos: al elegir la acción nada se corre. */}
       {onTurn === undefined ? (
-        page.label
+        <span className="h-6 leading-6">{page.label}</span>
       ) : (
-        <span className="flex w-full items-center justify-between">
+        <span className="flex h-6 w-full items-center justify-between">
           <SheetButton label={`Girar la ${lower(page.name)}`} onClick={onTurn}>
             <RotateCwIcon className="h-3.5 w-3.5" aria-hidden />
           </SheetButton>
