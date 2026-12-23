@@ -806,7 +806,7 @@ no entra a la aplicación.
   firmas. Un formulario que es solo XFA da una lista vacía: el usuario puede escribir encima.
 - **`fill`**, en orden: borra `XFA`; pone los valores; **aplana**; dibuja `stamps`, y barre los objetos sin referencia. Un nombre que no
   existe o uno de solo lectura es `InvalidInputError`.
-- **Letra**: Helvetica. Un texto con una letra fuera de WinAnsi es `reason: "font"`, antes de escribir nada.
+- **Letra**: Helvetica. Un casillero sin tamaño declarado va a 12 puntos como máximo, igual que en la pantalla. Un texto con una letra fuera de WinAnsi es `reason: "font"`, antes de escribir nada.
 - **`text`**: sale en negro, desde el borde de arriba de su caja, con los renglones del usuario: la primera línea de
   base a 0,95 del tamaño y las demás cada 1,2. No se corta ni se achica.
 - **`check` y `cross`**: trazos, no una letra. **`image`**: entera y sin deformar en su caja, con su transparencia.
