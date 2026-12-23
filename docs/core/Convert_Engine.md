@@ -536,6 +536,17 @@ OCR y las imágenes de los dibujos ya puestas por el façade, y llama al escrito
 - **Sin tablas** o **sin texto**: `PDF_TOOL_FAILED` con `reason: "no-tables"` (solo
   `xlsx`) o `"no-text"` (solo `md` y `txt`). Cualquier otra falla del escritor,
   `reason: "write"`. `tool` es `"word"`, `"excel"`, `"markdown"` o `"text"`.
+- **Lo que no es texto en una hoja escaneada** (solo `docx`): el escudo, el sello, la firma o el código de barras. El
+  OCR los lee como letras sueltas o no los ve, y la foto de la hoja se descarta. Se buscan en esa foto:
+  1. Se borran las palabras que el OCR leyó bien: 3 letras o más con una confianza de 0,6 o más, y las que siguen en su
+     renglón.
+  2. Las manchas de tinta que quedan a 3,5 pt o menos son una sola zona. Vale si mide más de un cuerpo y medio de alto y
+     de ancho.
+  3. No vale una zona con 8 palabras leídas o más adentro (es el marco o la grilla de una tabla), ni la que toca un borde
+     de la hoja y es una franja (la sombra del escáner), ni la que ocupa más del 60 % de la hoja.
+  4. Cada zona se recorta y entra como una imagen de la página. Las palabras leídas bien no salen en el recorte, porque
+     ya van como texto. Las demás palabras de la zona se sacan: se ven en la imagen.
+  - Si la foto no se puede abrir, la página sigue como estaba.
 - Plazo: `timeouts["layout-to-file"]`, con `CONVERT_TIMEOUT` y `details: {}`.
 
 ### 6.11 `editPdf`, `splitPoints` y `recodeImage`
@@ -871,6 +882,8 @@ datos inventados; los Word cifrados son los cuatro del árbol de LibreOffice.
 | `decodeInspectPdfOutput rejects malformed values` | `edge.test.ts` | edge | §6, patrón ADR-055 |
 | `layoutToFile writes each format without opening LibreOffice` | `contract.test.ts` | contract | §6.10 |
 | `a Word with keepOfficeOpen leaves LibreOffice open for the next one (ADR-260)` | `unit.test.ts` | unit | §6.4 |
+| `the seal and the signature of a scan go to the Word as images` | `scan-pictures.test.ts` | unit | §6.10 |
+| `frames, scanner shadows and unread lines are not pictures` | `scan-pictures.test.ts` | edge | §6.10 |
 | `layoutToFile fails without tables or without text` | `edge.test.ts` | edge | §6.10, y un Word sin texto sale |
 | `layoutToFile over its timeout throws CONVERT_TIMEOUT` | `edge.test.ts` | edge | §6.10 |
 | `editPdf decodes its outputs` | `pdf-edit.test.ts` | contract | §6.11, los tres decodificadores |

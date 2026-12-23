@@ -102,7 +102,7 @@ dentro del análisis. La interfaz aprobada ese día integra los controles
 |---|---|
 | Alcance de la pausa | Implementada en el Core y el adaptador. La interfaz usa `pauseWork(paused)`, que une `pauseAnalysis` y `pauseQueue`. Las dos siguen separadas en el adaptador. |
 | Memoria por perfil | Repetir la campaña en el mínimo de 8 GB y ampliar la medición por perfil. Incluir colas mixtas, documentos largos, imágenes, Office, OCR y exportación simultánea. Medir pico, reposo y memoria tras cerrar. Ajustar el presupuesto de vistas con esos datos. |
-| Conversión de Office | El mantenedor eligió el 2026-12-22 convertir el primero solo y el resto en un lote, para poder revisar cuanto antes. Medido: el conjunto termina entre un 18 % y un 61 % antes, sin demorar el primero. Con Word llenos de fotos el lote demora 25 s el segundo, así que lleva un tope por peso, de 5 MB: [ADR-260](../adr/ADR-260-Los-Word-De-La-Cola-Se-Convierten-En-Lote.md). Falta la implementación. Hasta entonces se convierte por turno. |
+| Conversión de Office | El mantenedor eligió el 2026-12-22 convertir el primero solo y el resto en un lote, para poder revisar cuanto antes. Medido: el conjunto termina entre un 18 % y un 61 % antes, sin demorar el primero. Con Word llenos de fotos el lote demora 25 s el segundo, así que lleva un tope por peso, de 5 MB: [ADR-260](../adr/ADR-260-Los-Word-De-La-Cola-Se-Convierten-En-Lote.md). Implementado y probado en la app con LibreOffice: el primero va solo y los tres siguientes lo abren una sola vez. Falta repetir la medición de tiempo y de memoria con la versión final. |
 | Cancelar una exportación | Corregido el 2026-12-22: el documento quedaba en `Cancelled`, sin poder exportarse. Ahora vuelve a la etapa que tenía (`Orchestrator.md` §13, caso 9). |
 | Posición del texto | Corregida el 2026-12-22: con un renglón escrito en varios pedazos, el tapado podía ir a otro lugar. El error también está en la 1.2.0. El mantenedor decidió ese día que la corrección sale con la 1.3: [ADR-259](../adr/ADR-259-El-Texto-Escrito-Corre-La-Posicion.md). |
 | Estrés y aislamiento | Pasaron diez ciclos de cinco homónimos, pausa de OCR y tres repeticiones de los seis casos de pestañas. Queda seguir el crecimiento residual de 1,8 MiB del heap y repetir los gestos con los controles integrados. |
@@ -121,7 +121,14 @@ ubica esos pasos en la 1.3.1.
 La 1.3 suma una pantalla para pasar archivos de un formato a otro sin
 anonimizarlos. El diseño, el orden de los pasos y lo que falta para PDF a Word
 están en [ADR-257](../adr/ADR-257-Convertir-Archivos-Es-Una-Pantalla-Propia.md).
-El paso 1 (Office e imágenes a PDF, y unir) está implementado y falta su revisión.
+El paso 1 (Office e imágenes a PDF, y unir) y el paso 2 (un PDF a Word, Excel, texto
+y Markdown) están implementados y falta su revisión.
+
+Límites conocidos del paso 2:
+
+- En un escaneo no se reconocen la negrita, la cursiva ni la tipografía.
+- Un membrete a dos columnas sale con sus renglones uno debajo del otro.
+- No se abrió ningún resultado en Word ni en Excel de Microsoft.
 
 El 22 de diciembre se sumaron más acciones después de recorrer iLovePDF:
 comparar dos PDF, limpiar datos ocultos, extraer imágenes, pasar a Markdown y a

@@ -442,19 +442,26 @@ Los tipos de entrada están en `Contracts.md` §3.6.1. El código va en `src/lay
 
 Por página, en este orden:
 
-1. **Páginas con OCR** (`ocrWords` presente): los textos son las palabras del OCR, en Arial, con el tamaño que da el
-   alto mediano de su renglón, redondeado a medio punto. Se descartan `runs` y la imagen o el dibujo que cubre el 60 %
-   de la página o más: es la foto de la hoja, y su texto ya está. Si el OCR trae menos de 3 palabras, la página queda como
-   estaba, con su imagen, y en Markdown y texto esas palabras salen en un párrafo.
+1. **Páginas con OCR** (`ocrWords` presente): los textos son las palabras del OCR, en Arial. Una hoja escaneada casi
+   nunca está derecha: la inclinación es la que más junta los pies de las palabras (hasta 3,5°, con 20 palabras o más),
+   y se corrige antes de armar los renglones. Las imágenes de la hoja se corren con ella. El cuerpo sale del alto de la
+   tinta y de las letras que tiene la palabra: «casa» ocupa menos alto que «Pago» con el mismo cuerpo. Si el alto da un
+   cuerpo 35 % más grande que el ancho, vale el del ancho: la caja trae un pedazo del renglón vecino. Vale el del
+   renglón, a medio punto, y el de la página si difieren menos del 20 %. Se descartan `runs` y la imagen o el dibujo que
+   cubre el 60 % de la página o más: es la foto de la hoja, y su texto ya está. Si el OCR trae menos de 3 palabras, la
+   página queda como estaba, con su imagen, y en Markdown y texto esas palabras salen en un párrafo.
 2. **Página acostada**: si más de la mitad de los caracteres tienen el mismo ángulo recto, se gira todo el marco para
    leerla derecha. No cuenta lo que va de costado en el 15 % de cada margen: es el sello de una firma digital, que puede
    tener más letras que una carátula.
-3. **Renglones**: los textos horizontales con la misma línea de base (hasta 0,35 del cuerpo más chico). Entre dos
-   textos va un espacio si el hueco pasa 0,1 del cuerpo y ninguno lo trae. Un hueco de 1,2 cuerpos separa columnas, salvo en un renglón justificado: ahí los huecos son iguales aunque las palabras midan distinto. Un subrayado es un trazo pegado debajo del
-   texto: va como formato y no cuenta como borde.
-4. **Encabezados y pies**: un renglón en el 12 % de arriba o de abajo de la página, que se repite a la misma altura
-   (±3 pt) en 3 páginas o más, y en más de la mitad de las que tienen texto. Dos renglones son el mismo si solo
-   cambian sus números. Sale del cuerpo. Si el número que cambia sigue al de la página, es el número de página.
+3. **Renglones**: los textos horizontales con la misma línea de base (hasta 0,35 del cuerpo más chico). Entre dos textos
+   va un espacio si el hueco pasa 0,1 del cuerpo y ninguno lo trae. Un hueco de 1,2 cuerpos separa columnas, salvo en un
+   renglón justificado: ahí los huecos son iguales aunque las palabras midan distinto (hasta medio punto, o 0,15 del
+   cuerpo con OCR). Un subrayado es un trazo pegado debajo del texto: va como formato y no cuenta como borde.
+4. **Encabezados y pies**: un renglón en el 12 % de arriba o de abajo de la página, que se repite a la misma altura (±3
+   pt, u 8 en las leídas con OCR) en 3 páginas o más, y en más de la mitad de las que tienen texto. Dos renglones son el
+   mismo si solo cambian sus números y, en las leídas con OCR, sus signos. Si en esas páginas queda texto del cuerpo más
+   arriba que un encabezado (o más abajo que un pie), se queda en el cuerpo: Word lo pondría primero y correría la hoja.
+   Sale del cuerpo. Si el número que cambia sigue al de la página, es el número de página.
 5. **Tablas con líneas**: trazos que se tocan y arman una grilla de dos celdas o más, con algún texto adentro. Los
    bordes de un relleno valen como trazo. Una celda ocupa varias columnas o filas si falta el trazo que las separa.
    Un marco con una sola celda no es una tabla.
@@ -472,8 +479,10 @@ Por página, en este orden:
 
 #### 6.9.2 El Word
 
-- **Una sección por tamaño de página**, y un salto de página donde termina cada una. Los márgenes salen del contenido
-  de sus páginas. El margen de abajo deja aire, para que un renglón de más no pase a otra hoja.
+- **Una sección por tamaño de página**, y un salto de página donde termina cada una. Los márgenes salen del contenido de
+  sus páginas, y el de arriba no es menor que el final del encabezado. Dos textos a la misma altura que no arman tabla
+  ni columnas van uno debajo del otro, y ese corrimiento se descuenta del espacio que sigue. El margen de abajo deja
+  aire, para que un renglón de más no pase a otra hoja.
 - **Encabezado y pie** en `word/header1.xml` y `word/footer1.xml`, con el campo `PAGE` donde va el número.
 - **Párrafos** con su alineación, sangría, interlineado exacto y espacio de arriba. Los títulos usan `Heading1` a
   `Heading3`, con el formato del original. Viñetas y números quedan como texto, con sangría francesa.
@@ -514,10 +523,11 @@ Por página, en este orden:
 
 #### 6.9.5 Reglas
 
-- **No se pierde texto.** Todo texto de `runs` u `ocrWords` termina en un párrafo, una celda, un encabezado, un pie o
-  un cuadro. Si un paso duda, queda como párrafo. Hay tres excepciones: el Excel lleva solo las tablas; los `runs` de
-  una página leída con OCR no van, porque el OCR ya los leyó; y en el Word, las 1 o 2 palabras de una página que quedó
-  como imagen se ven en la imagen.
+- **No se pierde texto.** Todo texto de `runs` u `ocrWords` termina en un párrafo, una celda, un encabezado, un pie o un
+  cuadro. Si un paso duda, queda como párrafo. Hay cuatro excepciones: una mota que el OCR leyó con menos de 0,6 de
+  confianza, y que no llega a un quinto del alto de una palabra o toca el borde de la hoja, se descarta; el Excel lleva
+  solo las tablas; los `runs` de una página leída con OCR no van, porque el OCR ya los leyó; y en el Word, las 1 o 2
+  palabras de una página que quedó como imagen se ven en la imagen.
 - **Un encabezado o pie con un número que cambia y no sigue al de la página** («Total 7», «Total 3») queda en el
   cuerpo. Si la portada no lleva número, se numera desde 0; con otro desfase, el pie queda en el cuerpo.
 - **Un solo encabezado y un solo pie** por documento. Si la primera hoja no los tiene, Word la deja sin ellos.
@@ -542,11 +552,17 @@ Por página, en este orden:
 | `a bulleted list is not an unruled table` | `layout-blocks.test.ts` | edge |
 | `a sideways page is read upright` | `layout-blocks.test.ts` | unit |
 | `ocr words replace the scan and few words keep the image` | `layout-blocks.test.ts` | unit |
+| `a tilted scan is read in straight lines with one size` | `layout-blocks.test.ts` | unit |
+| `a justified line of a scan has no tabs and a tall box does not enlarge the text` | `layout-blocks.test.ts` | edge |
+| `the page number of a scan is a footer although each sheet moved` | `layout-blocks.test.ts` | unit |
+| `a repeated line below the body is not a header` | `layout-blocks.test.ts` | edge |
 | `each page size gets its own section and page break` | `layout-docx.test.ts` | unit |
 | `images, drawings and rotated text keep their place` | `layout-docx.test.ts` | unit |
 | `the Word carries no author, date or file name` | `layout-docx.test.ts` | contract |
 | `text is narrowed to take the same width as on the page` | `layout-docx.test.ts` | unit |
 | `a paragraph is tightened to keep the lines it had on the page` | `layout-docx.test.ts` | unit |
+| `two texts at the same height do not push down the rest of the page` | `layout-docx.test.ts` | unit |
+| `the body starts below the header and keeps its place` | `layout-docx.test.ts` | unit |
 | `links become hyperlinks` | `layout-docx.test.ts` | unit |
 | `numbers are typed by the separator of the document` | `layout-xlsx.test.ts` | unit |
 | `identifiers, dates and leading zeros stay as text` | `layout-xlsx.test.ts` | edge |
