@@ -30,6 +30,7 @@ export interface OpenFileInput {
   readonly name: string;
   readonly buffer: ArrayBuffer;
   readonly password?: string;
+  readonly repair?: true; // rearma un PDF dañado al abrirlo (Convert_Engine.md §6.14)
 }
 
 export interface OpenedFile {
@@ -42,6 +43,8 @@ export interface OpenedFile {
   readonly textlessPages?: number;
   // Solo con un PDF: páginas cuyo único texto es invisible, como el de un escaneo buscable.
   readonly hiddenTextPages?: number;
+  // Se abrió con repair y hubo que rearmarlo: cuántas páginas se recuperaron.
+  readonly repaired?: { readonly pages: number };
 }
 
 export type FileToolRequest =
@@ -119,7 +122,21 @@ export type FileToolRequest =
       readonly kind: "convert-images";
       readonly fileIds: ReadonlyArray<string>;
       readonly format: "png" | "jpeg" | "webp";
-    };
+    }
+  // ADR-258 §9, paso 4.
+  | { readonly kind: "make-searchable"; readonly fileIds: ReadonlyArray<string> }
+  | {
+      readonly kind: "compress-pdf";
+      readonly fileIds: ReadonlyArray<string>;
+      readonly level: PdfCompression;
+    }
+  | { readonly kind: "pdf-to-pdfa"; readonly fileIds: ReadonlyArray<string> }
+  // Entrega lo que open rearmó.
+  | { readonly kind: "repair-pdf"; readonly fileIds: ReadonlyArray<string> };
+
+export type PdfCompression =
+  | { readonly mode: "balanced" | "smallest" }
+  | { readonly mode: "target"; readonly maxBytes: number };
 
 // Una página del PDF nuevo. La que no está en la lista, se borró.
 export interface ArrangedPage {
@@ -183,8 +200,10 @@ export interface FileToolOutput {
   readonly extension: "pdf" | "docx" | "xlsx" | "md" | "txt" | "png" | "jpg" | "webp";
   // Al separar, pasar a imágenes o extraerlas: cuál es de las que salen de ese archivo, desde 1.
   readonly part?: { readonly number: number; readonly total: number };
-  readonly overLimit?: true; // al separar por peso: una sola página ya pasa el máximo
-  /** Desde 0. Páginas que salieron como imagen porque no se pudo leer su texto. */
+  // Al separar por peso, una sola página ya pasa el máximo; al comprimir con target, no llegó.
+  readonly overLimit?: true;
+  readonly alreadySmall?: true; // al comprimir: no se pudo achicar, y bytes son los del original
+  /** Desde 0. Páginas que salieron como imagen: sin texto legible (Word) o no archivables (PDF/A). */
   readonly imagePages?: ReadonlyArray<number>;
   /** Desde 0. Páginas cuyo texto falta en el archivo. */
   readonly unreadPages?: ReadonlyArray<number>;
