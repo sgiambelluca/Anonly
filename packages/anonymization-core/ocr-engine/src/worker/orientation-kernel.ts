@@ -217,7 +217,7 @@ export function createOrientationKernel(): OrientationKernel {
     const canvas = new OffscreenCanvas(width, height);
     let transferredToDetect = false;
     try {
-      const context = canvas.getContext("2d");
+      const context = canvas.getContext("2d", { willReadFrequently: true });
       if (context === null) {
         throw new OcrPageFailedError(
           payload.documentId,

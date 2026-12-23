@@ -564,11 +564,11 @@ describe("tabla de embebidos (ADR-196 §2quater)", () => {
   });
 
   it("falla si un anfitrión está instalado en otra versión", () => {
-    const changed = new Map(installedOk).set("tesseract.js", "7.0.0");
+    const changed = new Map(installedOk).set("tesseract.js", "8.0.0");
     const problems = collectHostProblems(changed);
     expect(problems).toHaveLength(1);
-    expect(problems[0]).toContain("tesseract.js@7.0.0");
-    expect(problems[0]).toContain("6.0.1");
+    expect(problems[0]).toContain("tesseract.js@8.0.0");
+    expect(problems[0]).toContain("7.0.0");
   });
 
   it("falla si un anfitrión no está instalado", () => {

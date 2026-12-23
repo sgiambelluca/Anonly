@@ -18,6 +18,10 @@ const ASSET_PATHS = new Map<string, string>([
   ["tesseract-worker", resolve(TESSERACT_PATH, "worker.min.js")],
   ["tesseract-core-lstm", resolve(TESSERACT_PATH, "tesseract-core-lstm.wasm.js")],
   ["tesseract-core-simd-lstm", resolve(TESSERACT_PATH, "tesseract-core-simd-lstm.wasm.js")],
+  [
+    "tesseract-core-relaxedsimd-lstm",
+    resolve(TESSERACT_PATH, "tesseract-core-relaxedsimd-lstm.wasm.js"),
+  ],
   ["tesseract-lang-spa", resolve(LANGUAGE_PATH, "spa.traineddata.gz")],
 ]);
 
@@ -89,12 +93,17 @@ async function packageVersionFromManifest(path: string): Promise<string> {
   return packageJson.version;
 }
 
-function isSimdDetector(value: unknown): value is { readonly simd: () => Promise<boolean> } {
+function isSimdDetector(value: unknown): value is {
+  readonly simd: () => Promise<boolean>;
+  readonly relaxedSimd: () => Promise<boolean>;
+} {
   return (
     typeof value === "object" &&
     value !== null &&
     "simd" in value &&
-    typeof value.simd === "function"
+    typeof value.simd === "function" &&
+    "relaxedSimd" in value &&
+    typeof value.relaxedSimd === "function"
   );
 }
 
@@ -168,7 +177,11 @@ export async function verifyLocalOcrAssets(): Promise<OcrRuntimeAssetHashes> {
   const detectorValue: unknown = TESSERACT_REQUIRE("wasm-feature-detect");
   if (!isSimdDetector(detectorValue)) throw new Error("Falta el detector SIMD de wasm instalado.");
   const simd = await detectorValue.simd();
-  const coreBaseName = simd ? "tesseract-core-simd-lstm" : "tesseract-core-lstm";
+  const coreBaseName = (await detectorValue.relaxedSimd())
+    ? "tesseract-core-relaxedsimd-lstm"
+    : simd
+      ? "tesseract-core-simd-lstm"
+      : "tesseract-core-lstm";
   const coreEntryPath = TESSERACT_REQUIRE.resolve(`tesseract.js-core/${coreBaseName}`);
   const coreWasmPath = resolve(dirname(coreEntryPath), `${coreBaseName}.wasm`);
   const workerVersion = await packageVersionFromManifest(

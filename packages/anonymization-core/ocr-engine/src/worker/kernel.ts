@@ -258,7 +258,7 @@ function toTesseractImage(
     );
   }
   const canvas = new OffscreenCanvas(imageData.width, imageData.height);
-  const context = canvas.getContext("2d");
+  const context = canvas.getContext("2d", { willReadFrequently: true });
   if (context === null) {
     releaseCanvasBackingStore(canvas);
     throw new OcrPageFailedError(
@@ -324,7 +324,7 @@ async function decodeEncodedImage(
   // (ADR-158 §4) — no hace falta releerlas del bitmap decodificado.
   const canvas = new OffscreenCanvas(image.widthPx, image.heightPx);
   try {
-    const context = canvas.getContext("2d");
+    const context = canvas.getContext("2d", { willReadFrequently: true });
     if (context === null) {
       throw new OcrPageFailedError(
         documentId,
@@ -363,7 +363,7 @@ function upscaleImageData(
   const sourceCanvas = new OffscreenCanvas(source.width, source.height);
   let targetCanvas: OffscreenCanvas | undefined;
   try {
-    const sourceContext = sourceCanvas.getContext("2d");
+    const sourceContext = sourceCanvas.getContext("2d", { willReadFrequently: true });
     if (sourceContext === null) {
       throw new OcrPageFailedError(
         documentId,
@@ -984,7 +984,7 @@ async function decodeStrip(
   const bitmap = await createImageBitmap(blob, x0, 0, width, heightPx);
   const canvas = new OffscreenCanvas(width, heightPx);
   try {
-    const context = canvas.getContext("2d");
+    const context = canvas.getContext("2d", { willReadFrequently: true });
     if (context === null) {
       throw new OcrPageFailedError(
         documentId,

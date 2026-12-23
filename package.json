@@ -68,7 +68,7 @@
     "pdf-lib": "^1.17.1",
     "pdfjs-dist": "^4.0.379",
     "prettier": "^3.10.3",
-    "tesseract.js": "^6.0.1",
+    "tesseract.js": "^7.0.0",
     "tsx": "^4.23.16",
     "typescript": "^5.6.2",
     "typescript-eslint": "^8.76.0",
