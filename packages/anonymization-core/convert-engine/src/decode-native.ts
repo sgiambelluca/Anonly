@@ -8,6 +8,8 @@
  * orientación: `imageOrientation: "none"` no la desactiva (Chrome 152).
  */
 
+import type { BoundingBox, EncodedPageImage } from "@anonly/shared";
+
 import type { ImageSourceFormat } from "./convert.types.js";
 
 type NativeFormat = Exclude<ImageSourceFormat, "tiff">;
@@ -95,4 +97,32 @@ export async function thumbnailNative(bytes: Uint8Array, mime: string): Promise<
   } catch {
     return null;
   }
+}
+
+/**
+ * Un recorte de la imagen, en PNG. Las zonas de `covered` salen en blanco. Las
+ * cajas están en píxeles y pueden pasarse del borde.
+ */
+export async function cropNative(
+  { width, height, rgba }: DecodedPixels,
+  area: BoundingBox,
+  covered: ReadonlyArray<BoundingBox>,
+): Promise<EncodedPageImage> {
+  const left = Math.min(width - 1, Math.max(0, Math.floor(area.x)));
+  const top = Math.min(height - 1, Math.max(0, Math.floor(area.y)));
+  const widthPx = Math.max(1, Math.min(width, Math.ceil(area.x + area.width)) - left);
+  const heightPx = Math.max(1, Math.min(height, Math.ceil(area.y + area.height)) - top);
+  const pixels = new Uint8ClampedArray(widthPx * heightPx * 4);
+  for (let row = 0; row < heightPx; row += 1) {
+    const from = ((top + row) * width + left) * 4;
+    pixels.set(rgba.subarray(from, from + widthPx * 4), row * widthPx * 4);
+  }
+  const canvas = new OffscreenCanvas(widthPx, heightPx);
+  const context = canvas.getContext("2d");
+  if (context === null) throw new Error("OffscreenCanvas sin contexto 2d.");
+  context.putImageData(new ImageData(pixels, widthPx, heightPx), 0, 0);
+  context.fillStyle = "#ffffff";
+  for (const box of covered) context.fillRect(box.x - left, box.y - top, box.width, box.height);
+  const blob = await canvas.convertToBlob({ type: "image/png" });
+  return { bytes: await blob.arrayBuffer(), format: "png", widthPx, heightPx };
 }

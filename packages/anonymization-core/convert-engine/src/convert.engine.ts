@@ -36,6 +36,7 @@ import {
   UnsupportedFormatError,
   type EngineContext,
   type IEngine,
+  type LayoutPage,
   type OfficePdfOptions,
 } from "@anonly/shared";
 import { PDFDocument } from "@cantoo/pdf-lib";
@@ -87,6 +88,7 @@ import { appendPdfPages, countPdfPages } from "./pdf-merge.js";
 import { appendDocument, hasSignature, openPdf } from "./pdf-tools.js";
 import { rgbaToRaster, type Raster } from "./pixels.js";
 import { createNativeRecoder } from "./recode-native.js";
+import { withScanPictures } from "./scan-pictures.js";
 import { decodeTiffPage, readTiffIfds, type TiffIfd } from "./tiff.js";
 
 const IMAGE_FORMATS: ReadonlySet<string> = new Set<ImageSourceFormat>([
@@ -129,7 +131,12 @@ async function writeTarget(
   target: LayoutTarget,
   failed: (reason: PdfToolFailureReason) => PdfToolFailedError,
 ): Promise<ArrayBuffer> {
-  if (target.format === "docx") return buildDocxFromPages(pages);
+  if (target.format === "docx") {
+    // De a una: la foto de una hoja abierta ocupa decenas de megas.
+    const complete: LayoutPage[] = [];
+    for (const page of pages) complete.push(await withScanPictures(page));
+    return buildDocxFromPages(complete);
+  }
   if (target.format === "xlsx") {
     const { bytes, tableCount } = await buildXlsxFromPages(pages, target.sheets);
     if (tableCount === 0) throw failed("no-tables");
