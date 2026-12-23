@@ -13,6 +13,8 @@ import { Checkbox } from "../common/Checkbox.js";
 import { Select } from "../common/Select.js";
 import { showToast } from "../common/toast.js";
 
+import { SECONDARY } from "./buttons.js";
+import { CompareOptions } from "./CompareOptions.js";
 import {
   CLEANED,
   EXCEL_FITS,
@@ -23,10 +25,9 @@ import {
   WORD_ADVICE,
   type ConvertActionId,
 } from "./convertModel.js";
+import { FillOptions } from "./FillOptions.js";
 import { partsOf, WATERMARK_MAX_CHARS } from "./pageTools.js";
 
-export const SECONDARY =
-  "inline-flex min-h-10 w-full items-center justify-center gap-2 rounded-lg border border-border bg-bg-primary px-4 text-sm font-semibold text-text-primary transition-colors hover:bg-bg-tertiary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent";
 const FIELD =
   "mt-1.5 h-[38px] w-full rounded-lg border border-border bg-bg-primary px-3 text-sm font-normal text-text-primary focus:outline-none focus:ring-2 focus:ring-accent";
 
@@ -61,10 +62,16 @@ export function ActionOptions({
       return <Watermark />;
     case "protect-pdf":
       return <NewPassword />;
+    case "compare":
+      return <CompareOptions files={files} />;
+    case "fill-pdf":
+      return <FillOptions />;
     case "clean-pdf":
       return <Clean files={files} />;
     case "convert-images":
       return <RecodeTo />;
+    case "compress-pdf":
+      return <Compress />;
     case "merge-pdf":
       return (
         <>
@@ -239,6 +246,47 @@ function ImageSheet() {
             }
           />
         </div>
+      ) : null}
+    </>
+  );
+}
+
+function Compress() {
+  const { compress, compressMegas } = useConvertStore((state) => state.pdf);
+  return (
+    <>
+      <Choices
+        legend="Cuánto comprimir"
+        choices={[
+          {
+            value: "balanced",
+            label: "Equilibrado",
+            detail: "Las fotos se siguen viendo bien en pantalla.",
+          },
+          {
+            value: "smallest",
+            label: "Lo más liviano posible",
+            detail: "Las fotos pierden detalle.",
+          },
+          {
+            value: "target",
+            label: "Que no pase de cierto peso",
+            detail: "Baja la calidad solo lo necesario para llegar.",
+          },
+        ]}
+        value={compress}
+        onChange={(value) => setPdfOptions({ compress: value })}
+      />
+      {compress === "target" ? (
+        <Field label="Megas, como máximo">
+          <input
+            type="text"
+            inputMode="decimal"
+            value={compressMegas}
+            onChange={(event) => setPdfOptions({ compressMegas: event.target.value })}
+            className={FIELD}
+          />
+        </Field>
       ) : null}
     </>
   );

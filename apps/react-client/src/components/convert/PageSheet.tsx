@@ -1,16 +1,14 @@
 /**
  * Una hoja de la grilla, con lo que se le va a hacer dibujado encima (ADR-258
- * §10). La miniatura se pide cuando su lugar entra en pantalla, y de a una: un
- * PDF largo no llena la memoria ni la cola de dibujo.
+ * §10).
  */
 
 import type { PageCrop } from "@anonly/anonymization-core";
 import { RotateCwIcon, ScissorsIcon, Trash2Icon } from "lucide-react";
-import { useEffect, useRef, useState, type CSSProperties } from "react";
-
-import { pageThumbnail } from "../../core-adapter/fileTools.js";
+import type { CSSProperties } from "react";
 
 import type { GridPage } from "./pageTools.js";
+import { usePageImage } from "./usePageImage.js";
 
 const SHEET = { width: 92, height: 124 };
 /** La imagen se pide al doble, para que se vea nítida. */
@@ -20,57 +18,6 @@ export type SheetMark =
   | { readonly kind: "crop"; readonly crop: PageCrop }
   | { readonly kind: "number"; readonly text: string; readonly at: "center" | "right" }
   | { readonly kind: "watermark"; readonly text: string };
-
-interface Thumbnail {
-  readonly url: string;
-  readonly width: number;
-  readonly height: number;
-}
-
-let lastDrawn: Promise<void> = Promise.resolve();
-
-function useThumbnail(fileId: string, pageIndex: number) {
-  const ref = useRef<HTMLSpanElement>(null);
-  const [image, setImage] = useState<Thumbnail | null>(null);
-  useEffect(() => {
-    const place = ref.current;
-    if (place === null) return;
-    let alive = true;
-    let url: string | null = null;
-    async function draw(): Promise<void> {
-      if (!alive) return;
-      try {
-        const { bytes, format, widthPx, heightPx } = await pageThumbnail(
-          fileId,
-          pageIndex,
-          IMAGE_PX,
-        );
-        if (!alive) return;
-        url = URL.createObjectURL(new Blob([bytes], { type: `image/${format}` }));
-        const scale = Math.min(SHEET.width / widthPx, SHEET.height / heightPx);
-        setImage({ url, width: widthPx * scale, height: heightPx * scale });
-      } catch {
-        // Una página que no se puede dibujar queda en blanco: igual se convierte.
-      }
-    }
-    const observer = new IntersectionObserver(
-      (entries) => {
-        if (!entries.some((entry) => entry.isIntersecting)) return;
-        observer.disconnect();
-        lastDrawn = lastDrawn.then(draw);
-      },
-      { rootMargin: "200px" },
-    );
-    observer.observe(place);
-    return () => {
-      alive = false;
-      observer.disconnect();
-      if (url !== null) URL.revokeObjectURL(url);
-      setImage(null);
-    };
-  }, [fileId, pageIndex]);
-  return { ref, image };
-}
 
 export function PageSheet({
   page,
@@ -85,8 +32,11 @@ export function PageSheet({
   readonly onDelete?: (() => void) | undefined;
   readonly onNudge?: ((by: -1 | 1) => void) | undefined;
 }) {
-  const { ref, image } = useThumbnail(page.fileId, page.pageIndex);
-  const size = image ?? SHEET;
+  const { ref, image } = usePageImage<HTMLSpanElement>(page.fileId, page.pageIndex, IMAGE_PX);
+  const shrink =
+    image === null ? 1 : Math.min(SHEET.width / image.widthPx, SHEET.height / image.heightPx);
+  const size =
+    image === null ? SHEET : { width: image.widthPx * shrink, height: image.heightPx * shrink };
   const sideways = page.rotation % 180 !== 0;
   const fit = sideways ? Math.min(1, SHEET.width / size.height, SHEET.height / size.width) : 1;
   const nudge = onNudge;

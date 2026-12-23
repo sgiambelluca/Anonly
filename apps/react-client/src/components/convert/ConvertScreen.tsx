@@ -14,9 +14,11 @@ import { DropOverlay } from "../documents/DropOverlay.js";
 import { DropZone } from "../screens/DropZone.js";
 import { HomeHeader } from "../screens/HomeHeader.js";
 
+import { ComparePages } from "./ComparePages.js";
 import { ConvertFileList } from "./ConvertFileList.js";
 import { actionsFor, currentAction } from "./convertModel.js";
 import { ConvertPanel } from "./ConvertPanel.js";
+import { FillPages } from "./FillPages.js";
 import { PdfPageGrid } from "./PdfPageGrid.js";
 
 const IDLE = {
@@ -41,7 +43,8 @@ export function ConvertScreen() {
   const opened = files.flatMap((file) => (file.opened ? [file.opened] : []));
   // El primer archivo se abre en la zona de carga; desde ahí, en la lista.
   const [only] = files;
-  const loading = files.length === 0 || (files.length === 1 && only?.opened === null);
+  const loading =
+    files.length === 0 || (files.length === 1 && only?.opened === null && only.failure === null);
   const single = files.length === 1 && only?.opened?.sourceFormat === "pdf" ? only : null;
 
   return (
@@ -66,8 +69,14 @@ export function ConvertScreen() {
             />
           ) : (
             <div className="grid min-h-0 flex-1 grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1fr)_28.5rem] lg:grid-rows-[minmax(0,1fr)]">
-              {single !== null ? (
-                <PdfPageGrid file={single} />
+              {phase === "done" && action === "compare" ? (
+                <ComparePages files={files} />
+              ) : single !== null ? (
+                action === "fill-pdf" ? (
+                  <FillPages file={single} />
+                ) : (
+                  <PdfPageGrid file={single} />
+                )
               ) : (
                 <ConvertFileList
                   sortable={currentAction(action, actionsFor(opened)) === "merge-pdf"}

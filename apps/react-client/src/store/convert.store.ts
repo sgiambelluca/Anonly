@@ -32,6 +32,8 @@ export interface ConvertFile {
   readonly opened: OpenedFile | null;
   /** Por qué no se pudo abrir o convertir. */
   readonly failure: string | null;
+  /** El original de un PDF dañado, mientras se pueda intentar repararlo. */
+  readonly damaged: File | null;
 }
 
 export interface ConvertState {

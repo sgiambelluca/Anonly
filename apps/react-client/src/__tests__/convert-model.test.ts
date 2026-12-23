@@ -1,10 +1,14 @@
-import { EngineErrorCode, type OpenedFile, type SourceFormat } from "@anonly/anonymization-core";
+import { EngineErrorCode, type OpenedFile } from "@anonly/anonymization-core";
 import { describe, expect, it } from "vitest";
 
 import {
+  aboutFor,
   actionNotes,
   actionsFor,
+  archivedCopy,
+  comparisonNotes,
   currentAction,
+  differenceCopy,
   failureMessage,
   freeName,
   kindFromName,
@@ -14,12 +18,18 @@ import {
   officeOptionsFor,
   outputName,
   overLimitCopy,
+  pageCountLabel,
   partName,
+  repairedCopy,
   resultCopy,
   unreadCopy,
+  weightCopy,
 } from "../components/convert/convertModel.js";
 
-function opened(sourceFormat: SourceFormat, extra: Partial<OpenedFile> = {}): OpenedFile {
+function opened(
+  sourceFormat: OpenedFile["sourceFormat"],
+  extra: Partial<OpenedFile> = {},
+): OpenedFile {
   return { fileId: crypto.randomUUID(), sourceFormat, ...extra };
 }
 
@@ -33,6 +43,7 @@ describe("«Convertir archivos»: qué se ofrece (ADR-257 §1)", () => {
     expect(actionsFor([opened("pdf")])).toEqual([
       "pdf-to-word",
       "pdf-to-excel",
+      "pdf-to-powerpoint",
       "pdf-to-images",
       "pdf-to-text",
       "pdf-to-markdown",
@@ -40,9 +51,13 @@ describe("«Convertir archivos»: qué se ofrece (ADR-257 §1)", () => {
       "split-pdf",
       "crop-pages",
       "number-pages",
+      "fill-pdf",
       "watermark-pdf",
       "protect-pdf",
       "clean-pdf",
+      "compress-pdf",
+      "pdf-to-pdfa",
+      "compare",
     ]);
     expect(actionsFor([opened("pdf"), opened("pdf")])[0]).toBe("merge-pdf");
     expect(actionsFor([opened("docx")])).toEqual(["to-pdf"]);
@@ -54,6 +69,7 @@ describe("«Convertir archivos»: qué se ofrece (ADR-257 §1)", () => {
       "Pasar a",
       "Páginas",
       "Completar y proteger",
+      "Archivo",
     ]);
     expect(menuFor([opened("pdf"), opened("pdf")]).map((group) => group.title)).toEqual([
       "Juntos",
@@ -69,6 +85,52 @@ describe("«Convertir archivos»: qué se ofrece (ADR-257 §1)", () => {
     expect(actionsFor([opened("png")])).toEqual(["to-pdf", "convert-images"]);
     expect(actionsFor([opened("png"), opened("tiff")])).toContain("convert-images");
     expect(actionsFor([opened("png"), opened("docx")])).not.toContain("convert-images");
+  });
+
+  it("ofrece hacerlo buscable solo si hay páginas sin texto", () => {
+    const scan = opened("pdf", { textlessPages: 2 });
+    expect(actionsFor([scan])).toContain("make-searchable");
+    expect(actionsFor([scan, scan])).toContain("make-searchable");
+    expect(actionsFor([scan, opened("pdf", { textlessPages: 0 })])).not.toContain(
+      "make-searchable",
+    );
+  });
+
+  it("ofrece guardar lo reparado solo si hubo que reparar", () => {
+    expect(actionsFor([opened("pdf", { repaired: { pages: 3 } })])).toContain("repair-pdf");
+    expect(actionsFor([opened("pdf")])).not.toContain("repair-pdf");
+    expect(repairedCopy(1)).toBe("Se recuperó 1 página.");
+    expect(repairedCopy(3)).toBe("Se recuperaron 3 páginas.");
+  });
+
+  it("dice cuánto pesaba y cuánto pesa, y si no se pudo bajar más", () => {
+    const output = { fileIds: ["a"], extension: "pdf" as const, bytes: new ArrayBuffer(5) };
+    const size = (bytes: number): string => `${bytes} B`;
+    expect(weightCopy(output, 20, size)).toBe("Pesaba 20 B y ahora pesa 5 B.");
+    expect(weightCopy({ ...output, overLimit: true }, 20, size)).toBe(
+      "Pesaba 20 B y ahora pesa 5 B. No se pudo bajar hasta el máximo que pediste.",
+    );
+    expect(weightCopy({ ...output, alreadySmall: true }, 20, size)).toBe(
+      "Este PDF ya no se podía achicar más: pesa 20 B.",
+    );
+  });
+
+  it("dice qué páginas de un PDF/A quedaron como imagen", () => {
+    const output = { fileIds: ["a"], extension: "pdf" as const, bytes: new ArrayBuffer(5) };
+    expect(archivedCopy([output])).toBeNull();
+    expect(archivedCopy([{ ...output, imagePages: [1] }])).toBe(
+      "La página 2 se guardó como imagen, porque tenía algo que un PDF/A no admite.",
+    );
+    expect(archivedCopy([{ ...output, imagePages: [1, 3] }])).toBe(
+      "Estas páginas se guardaron como imagen, porque tenían algo que un PDF/A no admite: 2 y 4.",
+    );
+  });
+
+  it("cuenta las páginas, y dice si son un escaneo", () => {
+    expect(pageCountLabel(1)).toBe("1 página");
+    expect(pageCountLabel(6)).toBe("6 páginas");
+    expect(pageCountLabel(1, true)).toBe("1 página escaneada");
+    expect(pageCountLabel(6, true)).toBe("6 páginas escaneadas");
   });
 
   it("ofrece quitar la contraseña solo si todos la tienen", () => {
@@ -88,7 +150,7 @@ describe("«Convertir archivos»: qué se ofrece (ADR-257 §1)", () => {
   });
 
   it("muestra solo las opciones de los Office que hay", () => {
-    const keys = (...formats: SourceFormat[]) =>
+    const keys = (...formats: OpenedFile["sourceFormat"][]) =>
       officeOptionsFor(formats.map((format) => opened(format))).map((option) => option.key);
     expect(keys("docx", "docx")).toEqual(["wordComments", "wordTrackedChanges"]);
     expect(keys("xlsx", "pptx", "png")).toEqual(["powerPointNotes"]);
@@ -194,6 +256,49 @@ describe("«Convertir archivos»: resultado", () => {
     expect(unreadCopy([output({ unreadPages: [0] }), output({})])).toBe(
       "En 1 archivo falta el texto de algunas páginas, porque no se pudo leer.",
     );
+  });
+
+  it("ofrece actualizar solo si toda la lista es de formatos viejos (ADR-258 §7)", () => {
+    const old = opened("doc");
+    const sheet = opened("ods");
+    expect(actionsFor([old])).toEqual(["to-pdf", "update-office"]);
+    expect(actionsFor([old, opened("docx")])).not.toContain("update-office");
+    expect(aboutFor("update-office", [old])).toContain("Sale como .docx, el formato");
+    expect(aboutFor("update-office", [old, sheet])).toContain("Salen como .docx y .xlsx, los");
+  });
+
+  it("ofrece comparar con un PDF o con dos (ADR-258 §4)", () => {
+    const pdf = () => opened("pdf", { pageCount: 1, signed: true });
+    expect(actionsFor([pdf()])).toContain("compare");
+    expect(actionsFor([pdf(), pdf()])).toContain("compare");
+    expect(actionsFor([pdf(), pdf(), pdf()])).not.toContain("compare");
+    expect(actionNotes("compare", [pdf(), pdf()])).toEqual([]);
+  });
+
+  it("cuenta cada diferencia y lo que no se pudo comparar", () => {
+    const side = (text: string, pageIndex = 0) => ({
+      text,
+      boxes: [{ pageIndex, bbox: { x: 0, y: 0, width: 1, height: 1 } }],
+    });
+    expect(
+      differenceCopy({ kind: "changed", what: "text", original: side("24"), modified: side("36") }),
+    ).toEqual({ title: "Cambió", detail: "24 → 36" });
+    expect(differenceCopy({ kind: "added", what: "text", modified: side("más") }).title).toBe(
+      "Se agregó",
+    );
+    expect(differenceCopy({ kind: "removed", what: "image", original: side("", 4) })).toEqual({
+      title: "Se quitó una imagen",
+      detail: "En la página 5",
+    });
+    const notes = comparisonNotes({
+      differences: [],
+      pages: { original: [], modified: [] },
+      scanned: true,
+      unreadPages: { original: [2], modified: [0, 1] },
+    });
+    expect(notes).toHaveLength(3);
+    expect(notes[1]).toContain("la página 3 del original");
+    expect(notes[2]).toContain("1 y 2");
   });
 
   it("avisa la página que sola pasa el peso pedido", () => {

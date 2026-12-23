@@ -53,6 +53,7 @@ import { PasswordDialog } from "./components/toolbar/PasswordDialog.js";
 import { PdfViewer } from "./components/viewer/PdfViewer.js";
 import { PreviewPlaceholder } from "./components/viewer/PreviewPlaceholder.js";
 import { SelectionHintCard } from "./components/viewer/SelectionHintCard.js";
+import { listenConvertRequests } from "./core-adapter/convertRequests.js";
 import { enqueueDocuments, pauseWork, selectDocument } from "./core-adapter/documentQueue.js";
 import { initCore } from "./core-adapter/index.js";
 import { deriveCoreOverrides } from "./core-adapter/settingsToEngineConfig.js";
@@ -110,6 +111,7 @@ export function App() {
       // createCore() en sí lanza, un caso fuera del alcance de este PR.
       console.error("No se pudo inicializar el Core.", error);
     });
+    listenConvertRequests();
   }, []);
 
   const queued = useDocumentTabs((state) => state.tabs.length > 0);

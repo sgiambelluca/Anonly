@@ -5,7 +5,6 @@
  */
 
 import { XIcon } from "lucide-react";
-import { useEffect } from "react";
 
 import {
   cutAfter,
@@ -25,9 +24,10 @@ import { formatFileSize } from "../export/exportProgressFormat.js";
 
 import { AddFilesButton } from "./AddFilesButton.js";
 import { pageCountLabel } from "./convertModel.js";
-import { FileKindIcon } from "./FileKindIcon.js";
 import { CutMark, PageSheet, type SheetMark } from "./PageSheet.js";
 import { arrangedDetail, type GridPage } from "./pageTools.js";
+import { PdfHeader } from "./PdfHeader.js";
+import { useUndoKey } from "./useUndoKey.js";
 
 function removePage(page: GridPage): void {
   if (!deletePage(page.key)) return;
@@ -35,21 +35,6 @@ function removePage(page: GridPage): void {
     title: `${page.name} borrada`,
     actions: [{ label: "Deshacer", shortcut: "Ctrl+Z", run: undoPages }],
   });
-}
-
-/** Ctrl+Z deshace el último cambio de páginas, salvo mientras se escribe. */
-function useUndoKey(active: boolean): void {
-  useEffect(() => {
-    if (!active) return;
-    const onKey = (event: KeyboardEvent) => {
-      if (!event.ctrlKey || event.shiftKey || event.key.toLowerCase() !== "z") return;
-      if (event.target instanceof HTMLInputElement) return;
-      event.preventDefault();
-      undoPages();
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [active]);
 }
 
 export function PdfPageGrid({ file }: { readonly file: ConvertFile }) {
@@ -65,6 +50,7 @@ export function PdfPageGrid({ file }: { readonly file: ConvertFile }) {
   );
 
   const pageCount = file.opened?.pageCount ?? 0;
+  const scanned = pageCount > 0 && file.opened?.textlessPages === pageCount;
   const arranging = action === "arrange-pages" && editable;
   const splitting = action === "split-pdf";
   const cuts =
@@ -73,7 +59,7 @@ export function PdfPageGrid({ file }: { readonly file: ConvertFile }) {
       : options.splitBy === "size"
         ? (sizeCuts ?? [])
         : options.cuts;
-  useUndoKey(arranging);
+  useUndoKey(arranging, undoPages);
 
   function markOf(index: number): SheetMark | null {
     switch (action) {
@@ -99,16 +85,10 @@ export function PdfPageGrid({ file }: { readonly file: ConvertFile }) {
       aria-label={file.name}
       className="flex max-h-[60vh] min-h-0 flex-col overflow-hidden lg:max-h-none rounded-xl border border-border"
     >
-      <div className="flex min-h-14 shrink-0 items-center gap-3 border-b border-border pl-5 pr-2.5">
-        <FileKindIcon kind="pdf" />
-        <span className="min-w-0 flex-1">
-          <span className="block truncate text-sm font-medium text-text-primary" title={file.name}>
-            {file.name}
-          </span>
-          <span className="block truncate text-[12.5px] leading-[17px] text-text-secondary">
-            {arranged ?? `${pageCountLabel(pageCount)}, ${formatFileSize(file.size)}`}
-          </span>
-        </span>
+      <PdfHeader
+        name={file.name}
+        detail={arranged ?? `${pageCountLabel(pageCount, scanned)}, ${formatFileSize(file.size)}`}
+      >
         {editable ? (
           <>
             <AddFilesButton />
@@ -117,7 +97,7 @@ export function PdfPageGrid({ file }: { readonly file: ConvertFile }) {
             </IconButton>
           </>
         ) : null}
-      </div>
+      </PdfHeader>
       <ol
         aria-label="Páginas"
         className="flex min-h-0 flex-1 flex-wrap content-start gap-y-3.5 overflow-y-auto pb-4 pl-6 pt-5"

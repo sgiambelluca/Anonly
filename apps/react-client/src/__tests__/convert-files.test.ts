@@ -44,6 +44,7 @@ const {
   nudgePage,
   openConvertScreen,
   removeFile,
+  repairFile,
   requestFor,
   runAction,
   setPdfOptions,
@@ -117,6 +118,40 @@ describe("abrir archivos en «Convertir archivos» (ADR-257)", () => {
       [true, false],
       [false, true],
     ]);
+  });
+
+  it("un PDF dañado queda en la lista, y repararlo lo deja listo para guardar", async () => {
+    files.open.mockRejectedValueOnce(
+      engineError(EngineErrorCode.PDF_TOOL_FAILED, { tool: "inspect", reason: "open" }),
+    );
+    await addFiles([file("roto.pdf")]);
+    const [damaged] = state().files;
+    expect(damaged).toMatchObject({ failure: "Está dañado y no se puede abrir", opened: null });
+    expect(state().loadError).toBeNull();
+
+    files.open.mockImplementationOnce(async (input) => ({
+      ...(await openAsNamed(input)),
+      repaired: { pages: 2 },
+    }));
+    const outputs = [{ fileIds: ["x"], extension: "pdf" as const, bytes: new ArrayBuffer(1) }];
+    files.run.mockResolvedValueOnce({ outputs, failures: [] });
+    await repairFile(damaged?.id ?? "");
+    expect(files.open.mock.lastCall?.[0].repair).toBe(true);
+    expect(files.run.mock.lastCall?.[0]).toEqual({ kind: "repair-pdf", fileIds: [damaged?.id] });
+    expect(state()).toMatchObject({ phase: "done", action: "repair-pdf", outputs });
+    expect(state().files[0]).toMatchObject({ failure: null, damaged: null });
+  });
+
+  it("si no se recupera ninguna página, lo dice y no lo vuelve a ofrecer", async () => {
+    const broken = engineError(EngineErrorCode.PDF_TOOL_FAILED, { reason: "open" });
+    files.open.mockRejectedValueOnce(broken).mockRejectedValueOnce(broken);
+    await addFiles([file("roto.pdf")]);
+    await repairFile(state().files[0]?.id ?? "");
+    expect(state().files[0]).toMatchObject({
+      failure: "No se pudo recuperar ninguna página.",
+      damaged: null,
+    });
+    expect(files.run).not.toHaveBeenCalled();
   });
 
   it("pide la contraseña hasta que sirve y no la guarda", async () => {

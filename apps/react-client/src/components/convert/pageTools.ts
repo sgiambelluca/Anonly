@@ -4,7 +4,7 @@
  * una. Módulo puro.
  */
 
-import type { ArrangedPage, PdfCrop, PdfSplit } from "@anonly/anonymization-core";
+import type { ArrangedPage, PdfCrop, PdfSplit, PdfCompression } from "@anonly/anonymization-core";
 
 /** Una página de la grilla. */
 export interface GridPage {
@@ -34,6 +34,8 @@ export interface PdfToolOptions {
   readonly imagesOf: "pages" | "photos";
   readonly imageFormat: "png" | "jpeg";
   readonly removeHiddenText: boolean;
+  readonly compress: PdfCompression["mode"];
+  readonly compressMegas: string;
 }
 
 export const DEFAULT_PDF_OPTIONS: PdfToolOptions = {
@@ -49,6 +51,8 @@ export const DEFAULT_PDF_OPTIONS: PdfToolOptions = {
   imagesOf: "pages",
   imageFormat: "png",
   removeHiddenText: false,
+  compress: "balanced",
+  compressMegas: "5",
 };
 
 export const WATERMARK_MAX_CHARS = 60;

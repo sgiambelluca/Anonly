@@ -13,7 +13,7 @@ import {
   XIcon,
 } from "lucide-react";
 
-import { moveFile, removeFile } from "../../core-adapter/fileTools.js";
+import { moveFile, removeFile, repairFile } from "../../core-adapter/fileTools.js";
 import { useConvertStore, type ConvertFile } from "../../store/convert.store.js";
 import { IconButton } from "../common/IconButton.js";
 import { useDragReorder } from "../documents/useDragReorder.js";
@@ -121,6 +121,15 @@ export function ConvertFileList({ sortable }: { readonly sortable: boolean }) {
                   <ChevronDownIcon className="h-4 w-4" aria-hidden />
                 </IconButton>
               </>
+            ) : null}
+            {file.damaged !== null && files.length > 1 && editable && file.id !== current ? (
+              <button
+                type="button"
+                className="shrink-0 rounded-md px-2 py-1.5 text-sm font-medium text-accent hover:bg-accent/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                onClick={() => void repairFile(file.id)}
+              >
+                Intentar repararlo
+              </button>
             ) : null}
             {editable ? (
               <IconButton label={`Quitar ${file.name}`} onClick={() => removeFile(file.id)}>

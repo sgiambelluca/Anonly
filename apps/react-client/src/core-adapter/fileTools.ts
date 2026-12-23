@@ -13,11 +13,16 @@ import {
   EngineErrorCode,
   type EncodedPageImage,
   type FileToolRequest,
+  type FileToolRunOptions,
   type IFileTools,
   type OpenedFile,
 } from "@anonly/anonymization-core";
 
-import { failureMessage, type ConvertActionId } from "../components/convert/convertModel.js";
+import {
+  DAMAGED,
+  failureMessage,
+  type ConvertActionId,
+} from "../components/convert/convertModel.js";
 import {
   cropFor,
   insertedPages,
@@ -30,9 +35,11 @@ import {
   type PdfToolOptions,
 } from "../components/convert/pageTools.js";
 import { describeImportFailure } from "../components/screens/importFailure.js";
+import { EMPTY_COMPARE_STATE, useCompareStore } from "../store/compare.store.js";
 import { EMPTY_CONVERT_STATE, useConvertStore, type ConvertFile } from "../store/convert.store.js";
 
 import { applyDeferredSettings } from "./documentQueue.js";
+import { filled, forgetSignature, loadForm, resetFill } from "./formFill.js";
 
 import { getCoreWhenReady } from "./index.js";
 
@@ -87,6 +94,7 @@ export function clearFiles(): void {
 
 export function closeConvertScreen(): void {
   clearFiles();
+  forgetSignature();
   useConvertStore.setState({ open: false });
 }
 
@@ -102,6 +110,7 @@ export function addFiles(picked: readonly File[]): Promise<void> {
         size: file.size,
         opened: null,
         failure: null,
+        damaged: null,
       })),
     ],
     loadError: null,
@@ -131,8 +140,44 @@ async function openFile(id: string, file: File, current: number): Promise<void> 
     if (opened !== null) patchFile(id, { opened });
     else if (wanted()) removeFile(id);
   } catch (error) {
-    if (wanted()) fail(id, file.name, error);
+    if (!wanted()) return;
+    if (isDamaged(error)) patchFile(id, { failure: DAMAGED, damaged: file });
+    else fail(id, file.name, error);
   }
+}
+
+function isDamaged(error: unknown): boolean {
+  return (
+    error instanceof EngineError &&
+    error.code === EngineErrorCode.PDF_TOOL_FAILED &&
+    error.details.reason === "open"
+  );
+}
+
+/** Lo abre rearmándolo (ADR-258 §3). Si es el único, sigue con el PDF listo para guardar. */
+export function repairFile(id: string): Promise<void> {
+  const file = useConvertStore.getState().files.find((candidate) => candidate.id === id);
+  if (!file?.damaged || useConvertStore.getState().phase === "running") return opening;
+  const source = file.damaged;
+  const current = session;
+  const wanted = () => current === session && isListed(id);
+  opening = opening.then(async () => {
+    if (!wanted()) return;
+    useConvertStore.setState({ openingId: id });
+    try {
+      const opened = await openAsking(id, source, wanted, true);
+      if (opened !== null) patchFile(id, { opened, failure: null, damaged: null });
+    } catch {
+      if (wanted())
+        patchFile(id, { failure: "No se pudo recuperar ninguna página.", damaged: null });
+    }
+    if (current !== session) return;
+    useConvertStore.setState({ openingId: null });
+    resetPages();
+    const { files } = useConvertStore.getState();
+    if (files.length === 1 && files[0]?.opened?.repaired) await runAction("repair-pdf");
+  });
+  return opening;
 }
 
 /**
@@ -143,6 +188,7 @@ async function openAsking(
   id: string,
   file: File,
   wanted: () => boolean,
+  repair = false,
 ): Promise<OpenedFile | null> {
   let password: string | null = null;
   for (;;) {
@@ -153,6 +199,7 @@ async function openAsking(
         name: file.name,
         buffer: await file.arrayBuffer(),
         ...(password === null ? {} : { password }),
+        ...(repair ? { repair: true } : {}),
       });
       if (wanted()) return opened;
       release(id);
@@ -224,10 +271,13 @@ export function moveFile(id: string, targetId: string): void {
 export function chooseAction(action: ConvertActionId | null): void {
   const changed = action !== useConvertStore.getState().action;
   useConvertStore.setState({ action, phase: "choose", finished: [], outputs: [] });
+  useCompareStore.setState(EMPTY_COMPARE_STATE);
   // «Volver» después de una falla deja todo como estaba.
   if (!changed) return;
   useConvertStore.setState({ newPassword: "" });
   resetPages();
+  const file = onlyPdf();
+  if (action === "fill-pdf" && file !== null) void loadForm(file.id);
   refreshPreview(0);
 }
 
@@ -242,6 +292,8 @@ function onlyPdf() {
 /** Como están en el archivo, y sin las de otros. */
 function resetPages(): void {
   const file = onlyPdf();
+  resetFill(file?.id);
+  useCompareStore.setState(EMPTY_COMPARE_STATE);
   for (const guest of useConvertStore.getState().guests.keys()) release(guest);
   pagesBefore = [];
   useConvertStore.setState((state) => ({
@@ -372,7 +424,7 @@ function refreshPreview(delay: number): void {
 
 /** `null`: a la acción le falta algo que escribir. */
 export function requestFor(
-  action: ConvertActionId,
+  action: Exclude<ConvertActionId, "compare">,
   fileIds: readonly string[],
 ): FileToolRequest | null {
   const { office, images, recodeTo, excelSheets, pdf, newPassword, pages } =
@@ -426,6 +478,18 @@ export function requestFor(
         : { kind: action, fileIds, format: pdf.imageFormat };
     case "clean-pdf":
       return { kind: action, fileIds, removeHiddenText: pdf.removeHiddenText };
+    case "compress-pdf": {
+      if (pdf.compress !== "target")
+        return { kind: action, fileIds, level: { mode: pdf.compress } };
+      const maxBytes = megasToBytes(pdf.compressMegas);
+      return maxBytes === null
+        ? null
+        : { kind: action, fileIds, level: { mode: "target", maxBytes } };
+    }
+    case "fill-pdf": {
+      const content = filled();
+      return content === null ? null : { kind: action, fileIds, ...content };
+    }
     case "convert-images":
       return { kind: action, fileIds, format: recodeTo };
     default:
@@ -437,11 +501,16 @@ export async function runAction(action: ConvertActionId): Promise<void> {
   const { files, phase } = useConvertStore.getState();
   const ready = files.filter((file) => file.opened !== null);
   if (phase === "running" || ready.length === 0) return;
-  const request = requestFor(
-    action,
-    ready.map((file) => file.id),
-  );
-  if (request === null) return;
+  const [original, modified] = ready;
+  if (action === "compare" && (original === undefined || modified === undefined)) return;
+  const request =
+    action === "compare"
+      ? null
+      : requestFor(
+          action,
+          ready.map((file) => file.id),
+        );
+  if (request === null && action !== "compare") return;
   const controller = new AbortController();
   running = controller;
   useConvertStore.setState({
@@ -454,24 +523,33 @@ export async function runAction(action: ConvertActionId): Promise<void> {
     // Un archivo que falló en la corrida anterior vuelve a intentarse.
     files: files.map((file) => (file.opened === null ? file : { ...file, failure: null })),
   });
+  const options: FileToolRunOptions = {
+    signal: controller.signal,
+    onProgress: ({ fileId, failed, reading, pages }) => {
+      if (running !== controller) return;
+      if (reading !== undefined || pages !== undefined) {
+        useConvertStore.setState({ reading: reading ?? null, drawn: pages ?? null });
+        return;
+      }
+      if (failed) patchFile(fileId, { failure: "No se pudo convertir." });
+      useConvertStore.setState((state) => ({
+        finished: [...state.finished, fileId],
+        reading: null,
+        drawn: null,
+      }));
+    },
+  };
   try {
     const files = await tools();
-    const result = await files.run(request, {
-      signal: controller.signal,
-      onProgress: ({ fileId, failed, reading, pages }) => {
-        if (running !== controller) return;
-        if (reading !== undefined || pages !== undefined) {
-          useConvertStore.setState({ reading: reading ?? null, drawn: pages ?? null });
-          return;
-        }
-        if (failed) patchFile(fileId, { failure: "No se pudo convertir." });
-        useConvertStore.setState((state) => ({
-          finished: [...state.finished, fileId],
-          reading: null,
-          drawn: null,
-        }));
-      },
-    });
+    if (request === null) {
+      const ids = { originalId: original?.id ?? "", modifiedId: modified?.id ?? "" };
+      const comparison = await files.compare(ids, options);
+      if (running !== controller) return;
+      useCompareStore.setState({ ...ids, result: comparison, selected: 0 });
+      useConvertStore.setState({ phase: "done" });
+      return;
+    }
+    const result = await files.run(request, options);
     if (running !== controller) return;
     for (const { fileId, error } of result.failures) {
       const name = ready.find((file) => file.id === fileId)?.name ?? "";

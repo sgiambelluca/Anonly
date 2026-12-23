@@ -3,6 +3,7 @@
  * que se puede hacer, el detalle de la acción, el avance y el resultado.
  */
 
+import type { FileComparison } from "@anonly/anonymization-core";
 import {
   ChevronLeftIcon,
   ChevronRightIcon,
@@ -12,7 +13,13 @@ import {
   DownloadIcon,
   DropletIcon,
   EyeOffIcon,
+  ArchiveIcon,
+  ScanTextIcon,
+  ShrinkIcon,
+  SignatureIcon,
+  WrenchIcon,
   FileCodeIcon,
+  FileDiffIcon,
   FileIcon,
   FileSpreadsheetIcon,
   FileTextIcon,
@@ -22,6 +29,8 @@ import {
   LetterTextIcon,
   LockIcon,
   LockOpenIcon,
+  PresentationIcon,
+  RefreshCwIcon,
   ScissorsIcon,
   TriangleAlertIcon,
   type LucideIcon,
@@ -32,26 +41,38 @@ import {
   cancelRun,
   chooseAction,
   clearFiles,
+  repairFile,
   requestFor,
   runAction,
 } from "../../core-adapter/fileTools.js";
+import { useCompareStore } from "../../store/compare.store.js";
 import { useConvertStore } from "../../store/convert.store.js";
+import { useFillStore } from "../../store/fill.store.js";
 import { IconButton } from "../common/IconButton.js";
 import { showToast } from "../common/toast.js";
+import { formatFileSize } from "../export/exportProgressFormat.js";
 
-import { ActionOptions, SECONDARY } from "./ActionOptions.js";
+import { ActionOptions } from "./ActionOptions.js";
+import { SECONDARY } from "./buttons.js";
+import { DifferenceList } from "./CompareOptions.js";
 import {
   ACTION_COPY,
+  REPAIR_ABOUT,
+  aboutFor,
   actionNotes,
   actionsFor,
+  archivedCopy,
+  comparisonNotes,
   currentAction,
   KIND_COLOR,
   menuFor,
   mergedName as toFileName,
   overLimitCopy,
   partName,
+  repairedCopy,
   resultCopy,
   unreadCopy,
+  weightCopy,
   type ActionGroup,
   type ConvertActionId,
 } from "./convertModel.js";
@@ -64,6 +85,7 @@ const ACTION_ICON: Readonly<
   "merge-pdf": { Icon: CombineIcon, color: KIND_COLOR.pdf },
   "pdf-to-word": { Icon: FileTextIcon, color: KIND_COLOR.word },
   "pdf-to-excel": { Icon: FileSpreadsheetIcon, color: KIND_COLOR.excel },
+  "pdf-to-powerpoint": { Icon: PresentationIcon, color: KIND_COLOR.powerpoint },
   "pdf-to-text": { Icon: LetterTextIcon },
   "pdf-to-markdown": { Icon: FileCodeIcon },
   "pdf-to-images": { Icon: ImageIcon, color: KIND_COLOR.image },
@@ -74,7 +96,14 @@ const ACTION_ICON: Readonly<
   "watermark-pdf": { Icon: DropletIcon },
   "protect-pdf": { Icon: LockIcon },
   "unprotect-pdf": { Icon: LockOpenIcon },
+  "fill-pdf": { Icon: SignatureIcon },
   "clean-pdf": { Icon: EyeOffIcon },
+  "make-searchable": { Icon: ScanTextIcon },
+  "compress-pdf": { Icon: ShrinkIcon },
+  "pdf-to-pdfa": { Icon: ArchiveIcon },
+  "repair-pdf": { Icon: WrenchIcon },
+  compare: { Icon: FileDiffIcon },
+  "update-office": { Icon: RefreshCwIcon },
   "convert-images": { Icon: ImageIcon, color: KIND_COLOR.image },
 };
 const GROUP_LAYOUT: Readonly<Record<ActionGroup["layout"], string>> = {
@@ -89,6 +118,7 @@ export function ConvertPanel() {
   const chosen = useConvertStore((state) => state.action);
   const phase = useConvertStore((state) => state.phase);
   const openingId = useConvertStore((state) => state.openingId);
+  const comparison = useCompareStore((state) => state.result);
 
   const ready = files.flatMap((file) => (file.opened ? [file.opened] : []));
   const available = actionsFor(ready);
@@ -101,8 +131,12 @@ export function ConvertPanel() {
     >
       {openingId !== null ? (
         <p role="status" className="text-sm font-medium text-text-primary">
-          Abriendo los archivos…
+          {files.some((file) => file.id === openingId && file.damaged !== null)
+            ? "Reparando el PDF…"
+            : "Abriendo los archivos…"}
         </p>
+      ) : files.length === 1 && files[0]?.damaged ? (
+        <Repair id={files[0].id} />
       ) : action === null ? (
         <Menu groups={menuFor(ready)} />
       ) : (
@@ -123,10 +157,31 @@ export function ConvertPanel() {
           </div>
           {phase === "choose" ? <Details action={action} /> : null}
           {phase === "running" ? <Progress /> : null}
-          {phase === "done" ? <Result action={action} several={available.length > 1} /> : null}
+          {phase === "done" && comparison !== null ? (
+            <Differences comparison={comparison} />
+          ) : phase === "done" ? (
+            <Result action={action} several={available.length > 1} />
+          ) : null}
         </>
       )}
     </aside>
+  );
+}
+
+/** Un solo PDF, y dañado: lo único que se puede hacer es repararlo. */
+function Repair({ id }: { readonly id: string }) {
+  return (
+    <>
+      <h2 className="flex min-h-8 items-center text-base font-semibold text-text-primary">
+        {ACTION_COPY["repair-pdf"].title}
+      </h2>
+      <p className="text-sm text-text-secondary">{REPAIR_ABOUT}</p>
+      <Actions>
+        <button type="button" className={PRIMARY} onClick={() => void repairFile(id)}>
+          Intentar repararlo
+        </button>
+      </Actions>
+    </>
   );
 }
 
@@ -195,16 +250,18 @@ function Actions({ children }: { readonly children: ReactNode }) {
 
 function Details({ action }: { readonly action: ConvertActionId }) {
   const files = useConvertStore((state) => state.files);
+  // Lo que se completa vive en su propio estado: se vuelve a mirar cuando cambia.
+  useFillStore((state) => (action === "fill-pdf" ? state : null));
   // Falta escribir o marcar algo, o todavía se está calculando por dónde separar.
   const blocked = useConvertStore(
     (state) =>
-      requestFor(action, []) === null ||
+      (action !== "compare" && requestFor(action, []) === null) ||
       (action === "split-pdf" &&
         ((state.pdf.splitBy === "size" && (state.sizeCuts?.length ?? 0) === 0) ||
           state.pages.length < 2)),
   );
   const ready = files.flatMap((file) => (file.opened ? [file.opened] : []));
-  const { about } = ACTION_COPY[action];
+  const about = aboutFor(action, ready);
   return (
     <form
       className="flex flex-1 flex-col gap-4"
@@ -220,11 +277,14 @@ function Details({ action }: { readonly action: ConvertActionId }) {
           {note}
         </p>
       ))}
-      <Actions>
-        <button type="submit" className={PRIMARY} disabled={blocked}>
-          {ACTION_COPY[action].button}
-        </button>
-      </Actions>
+      {/* Con uno solo, el botón es el de elegir el otro. */}
+      {action === "compare" && ready.length < 2 ? null : (
+        <Actions>
+          <button type="submit" className={PRIMARY} disabled={blocked}>
+            {ACTION_COPY[action].button}
+          </button>
+        </Actions>
+      )}
     </form>
   );
 }
@@ -265,6 +325,41 @@ function Progress() {
       <Actions>
         <button type="button" className={SECONDARY} onClick={cancelRun}>
           Cancelar
+        </button>
+      </Actions>
+    </>
+  );
+}
+
+function Differences({ comparison }: { readonly comparison: FileComparison }) {
+  const count = comparison.differences.length;
+  const { one, many } = ACTION_COPY.compare.result;
+  return (
+    <>
+      <div role="status" className="flex gap-2.5 text-sm">
+        <CircleCheckIcon className="h-5 w-5 shrink-0 text-success-strong" aria-hidden />
+        <div>
+          <p className="font-medium text-text-primary">
+            {count === 0
+              ? "No encontramos diferencias"
+              : count === 1
+                ? one
+                : many.replace("#", String(count))}
+          </p>
+          {comparisonNotes(comparison).map((note) => (
+            <p key={note} className="mt-0.5 text-text-secondary">
+              {note}
+            </p>
+          ))}
+        </div>
+      </div>
+      <DifferenceList />
+      <Actions>
+        <button type="button" className={SECONDARY} onClick={() => chooseAction(null)}>
+          Hacer otra cosa con estos archivos
+        </button>
+        <button type="button" className={SECONDARY} onClick={clearFiles}>
+          Elegir otros archivos
         </button>
       </Actions>
     </>
@@ -330,7 +425,19 @@ function Result({
   );
   const copy = resultCopy(outputs, failures, action);
   const detail = copy.detail ?? onlyFailure;
-  const notes = [unreadCopy(results), overLimitCopy(results)].filter((note) => note !== null);
+  const only = useConvertStore((state) => (state.files.length === 1 ? state.files[0] : undefined));
+  const [first] = results;
+  const notes = [
+    action === "pdf-to-pdfa" ? archivedCopy(results) : unreadCopy(results),
+    action === "compress-pdf"
+      ? first !== undefined && only !== undefined
+        ? weightCopy(first, only.size, formatFileSize)
+        : null
+      : overLimitCopy(results),
+    action === "repair-pdf" && only?.opened?.repaired
+      ? repairedCopy(only.opened.repaired.pages)
+      : null,
+  ].filter((note) => note !== null);
   const Icon = copy.ok ? CircleCheckIcon : TriangleAlertIcon;
   return (
     <>

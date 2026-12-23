@@ -6,19 +6,20 @@
 import {
   EngineErrorCode,
   type ExcelSheetsMode,
+  type FileComparison,
+  type FileDifference,
   type FileToolOutput,
   type FileToolRequest,
   type ImagePdfOptions,
   type OfficePdfOptions,
   type OpenedFile,
   type SerializedEngineError,
-  type SourceFormat,
 } from "@anonly/anonymization-core";
 
 import { getLoadErrorCopy } from "../toolbar/pipelineErrorPresentation.js";
 
-/** `extract-images` es una opción de «Pasar a imágenes». */
-export type ConvertActionId = Exclude<FileToolRequest["kind"], "extract-images">;
+/** `extract-images` es una opción de «Pasar a imágenes»; comparar no entrega un archivo. */
+export type ConvertActionId = Exclude<FileToolRequest["kind"], "extract-images"> | "compare";
 export type FileKind = "pdf" | "word" | "excel" | "powerpoint" | "image";
 
 export const KIND_COLOR: Readonly<Record<FileKind, string>> = {
@@ -42,6 +43,11 @@ export interface ActionCopy {
 
 const PDF_RESULT = { one: "El PDF está listo", many: "Los # PDF están listos" };
 
+export const REPAIR_ABOUT =
+  "Anonly recupera las páginas que todavía se pueden leer. Puede que no vuelvan todas.";
+/** Lo que dice la fila de un PDF que se puede intentar reparar (ADR-258 §3). */
+export const DAMAGED = "Está dañado y no se puede abrir";
+
 export const ACTION_COPY: Readonly<Record<ConvertActionId, ActionCopy>> = {
   "to-pdf": { title: "Pasar a PDF", button: "Pasar a PDF", result: PDF_RESULT },
   "merge-pdf": { title: "Unir en un solo PDF", button: "Unir", result: PDF_RESULT },
@@ -58,6 +64,13 @@ export const ACTION_COPY: Readonly<Record<ConvertActionId, ActionCopy>> = {
     about:
       "Anonly busca las tablas del PDF y arma una planilla con ellas. El texto que está fuera de las tablas no pasa.",
     result: { one: "El Excel está listo", many: "Los # Excel están listos" },
+  },
+  "pdf-to-powerpoint": {
+    title: "Pasar a PowerPoint",
+    button: "Pasar a PowerPoint",
+    short: "PowerPoint",
+    about: "Cada página pasa a ser una diapositiva.",
+    result: { one: "El PowerPoint está listo", many: "Los # PowerPoint están listos" },
   },
   "pdf-to-text": {
     title: "Pasar a texto",
@@ -118,12 +131,54 @@ export const ACTION_COPY: Readonly<Record<ConvertActionId, ActionCopy>> = {
     about: "El PDF nuevo se abre sin pedirla y se puede imprimir y copiar.",
     result: PDF_RESULT,
   },
+  "fill-pdf": { title: "Completar y firmar", button: "Terminar", result: PDF_RESULT },
   "clean-pdf": {
     title: "Limpiar datos ocultos",
     button: "Limpiar",
     about:
       "Saca lo que el PDF lleva y no se ve. Las páginas quedan igual: para ocultar nombres u otros datos, abrí el documento desde Inicio.",
     result: PDF_RESULT,
+  },
+  "make-searchable": {
+    title: "Hacer que se pueda buscar",
+    short: "Hacerlo buscable",
+    button: "Hacerlo buscable",
+    about:
+      "Anonly lee el texto de las imágenes y lo agrega por debajo. El documento se ve igual, pero se puede buscar y copiar.",
+    result: PDF_RESULT,
+  },
+  "compress-pdf": {
+    title: "Comprimir",
+    button: "Comprimir",
+    about: "Baja el peso del archivo. Cambia la calidad de las fotos; el texto queda igual.",
+    result: PDF_RESULT,
+  },
+  "pdf-to-pdfa": {
+    title: "Pasar a PDF/A",
+    button: "Pasar a PDF/A",
+    about:
+      "Es un PDF pensado para guardarse muchos años y verse siempre igual. Lo piden algunos organismos y archivos: si nadie te lo pidió, no hace falta.",
+    result: PDF_RESULT,
+  },
+  "repair-pdf": {
+    title: "Reparar el PDF",
+    short: "Guardar reparado",
+    button: "Guardar reparado",
+    about: REPAIR_ABOUT,
+    result: PDF_RESULT,
+  },
+  compare: {
+    title: "Comparar",
+    short: "Comparar con otro PDF",
+    button: "Comparar",
+    about:
+      "Marca lo que cambió entre las dos versiones. En un escaneo puede haber alguna diferencia de más, por errores de lectura.",
+    result: { one: "Hay 1 diferencia", many: "Hay # diferencias" },
+  },
+  "update-office": {
+    title: "Actualizar el formato",
+    button: "Actualizar",
+    result: { one: "El archivo está listo", many: "Los # archivos están listos" },
   },
   "convert-images": {
     title: "Cambiar el formato",
@@ -215,15 +270,21 @@ const OFFICE_OPTIONS: ReadonlyArray<{
   },
 ];
 
-export function fileKind(format: SourceFormat): FileKind {
+export function fileKind(format: OpenedFile["sourceFormat"]): FileKind {
   switch (format) {
     case "pdf":
       return "pdf";
     case "docx":
+    case "doc":
+    case "odt":
       return "word";
     case "xlsx":
+    case "xls":
+    case "ods":
       return "excel";
     case "pptx":
+    case "ppt":
+    case "odp":
       return "powerpoint";
     default:
       return "image";
@@ -234,10 +295,41 @@ export function fileKind(format: SourceFormat): FileKind {
 export function kindFromName(name: string): FileKind {
   const extension = name.toLowerCase().split(".").pop() ?? "";
   if (extension === "pdf") return "pdf";
-  if (extension.startsWith("doc")) return "word";
-  if (extension.startsWith("xls")) return "excel";
-  if (extension.startsWith("ppt")) return "powerpoint";
+  if (extension.startsWith("doc") || extension === "odt") return "word";
+  if (extension.startsWith("xls") || extension === "ods") return "excel";
+  if (extension.startsWith("ppt") || extension === "odp") return "powerpoint";
   return "image";
+}
+
+/** A qué pasa cada formato viejo (ADR-258 §7). */
+const UPDATED = {
+  doc: ".docx",
+  odt: ".docx",
+  xls: ".xlsx",
+  ods: ".xlsx",
+  ppt: ".pptx",
+  odp: ".pptx",
+} as const;
+
+function updatedFormats(files: readonly OpenedFile[]): readonly string[] {
+  const formats: readonly (string | null)[] = files.map(({ sourceFormat }) =>
+    Object.hasOwn(UPDATED, sourceFormat) ? UPDATED[sourceFormat as keyof typeof UPDATED] : null,
+  );
+  // Con uno que ya es actual, no hay nada que ofrecer.
+  return formats.includes(null) ? [] : [...new Set(formats as readonly string[])].sort();
+}
+
+/** Qué hace la acción con estos archivos, si el título no alcanza. */
+export function aboutFor(
+  action: ConvertActionId,
+  files: readonly OpenedFile[],
+): string | undefined {
+  if (action !== "update-office") return ACTION_COPY[action].about;
+  const formats = updatedFormats(files);
+  const last = formats.at(-1) ?? "";
+  return formats.length === 1
+    ? `${files.length === 1 ? "Sale" : "Salen"} como ${last}, el formato que usan los programas de hoy. Las macros no pasan.`
+    : `Salen como ${formats.slice(0, -1).join(", ")} y ${last}, los formatos que usan los programas de hoy. Las macros no pasan.`;
 }
 
 export interface ActionGroup {
@@ -251,6 +343,7 @@ export interface ActionGroup {
 const PDF_TO: readonly ConvertActionId[] = [
   "pdf-to-word",
   "pdf-to-excel",
+  "pdf-to-powerpoint",
   "pdf-to-images",
   "pdf-to-text",
   "pdf-to-markdown",
@@ -267,6 +360,16 @@ function passwordAction(files: readonly OpenedFile[]): ConvertActionId {
   return files.every((file) => file.encrypted) ? "unprotect-pdf" : "protect-pdf";
 }
 
+/** Lo que cambia el archivo y no lo que se ve. Buscable, solo si hay páginas sin texto. */
+function fileTools(files: readonly OpenedFile[]): readonly ConvertActionId[] {
+  return [
+    ...(files.every((file) => file.repaired) ? (["repair-pdf"] as const) : []),
+    ...(files.every((file) => (file.textlessPages ?? 0) > 0) ? (["make-searchable"] as const) : []),
+    "compress-pdf",
+    "pdf-to-pdfa",
+  ];
+}
+
 /** El menú para lo que está abierto (ADR-257 §1 y ADR-258 §10). */
 export function menuFor(files: readonly OpenedFile[]): readonly ActionGroup[] {
   if (files.length === 0) return [];
@@ -279,18 +382,24 @@ export function menuFor(files: readonly OpenedFile[]): readonly ActionGroup[] {
     ];
     return several
       ? [
-          { title: "Juntos", layout: "rows", actions: ["merge-pdf"] },
+          {
+            title: "Juntos",
+            layout: "rows",
+            actions: files.length === 2 ? ["merge-pdf", "compare"] : ["merge-pdf"],
+          },
           { title: "Pasar a", layout: "tiles", actions: PDF_TO },
-          { title: "Cada archivo", layout: "pairs", actions: protect },
+          { title: "Cada archivo", layout: "pairs", actions: [...fileTools(files), ...protect] },
         ]
       : [
           { title: "Pasar a", layout: "tiles", actions: PDF_TO },
           { title: "Páginas", layout: "pairs", actions: PAGE_TOOLS },
-          { title: "Completar y proteger", layout: "pairs", actions: protect },
+          { title: "Completar y proteger", layout: "pairs", actions: ["fill-pdf", ...protect] },
+          { title: "Archivo", layout: "pairs", actions: [...fileTools(files), "compare"] },
         ];
   }
   const actions: ConvertActionId[] = several ? ["to-pdf", "merge-pdf"] : ["to-pdf"];
   if (kindsOf(files).every((kind) => kind === "image")) actions.push("convert-images");
+  if (updatedFormats(files).length > 0) actions.push("update-office");
   return [{ title: null, layout: "rows", actions }];
 }
 
@@ -321,10 +430,14 @@ export function officeOptionsFor(files: readonly OpenedFile[]): typeof OFFICE_OP
 /** Las que cambian el mismo PDF: conservan la contraseña, pero no la firma digital. */
 const EDITS: ReadonlySet<ConvertActionId> = new Set([
   ...PAGE_TOOLS,
+  "fill-pdf",
   "watermark-pdf",
   "protect-pdf",
   "unprotect-pdf",
   "clean-pdf",
+  "make-searchable",
+  "compress-pdf",
+  "repair-pdf",
 ]);
 
 /** Lo que el archivo nuevo pierde (ADR-257 §4). */
@@ -333,7 +446,10 @@ export function actionNotes(
   files: readonly OpenedFile[],
 ): readonly string[] {
   const notes: string[] = [];
-  if ((action === "merge-pdf" || EDITS.has(action)) && files.some((file) => file.signed)) {
+  // No entrega un archivo: no hay nada que se pierda.
+  if (action === "compare") return notes;
+  const rewrites = action === "merge-pdf" || action === "pdf-to-pdfa" || EDITS.has(action);
+  if (rewrites && files.some((file) => file.signed)) {
     const signed = files.filter((file) => file.signed).length;
     notes.push(
       files.length === 1
@@ -401,8 +517,9 @@ export async function freeName(
   return candidate;
 }
 
-export function pageCountLabel(count: number): string {
-  return count === 1 ? "1 página" : `${count} páginas`;
+export function pageCountLabel(count: number, scanned = false): string {
+  const what = scanned ? " escaneada" : "";
+  return count === 1 ? `1 página${what}` : `${count} páginas${what && `${what}s`}`;
 }
 
 export interface ResultCopy {
@@ -455,6 +572,36 @@ function listPages(pages: readonly number[]): string {
   return numbers.length === 0 ? last : `${numbers.join(", ")} y ${last}`;
 }
 
+/** «24 MB», con coma y sin decimales de más. */
+export function weightCopy(
+  { bytes, alreadySmall, overLimit }: FileToolOutput,
+  sizeBefore: number,
+  formatSize: (bytes: number) => string,
+): string {
+  if (alreadySmall) return `Este PDF ya no se podía achicar más: pesa ${formatSize(sizeBefore)}.`;
+  const change = `Pesaba ${formatSize(sizeBefore)} y ahora pesa ${formatSize(bytes.byteLength)}`;
+  return overLimit ? `${change}. No se pudo bajar hasta el máximo que pediste.` : `${change}.`;
+}
+
+/** Cuántas páginas volvieron de un PDF dañado. */
+export function repairedCopy(pages: number): string {
+  return pages === 1 ? "Se recuperó 1 página." : `Se recuperaron ${pages} páginas.`;
+}
+
+/** Las páginas que un PDF/A lleva como imagen (Convert_Engine.md §6.17). */
+export function archivedCopy(outputs: readonly FileToolOutput[]): string | null {
+  const affected = outputs.filter(({ imagePages }) => imagePages !== undefined);
+  const [only] = affected;
+  if (only === undefined) return null;
+  if (outputs.length > 1) {
+    return "Algunas páginas se guardaron como imagen, porque tenían algo que un PDF/A no admite.";
+  }
+  const pages = only.imagePages ?? [];
+  return pages.length === 1
+    ? `La página ${listPages(pages)} se guardó como imagen, porque tenía algo que un PDF/A no admite.`
+    : `Estas páginas se guardaron como imagen, porque tenían algo que un PDF/A no admite: ${listPages(pages)}.`;
+}
+
 /** Las páginas cuyo texto no se pudo leer (ADR-258 §11): nunca en silencio. */
 export function unreadCopy(outputs: readonly FileToolOutput[]): string | null {
   const affected = outputs.filter(({ imagePages, unreadPages }) => imagePages ?? unreadPages);
@@ -479,6 +626,46 @@ export function unreadCopy(outputs: readonly FileToolOutput[]): string | null {
     : `Falta el texto de estas páginas, porque no se pudo leer: ${listPages(pages)}.`;
 }
 
+export interface DifferenceCopy {
+  readonly title: string;
+  readonly detail: string;
+}
+
+/** Una diferencia en la lista: qué pasó, y con qué texto o en qué página. */
+export function differenceCopy({ kind, what, original, modified }: FileDifference): DifferenceCopy {
+  const verb = kind === "added" ? "Se agregó" : kind === "removed" ? "Se quitó" : "Cambió";
+  if (what === "image") {
+    const page = (modified ?? original)?.boxes[0]?.pageIndex;
+    return {
+      title: `${verb} una imagen`,
+      detail: page === undefined ? "" : `En la página ${page + 1}`,
+    };
+  }
+  return {
+    title: verb,
+    detail: [original?.text, modified?.text].filter((text) => text !== undefined).join(" → "),
+  };
+}
+
+/** Lo que hay que saber de la comparación además de la lista. */
+export function comparisonNotes({ differences, unreadPages }: FileComparison): readonly string[] {
+  const unread = (pages: readonly number[], file: string) =>
+    pages.length === 0
+      ? []
+      : [
+          pages.length === 1
+            ? `No se pudo leer la página ${listPages(pages)} ${file}: ahí no se comparó el texto.`
+            : `No se pudieron leer estas páginas ${file}, y ahí no se comparó el texto: ${listPages(pages)}.`,
+        ];
+  return [
+    ...(differences.length === 0
+      ? ["Se compararon el texto y las imágenes. El formato, como la letra o los colores, no."]
+      : []),
+    ...unread(unreadPages.original, "del original"),
+    ...unread(unreadPages.modified, "de la versión nueva"),
+  ];
+}
+
 /** Al separar por peso, la página que sola ya pasa el máximo (ADR-258 §5). */
 export function overLimitCopy(outputs: readonly FileToolOutput[]): string | null {
   const over = outputs.filter((output) => output.overLimit).length;
@@ -492,6 +679,7 @@ const MIME: Readonly<Record<FileToolOutput["extension"], string>> = {
   pdf: "application/pdf",
   docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
   xlsx: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  pptx: "application/vnd.openxmlformats-officedocument.presentationml.presentation",
   md: "text/markdown",
   txt: "text/plain",
   png: "image/png",
@@ -517,7 +705,7 @@ export function failureMessage(error: SerializedEngineError, fileName: string): 
       if (error.details.reason === "no-text") return "Este PDF no tiene texto para pasar.";
       if (error.details.reason === "no-images") return "Este PDF no tiene fotos para sacar.";
       if (error.details.reason === "font")
-        return "La marca tiene letras que no se pueden escribir.";
+        return "El texto tiene letras que no se pueden escribir.";
       return "No se pudo armar el archivo nuevo.";
     case EngineErrorCode.OCR_PAGE_FAILED:
     case EngineErrorCode.OCR_TIMEOUT:
