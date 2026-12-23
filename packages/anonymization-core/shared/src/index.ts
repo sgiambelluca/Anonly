@@ -322,6 +322,7 @@ export { synthesize } from "./synthesizer.js";
 // Convertir archivos (Contracts.md §3.6, ADR-257)
 export type {
   ArrangedPage,
+  ImagePdfOptions,
   ExcelSheetsMode,
   FileToolFailure,
   FileToolOutput,

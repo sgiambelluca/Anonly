@@ -38,6 +38,10 @@ export interface OpenedFile {
   readonly pageCount?: number; // solo con un PDF
   readonly signed?: true; // solo con un PDF: tiene al menos una firma digital
   readonly encrypted?: true; // se abrió con contraseña
+  // Solo con un PDF: páginas con una foto y sin ningún texto; con más de 0 se ofrece hacerlo buscable.
+  readonly textlessPages?: number;
+  // Solo con un PDF: páginas cuyo único texto es invisible, como el de un escaneo buscable.
+  readonly hiddenTextPages?: number;
 }
 
 export type FileToolRequest =
@@ -45,12 +49,14 @@ export type FileToolRequest =
       readonly kind: "to-pdf";
       readonly fileIds: ReadonlyArray<string>;
       readonly office: OfficePdfOptions;
+      readonly images: ImagePdfOptions;
     }
   // El PDF sale en el orden de fileIds.
   | {
       readonly kind: "merge-pdf";
       readonly fileIds: ReadonlyArray<string>;
       readonly office: OfficePdfOptions;
+      readonly images: ImagePdfOptions;
     }
   // ADR-257 §5 y §6, ADR-258 §1. Solo con PDF; si no, InvalidInputError.
   | {
@@ -100,6 +106,19 @@ export type FileToolRequest =
       readonly kind: "pdf-to-images";
       readonly fileIds: ReadonlyArray<string>;
       readonly format: "png" | "jpeg";
+    }
+  // ADR-258 §2. removeHiddenText saca también el texto invisible de un escaneo buscable.
+  | {
+      readonly kind: "clean-pdf";
+      readonly fileIds: ReadonlyArray<string>;
+      readonly removeHiddenText: boolean;
+    }
+  | { readonly kind: "extract-images"; readonly fileIds: ReadonlyArray<string> }
+  // Solo imágenes.
+  | {
+      readonly kind: "convert-images";
+      readonly fileIds: ReadonlyArray<string>;
+      readonly format: "png" | "jpeg";
     };
 
 // Una página del PDF nuevo. La que no está en la lista, se borró.
@@ -131,8 +150,15 @@ export type ExcelSheetsMode = "per-table" | "single"; // una hoja por tabla, o t
 export interface OfficePdfOptions {
   readonly wordComments: boolean; // como notas del PDF
   readonly wordTrackedChanges: boolean; // false: el texto sale como si estuvieran aceptados
-  readonly excelSheetPerPage: boolean;
+  readonly excelFit: "none" | "sheet" | "width"; // cada hoja en una página, o al ancho de la página
   readonly powerPointNotes: boolean;
+}
+
+// Solo para las imágenes de la lista (ADR-258 §5).
+export interface ImagePdfOptions {
+  readonly page: "image" | "a4"; // la hoja mide lo que la imagen, o A4
+  readonly orientation: "auto" | "portrait" | "landscape"; // solo con a4; auto sigue a cada imagen
+  readonly margin: 0 | 18 | 36; // puntos, en los cuatro lados
 }
 
 export interface FileToolRunOptions {
@@ -155,7 +181,7 @@ export interface FileToolProgress {
 export interface FileToolOutput {
   readonly fileIds: ReadonlyArray<string>; // de qué archivos sale; el nombre lo arma la UI
   readonly extension: "pdf" | "docx" | "xlsx" | "md" | "txt" | "png" | "jpg";
-  // Al separar o pasar a imágenes: cuál es de las que salen de ese archivo, desde 1.
+  // Al separar, pasar a imágenes o extraerlas: cuál es de las que salen de ese archivo, desde 1.
   readonly part?: { readonly number: number; readonly total: number };
   readonly overLimit?: true; // al separar por peso: una sola página ya pasa el máximo
   /** Desde 0. Páginas que salieron como imagen porque no se pudo leer su texto. */
