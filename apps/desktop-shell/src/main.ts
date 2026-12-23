@@ -5,6 +5,7 @@ import { pathToFileURL } from "node:url";
 
 import { app, BrowserWindow, ipcMain, net, protocol, shell } from "electron";
 
+import { convertPathsFrom, createConvertRequests } from "./convert-requests";
 import { PLATFORM_ARG, toDevicePlatform } from "./device-platform";
 import { rendererRoot, resolveAssetPath } from "./paths";
 import { headersFor, opensExternally } from "./security";
@@ -150,6 +151,30 @@ function lockNavigation(window: BrowserWindow): void {
   });
 }
 
+/**
+ * «Convertir con Anonly» (ADR-258 §12). El renderer recibe tokens y nombres; las
+ * rutas quedan en `convert-requests.ts`.
+ */
+const convertRequests = createConvertRequests((entries) => {
+  BrowserWindow.getAllWindows()[0]?.webContents.send("convert:files", entries);
+});
+
+function listenConvertRequests(): void {
+  ipcMain.on("convert:ready", () => convertRequests.ready());
+  ipcMain.handle("convert:read", (_event, token: unknown) => convertRequests.read(token));
+  convertRequests.add(convertPathsFrom(process.argv));
+
+  // Otro proceso de Anonly: deja sus archivos y termina. Esta ventana pasa al frente.
+  app.on("second-instance", (_event, _argv, _cwd, data: unknown) => {
+    const { argv } = data as { readonly argv: ReadonlyArray<string> };
+    convertRequests.add(convertPathsFrom(argv));
+    const window = BrowserWindow.getAllWindows()[0];
+    if (window === undefined) return;
+    if (window.isMinimized()) window.restore();
+    window.focus();
+  });
+}
+
 function createWindow(): BrowserWindow {
   const window = new BrowserWindow({
     width: 1440,
@@ -220,6 +245,7 @@ async function bootstrap(): Promise<void> {
    * suscripto, y `emitir` igual chequea `window.isDestroyed()`.
    */
   startUpdater(window);
+  listenConvertRequests();
   await window.loadURL(`${ORIGIN}/index.html`);
 
   // En macOS la app sigue viva sin ventanas; el click en el dock la reabre.
@@ -368,10 +394,23 @@ function startUpdater(window: BrowserWindow): void {
  * distinto de cero. Tragarlo dejaría un proceso vivo sin ventana, que desde
  * afuera se ve como "la app no abre" y no deja rastro.
  */
-bootstrap().catch((error: unknown) => {
-  process.stderr.write(`[anonly] fallo al arrancar el shell: ${String(error)}\n`);
-  app.exit(1);
-});
+function start(): void {
+  bootstrap().catch((error: unknown) => {
+    process.stderr.write(`[anonly] fallo al arrancar el shell: ${String(error)}\n`);
+    app.exit(1);
+  });
+}
+
+/*
+ * Una sola ventana de Anonly (ADR-258 §12): la segunda le pasa sus argumentos a
+ * la primera y termina antes de crear nada. Van como dato y no por `argv`, que
+ * Chromium reordena.
+ */
+if (app.requestSingleInstanceLock({ argv: process.argv })) {
+  start();
+} else {
+  app.quit();
+}
 
 app.on("window-all-closed", () => {
   if (process.platform !== "darwin") app.quit();
