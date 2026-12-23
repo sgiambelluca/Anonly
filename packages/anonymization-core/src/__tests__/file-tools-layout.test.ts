@@ -487,6 +487,28 @@ describe("files, de un PDF a otro formato (Orchestrator.md §6.1)", () => {
     await files.dispose();
   });
 
+  it("the PDF workers end before the scanned pages are read", async () => {
+    const convert = replyingWorker((run) =>
+      run.jobType === "pdf-tool" ? inspected : { bytes: bytes(7), imagePages: [], unreadPages: [] },
+    );
+    const pdf = replyingWorker(() => SCANNED);
+    const { files, session, openPdf } = setup({ convert: convert.factory, pdf: pdf.factory });
+    fakeOcr(session);
+    const fake = session.getMockImplementation();
+    await openPdf("a");
+    session.mockImplementation((...args) => {
+      expect(pdf.workers[0]?.terminate).toHaveBeenCalled();
+      expect(convert.workers[0]?.terminate).toHaveBeenCalled();
+      return fake?.(...args) ?? Promise.resolve([]);
+    });
+
+    const result = await files.run({ kind: "pdf-to-text", fileIds: ["a"] });
+
+    expect(result.outputs).toHaveLength(1);
+    expect(convert.workers).toHaveLength(2);
+    await files.dispose();
+  });
+
   it("cancelling a PDF conversion ends both workers and the OCR", async () => {
     const convert = replyingWorker((run) => (run.jobType === "pdf-tool" ? inspected : undefined));
     const pdf = replyingWorker(() => SCANNED);

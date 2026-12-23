@@ -716,6 +716,9 @@ export class FileTools implements IFileTools {
         return { documentId: fileId, pageIndex, dpi, languages, estimatedBytes };
       });
     if (requests.length === 0) return new Map();
+    // Leer escaneos es lo que más memoria pide: lo que no se usa mientras tanto se suelta.
+    this.pdfPool?.releaseIdleWorkers();
+    this.pool?.releaseIdleWorkers();
 
     const bus = createEventBus({ logger });
     // La hoja que agotó el plazo lo agota de nuevo: no se reintenta.
