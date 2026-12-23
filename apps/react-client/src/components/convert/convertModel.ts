@@ -529,6 +529,9 @@ export interface ResultCopy {
 }
 
 export function resultCopy(outputs: number, failures: number, action: ConvertActionId): ResultCopy {
+  if (outputs === 0 && action === "compare") {
+    return { ok: false, title: "No se pudieron comparar los PDF", detail: null };
+  }
   if (outputs === 0) {
     return action === "merge-pdf"
       ? {

@@ -417,10 +417,10 @@ function Result({
     (state) => state.files.filter((file) => file.opened !== null && file.failure !== null).length,
   );
   const total = useConvertStore((state) => state.files.length);
-  // Un solo PDF muestra sus páginas y no una fila: su falla se lee acá.
-  const onlyFailure = useConvertStore((state) =>
-    state.files.length === 1 && state.files[0]?.opened?.sourceFormat === "pdf"
-      ? state.files[0].failure
+  // Un solo PDF, o dos que se comparan, muestran sus páginas y no filas: la falla se lee acá.
+  const onlyFailure = useConvertStore(({ files: [first, ...others] }) =>
+    action === "compare" || (others.length === 0 && first?.opened?.sourceFormat === "pdf")
+      ? (first?.failure ?? null)
       : null,
   );
   const copy = resultCopy(outputs, failures, action);

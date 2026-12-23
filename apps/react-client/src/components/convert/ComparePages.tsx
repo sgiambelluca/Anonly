@@ -76,7 +76,7 @@ function SideOf({
       </div>
       <div
         ref={scroller}
-        className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto bg-bg-tertiary p-4"
+        className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto bg-bg-tertiary p-4 [scrollbar-gutter:stable]"
       >
         {(pages ?? []).map((page, index) => (
           <ComparedPage

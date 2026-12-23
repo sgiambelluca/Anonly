@@ -192,10 +192,14 @@ function Field({
           name={field.name}
           aria-label={widget.option ?? field.name}
           checked={on}
+          // Deshabilitada se vería gris, y en el PDF la tilde es negra.
+          disabled={false}
+          aria-disabled={disabled}
+          tabIndex={disabled ? -1 : undefined}
           onChange={() =>
             setField(field.name, field.kind === "radio" ? [widget.option ?? ""] : on ? [] : ["on"])
           }
-          className="absolute m-0 accent-[#1d4ed8]"
+          className={`absolute m-0 accent-[#1d4ed8] ${disabled ? "pointer-events-none" : ""}`}
           style={box}
         />
       );

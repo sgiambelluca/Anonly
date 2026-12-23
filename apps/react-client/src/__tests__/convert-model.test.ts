@@ -234,6 +234,7 @@ describe("«Convertir archivos»: resultado", () => {
     expect(resultCopy(12, 0, "pdf-to-images").title).toBe("Las 12 imágenes están listas");
     expect(resultCopy(2, 1, "to-pdf").detail).toBe("1 archivo no se pudo convertir.");
     expect(resultCopy(0, 2, "to-pdf").title).toBe("No se pudo convertir ningún archivo");
+    expect(resultCopy(0, 2, "compare").title).toBe("No se pudieron comparar los PDF");
     expect(resultCopy(0, 1, "merge-pdf")).toMatchObject({ ok: false, title: "No se armó el PDF" });
   });
 
