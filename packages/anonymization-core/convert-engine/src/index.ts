@@ -35,6 +35,7 @@ export type {
   OfficeSourceFormat,
   OfficeToPdfInput,
   PdfEdit,
+  RecodedImage,
   RecodeFileInput,
   RecodeImageInput,
   SplitPointsInput,

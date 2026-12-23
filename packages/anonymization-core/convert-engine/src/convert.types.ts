@@ -205,7 +205,14 @@ export interface RecodeFileInput {
   readonly documentId: string;
   readonly buffer: ArrayBuffer;
   readonly sourceFormat: ImageSourceFormat;
-  readonly format: "png" | "jpeg";
+  readonly format: "png" | "jpeg" | "webp";
+}
+
+export interface RecodedImage {
+  readonly bytes: ArrayBuffer;
+  readonly format: RecodeFileInput["format"];
+  readonly widthPx: number;
+  readonly heightPx: number;
 }
 
 export interface RecodeImageInput {

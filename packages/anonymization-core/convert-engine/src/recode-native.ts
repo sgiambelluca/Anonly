@@ -12,6 +12,7 @@
 import type { ImageRecoder } from "@anonly/ooxml";
 import type { EncodedPageImage } from "@anonly/shared";
 
+import type { RecodedImage } from "./convert.types.js";
 import { readTiffIfds, decodeTiffPage } from "./tiff.js";
 
 const JPEG_QUALITY = 0.92;
@@ -81,13 +82,13 @@ export function createNativeRecoder(): ImageRecoder {
 }
 
 /** La calidad de una página pasada a imagen (`Convert_Engine.md` §6.11). */
-const PAGE_JPEG_QUALITY = 0.9;
+const PAGE_QUALITY = 0.9;
 
 /** Dibuja el bitmap y lo codifica desde los píxeles; lo cierra. JPEG va sobre blanco. */
-async function encodeBitmap(
+async function encodeBitmap<F extends RecodedImage["format"]>(
   bitmap: ImageBitmap,
-  format: "png" | "jpeg",
-): Promise<EncodedPageImage> {
+  format: F,
+): Promise<RecodedImage & { readonly format: F }> {
   try {
     const { width, height } = bitmap;
     const canvas = new OffscreenCanvas(width, height);
@@ -99,9 +100,7 @@ async function encodeBitmap(
     }
     context.drawImage(bitmap, 0, 0);
     const blob = await canvas.convertToBlob(
-      format === "jpeg"
-        ? { type: "image/jpeg", quality: PAGE_JPEG_QUALITY }
-        : { type: "image/png" },
+      format === "png" ? { type: "image/png" } : { type: `image/${format}`, quality: PAGE_QUALITY },
     );
     return { bytes: await blob.arrayBuffer(), format, widthPx: width, heightPx: height };
   } finally {
@@ -121,15 +120,15 @@ export async function recodeToJpeg(png: ArrayBuffer): Promise<EncodedPageImage> 
 export async function recodeImageBytes(
   buffer: ArrayBuffer,
   type: string,
-  format: "png" | "jpeg",
-): Promise<EncodedPageImage> {
+  format: RecodedImage["format"],
+): Promise<RecodedImage> {
   return encodeBitmap(await createImageBitmap(new Blob([buffer], { type })), format);
 }
 
 /** `recodeFile`: una página de TIFF ya decodificada. */
 export async function recodeRaster(
   raster: ReturnType<typeof decodeTiffPage>,
-  format: "png" | "jpeg",
-): Promise<EncodedPageImage> {
+  format: RecodedImage["format"],
+): Promise<RecodedImage> {
   return encodeBitmap(await createImageBitmap(rasterToImageData(raster)), format);
 }

@@ -74,6 +74,7 @@ import type {
   OfficeSourceFormat,
   OfficeToPdfInput,
   PdfSourceInput,
+  RecodedImage,
   RecodeFileInput,
   RecodeImageInput,
   SplitPointsInput,
@@ -627,11 +628,11 @@ export class ConvertEngine implements IEngine {
   async recodeFile(
     input: RecodeFileInput,
     ctx: EngineContext,
-  ): Promise<ReadonlyArray<EncodedPageImage>> {
+  ): Promise<ReadonlyArray<RecodedImage>> {
     this.assertUsable();
     this.validateBase({ documentId: input?.documentId, buffer: input?.buffer });
     const { documentId, buffer, sourceFormat, format } = input;
-    if (!isImageSourceFormat(sourceFormat) || (format !== "png" && format !== "jpeg")) {
+    if (!isImageSourceFormat(sourceFormat) || !["png", "jpeg", "webp"].includes(format)) {
       throw new InvalidInputError("El formato no es válido.", { documentId });
     }
     if (ctx.abortSignal.aborted) throw new CancelledError(documentId);
@@ -639,9 +640,9 @@ export class ConvertEngine implements IEngine {
     const headers = this.readHeaders(buffer, sourceFormat, ctx);
     this.assertWithinCap(headers, ctx);
     const ifds = sourceFormat === "tiff" ? this.readIfds(buffer, headers) : undefined;
-    const images: EncodedPageImage[] = [];
+    const images: RecodedImage[] = [];
     for (const [pageIndex, header] of headers.entries()) {
-      const work = async (): Promise<EncodedPageImage> => {
+      const work = async (): Promise<RecodedImage> => {
         try {
           if (sourceFormat !== "tiff") {
             return await recodeImageBytes(buffer, `image/${sourceFormat}`, format);

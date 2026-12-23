@@ -17,6 +17,7 @@ import type {
   ExtractImagesOutput,
   InspectPdfOutput,
   LayoutToFileOutput,
+  RecodedImage,
   SplitPointsOutput,
 } from "./convert.types.js";
 
@@ -239,6 +240,14 @@ export function decodeSplitPointsOutput(value: unknown): SplitPointsOutput {
 
 /** El resultado de `recode-image`. */
 export function decodeRecodeImageOutput(value: unknown): EncodedPageImage {
+  const { format, ...image } = decodeImage(value);
+  if (format === "webp") {
+    throw new InvalidInputError("El resultado de recode-image no es una imagen válida.");
+  }
+  return { ...image, format };
+}
+
+function decodeImage(value: unknown): RecodedImage {
   const candidate = (value ?? {}) as {
     readonly bytes?: unknown;
     readonly format?: unknown;
@@ -249,7 +258,7 @@ export function decodeRecodeImageOutput(value: unknown): EncodedPageImage {
   if (
     !isArrayBuffer(bytes) ||
     bytes.byteLength === 0 ||
-    (format !== "png" && format !== "jpeg") ||
+    (format !== "png" && format !== "jpeg" && format !== "webp") ||
     typeof widthPx !== "number" ||
     !(widthPx > 0) ||
     typeof heightPx !== "number" ||
@@ -261,11 +270,11 @@ export function decodeRecodeImageOutput(value: unknown): EncodedPageImage {
 }
 
 /** El resultado de `recode-image` con una imagen de la lista: una por página. */
-export function decodeRecodeFileOutput(value: unknown): ReadonlyArray<EncodedPageImage> {
+export function decodeRecodeFileOutput(value: unknown): ReadonlyArray<RecodedImage> {
   if (!Array.isArray(value) || value.length === 0) {
     throw new InvalidInputError("El resultado de recode-image no trae imágenes.");
   }
-  return value.map(decodeRecodeImageOutput);
+  return value.map(decodeImage);
 }
 
 export function decodeExtractImagesOutput(value: unknown): ExtractImagesOutput {

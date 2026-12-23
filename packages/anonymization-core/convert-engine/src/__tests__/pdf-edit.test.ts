@@ -663,7 +663,7 @@ describe("ConvertEngine: herramientas de páginas", () => {
 
   it("recodeFile keeps transparency in PNG and flattens it in JPEG", async () => {
     const calls = stubCanvas();
-    const recode = (format: "png" | "jpeg") =>
+    const recode = (format: "png" | "jpeg" | "webp") =>
       engine.recodeFile(
         {
           documentId: "f1",
@@ -689,6 +689,15 @@ describe("ConvertEngine: herramientas de páginas", () => {
       ["fillRect"],
       ["drawImage"],
       ["convertToBlob", { type: "image/jpeg", quality: 0.9 }],
+    ]);
+    calls.length = 0;
+    const webp = await recode("webp");
+    expect(decodeRecodeFileOutput(webp)).toMatchObject([{ format: "webp" }]);
+    expect(() => decodeRecodeImageOutput(webp[0])).toThrow(InvalidInputError);
+    expect(calls).toEqual([
+      ["bitmap", "image/png"],
+      ["drawImage"],
+      ["convertToBlob", { type: "image/webp", quality: 0.9 }],
     ]);
 
     await expect(
