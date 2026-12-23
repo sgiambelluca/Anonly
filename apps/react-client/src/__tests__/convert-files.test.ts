@@ -223,6 +223,7 @@ describe("convertir (ADR-257 §3)", () => {
       kind: "to-pdf",
       fileIds: ids,
       office: state().office,
+      images: { ...state().images, margin: 0 },
     });
     expect(seen).toEqual([1, 2]);
     expect(state()).toMatchObject({ phase: "done" });
@@ -426,6 +427,14 @@ describe("las páginas de un PDF (ADR-258 §5 y §10)", () => {
     expect(requestFor("number-pages", ["a"])).toMatchObject({ position: "right", skipFirst: true });
     expect(requestFor("watermark-pdf", ["a"])).toMatchObject({ text: "COPIA" });
     expect(requestFor("pdf-to-images", ["a"])).toMatchObject({ format: "jpeg" });
+    expect(requestFor("clean-pdf", ["a"])).toMatchObject({ removeHiddenText: false });
+    setPdfOptions({ imagesOf: "photos" });
+    expect(requestFor("pdf-to-images", ["a"])).toEqual({ kind: "extract-images", fileIds: ["a"] });
+    expect(requestFor("convert-images", ["a"])).toMatchObject({ format: "jpeg" });
+    // El margen es de la hoja A4; con la hoja de la imagen no se ve.
+    const a4 = { page: "a4", orientation: "portrait", margin: 36 } as const;
+    useConvertStore.setState({ images: a4 });
+    expect(requestFor("to-pdf", ["a"])).toMatchObject({ images: a4 });
     setPdfOptions({ watermark: "  " });
     expect(requestFor("watermark-pdf", ["a"])).toBeNull();
     chooseAction("protect-pdf");

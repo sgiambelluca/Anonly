@@ -375,11 +375,17 @@ export function requestFor(
   action: ConvertActionId,
   fileIds: readonly string[],
 ): FileToolRequest | null {
-  const { office, excelSheets, pdf, newPassword, pages } = useConvertStore.getState();
+  const { office, images, recodeTo, excelSheets, pdf, newPassword, pages } =
+    useConvertStore.getState();
   switch (action) {
     case "to-pdf":
     case "merge-pdf":
-      return { kind: action, fileIds, office };
+      return {
+        kind: action,
+        fileIds,
+        office,
+        images: images.page === "image" ? { ...images, margin: 0 } : images,
+      };
     case "pdf-to-excel":
       return { kind: action, fileIds, sheets: excelSheets };
     case "arrange-pages": {
@@ -415,7 +421,13 @@ export function requestFor(
         ? null
         : { kind: action, fileIds, password: newPassword, restrict: pdf.restrict };
     case "pdf-to-images":
-      return { kind: action, fileIds, format: pdf.imageFormat };
+      return pdf.imagesOf === "photos"
+        ? { kind: "extract-images", fileIds }
+        : { kind: action, fileIds, format: pdf.imageFormat };
+    case "clean-pdf":
+      return { kind: action, fileIds, removeHiddenText: pdf.removeHiddenText };
+    case "convert-images":
+      return { kind: action, fileIds, format: recodeTo };
     default:
       return { kind: action, fileIds };
   }

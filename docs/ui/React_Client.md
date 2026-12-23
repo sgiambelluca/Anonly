@@ -871,6 +871,8 @@ pantalla. Lo escribe `core-adapter/fileTools.ts`, que abre los archivos de a uno
 - **Páginas** (ADR-258 §10): con un solo PDF, `pages` lleva el orden, los giros y las borradas, y `guests`, los PDF que
   prestaron páginas, que no están en `files`. `pdf` son las opciones de las acciones. `crops` y `sizeCuts` son lo que
   calculó el Core para mostrarlo; `null` mientras se calcula, y un resultado viejo se descarta.
+- **Imágenes**: `images` es la hoja, la orientación y el margen al pasar a PDF, y `recodeTo`, el formato nuevo. El
+  margen se manda en 0 si la hoja es la de la imagen, porque ahí no se ofrece.
 - **Salir o vaciar** cancela lo que corre y suelta los archivos. Lo que termine después se descarta.
 - **Ajustes**: con archivos cargados, guardar la configuración no recrea el Core, porque los soltaría. El
   cambio se aplica al quedar la lista vacía (`applyDeferredSettings`).

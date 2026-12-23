@@ -42,6 +42,7 @@ describe("«Convertir archivos»: qué se ofrece (ADR-257 §1)", () => {
       "number-pages",
       "watermark-pdf",
       "protect-pdf",
+      "clean-pdf",
     ]);
     expect(actionsFor([opened("pdf"), opened("pdf")])[0]).toBe("merge-pdf");
     expect(actionsFor([opened("docx")])).toEqual(["to-pdf"]);
@@ -64,6 +65,12 @@ describe("«Convertir archivos»: qué se ofrece (ADR-257 §1)", () => {
     ]);
   });
 
+  it("a las imágenes les ofrece cambiar de formato, si no hay otra cosa", () => {
+    expect(actionsFor([opened("png")])).toEqual(["to-pdf", "convert-images"]);
+    expect(actionsFor([opened("png"), opened("tiff")])).toContain("convert-images");
+    expect(actionsFor([opened("png"), opened("docx")])).not.toContain("convert-images");
+  });
+
   it("ofrece quitar la contraseña solo si todos la tienen", () => {
     const locked = opened("pdf", { encrypted: true });
     expect(actionsFor([locked])).toContain("unprotect-pdf");
@@ -84,7 +91,7 @@ describe("«Convertir archivos»: qué se ofrece (ADR-257 §1)", () => {
     const keys = (...formats: SourceFormat[]) =>
       officeOptionsFor(formats.map((format) => opened(format))).map((option) => option.key);
     expect(keys("docx", "docx")).toEqual(["wordComments", "wordTrackedChanges"]);
-    expect(keys("xlsx", "pptx", "png")).toEqual(["excelSheetPerPage", "powerPointNotes"]);
+    expect(keys("xlsx", "pptx", "png")).toEqual(["powerPointNotes"]);
     expect(keys("pdf")).toEqual([]);
   });
 

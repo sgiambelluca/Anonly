@@ -8,6 +8,7 @@ import {
   type ExcelSheetsMode,
   type FileToolOutput,
   type FileToolRequest,
+  type ImagePdfOptions,
   type OfficePdfOptions,
   type OpenedFile,
   type SerializedEngineError,
@@ -16,7 +17,8 @@ import {
 
 import { getLoadErrorCopy } from "../toolbar/pipelineErrorPresentation.js";
 
-export type ConvertActionId = FileToolRequest["kind"];
+/** `extract-images` es una opción de «Pasar a imágenes». */
+export type ConvertActionId = Exclude<FileToolRequest["kind"], "extract-images">;
 export type FileKind = "pdf" | "word" | "excel" | "powerpoint" | "image";
 
 export const KIND_COLOR: Readonly<Record<FileKind, string>> = {
@@ -116,6 +118,18 @@ export const ACTION_COPY: Readonly<Record<ConvertActionId, ActionCopy>> = {
     about: "El PDF nuevo se abre sin pedirla y se puede imprimir y copiar.",
     result: PDF_RESULT,
   },
+  "clean-pdf": {
+    title: "Limpiar datos ocultos",
+    button: "Limpiar",
+    about:
+      "Saca lo que el PDF lleva y no se ve. Las páginas quedan igual: para ocultar nombres u otros datos, abrí el documento desde Inicio.",
+    result: PDF_RESULT,
+  },
+  "convert-images": {
+    title: "Cambiar el formato",
+    button: "Cambiar el formato",
+    result: { one: "La imagen está lista", many: "Las # imágenes están listas" },
+  },
 };
 
 /** Lo que conviene saber antes de pasar a Word (ADR-257 §5). */
@@ -135,19 +149,49 @@ export const EXCEL_SHEETS: ReadonlyArray<{
   { mode: "single", label: "Todas las tablas en una hoja" },
 ];
 
+/** Lo que «Limpiar datos ocultos» saca siempre (ADR-258 §2). */
+export const CLEANED = [
+  "Autor, título y fechas",
+  "Comentarios",
+  "Archivos adjuntos",
+  "Código y capas apagadas",
+  "La ubicación guardada en las fotos",
+] as const;
+
 export const DEFAULT_MERGED_NAME = "Documentos unidos";
 
 /** Lo que trae marcado cada opción al abrir (ADR-257 §2). */
 export const DEFAULT_OFFICE_OPTIONS: OfficePdfOptions = {
   wordComments: false,
   wordTrackedChanges: true,
-  excelSheetPerPage: false,
+  excelFit: "none",
   powerPointNotes: false,
 };
 
+/** La hoja para una imagen; el margen vale solo en A4. */
+export const DEFAULT_IMAGE_OPTIONS: ImagePdfOptions = {
+  page: "image",
+  orientation: "auto",
+  margin: 18,
+};
+
+export const EXCEL_FITS: ReadonlyArray<{
+  readonly value: OfficePdfOptions["excelFit"];
+  readonly label: string;
+  readonly detail?: string;
+}> = [
+  { value: "none", label: "Como está en Excel" },
+  {
+    value: "width",
+    label: "Ajustar al ancho de la página",
+    detail: "Para que no se corten las columnas.",
+  },
+  { value: "sheet", label: "Cada hoja de Excel en una sola página" },
+];
+
 const OFFICE_OPTIONS: ReadonlyArray<{
   readonly kind: FileKind;
-  readonly key: keyof OfficePdfOptions;
+  readonly key: Exclude<keyof OfficePdfOptions, "excelFit">;
   readonly label: string;
   readonly detail: string;
 }> = [
@@ -162,12 +206,6 @@ const OFFICE_OPTIONS: ReadonlyArray<{
     key: "wordTrackedChanges",
     label: "Mostrar los cambios sin aceptar",
     detail: "Sin marcar, el texto sale como si estuvieran aceptados.",
-  },
-  {
-    kind: "excel",
-    key: "excelSheetPerPage",
-    label: "Cada hoja de Excel en una sola página",
-    detail: "Para que no se corten las columnas.",
   },
   {
     kind: "powerpoint",
@@ -234,7 +272,11 @@ export function menuFor(files: readonly OpenedFile[]): readonly ActionGroup[] {
   if (files.length === 0) return [];
   const several = files.length > 1;
   if (files.every((file) => file.sourceFormat === "pdf")) {
-    const protect: readonly ConvertActionId[] = ["watermark-pdf", passwordAction(files)];
+    const protect: readonly ConvertActionId[] = [
+      "watermark-pdf",
+      passwordAction(files),
+      "clean-pdf",
+    ];
     return several
       ? [
           { title: "Juntos", layout: "rows", actions: ["merge-pdf"] },
@@ -247,7 +289,9 @@ export function menuFor(files: readonly OpenedFile[]): readonly ActionGroup[] {
           { title: "Completar y proteger", layout: "pairs", actions: protect },
         ];
   }
-  return [{ title: null, layout: "rows", actions: several ? ["to-pdf", "merge-pdf"] : ["to-pdf"] }];
+  const actions: ConvertActionId[] = several ? ["to-pdf", "merge-pdf"] : ["to-pdf"];
+  if (kindsOf(files).every((kind) => kind === "image")) actions.push("convert-images");
+  return [{ title: null, layout: "rows", actions }];
 }
 
 /** Las mismas acciones, sin los grupos. */
@@ -264,9 +308,14 @@ export function currentAction(
   return available.length === 1 ? (available[0] ?? null) : null;
 }
 
+/** Los tipos que hay, sin repetir. */
+export function kindsOf(files: readonly OpenedFile[]): readonly FileKind[] {
+  return [...new Set(files.map((file) => fileKind(file.sourceFormat)))];
+}
+
 export function officeOptionsFor(files: readonly OpenedFile[]): typeof OFFICE_OPTIONS {
-  const kinds = new Set(files.map((file) => fileKind(file.sourceFormat)));
-  return OFFICE_OPTIONS.filter((option) => kinds.has(option.kind));
+  const kinds = kindsOf(files);
+  return OFFICE_OPTIONS.filter((option) => kinds.includes(option.kind));
 }
 
 /** Las que cambian el mismo PDF: conservan la contraseña, pero no la firma digital. */
@@ -275,6 +324,7 @@ const EDITS: ReadonlySet<ConvertActionId> = new Set([
   "watermark-pdf",
   "protect-pdf",
   "unprotect-pdf",
+  "clean-pdf",
 ]);
 
 /** Lo que el archivo nuevo pierde (ADR-257 §4). */
@@ -320,7 +370,7 @@ export function outputName(sourceName: string, extension: string): string {
 export function partName(
   sourceName: string,
   { part, extension }: Pick<FileToolOutput, "part" | "extension">,
-  word: "parte" | "página",
+  word: "parte" | "página" | "imagen",
 ): string {
   const name = outputName(sourceName, extension);
   if (part === undefined) return name;
@@ -446,6 +496,7 @@ const MIME: Readonly<Record<FileToolOutput["extension"], string>> = {
   txt: "text/plain",
   png: "image/png",
   jpg: "image/jpeg",
+  webp: "image/webp",
 };
 
 /** El tipo del archivo que se guarda, por la extensión de su nombre. */
@@ -464,6 +515,7 @@ export function failureMessage(error: SerializedEngineError, fileName: string): 
       if (error.details.reason === "open") return "No se pudo leer este PDF. Puede estar dañado.";
       if (error.details.reason === "no-tables") return "No encontramos tablas en este PDF.";
       if (error.details.reason === "no-text") return "Este PDF no tiene texto para pasar.";
+      if (error.details.reason === "no-images") return "Este PDF no tiene fotos para sacar.";
       if (error.details.reason === "font")
         return "La marca tiene letras que no se pueden escribir.";
       return "No se pudo armar el archivo nuevo.";

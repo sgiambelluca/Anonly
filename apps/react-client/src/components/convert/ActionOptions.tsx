@@ -3,17 +3,21 @@
  * panel derecho, entre el título y el botón.
  */
 
-import type { OpenedFile } from "@anonly/anonymization-core";
-import { PlusIcon } from "lucide-react";
+import type { ImagePdfOptions, OpenedFile } from "@anonly/anonymization-core";
+import { CheckIcon, PlusIcon } from "lucide-react";
 import { useRef, type ReactNode } from "react";
 
 import { insertPagesFrom, setPdfOptions, undoPages } from "../../core-adapter/fileTools.js";
 import { useConvertStore } from "../../store/convert.store.js";
 import { Checkbox } from "../common/Checkbox.js";
+import { Select } from "../common/Select.js";
 import { showToast } from "../common/toast.js";
 
 import {
+  CLEANED,
+  EXCEL_FITS,
   EXCEL_SHEETS,
+  kindsOf,
   officeOptionsFor,
   pageCountLabel,
   WORD_ADVICE,
@@ -57,6 +61,10 @@ export function ActionOptions({
       return <Watermark />;
     case "protect-pdf":
       return <NewPassword />;
+    case "clean-pdf":
+      return <Clean files={files} />;
+    case "convert-images":
+      return <RecodeTo />;
     case "merge-pdf":
       return (
         <>
@@ -149,16 +157,135 @@ function MergedName() {
 
 function OfficeOptions({ files }: { readonly files: readonly OpenedFile[] }) {
   const office = useConvertStore((state) => state.office);
-  return officeOptionsFor(files).map((option) => (
-    <Checkbox
-      key={option.key}
-      checked={office[option.key]}
-      onCheckedChange={(checked) =>
-        useConvertStore.setState({ office: { ...office, [option.key]: checked } })
-      }
-      label={<OptionText label={option.label} detail={option.detail} />}
+  const kinds = kindsOf(files);
+  // Con tipos mezclados hay que saber de cuál es cada opción.
+  const heading = (text: string) =>
+    kinds.length > 1 ? <h4 className="text-sm font-semibold text-text-primary">{text}</h4> : null;
+  return (
+    <>
+      {officeOptionsFor(files).map((option) => (
+        <Checkbox
+          key={option.key}
+          checked={office[option.key]}
+          onCheckedChange={(checked) =>
+            useConvertStore.setState({ office: { ...office, [option.key]: checked } })
+          }
+          label={<OptionText label={option.label} detail={option.detail} />}
+        />
+      ))}
+      {kinds.includes("excel") ? (
+        <>
+          {heading("Excel")}
+          <Choices
+            legend="Páginas de Excel"
+            choices={EXCEL_FITS}
+            value={office.excelFit}
+            onChange={(excelFit) => useConvertStore.setState({ office: { ...office, excelFit } })}
+          />
+        </>
+      ) : null}
+      {kinds.includes("image") ? (
+        <>
+          {heading("Imágenes")}
+          <ImageSheet />
+        </>
+      ) : null}
+    </>
+  );
+}
+
+const ORIENTATIONS = [
+  { value: "auto", label: "Según la imagen" },
+  { value: "portrait", label: "Vertical" },
+  { value: "landscape", label: "Horizontal" },
+] as const;
+const MARGINS = [
+  { value: "0", label: "Sin margen", points: 0 },
+  { value: "18", label: "Chico", points: 18 },
+  { value: "36", label: "Grande", points: 36 },
+] as const;
+
+function ImageSheet() {
+  const images = useConvertStore((state) => state.images);
+  const set = (patch: Partial<ImagePdfOptions>) =>
+    useConvertStore.setState({ images: { ...images, ...patch } });
+  return (
+    <>
+      <Choices
+        legend="Hoja para las imágenes"
+        choices={[
+          { value: "image", label: "Del tamaño de la imagen" },
+          { value: "a4", label: "En hojas A4" },
+        ]}
+        value={images.page}
+        onChange={(page) => set({ page })}
+      />
+      {images.page === "a4" ? (
+        <div className="grid grid-cols-[1fr_1.6fr] items-center gap-x-3 gap-y-3 pl-[26px] text-sm text-text-primary">
+          <span aria-hidden>Orientación</span>
+          <Select
+            aria-label="Orientación"
+            value={images.orientation}
+            options={ORIENTATIONS}
+            onChange={(orientation) => set({ orientation })}
+          />
+          <span aria-hidden>Margen</span>
+          <Select
+            aria-label="Margen"
+            value={String(images.margin) as (typeof MARGINS)[number]["value"]}
+            options={MARGINS}
+            onChange={(value) =>
+              set({ margin: MARGINS.find((margin) => margin.value === value)?.points ?? 0 })
+            }
+          />
+        </div>
+      ) : null}
+    </>
+  );
+}
+
+function RecodeTo() {
+  const recodeTo = useConvertStore((state) => state.recodeTo);
+  return (
+    <Choices
+      legend="Formato"
+      choices={[
+        { value: "jpeg", label: "JPG", detail: "Pesa menos." },
+        { value: "png", label: "PNG", detail: "No pierde calidad." },
+        { value: "webp", label: "WEBP", detail: "El más liviano, para la web." },
+      ]}
+      value={recodeTo}
+      onChange={(value) => useConvertStore.setState({ recodeTo: value })}
     />
-  ));
+  );
+}
+
+function Clean({ files }: { readonly files: readonly OpenedFile[] }) {
+  const removeHiddenText = useConvertStore((state) => state.pdf.removeHiddenText);
+  return (
+    <>
+      <ul className="flex flex-col gap-2 text-sm text-text-primary">
+        {CLEANED.map((item) => (
+          <li key={item} className="flex items-center gap-2.5">
+            <CheckIcon className="h-4 w-4 shrink-0 text-accent" aria-hidden />
+            {item}
+          </li>
+        ))}
+      </ul>
+      {files.some((file) => (file.hiddenTextPages ?? 0) > 0) ? (
+        <Checkbox
+          checked={removeHiddenText}
+          onCheckedChange={(checked) => setPdfOptions({ removeHiddenText: checked })}
+          label={
+            <OptionText
+              label="Texto invisible del escaneo"
+              detail="Si lo sacás, ya no se puede buscar en el documento."
+            />
+          }
+        />
+      ) : null}
+    </>
+  );
 }
 
 function ExcelSheets() {
@@ -174,17 +301,37 @@ function ExcelSheets() {
 }
 
 function ImageFormat() {
-  const format = useConvertStore((state) => state.pdf.imageFormat);
+  const { imagesOf, imageFormat } = useConvertStore((state) => state.pdf);
   return (
-    <Choices
-      legend="Formato"
-      choices={[
-        { value: "png", label: "PNG", detail: "El texto se ve más nítido." },
-        { value: "jpeg", label: "JPG", detail: "Pesa menos." },
-      ]}
-      value={format}
-      onChange={(imageFormat) => setPdfOptions({ imageFormat })}
-    />
+    <>
+      <Choices
+        legend="Qué imágenes"
+        choices={[
+          { value: "pages", label: "Cada página como imagen" },
+          {
+            value: "photos",
+            label: "Solo las fotos que tiene el PDF",
+            detail: "Salen sueltas y con su calidad original.",
+          },
+        ]}
+        value={imagesOf}
+        onChange={(value) => setPdfOptions({ imagesOf: value })}
+      />
+      {imagesOf === "pages" ? (
+        <>
+          <h4 className="text-sm font-semibold text-text-primary">Formato</h4>
+          <Choices
+            legend="Formato"
+            choices={[
+              { value: "png", label: "PNG", detail: "El texto se ve más nítido." },
+              { value: "jpeg", label: "JPG", detail: "Pesa menos." },
+            ]}
+            value={imageFormat}
+            onChange={(value) => setPdfOptions({ imageFormat: value })}
+          />
+        </>
+      ) : null}
+    </>
   );
 }
 

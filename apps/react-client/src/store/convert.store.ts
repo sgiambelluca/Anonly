@@ -4,6 +4,7 @@ import type {
   ExcelSheetsMode,
   FileToolOutput,
   FileToolProgress,
+  ImagePdfOptions,
   OfficePdfOptions,
   OpenedFile,
   PageCrop,
@@ -12,6 +13,7 @@ import { create } from "zustand";
 
 import {
   DEFAULT_MERGED_NAME,
+  DEFAULT_IMAGE_OPTIONS,
   DEFAULT_OFFICE_OPTIONS,
   type ConvertActionId,
 } from "../components/convert/convertModel.js";
@@ -47,6 +49,10 @@ export interface ConvertState {
   } | null;
   readonly action: ConvertActionId | null;
   readonly office: OfficePdfOptions;
+  /** En qué hoja va una imagen que pasa a PDF. */
+  readonly images: ImagePdfOptions;
+  /** El formato nuevo de las imágenes de la lista. */
+  readonly recodeTo: "png" | "jpeg" | "webp";
   readonly excelSheets: ExcelSheetsMode;
   readonly mergedName: string;
   readonly pdf: PdfToolOptions;
@@ -77,6 +83,8 @@ export const EMPTY_CONVERT_STATE: ConvertState = {
   asking: null,
   action: null,
   office: DEFAULT_OFFICE_OPTIONS,
+  images: DEFAULT_IMAGE_OPTIONS,
+  recodeTo: "jpeg",
   excelSheets: "per-table",
   mergedName: DEFAULT_MERGED_NAME,
   pdf: DEFAULT_PDF_OPTIONS,

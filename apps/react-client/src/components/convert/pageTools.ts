@@ -30,7 +30,10 @@ export interface PdfToolOptions {
   readonly skipFirst: boolean;
   readonly watermark: string;
   readonly restrict: boolean;
+  /** «Pasar a imágenes»: la página entera, o las fotos que tiene adentro. */
+  readonly imagesOf: "pages" | "photos";
   readonly imageFormat: "png" | "jpeg";
+  readonly removeHiddenText: boolean;
 }
 
 export const DEFAULT_PDF_OPTIONS: PdfToolOptions = {
@@ -43,7 +46,9 @@ export const DEFAULT_PDF_OPTIONS: PdfToolOptions = {
   skipFirst: false,
   watermark: "BORRADOR",
   restrict: false,
+  imagesOf: "pages",
   imageFormat: "png",
+  removeHiddenText: false,
 };
 
 export const WATERMARK_MAX_CHARS = 60;

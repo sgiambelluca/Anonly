@@ -11,6 +11,7 @@ import {
   CropIcon,
   DownloadIcon,
   DropletIcon,
+  EyeOffIcon,
   FileCodeIcon,
   FileIcon,
   FileSpreadsheetIcon,
@@ -73,6 +74,8 @@ const ACTION_ICON: Readonly<
   "watermark-pdf": { Icon: DropletIcon },
   "protect-pdf": { Icon: LockIcon },
   "unprotect-pdf": { Icon: LockOpenIcon },
+  "clean-pdf": { Icon: EyeOffIcon },
+  "convert-images": { Icon: ImageIcon, color: KIND_COLOR.image },
 };
 const GROUP_LAYOUT: Readonly<Record<ActionGroup["layout"], string>> = {
   tiles: "grid grid-cols-2 gap-2 sm:grid-cols-3",
@@ -270,10 +273,11 @@ function Progress() {
 
 function namedOutputs(action: ConvertActionId): readonly NamedOutput[] {
   const { files, mergedName, outputs, pdf } = useConvertStore.getState();
-  const word =
-    action === "pdf-to-images" || (action === "split-pdf" && pdf.splitBy === "page")
-      ? "página"
-      : "parte";
+  const pages =
+    action === "convert-images" ||
+    (action === "pdf-to-images" && pdf.imagesOf === "pages") ||
+    (action === "split-pdf" && pdf.splitBy === "page");
+  const word = pages ? "página" : action === "pdf-to-images" ? "imagen" : "parte";
   return outputs.map((output) => {
     const source = files.find((file) => file.id === output.fileIds[0])?.name ?? "";
     return {
@@ -352,7 +356,7 @@ function Result({
               <DownloadIcon className="h-4 w-4" aria-hidden />
               {outputs === 1
                 ? "Guardar"
-                : action === "pdf-to-images"
+                : action === "pdf-to-images" || action === "convert-images"
                   ? "Guardar las imágenes"
                   : `Guardar los ${outputs}`}
             </button>

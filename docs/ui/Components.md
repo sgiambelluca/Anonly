@@ -2138,7 +2138,8 @@ los vio en la app, en claro y en oscuro, y quedan así:
 
 > Fuente visual: el lienzo «Anonly — Convertir archivos», en claro y en oscuro, aprobado por el
 > mantenedor el 2026-12-22. Acá están los pasos 1 a 3 de ADR-258 §9: pasar a PDF, unir, pasar un PDF a
-> otro formato, y cambiar sus páginas o su contraseña. Cada paso suma sus acciones a esta sección.
+> otro formato, cambiar sus páginas o su contraseña, limpiarlo, sacar sus fotos y cambiar el formato de una
+> imagen. Cada paso suma sus acciones a esta sección.
 
 ```
 apps/react-client/src/components/
@@ -2183,6 +2184,11 @@ apps/react-client/src/components/
 - **Ordenar, girar o borrar**: se arrastra, o se mueve con las flechas. Cada cambio se deshace con Ctrl+Z, y borrar o
   insertar avisa con «Deshacer». Las páginas de otro PDF van al final, con borde azul y una letra («A1»).
 - **Separar**: el lugar entre dos páginas es un botón. Tocarlo con los cortes «Por peso» a la vista los pasa a mano.
+- **Limpiar datos ocultos**: una lista fija dice qué se saca (`CLEANED`), y no son casillas: siempre sale todo. La única
+  casilla es el texto invisible de un escaneo, porque sacarlo quita la búsqueda, y se ve solo si hay alguno.
+- **Sacar las fotos** es una opción de «Pasar a imágenes», no otra acción del menú.
+- **Cambiar el formato** se ofrece solo si toda la lista son imágenes.
+- **Tipos mezclados**: al pasar a PDF, las opciones de «Excel» y de «Imágenes» llevan su título.
 - **Contraseña nueva**: se escribe a la vista, porque un error de tipeo no tiene arreglo.
 - **Guardar**: uno solo, como el export. Varios, en una carpeta que se elige una vez; si el nombre existe,
   el nuevo lleva un número («Nota (2).pdf»).
