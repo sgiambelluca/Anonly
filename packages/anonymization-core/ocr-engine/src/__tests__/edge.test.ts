@@ -1309,7 +1309,7 @@ describe("OcrEngine — edge case tests", () => {
         data: mockRecognizeData(
           Array.from({ length: count }, (_, i) => ({
             text: `palabra${i}`,
-            confidence: 90,
+            confidence: 70, // fiable, sin llegar a contar como texto (ADR-265 §1)
             bbox: { x0: 0, y0: i * 12, x1: 40, y1: i * 12 + 10 },
           })),
           confidence,

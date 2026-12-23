@@ -42,6 +42,7 @@ import { createWorker, PSM } from "tesseract.js";
 
 import { OcrModelMissingError, OcrPageFailedError, OcrTimeoutError } from "../ocr.errors.js";
 
+import { busiestWindow } from "./busiest-window.js";
 import {
   eraseBoxes,
   faintRows,
@@ -957,6 +958,33 @@ async function recognizeLeftovers(
   return [...kept, ...found.map(({ word }) => word)];
 }
 
+/** ADR-265 §2: la lectura de un recorte de la hoja, para saber si ese ángulo se lee. */
+async function recognizeSample(
+  { documentId, pageIndex, image, dpi, orientation }: OcrPagePayload,
+  opts: KernelRecognizeOptions,
+): Promise<KernelOcrResult> {
+  const page = await decodeGray(image, documentId, pageIndex);
+  const { paper, cut } = levelsOf(page);
+  const area = busiestWindow(page, cut);
+  const crop = joinCrops(page, [{ ...area, at: 0 }], paper, "down");
+  if (opts.abortSignal.aborted) throw new CancelledError(documentId);
+  const data = await recognizeWithTimeout(
+    toPgm(turnGray(crop, orientation)),
+    documentId,
+    pageIndex,
+    opts.timeoutMs,
+    opts.abortSignal,
+  );
+  const { x, y } = toPagePoints(area, dpi);
+  return {
+    words: toWords(data, pageIndex, dpi, orientation, area.width, area.height).map((word) => ({
+      ...word,
+      bbox: { ...word.bbox, x: word.bbox.x + x, y: word.bbox.y + y },
+    })),
+    confidence: clampConfidence(extractPageConfidence(data) / 100),
+  };
+}
+
 export interface KernelRecognizeOptions {
   readonly timeoutMs: number;
   readonly abortSignal: AbortSignal;
@@ -1106,6 +1134,7 @@ export async function kernelRecognize(
     return { words: await recognizeLeftovers(payload, payload.known, opts), confidence: 0 };
   }
   await ensureThresholding(ONE_CUT);
+  if (payload.sample === true) return recognizeSample(payload, opts);
 
   // ADR-190 §2 paso 4: agrandar exige decodificar la imagen completa (no hay
   // agrandado sobre el `Blob` sin decodificar), así que una página con

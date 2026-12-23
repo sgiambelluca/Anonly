@@ -21,6 +21,7 @@ import {
   createEngineContext,
   createTrackingOcrPool,
   createValidOcrPageInput,
+  inkOf,
   mockRecognizeData,
   mockTesseractWorker,
   setStubDecodedPixel,
@@ -55,24 +56,6 @@ function paint(...inks: ReadonlyArray<Rect & { readonly shade: number }>): void 
     return [shade, shade, shade, 255];
   };
   setStubDecodedPixelPainterSequence([painter, painter]);
-}
-
-/** Dónde está la tinta de lo que se mandó a leer: hace de Tesseract. */
-async function inkOf(image: Blob) {
-  const bytes = new Uint8Array(await image.arrayBuffer());
-  const header = /^P5\n(\d+) (\d+)\n255\n/.exec(String.fromCharCode(...bytes.subarray(0, 30)));
-  const width = Number(header?.[1]);
-  const from = header?.[0].length ?? 0;
-  const box = { x0: width, y0: Number(header?.[2]), x1: 0, y1: 0 };
-  bytes.subarray(from).forEach((shade, i) => {
-    if (shade === 255) return;
-    const [x, y] = [i % width, Math.floor(i / width)];
-    box.x0 = Math.min(box.x0, x);
-    box.y0 = Math.min(box.y0, y);
-    box.x1 = Math.max(box.x1, x + 1);
-    box.y1 = Math.max(box.y1, y + 1);
-  });
-  return box;
 }
 
 const isSecond = (image: unknown): image is Blob => image instanceof Blob && image.type === "";

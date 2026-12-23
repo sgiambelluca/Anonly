@@ -108,6 +108,15 @@ const INK_PRESENT_RATIO = 0.002;
 
 const SURE_PAGE_CONFIDENCE = 0.8;
 const SURE_MIN_WORDS = 20;
+/** ADR-265 §1: cuántas palabras de verdad, y qué parte de las fiables, hacen segura una lectura. */
+const SURE_TEXT_WORDS = 10;
+const SURE_TEXT_RATIO = 0.35;
+const TEXT_WORD_CONFIDENCE = 0.8;
+const TEXT_WORD_LETTERS = 3;
+/** ADR-265 §2: desde cuántas palabras una hoja se tantea con un recorte en lugar de leerla entera. */
+const DENSE_PAGE_WORDS = 100;
+const SAMPLE_MIN_WORDS = 5;
+const SAMPLE_MIN_GAIN = 0.05;
 
 function cacheKey(documentId: string, pageIndex: number): string {
   return `ocr-words:${documentId}:${pageIndex}`;
@@ -463,10 +472,22 @@ function countReliableWords(words: ReadonlyArray<Word>): number {
 
 /**
  * Caso 52 (ADR-190, enmienda del 2026-12-23): una hoja mal girada no llega a
- * esto. Hace falta el mínimo de palabras: con una o dos sí llega.
+ * esto. Hace falta el mínimo de palabras: con una o dos sí llega. Una hoja
+ * derecha con manchas tiene poca confianza y renglones enteros bien leídos
+ * (ADR-265 §1); una mal girada, palabras sueltas de una o dos letras.
  */
 function isSureReading({ words, confidence }: PageReading): boolean {
-  return confidence >= SURE_PAGE_CONFIDENCE && countReliableWords(words) >= SURE_MIN_WORDS;
+  const reliable = countReliableWords(words);
+  if (confidence >= SURE_PAGE_CONFIDENCE && reliable >= SURE_MIN_WORDS) return true;
+  const text = words.filter(isTextWord).length;
+  return text >= SURE_TEXT_WORDS && text >= reliable * SURE_TEXT_RATIO;
+}
+
+function isTextWord({ text, confidence }: Word): boolean {
+  return (
+    confidence >= TEXT_WORD_CONFIDENCE &&
+    (text.match(/[\p{L}\p{N}]/gu)?.length ?? 0) >= TEXT_WORD_LETTERS
+  );
 }
 
 /**
@@ -708,7 +729,7 @@ export class OcrEngine implements IEngine {
     basePayload: Omit<OcrPagePayload, "orientation">,
     ctx: EngineContext,
     timeoutMs: number,
-    extra: Pick<OcrPagePayload, "upscale" | "known"> = {},
+    extra: Pick<OcrPagePayload, "upscale" | "known" | "sample"> = {},
   ): Promise<PageReading | null> {
     const { documentId } = basePayload;
     if (ctx.abortSignal.aborted) throw new CancelledError(documentId);
@@ -734,6 +755,29 @@ export class OcrEngine implements IEngine {
       this.modelWarm = true;
       return null;
     }
+  }
+
+  /**
+   * ADR-265 §2 y §3: en una hoja cargada, el ángulo que mejor se lee en un
+   * recorte, o `null` si ninguno le gana a la lectura que ya hay.
+   */
+  private async sampleOtherAngles(
+    { confidence }: PageReading,
+    basePayload: Omit<OcrPagePayload, "orientation">,
+    ctx: EngineContext,
+    timeoutMs: number,
+  ): Promise<OcrOrientation | null> {
+    let best: { readonly orientation: OcrOrientation; readonly reliable: number } | null = null;
+    for (const angle of [90, 180, 270] as const) {
+      const sample = await this.tryRecognizeAt(angle, basePayload, ctx, timeoutMs, {
+        sample: true,
+      });
+      if (sample === null || sample.confidence < confidence + SAMPLE_MIN_GAIN) continue;
+      const reliable = countReliableWords(sample.words);
+      if (reliable < SAMPLE_MIN_WORDS || reliable <= (best?.reliable ?? 0)) continue;
+      best = { orientation: angle, reliable };
+    }
+    return best?.orientation ?? null;
   }
 
   private async processPageInternal(
@@ -856,7 +900,13 @@ export class OcrEngine implements IEngine {
       // puede ser basura de las franjas; una lectura vacía con tinta positiva
       // también merece recuperación. Ensayar los tres giros con el mismo
       // ráster/DPI y priorizar confianza de página para no premiar márgenes.
-      for (const angle of [90, 180, 270] as const) {
+      let angles: ReadonlyArray<OcrOrientation> = [90, 180, 270];
+      if (reading.words.length >= DENSE_PAGE_WORDS) {
+        // Caso 59: leerla entera tres veces más es lo que más tarda del documento.
+        const angle = await this.sampleOtherAngles(reading, basePayload, ctx, timeoutMs);
+        angles = angle === null ? [] : [angle];
+      }
+      for (const angle of angles) {
         const attempt = await this.tryRecognizeAt(angle, basePayload, ctx, timeoutMs);
         reading = pickBestOsdRecoveryReading(reading, attempt);
         if (isSureReading(reading)) break; // caso 52
