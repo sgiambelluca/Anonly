@@ -21,8 +21,9 @@ un 4 %. De ahí sale un tope por peso.
 
 ## Decisión
 
-1. **El primer Word de la cola se convierte solo**, en su turno, como hasta ahora.
-2. **Cuando le toca al siguiente, se prepara el lote**: ese Word y los demás que esperan se convierten uno tras otro con
+1. **Mientras no hay un documento para revisar, cada Word se convierte solo**, en su turno, como hasta ahora. Es el
+   primero de la cola, o el que sigue si ese falló o se canceló.
+2. **Cuando ya hay uno para revisar y le toca a un Word, se prepara el lote**: ese Word y los demás que esperan se convierten uno tras otro con
    LibreOffice abierto una sola vez. Después se cierra, y recién ahí sigue el turno. Cada documento conserva su lugar en
    la cola: preparar no reordena ni analiza.
 3. **Qué entra al lote**: los `.docx` en claro que pesan hasta 5 MB, hasta 20 por lote y hasta 64 MB de resultados en

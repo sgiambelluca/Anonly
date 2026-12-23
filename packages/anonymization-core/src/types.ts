@@ -70,9 +70,22 @@ export interface IAnonymizationCore {
   dispose(): Promise<void>;
 }
 
+/** ADR-260: un Word que espera su turno. `read` se llama recién cuando le toca convertirse. */
+export interface WaitingWord {
+  readonly documentId: string;
+  readonly sizeBytes: number;
+  readonly read: () => Promise<ArrayBuffer>;
+}
+
 export interface ImportDocumentInput {
   /** ADR-253. Difiere el visor hasta resumePreview. OCR sigue disponible. */
   readonly deferPreview?: boolean;
+  /**
+   * ADR-260. Los Word que esperan detrás, en orden. Si este documento es un Word
+   * de poco peso, se convierten con la misma apertura de LibreOffice y quedan
+   * listos para su `importDocument`. Solo si ya hay un documento para revisar.
+   */
+  readonly waitingWords?: ReadonlyArray<WaitingWord>;
   readonly documentId: string; // UUID v4 generado por el caller
   readonly name: string;
   readonly buffer: ArrayBuffer; // PDF binario

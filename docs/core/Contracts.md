@@ -303,7 +303,7 @@ export interface ImportDocumentInput {
   /**
    * ADR-260. Los Word que esperan detrás, en orden. Si este documento es un Word
    * de poco peso, se convierten con la misma apertura de LibreOffice y quedan
-   * listos para su `importDocument`. Solo desde el segundo Word de la cola.
+   * listos para su `importDocument`. Solo si ya hay un documento para revisar.
    */
   readonly waitingWords?: ReadonlyArray<WaitingWord>;
   // ADR-252: un análisis inicial por vez. Cada id queda reservado hasta su cierre.

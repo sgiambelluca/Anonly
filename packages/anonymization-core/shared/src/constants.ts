@@ -39,6 +39,13 @@ export const IMAGE_MAX_PIXELS = 50_000_000;
  */
 export const DOCX_CLOSE_WORKER_CHARS = 0;
 
+/** ADR-260 §3: un Word más pesado no entra al lote y se convierte en su turno. */
+export const WORD_BATCH_MAX_FILE_BYTES = 5 * 1024 * 1024;
+/** ADR-260 §3: cuántos Word se convierten con una sola apertura de LibreOffice. */
+export const WORD_BATCH_MAX_FILES = 20;
+/** ADR-260 §3: lo que pueden pesar los resultados en espera. Al superarlo, el lote se cierra. */
+export const WORD_BATCH_MAX_HELD_BYTES = 64 * 1024 * 1024;
+
 /**
  * ADR-243 §3 y §11 (medido el 2026-12-19): el
  * techo del Word limpio, en caracteres del texto del paquete limpio. Por

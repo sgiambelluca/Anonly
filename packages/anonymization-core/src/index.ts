@@ -22,6 +22,7 @@ export type {
   DocumentOverview,
   IAnonymizationCore,
   ImportDocumentInput,
+  WaitingWord,
   IPipelineOrchestrator,
   ManualEntityResult,
   PageOverview,
