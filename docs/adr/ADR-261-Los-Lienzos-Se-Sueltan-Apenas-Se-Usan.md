@@ -2,7 +2,7 @@
 
 - Estado: Pendiente de aprobación (implementado)
 - Fecha: 2026-12-23
-- Alcance: `render-engine`, `pdf-engine`, `convert-engine`
+- Alcance: `render-engine`, `pdf-engine`, `convert-engine`, façade
 - Relacionados: [ADR-158](ADR-158-El-Raster-De-OCR-Viaja-Codificado.md),
   [ADR-232](ADR-232-El-Render-Suelta-Las-Imagenes-De-La-Pagina-Al-Terminar-De-Dibujarla.md),
   [ADR-258](ADR-258-Convertir-Archivos-Suma-Comparar-Limpiar-Y-El-Clic-Derecho.md)
@@ -25,6 +25,8 @@ El OCR Engine ya suelta los suyos con `width = 0; height = 0`. Los demás motore
    Engine. Son copias 1 a 1 o achiques, sin texto.
 3. **El lienzo donde se dibuja una página no cambia de lugar.** Dibujarlo en memoria común mueve algunos píxeles de los
    bordes de las letras, y eso cambia lo que lee el OCR en la anonimización.
+4. **Antes de leer escaneos, el conversor termina los workers que no va a usar**: el que leyó la forma de las páginas y
+   el que arma el archivo. Leer es lo que más memoria pide, y crear un worker de nuevo cuesta décimas de segundo.
 
 ## Consecuencias
 

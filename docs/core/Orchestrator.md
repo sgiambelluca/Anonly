@@ -6,7 +6,7 @@
 
 **Componente**: Orchestrator + façade `@anonly/anonymization-core` (no es un motor: **no tiene `EngineId`** y no implementa `IEngine`; este spec adapta la plantilla de 15 secciones de `ai/Module_Specification_Template.md` a un componente host)
 **Ubicación**: `packages/anonymization-core/src/`
-**Versión del spec**: 1.21.0
+**Versión del spec**: 1.21.1
 **Última actualización**: 2026-12-17
 
 > **Nota (v1.21.0, ADR-249, 2026-12-17 — el resumen del documento para la interfaz)**: `IPipelineOrchestrator` gana `getDocumentOverview(documentId)`, que devuelve lo que la UI necesita del `Document` retenido sin las palabras. Ver §6, §14 y el ítem 48 de §15.
@@ -346,7 +346,8 @@ no comparten estado, y `createCore` construye los dos.
 - **`compare`**: lee los dos como para el Word, de a uno, y manda `compareFiles` en un trabajo `compare-files`. Al terminar
   suelta las fotos: solo quedan las diferencias.
 - **Memoria de una conversión larga**: las fotos y los dibujos de una página se sueltan apenas pasan al worker que arma el
-  archivo. Nunca hay dos copias de las de todo el documento.
+  archivo. Nunca hay dos copias de las de todo el documento. Antes de leer escaneos se terminan los workers del
+  conversor que estén ociosos: el que arma el archivo se crea de nuevo después (ADR-261 §4).
 - **`cropBoxes`, `splitPoints`, `formFields` y `compare` con un `run` en curso** son `InvalidInputError`, como un segundo `run`.
 - **Los eventos del bus** que emite el motor al convertir una imagen (`CONVERSION_PAGE_FINISHED`) o al descifrar un
   Office (`OFFICE_PASSWORD_REQUIRED`) llevan el `fileId`. El Orchestrator y la UI ignoran los de un id que no es un
@@ -375,6 +376,7 @@ no comparten estado, y `createCore` construye los dos.
 | `files.run does not retry a page that timed out` | `file-tools-layout.test.ts` |
 | `files.run rasterizes drawings only for Word and for scans` | `file-tools-layout.test.ts` |
 | `files.run rejects a non-PDF in a PDF conversion` | `file-tools-layout.test.ts` |
+| `the PDF workers end before the scanned pages are read` | `file-tools-layout.test.ts` |
 | `cancelling a PDF conversion ends both workers and the OCR` | `file-tools-layout.test.ts` |
 | `files.run edits each PDF with its own password` | `file-tools-edit.test.ts` |
 | `files.run arrange-pages sends the sources in order` | `file-tools-edit.test.ts` |
