@@ -1787,7 +1787,7 @@ revés. También corre ahí el `convert-image` de la pantalla. No agrega claves 
 **ADR-258 §9, paso 2 (1.3)**: `WorkerJobType` gana `pdf-layout`, con `timeouts` **30000** por página, y
 `layout-to-file`, con **120000** por archivo; los dos con `maxRetries` **0**. `compare-files` (ADR-258 §4) lleva los
 mismos valores que `layout-to-file`. `recode-image` (ADR-258 §9, paso 3) lleva **30000** por
-imagen y `maxRetries` **0**, en el pool `file-tools`. `pdf-layout` corre en otro pool
+imagen y `maxRetries` **0**, en el pool `file-tools`. El plazo de `pdf-tool` y `layout-to-file` cuenta desde el último avance (ADR-263). `pdf-layout` corre en otro pool
 propio, `file-tools-pdf`, de tamaño fijo 1 y con la factory `pdf`.
 
 ```ts

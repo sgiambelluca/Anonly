@@ -646,7 +646,8 @@ OCR y las imágenes de los dibujos ya puestas por el façade, y llama al escrito
   sin texto, no. A los demás formatos, que no llevan imágenes, va lo que se leyó.
 - **Un dibujo con una foto adentro** pasa a JPEG si como PNG pesa más de 300 KB y en JPEG menos de la mitad: el façade
   dibuja en PNG, y un documento de fotos llegaba a pesar diez veces más que el original.
-- Plazo: `timeouts["layout-to-file"]`, con `CONVERT_TIMEOUT` y `details: {}`.
+- Plazo: `timeouts["layout-to-file"]` desde la última página terminada (ADR-263), con `CONVERT_TIMEOUT` y `details: {}`.
+  Entre páginas cede el turno y mira la cancelación.
 
 ### 6.11 `editPdf`, `splitPoints` y `recodeImage`
 
@@ -940,7 +941,7 @@ documento sin el Word limpio (`core/Orchestrator.md` §2).
 |---|---|---|---|---|
 | `IMAGE_TOO_LARGE` | `ImageTooLargeError` | pasa el tope de §9. `details`: `{ reason: "pixels" \| "side" \| "pages", width?, height?, pageIndex?, pageCount? }` | no | la UI muestra el aviso de ADR-239 §6 |
 | `IMAGE_DECODE_FAILED` | `ImageDecodeFailedError` | la cabecera no es válida o no coincide con `sourceFormat`; `createImageBitmap` o `utif2` fallan; un JPEG aritmético; un TIFF que `utif2` no lee. `details`: `{ pageIndex }` | no | idem |
-| `CONVERT_TIMEOUT` | `ConvertTimeoutError` | una página tarda más que `workerPool.timeouts["convert-image"]` (default 30 000 ms), con `details: { pageIndex }`; o un documento pasa `timeouts["convert-office"]`, `["office-to-pdf"]`, `["pdf-tool"]`, `["layout-to-file"]`, `["decrypt-office"]` o `["align-docx"]`, con `details: {}` | no | idem; en `align-docx`, el Orchestrator no lo propaga (§6.7) |
+| `CONVERT_TIMEOUT` | `ConvertTimeoutError` | una página tarda más que `workerPool.timeouts["convert-image"]` (default 30 000 ms), con `details: { pageIndex }`; o un documento pasa `timeouts["convert-office"]`, `["office-to-pdf"]`, `["pdf-tool"]`, `["layout-to-file"]`, `["decrypt-office"]` o `["align-docx"]`, con `details: {}`. En `pdf-tool` y `layout-to-file` el plazo cuenta desde el último avance (ADR-263) | no | idem; en `align-docx`, el Orchestrator no lo propaga (§6.7) |
 | `OFFICE_CONVERT_FAILED` | `OfficeConvertFailedError` | ADR-240 §8, ADR-242 §4 y ADR-243 §7. `details: { phase }`: `"decrypt"` (OLE, `EncryptionInfo` o HMAC), `"clean"` (§6.6, paso 1), `"load"` (`loadComponentFromURL` da `null`), `"preprocess"` (quedan cambios), `"export"` (el filtro falla), `"align"` (§6.7). Un `RuntimeError` del WebAssembly, o el host anidado que se cae, cuenta en la fase en la que estaba | no | la UI dice que el archivo no se pudo abrir, sin decir que está dañado; en `"align"`, el Orchestrator no lo propaga |
 | `OFFICE_PASSWORD_REQUIRED` | `OfficePasswordRequiredError` | §6.5. `details: { incorrect }` | no lo reintenta el pool (ADR-049 §4) | el Orchestrator espera `retryWithPassword` |
 | `FORMAT_UNSUPPORTED` | `UnsupportedFormatError` (de `@anonly/shared`, `engineId: "core"`) | §6.5: cifrado Extensible, RC4 o IRM. `details: { reason: "office-encryption" }` | no | la UI dice que se guarde el archivo sin contraseña desde Office |
@@ -1139,6 +1140,8 @@ datos inventados; los Word cifrados son los cuatro del árbol de LibreOffice.
 | `a drawing with a photo is written as JPEG` | `scan-pictures.test.ts` | unit | §6.10 |
 | `layoutToFile fails without tables or without text` | `edge.test.ts` | edge | §6.10, y un Word sin texto sale |
 | `layoutToFile over its timeout throws CONVERT_TIMEOUT` | `edge.test.ts` | edge | §6.10 |
+| `layoutToFile renews its deadline after each page and stops between pages when cancelled` | `edge.test.ts` | edge | ADR-263 |
+| `editPdf renews its deadline while it advances` | `edge.test.ts` | edge | ADR-263 |
 | `editPdf decodes its outputs` | `pdf-edit.test.ts` | contract | §6.11, los tres decodificadores |
 | `arrange reorders and rotates in place` | `pdf-edit.test.ts` | unit | §6.11, conserva marcadores y formulario |
 | `a deleted page leaves nothing in the file` | `pdf-edit.test.ts` | contract | §6.11, busca su contenido en los bytes ya descomprimidos |
@@ -1225,6 +1228,7 @@ Cobertura ≥ 85 % de líneas del paquete (R-13), con su glob en
 - [ ] 22. `readFormFields` y `fill` (§6.18).
 - [ ] 23. `compareFiles` (§6.19), con su trabajo.
 - [ ] 24. Los formatos viejos (§6.20).
+- [ ] 25. El plazo que se renueva (ADR-263) y los lienzos que se sueltan (ADR-261).
 
 ---
 
