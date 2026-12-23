@@ -944,6 +944,15 @@ function createCanvas(
   return new OffscreenCanvas(width, height);
 }
 
+/**
+ * Suelta los píxeles sin esperar al recolector: un lienzo grande vive en la
+ * memoria de la placa de video, que el recolector no ve (ADR-261 §3).
+ */
+function releaseCanvas(canvas: OffscreenCanvas): void {
+  canvas.width = 0;
+  canvas.height = 0;
+}
+
 function get2dContext(
   canvas: OffscreenCanvas,
   documentId: string,
@@ -1364,6 +1373,8 @@ async function encodeImageData(
     blob = await canvas.convertToBlob({ type: `image/${imageFormat}`, quality });
   } catch (err: unknown) {
     throw toPageFailure(documentId, pageIndex, err);
+  } finally {
+    releaseCanvas(canvas);
   }
   const bytes = await blob.arrayBuffer();
   return { bytes, format: imageFormat, widthPx: imageData.width, heightPx: imageData.height };
@@ -1386,6 +1397,8 @@ async function encodeCanvasToPngBytes(
     blob = await canvas.convertToBlob({ type: "image/png" });
   } catch (err: unknown) {
     throw toPageFailure(documentId, pageIndex, err);
+  } finally {
+    releaseCanvas(canvas);
   }
   return blob.arrayBuffer();
 }
@@ -1654,6 +1667,7 @@ export async function kernelRenderPage(
     if (opts.abortSignal.aborted) throw new CancelledError(documentId);
 
     const imageData = context2d.getImageData(0, 0, viewport.width, viewport.height);
+    releaseCanvas(canvas);
 
     // ADR-034 §3 + ADR-043 (relocalizado al kernel): se codifica siempre —
     // tanto `mode: "full"` (para `RenderPageOutput.encoded` público) como
@@ -1701,7 +1715,9 @@ export async function kernelRenderPage(
                 pageIndex,
                 opts.timeoutMs,
               );
-              return contextB.getImageData(0, 0, canvasB.width, canvasB.height);
+              const drawn = contextB.getImageData(0, 0, canvasB.width, canvasB.height);
+              releaseCanvas(canvasB);
+              return drawn;
             },
           });
         } catch (err: unknown) {
@@ -1871,6 +1887,7 @@ export async function kernelRasterizePage(
     // `convertToBlob` no recorta: para el recorte no hay forma de evitar
     // extraer el `ImageData` del rectángulo y codificarlo aparte.
     const cropped = context2d.getImageData(cropRect.x, cropRect.y, cropRect.width, cropRect.height);
+    releaseCanvas(canvas);
     return encodeImageData(cropped, "png", 1, documentId, pageIndex, opts.onWarn);
   }
 
@@ -1879,8 +1896,9 @@ export async function kernelRasterizePage(
   // `canvas.width`/`canvas.height` (no `viewport.width`/`viewport.height`,
   // que pdfjs puede devolver fraccionario) son los píxeles enteros que el
   // PNG codificado realmente tiene.
+  const { width: widthPx, height: heightPx } = canvas;
   const bytes = await encodeCanvasToPngBytes(canvas, documentId, pageIndex);
-  return { bytes, format: "png", widthPx: canvas.width, heightPx: canvas.height };
+  return { bytes, format: "png", widthPx, heightPx };
 }
 
 // ─── ADR-059 §5 (Hito 10.5, PR 7) — página de leyenda del export ───
@@ -2107,6 +2125,7 @@ export async function kernelRenderLegendPage(
   const rowsDrawn = paintLegendTable(context, rows, startRow, pageWidthPt, pageHeightPt);
 
   const imageData = context.getImageData(0, 0, pageWidthPt, pageHeightPt);
+  releaseCanvas(canvas);
   const image = await encodeImageData(
     imageData,
     imageFormat,
@@ -2184,6 +2203,8 @@ export async function kernelCoverImagePart(
       );
     } catch (err: unknown) {
       throw toPageFailure(COVER_DOCUMENT_LABEL, 0, err);
+    } finally {
+      releaseCanvas(canvas);
     }
     return { bytes: await blob.arrayBuffer(), mime: jpeg ? "image/jpeg" : "image/png" };
   } finally {
