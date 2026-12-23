@@ -336,7 +336,10 @@ no comparten estado, y `createCore` construye los dos.
   `pdf.readLayout`, o del OCR si no tiene. Después, `editPdf` con `pdfa`. Van en `imagePages`.
 - **Reparar**: `open` con `repair` llama a `convert.repairPdf` y retiene lo que devuelve. Si falla, prueba con el Render
   Engine: carga el archivo, dibuja a 200 ppp las páginas que pueda y arma el PDF con `convert-image` y `text-layer`.
-  `repair-pdf` entrega el buffer retenido. Un PDF que abre bien ignora `repair`.
+  `repair-pdf` entrega el buffer retenido. Un PDF que abre bien ignora `repair`. En ese segundo camino, el texto sale de
+  `pdf.readLayout`, o del OCR si la página no tiene; la hoja puede cambiar de tamaño, sin deformarse, y si el original tenía contraseña se
+  vuelve a poner.
+- **Una página de PDF/A o de un PDF reparado cuyo texto no se pudo leer** queda como imagen, sin texto. No hace fallar el archivo.
 - **Formatos viejos**: `detectSourceFormat` los sigue rechazando, y su resultado gana `legacy?: LegacyOfficeFormat`. Solo
   `files.open` lo mira; `importDocument` no cambia, y un test lo comprueba. `to-pdf` y `merge-pdf` los aceptan;
   `update-office` usa `convert.updateOffice`.

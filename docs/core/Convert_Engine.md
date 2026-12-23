@@ -1225,11 +1225,11 @@ Cobertura ≥ 85 % de líneas del paquete (R-13), con su glob en
 - [x] 18. `editPdf`, `splitPoints` y `recodeImage` (§6.11, ADR-258 §9, paso 3) y sus trabajos.
 - [x] 19. La hoja y el margen de una imagen (§6.11), `excelFit` (§6.8) y `pdf-content.ts` (§6.12).
 - [x] 20. `clean` y `extractImages` (§6.13).
-- [ ] 21. `repairPdf` (§6.14), `text-layer` (§6.15), `compress` (§6.16) y PDF/A (§6.17).
+- [x] 21. `repairPdf` (§6.14), `text-layer` (§6.15), `compress` (§6.16) y PDF/A (§6.17).
 - [ ] 22. `readFormFields` y `fill` (§6.18).
 - [ ] 23. `compareFiles` (§6.19), con su trabajo.
 - [ ] 24. Los formatos viejos (§6.20).
-- [ ] 25. El plazo que se renueva (ADR-263) y los lienzos que se sueltan (ADR-261).
+- [x] 25. El plazo que se renueva (ADR-263) y los lienzos que se sueltan (ADR-261).
 
 ---
 
