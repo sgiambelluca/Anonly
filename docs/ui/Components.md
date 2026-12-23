@@ -2137,8 +2137,8 @@ los vio en la app, en claro y en oscuro, y quedan así:
 ## 13e. Convertir archivos (1.3, ADR-257)
 
 > Fuente visual: el lienzo «Anonly — Convertir archivos», en claro y en oscuro, aprobado por el
-> mantenedor el 2026-12-22. Acá está el paso 1 de ADR-257 §7: pasar a PDF y unir. Cada paso suma
-> sus acciones a esta sección.
+> mantenedor el 2026-12-22. Acá están los pasos 1 y 2 de ADR-258 §9: pasar a PDF, unir, y pasar un PDF a
+> Word, Excel, texto o Markdown. Cada paso suma sus acciones a esta sección.
 
 ```
 apps/react-client/src/components/
@@ -2161,6 +2161,14 @@ apps/react-client/src/components/
   con sus textos (`idle`) y el `DropOverlay` para agregar soltando.
 - **Al abrir**: el primer archivo se abre en la zona de carga. Si es el único y falla, el motivo va ahí.
   Con varios, cada uno se abre en su fila y el panel espera a que termine el último.
+- **Medidas** (ADR-258 §10): la pantalla llega a 1440 px de ancho y el panel mide 456 px en todas las fases.
+- **El menú** sale de `menuFor`, en grupos: «Juntos», con varios PDF, y «Pasar a», con un botón por formato.
+  Sin PDF, o con tipos mezclados, es una sola lista sin título.
+- **`AddFilesButton`**: debajo de la lista es una zona punteada como la de carga, que siempre queda a la vista;
+  la que se desplaza es la lista. En el encabezado de un PDF es un botón. Soltar vale en toda la pantalla.
+- **Avance de un escaneo**: «Leyendo el escaneo: página 3 de 20», con su barra. El renglón está siempre, vacío
+  si no hay escaneo.
+- **La falla de un solo PDF** se lee en el panel, porque la izquierda muestra sus páginas y no una fila.
 - **`ConvertPanel`**: con una sola acción posible entra directo a su detalle. Agregar o quitar archivos
   rehace el menú, y conserva la acción elegida si todavía sirve. Los botones quedan siempre abajo.
 - **`ConvertFileList`**: al unir, las filas se ordenan arrastrando o con «Subir» y «Bajar». Una falla queda

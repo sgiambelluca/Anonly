@@ -217,6 +217,34 @@ describe("convertir (ADR-257 §3)", () => {
     expect(state().outputs).toHaveLength(2);
   });
 
+  it("pide cada conversión de PDF con lo suyo", async () => {
+    await addFiles([file("a.pdf")]);
+    const fileIds = state().files.map((entry) => entry.id);
+    runWith(() => Promise.resolve({ outputs: [], failures: [] }));
+    await runAction("pdf-to-word");
+    useConvertStore.setState({ excelSheets: "single" });
+    await runAction("pdf-to-excel");
+    expect(files.run.mock.calls.map(([request]) => request)).toEqual([
+      { kind: "pdf-to-word", fileIds },
+      { kind: "pdf-to-excel", fileIds, sheets: "single" },
+    ]);
+  });
+
+  it("muestra cuánto se leyó de un escaneo sin dar el archivo por terminado", async () => {
+    await addFiles([file("a.pdf"), file("b.pdf")]);
+    const [a] = state().files;
+    runWith((_request, options) => {
+      const reading = { done: 2, total: 5 };
+      options?.onProgress?.({ fileId: a!.id, reading, done: 0, total: 2 });
+      expect(state()).toMatchObject({ reading, finished: [] });
+      options?.onProgress?.({ fileId: a!.id, done: 1, total: 2 });
+      expect(state()).toMatchObject({ reading: null, finished: [a!.id] });
+      return Promise.resolve({ outputs: [], failures: [] });
+    });
+    await runAction("pdf-to-text");
+    expect(files.run).toHaveBeenCalledTimes(1);
+  });
+
   it("muestra el motivo de la falla y lo limpia al volver a intentar", async () => {
     await addFiles([file("a.docx"), file("b.docx")]);
     const [a] = state().files;

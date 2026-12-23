@@ -1,6 +1,12 @@
 /** Estado de la pantalla «Convertir archivos» (ADR-257). Lo escribe `core-adapter/fileTools.ts`. */
 
-import type { FileToolOutput, OfficePdfOptions, OpenedFile } from "@anonly/anonymization-core";
+import type {
+  ExcelSheetsMode,
+  FileToolOutput,
+  FileToolProgress,
+  OfficePdfOptions,
+  OpenedFile,
+} from "@anonly/anonymization-core";
 import { create } from "zustand";
 
 import {
@@ -31,10 +37,13 @@ export interface ConvertState {
   readonly asking: { readonly fileId: string; readonly wrong: boolean } | null;
   readonly action: ConvertActionId | null;
   readonly office: OfficePdfOptions;
+  readonly excelSheets: ExcelSheetsMode;
   readonly mergedName: string;
   readonly phase: "choose" | "running" | "done";
   /** Los que ya se procesaron en esta corrida, bien o mal. */
   readonly finished: readonly string[];
+  /** Cuánto se leyó del escaneo que se está convirtiendo. */
+  readonly reading: NonNullable<FileToolProgress["reading"]> | null;
   readonly outputs: readonly FileToolOutput[];
 }
 
@@ -46,9 +55,11 @@ export const EMPTY_CONVERT_STATE: ConvertState = {
   asking: null,
   action: null,
   office: DEFAULT_OFFICE_OPTIONS,
+  excelSheets: "per-table",
   mergedName: DEFAULT_MERGED_NAME,
   phase: "choose",
   finished: [],
+  reading: null,
   outputs: [],
 };
 

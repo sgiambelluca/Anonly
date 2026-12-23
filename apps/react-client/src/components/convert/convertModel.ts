@@ -1,10 +1,13 @@
 /**
  * `convertModel.ts` — qué se puede hacer con los archivos cargados y cómo se
- * dice (ADR-257 §1 a §4). Módulo puro.
+ * dice (ADR-257 §1 a §4, ADR-258 §10). Módulo puro.
  */
 
 import {
   EngineErrorCode,
+  type ExcelSheetsMode,
+  type FileToolOutput,
+  type FileToolRequest,
   type OfficePdfOptions,
   type OpenedFile,
   type SerializedEngineError,
@@ -13,7 +16,7 @@ import {
 
 import { getLoadErrorCopy } from "../toolbar/pipelineErrorPresentation.js";
 
-export type ConvertActionId = "to-pdf" | "merge-pdf";
+export type ConvertActionId = FileToolRequest["kind"];
 export type FileKind = "pdf" | "word" | "excel" | "powerpoint" | "image";
 
 export const KIND_COLOR: Readonly<Record<FileKind, string>> = {
@@ -24,12 +27,68 @@ export const KIND_COLOR: Readonly<Record<FileKind, string>> = {
   image: "#7c3aed",
 };
 
-export const ACTION_COPY: Readonly<
-  Record<ConvertActionId, { readonly title: string; readonly button: string }>
-> = {
-  "to-pdf": { title: "Pasar a PDF", button: "Pasar a PDF" },
-  "merge-pdf": { title: "Unir en un solo PDF", button: "Unir" },
+export interface ActionCopy {
+  readonly title: string;
+  readonly button: string;
+  /** Qué hace, si el título no alcanza. */
+  readonly about?: string;
+  /** El nombre corto de su botón en «Pasar a». */
+  readonly tile?: string;
+  /** Cómo se nombra lo que sale. */
+  readonly result: { readonly one: string; readonly many: string };
+}
+
+const PDF_RESULT = { one: "El PDF está listo", many: "PDF están listos" };
+
+export const ACTION_COPY: Readonly<Record<ConvertActionId, ActionCopy>> = {
+  "to-pdf": { title: "Pasar a PDF", button: "Pasar a PDF", result: PDF_RESULT },
+  "merge-pdf": { title: "Unir en un solo PDF", button: "Unir", result: PDF_RESULT },
+  "pdf-to-word": {
+    title: "Pasar a Word",
+    button: "Pasar a Word",
+    tile: "Word",
+    result: { one: "El Word está listo", many: "Word están listos" },
+  },
+  "pdf-to-excel": {
+    title: "Pasar a Excel",
+    button: "Pasar a Excel",
+    tile: "Excel",
+    about:
+      "Anonly busca las tablas del PDF y arma una planilla con ellas. El texto que está fuera de las tablas no pasa.",
+    result: { one: "El Excel está listo", many: "Excel están listos" },
+  },
+  "pdf-to-text": {
+    title: "Pasar a texto",
+    button: "Pasar a texto",
+    tile: "Texto",
+    about: "Sale el texto solo, en el orden en que se lee. Las fotos y los colores no pasan.",
+    result: { one: "El archivo de texto está listo", many: "archivos de texto están listos" },
+  },
+  "pdf-to-markdown": {
+    title: "Pasar a Markdown",
+    button: "Pasar a Markdown",
+    tile: "Markdown",
+    about: "Sale el texto con sus títulos, listas y tablas marcados. Las fotos no pasan.",
+    result: { one: "El archivo Markdown está listo", many: "archivos Markdown están listos" },
+  },
 };
+
+/** Lo que conviene saber antes de pasar a Word (ADR-257 §5). */
+export const WORD_ADVICE = [
+  { title: "Se conserva", detail: "El texto, los tamaños, las negritas y las imágenes." },
+  {
+    title: "Revisalo después",
+    detail: "Las tablas, las columnas y los saltos de página pueden quedar distintos.",
+  },
+] as const;
+
+export const EXCEL_SHEETS: ReadonlyArray<{
+  readonly mode: ExcelSheetsMode;
+  readonly label: string;
+}> = [
+  { mode: "per-table", label: "Una hoja por tabla" },
+  { mode: "single", label: "Todas las tablas en una hoja" },
+];
 
 export const DEFAULT_MERGED_NAME = "Documentos unidos";
 
@@ -98,11 +157,37 @@ export function kindFromName(name: string): FileKind {
   return "image";
 }
 
-/** Las acciones que sirven para lo que está abierto, en el orden del menú. */
-export function actionsFor(files: readonly OpenedFile[]): readonly ConvertActionId[] {
+export interface ActionGroup {
+  /** `null`: el menú es una sola lista. */
+  readonly title: string | null;
+  /** «Pasar a» lleva un botón por formato; lo demás, una fila por acción. */
+  readonly tiles: boolean;
+  readonly actions: readonly ConvertActionId[];
+}
+
+const PDF_TO: readonly ConvertActionId[] = [
+  "pdf-to-word",
+  "pdf-to-excel",
+  "pdf-to-text",
+  "pdf-to-markdown",
+];
+
+/** El menú para lo que está abierto (ADR-257 §1 y ADR-258 §10). */
+export function menuFor(files: readonly OpenedFile[]): readonly ActionGroup[] {
   if (files.length === 0) return [];
-  const several: readonly ConvertActionId[] = files.length > 1 ? ["merge-pdf"] : [];
-  return files.every((file) => file.sourceFormat === "pdf") ? several : ["to-pdf", ...several];
+  const several = files.length > 1;
+  if (files.every((file) => file.sourceFormat === "pdf")) {
+    return [
+      ...(several ? [{ title: "Juntos", tiles: false, actions: ["merge-pdf"] as const }] : []),
+      { title: "Pasar a", tiles: true, actions: PDF_TO },
+    ];
+  }
+  return [{ title: null, tiles: false, actions: several ? ["to-pdf", "merge-pdf"] : ["to-pdf"] }];
+}
+
+/** Las mismas acciones, sin los grupos. */
+export function actionsFor(files: readonly OpenedFile[]): readonly ConvertActionId[] {
+  return menuFor(files).flatMap((group) => group.actions);
 }
 
 /** Con una sola acción posible se entra directo a su detalle. */
@@ -133,9 +218,9 @@ export function actionNotes(
     );
   }
   const losesPassword = files.some(
-    (file) => file.encrypted && (action === "merge-pdf" || file.sourceFormat !== "pdf"),
+    (file) => file.encrypted && (action !== "to-pdf" || file.sourceFormat !== "pdf"),
   );
-  if (losesPassword) notes.push("El PDF nuevo sale sin contraseña.");
+  if (losesPassword) notes.push("El archivo nuevo sale sin contraseña.");
   return notes;
 }
 
@@ -196,7 +281,10 @@ export function resultCopy(outputs: number, failures: number, action: ConvertAct
   }
   return {
     ok: true,
-    title: outputs === 1 ? "El PDF está listo" : `Los ${outputs} PDF están listos`,
+    title:
+      outputs === 1
+        ? ACTION_COPY[action].result.one
+        : `Los ${outputs} ${ACTION_COPY[action].result.many}`,
     detail:
       failures === 0
         ? null
@@ -206,13 +294,31 @@ export function resultCopy(outputs: number, failures: number, action: ConvertAct
   };
 }
 
+const MIME: Readonly<Record<FileToolOutput["extension"], string>> = {
+  pdf: "application/pdf",
+  docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+  xlsx: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  md: "text/markdown",
+  txt: "text/plain",
+};
+
+/** El tipo del archivo que se guarda, por la extensión de su nombre. */
+export function mimeOf(name: string): string {
+  const extension = name.split(".").pop() ?? "";
+  return Object.hasOwn(MIME, extension)
+    ? MIME[extension as FileToolOutput["extension"]]
+    : "application/octet-stream";
+}
+
 /** El motivo que se lee en la fila del archivo. */
 export function failureMessage(error: SerializedEngineError, fileName: string): string {
   switch (error.code) {
     case EngineErrorCode.PDF_TOOL_FAILED:
       if (error.details.reason === "pages") return "Tiene demasiadas páginas.";
       if (error.details.reason === "open") return "No se pudo leer este PDF. Puede estar dañado.";
-      return "No se pudo armar el PDF con este archivo.";
+      if (error.details.reason === "no-tables") return "No encontramos tablas en este PDF.";
+      if (error.details.reason === "no-text") return "Este PDF no tiene texto para pasar.";
+      return "No se pudo armar el archivo nuevo.";
     case EngineErrorCode.WORKER_CRASHED:
       return "La conversión se interrumpió. Probá de nuevo.";
     default:

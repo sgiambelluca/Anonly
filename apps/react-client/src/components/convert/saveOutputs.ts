@@ -3,7 +3,7 @@
  * export. Varios van a una carpeta que se elige una vez, sin pisar lo que haya.
  */
 
-import { freeName } from "./convertModel.js";
+import { freeName, mimeOf } from "./convertModel.js";
 
 export interface NamedOutput {
   readonly name: string;
@@ -20,10 +20,8 @@ declare global {
   }
 }
 
-const PDF_MIME = "application/pdf";
-
 export function saveOne(output: NamedOutput): void {
-  const url = URL.createObjectURL(new Blob([output.bytes], { type: PDF_MIME }));
+  const url = URL.createObjectURL(new Blob([output.bytes], { type: mimeOf(output.name) }));
   const anchor = document.createElement("a");
   anchor.href = url;
   anchor.download = output.name;

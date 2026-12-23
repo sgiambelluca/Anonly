@@ -48,10 +48,11 @@ export function ConvertFileList({ sortable }: { readonly sortable: boolean }) {
       : openingId;
 
   return (
-    <div className="min-h-0 lg:overflow-y-auto">
+    // La lista se desplaza sola, así la zona para agregar queda siempre a la vista.
+    <div className="flex min-h-0 flex-col gap-3">
       <ul
         aria-label="Archivos"
-        className="overflow-hidden rounded-xl border border-border bg-bg-primary"
+        className="min-h-0 overflow-y-auto rounded-xl border border-border bg-bg-primary"
       >
         {files.map((file, index) => (
           <li
@@ -129,11 +130,7 @@ export function ConvertFileList({ sortable }: { readonly sortable: boolean }) {
           </li>
         ))}
       </ul>
-      {editable ? (
-        <div className="mt-3">
-          <AddFilesButton />
-        </div>
-      ) : null}
+      {editable ? <AddFilesButton zone /> : null}
     </div>
   );
 }

@@ -12,6 +12,7 @@ import {
   EngineError,
   EngineErrorCode,
   type EncodedPageImage,
+  type FileToolRequest,
   type IFileTools,
 } from "@anonly/anonymization-core";
 
@@ -187,8 +188,21 @@ export function chooseAction(action: ConvertActionId | null): void {
   useConvertStore.setState({ action, phase: "choose", finished: [], outputs: [] });
 }
 
+function requestFor(action: ConvertActionId, fileIds: readonly string[]): FileToolRequest {
+  const { office, excelSheets } = useConvertStore.getState();
+  switch (action) {
+    case "to-pdf":
+    case "merge-pdf":
+      return { kind: action, fileIds, office };
+    case "pdf-to-excel":
+      return { kind: action, fileIds, sheets: excelSheets };
+    default:
+      return { kind: action, fileIds };
+  }
+}
+
 export async function runAction(action: ConvertActionId): Promise<void> {
-  const { files, office, phase } = useConvertStore.getState();
+  const { files, phase } = useConvertStore.getState();
   const ready = files.filter((file) => file.opened !== null);
   if (phase === "running" || ready.length === 0) return;
   const controller = new AbortController();
@@ -197,6 +211,7 @@ export async function runAction(action: ConvertActionId): Promise<void> {
     action,
     phase: "running",
     finished: [],
+    reading: null,
     outputs: [],
     // Un archivo que falló en la corrida anterior vuelve a intentarse.
     files: files.map((file) => (file.opened === null ? file : { ...file, failure: null })),
@@ -205,13 +220,23 @@ export async function runAction(action: ConvertActionId): Promise<void> {
     const result = await (
       await tools()
     ).run(
-      { kind: action, fileIds: ready.map((file) => file.id), office },
+      requestFor(
+        action,
+        ready.map((file) => file.id),
+      ),
       {
         signal: controller.signal,
-        onProgress: ({ fileId, failed }) => {
+        onProgress: ({ fileId, failed, reading }) => {
           if (running !== controller) return;
+          if (reading !== undefined) {
+            useConvertStore.setState({ reading });
+            return;
+          }
           if (failed) patchFile(fileId, { failure: "No se pudo convertir." });
-          useConvertStore.setState((state) => ({ finished: [...state.finished, fileId] }));
+          useConvertStore.setState((state) => ({
+            finished: [...state.finished, fileId],
+            reading: null,
+          }));
         },
       },
     );

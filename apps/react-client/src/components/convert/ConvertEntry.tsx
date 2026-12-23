@@ -17,7 +17,7 @@ export function ConvertEntry() {
       <span className="min-w-0 flex-1">
         <span className="block text-sm font-semibold text-text-primary">Convertir archivos</span>
         <span className="block text-[13px] text-text-secondary">
-          De Word, Excel o imágenes a PDF, y unir varios
+          De Word a PDF, de PDF a Word y más
         </span>
       </span>
       <ChevronRightIcon className="h-4 w-4 text-text-secondary" aria-hidden />

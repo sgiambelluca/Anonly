@@ -47,7 +47,7 @@ export function ConvertScreen() {
 
   return (
     <div className="relative h-full overflow-y-auto">
-      <div className="mx-auto flex min-h-full w-full max-w-6xl flex-col gap-3 px-4 py-4 sm:px-6 lg:h-full [@media(max-height:760px)]:py-3">
+      <div className="mx-auto flex min-h-full w-full max-w-[90rem] flex-col gap-3 px-4 py-4 sm:px-6 lg:h-full [@media(max-height:760px)]:py-3">
         <HomeHeader />
         <main className="flex min-h-0 flex-1 flex-col gap-5 rounded-2xl border border-border bg-bg-primary p-6 shadow-sm [@media(max-height:760px)]:gap-4 [@media(max-height:760px)]:p-5">
           <div className="flex shrink-0 items-center gap-3">
@@ -66,7 +66,7 @@ export function ConvertScreen() {
               idle={IDLE}
             />
           ) : (
-            <div className="grid min-h-0 flex-1 grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1fr)_22rem] lg:grid-rows-[minmax(0,1fr)]">
+            <div className="grid min-h-0 flex-1 grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1fr)_28.5rem] lg:grid-rows-[minmax(0,1fr)]">
               {single !== null ? (
                 <PdfPageGrid file={single} />
               ) : (

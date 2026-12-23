@@ -8,7 +8,9 @@ import {
   failureMessage,
   freeName,
   kindFromName,
+  menuFor,
   mergedName,
+  mimeOf,
   officeOptionsFor,
   outputName,
   resultCopy,
@@ -25,10 +27,26 @@ function engineError(code: EngineErrorCode, details: Record<string, unknown> = {
 describe("«Convertir archivos»: qué se ofrece (ADR-257 §1)", () => {
   it("ofrece lo que sirve para lo que está abierto", () => {
     expect(actionsFor([])).toEqual([]);
-    expect(actionsFor([opened("pdf")])).toEqual([]);
-    expect(actionsFor([opened("pdf"), opened("pdf")])).toEqual(["merge-pdf"]);
+    expect(actionsFor([opened("pdf")])).toEqual([
+      "pdf-to-word",
+      "pdf-to-excel",
+      "pdf-to-text",
+      "pdf-to-markdown",
+    ]);
+    expect(actionsFor([opened("pdf"), opened("pdf")])[0]).toBe("merge-pdf");
     expect(actionsFor([opened("docx")])).toEqual(["to-pdf"]);
     expect(actionsFor([opened("jpeg"), opened("pdf")])).toEqual(["to-pdf", "merge-pdf"]);
+  });
+
+  it("agrupa el menú de los PDF y deja en una lista el de los demás", () => {
+    expect(menuFor([opened("pdf")]).map((group) => group.title)).toEqual(["Pasar a"]);
+    expect(menuFor([opened("pdf"), opened("pdf")]).map((group) => group.title)).toEqual([
+      "Juntos",
+      "Pasar a",
+    ]);
+    expect(menuFor([opened("docx"), opened("pdf")])).toEqual([
+      { title: null, tiles: false, actions: ["to-pdf", "merge-pdf"] },
+    ]);
   });
 
   it("entra directo si hay una sola acción y conserva la elegida mientras sirva", () => {
@@ -53,7 +71,10 @@ describe("«Convertir archivos»: qué se ofrece (ADR-257 §1)", () => {
     expect(actionNotes("merge-pdf", [signed, opened("pdf")])).toEqual([
       "Uno de los PDF está firmado. El archivo nuevo sale sin la firma digital.",
     ]);
-    expect(actionNotes("merge-pdf", [locked])).toEqual(["El PDF nuevo sale sin contraseña."]);
+    expect(actionNotes("merge-pdf", [locked])).toEqual(["El archivo nuevo sale sin contraseña."]);
+    expect(actionNotes("pdf-to-word", [signed, locked])).toEqual([
+      "El archivo nuevo sale sin contraseña.",
+    ]);
     // Un PDF que solo pasa a PDF sale igual que entró.
     expect(actionNotes("to-pdf", [signed, locked])).toEqual([]);
     expect(actionNotes("to-pdf", [opened("docx", { encrypted: true })])).toHaveLength(1);
@@ -66,6 +87,14 @@ describe("«Convertir archivos»: nombres", () => {
     expect(outputName("sin extensión", "pdf")).toBe("sin extensión.pdf");
     expect(mergedName("Anexo: 1/2.pdf")).toBe("Anexo 12.pdf");
     expect(mergedName("  ")).toBe("Documentos unidos.pdf");
+  });
+
+  it("guarda cada formato con su tipo", () => {
+    expect(mimeOf("a.b.pdf")).toBe("application/pdf");
+    expect(mimeOf("a.docx")).toContain("wordprocessingml");
+    expect(mimeOf("a.xlsx")).toContain("spreadsheetml");
+    expect([mimeOf("a.md"), mimeOf("a.txt")]).toEqual(["text/markdown", "text/plain"]);
+    expect(mimeOf("constructor")).toBe("application/octet-stream");
   });
 
   it("nunca pisa un archivo que ya existe", async () => {
@@ -93,6 +122,8 @@ describe("«Convertir archivos»: resultado", () => {
       title: "El PDF está listo",
       detail: null,
     });
+    expect(resultCopy(1, 0, "pdf-to-excel").title).toBe("El Excel está listo");
+    expect(resultCopy(3, 0, "pdf-to-text").title).toBe("Los 3 archivos de texto están listos");
     expect(resultCopy(2, 1, "to-pdf").detail).toBe("1 archivo no se pudo convertir.");
     expect(resultCopy(0, 2, "to-pdf").title).toBe("No se pudo convertir ningún archivo");
     expect(resultCopy(0, 1, "merge-pdf")).toMatchObject({ ok: false, title: "No se armó el PDF" });
@@ -103,11 +134,16 @@ describe("«Convertir archivos»: resultado", () => {
       failureMessage(engineError(EngineErrorCode.PDF_TOOL_FAILED, { reason: "open" }), "a.pdf"),
       failureMessage(engineError(EngineErrorCode.PDF_TOOL_FAILED, { reason: "pages" }), "a.pdf"),
       failureMessage(engineError(EngineErrorCode.PDF_TOOL_FAILED, { reason: "write" }), "a.pdf"),
+      failureMessage(
+        engineError(EngineErrorCode.PDF_TOOL_FAILED, { reason: "no-tables" }),
+        "a.pdf",
+      ),
+      failureMessage(engineError(EngineErrorCode.PDF_TOOL_FAILED, { reason: "no-text" }), "a.pdf"),
       failureMessage(engineError(EngineErrorCode.WORKER_CRASHED), "a.docx"),
       failureMessage(engineError(EngineErrorCode.OFFICE_CONVERT_FAILED), "a.docx"),
     ];
     expect(new Set(messages).size).toBe(messages.length);
     for (const message of messages) expect(message).not.toContain("interno");
-    expect(messages[4]).toContain("este Word");
+    expect(messages.at(-1)).toContain("este Word");
   });
 });
