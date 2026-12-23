@@ -1047,10 +1047,10 @@ export class OcrEngine implements IEngine {
      */
     const budget = new LiveImageBudget(ctx.config.ocr.maxLiveImageBytes);
     const configuredPoolSize = ctx.config.workerPool.ocrPoolSize;
-    const concurrency =
-      this.hasInjectedRecognitionPool && configuredPoolSize === 2
-        ? Math.min(3, requests.length)
-        : Math.min(configuredPoolSize, requests.length);
+    // ADR-266: con un pool de verdad, una hoja más de las que se leen a la vez.
+    // Se dibuja y se orienta mientras las otras se leen, y ningún lector espera.
+    const ahead = this.hasInjectedRecognitionPool ? 1 : 0;
+    const concurrency = Math.min(configuredPoolSize + ahead, requests.length);
     // Por índice, no por orden de llegada: con varios descriptores en vuelo
     // terminan desordenados, y `outputs` tiene que respetar el orden recibido.
     const slots: (OcrPageOutput | undefined)[] = new Array<OcrPageOutput | undefined>(
