@@ -5,8 +5,12 @@
 > Ejecuta OCR sobre las páginas sin texto del PDF. Solo corre si `PdfEngineOutput.textlessPages.length > 0`. Devuelve `Word[]` con `BoundingBox` y `confidence` que el PDF Engine fusiona.
 
 **EngineId**: `ocr`
-**Versión del spec**: 1.19.1
+**Versión del spec**: 1.20.0
 **Última actualización**: 2026-12-23
+
+> **Nota (v1.20.0, ADR-262, 2026-12-23):** `tesseract.js` y su core pasan a 7.0.0, que suma
+> la compilación «relaxed SIMD»: un 30 % menos por hoja, con el mismo texto. El motor no
+> cambia; `assets.lock.json` fija seis cores en lugar de cuatro. Item 41 de §15.
 
 > **Nota (v1.19.0, enmienda de ADR-190 del 2026-12-23):** una primera lectura
 > segura no prueba otros ángulos (caso 52). Dos pruebas de §14 e item 40 de §15.
@@ -930,6 +934,7 @@ OcrPageOutput {
   [Evidencia y retoma](../roadmap/ocr/Orientacion_SV_CP_Retoma_2026-10-10.md).
 
 - [x] 40. (ADR-190, enmienda del 2026-12-23) Lectura segura (caso 52), con sus tres pruebas de §14.
+- [x] 41. (ADR-262) `tesseract.js` 7.0.0 y sus seis cores en `assets.lock.json`.
 
 ---
 

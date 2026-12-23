@@ -2,7 +2,7 @@
 
 - Estado: Pendiente de aprobación (implementado)
 - Fecha: 2026-12-23
-- Alcance: `render-engine`, `pdf-engine`, `convert-engine`, façade
+- Alcance: `render-engine`, `pdf-engine`, `ocr-engine`, `convert-engine`, façade
 - Relacionados: [ADR-158](ADR-158-El-Raster-De-OCR-Viaja-Codificado.md),
   [ADR-232](ADR-232-El-Render-Suelta-Las-Imagenes-De-La-Pagina-Al-Terminar-De-Dibujarla.md),
   [ADR-258](ADR-258-Convertir-Archivos-Suma-Comparar-Limpiar-Y-El-Clic-Derecho.md)
@@ -21,8 +21,8 @@ El OCR Engine ya suelta los suyos con `width = 0; height = 0`. Los demás motore
 1. **Quien crea un lienzo lo suelta apenas saca sus píxeles o lo codifica**, también si falla la codificación: pone su
    ancho y su alto en 0. Vale para el Render Engine, el PDF Engine y el Convert Engine.
 2. **Un lienzo que solo va y vuelve de píxeles se pide con `willReadFrequently: true`**, para que nazca en memoria común y
-   no se copie a la placa: las imágenes que saca `pdf.readLayout`, y las que decodifica o pasa a otro formato el Convert
-   Engine. Son copias 1 a 1 o achiques, sin texto.
+   no se copie a la placa. Son las imágenes que saca `pdf.readLayout`, las que decodifica o pasa a otro formato el
+   Convert Engine, y la hoja y las franjas que decodifica el OCR Engine. Son copias 1 a 1 o achiques de una foto.
 3. **El lienzo donde se dibuja una página no cambia de lugar.** Dibujarlo en memoria común mueve algunos píxeles de los
    bordes de las letras, y eso cambia lo que lee el OCR en la anonimización.
 4. **Antes de leer escaneos, el conversor termina los workers que no va a usar**: el que leyó la forma de las páginas y
