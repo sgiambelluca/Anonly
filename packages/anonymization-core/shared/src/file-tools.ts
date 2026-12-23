@@ -13,6 +13,11 @@ export interface IFileTools {
   // PNG de una página, para la grilla. Solo con un PDF; si no, InvalidInputError.
   // El lado más largo mide maxSidePx píxeles.
   pageThumbnail(fileId: string, pageIndex: number, maxSidePx: number): Promise<EncodedPageImage>;
+  // Lo que queda a la vista de cada página al recortar, para dibujarlo antes de
+  // aplicarlo. run usa las mismas cajas. Solo con un PDF.
+  cropBoxes(fileId: string, crop: PdfCrop): Promise<ReadonlyArray<BoundingBox>>;
+  // Dónde corta «Por peso», con la forma de PdfSplit.cuts. Solo con un PDF.
+  splitPoints(fileId: string, maxBytes: number): Promise<ReadonlyArray<number>>;
   // De a una por vez: con otra en curso, InvalidInputError. Cancelar rechaza
   // con CancelledError y deja los archivos abiertos.
   run(request: FileToolRequest, options?: FileToolRunOptions): Promise<FileToolResult>;
@@ -56,7 +61,62 @@ export type FileToolRequest =
       readonly kind: "pdf-to-excel";
       readonly fileIds: ReadonlyArray<string>;
       readonly sheets: ExcelSheetsMode;
+    }
+  // ADR-258 §9, paso 3. Solo con PDF. Con varios archivos, a cada uno lo mismo;
+  // arrange-pages y split-pdf van con uno solo.
+  // fileIds: el PDF que se ordena y, después, los que prestan páginas.
+  | {
+      readonly kind: "arrange-pages";
+      readonly fileIds: ReadonlyArray<string>;
+      readonly pages: ReadonlyArray<ArrangedPage>;
+    }
+  | {
+      readonly kind: "split-pdf";
+      readonly fileIds: ReadonlyArray<string>;
+      readonly split: PdfSplit;
+    }
+  | { readonly kind: "crop-pages"; readonly fileIds: ReadonlyArray<string>; readonly crop: PdfCrop }
+  | {
+      readonly kind: "number-pages";
+      readonly fileIds: ReadonlyArray<string>;
+      readonly position: "center" | "right";
+      readonly skipFirst: boolean;
+    }
+  // text: 1 a 60 caracteres.
+  | {
+      readonly kind: "watermark-pdf";
+      readonly fileIds: ReadonlyArray<string>;
+      readonly text: string;
+    }
+  // restrict: se abre sin pedirla, pero no deja imprimir ni copiar.
+  | {
+      readonly kind: "protect-pdf";
+      readonly fileIds: ReadonlyArray<string>;
+      readonly password: string;
+      readonly restrict: boolean;
+    }
+  | { readonly kind: "unprotect-pdf"; readonly fileIds: ReadonlyArray<string> }
+  | {
+      readonly kind: "pdf-to-images";
+      readonly fileIds: ReadonlyArray<string>;
+      readonly format: "png" | "jpeg";
     };
+
+// Una página del PDF nuevo. La que no está en la lista, se borró.
+export interface ArrangedPage {
+  readonly fileId: string;
+  readonly pageIndex: number;
+  readonly rotation: 0 | 90 | 180 | 270; // se suma al giro que ya tenía, en el sentido del reloj
+}
+
+export type PdfSplit =
+  // La página que abre cada parte nueva, de 1 a pageCount - 1, en orden.
+  | { readonly by: "cuts"; readonly cuts: ReadonlyArray<number> }
+  | { readonly by: "page" }
+  | { readonly by: "size"; readonly maxBytes: number };
+
+export type PdfCrop =
+  { readonly mode: "content" } | { readonly mode: "margin"; readonly points: number };
 
 export type ExcelSheetsMode = "per-table" | "single"; // una hoja por tabla, o todas en una
 
@@ -79,13 +139,18 @@ export interface FileToolProgress {
   // Solo mientras el OCR lee un escaneo: cuántas páginas leyó de las que hacen
   // falta. El archivo no terminó, y done no cambia.
   readonly reading?: { readonly done: number; readonly total: number };
+  // Solo al pasar a imágenes: cuántas páginas salieron. El archivo no terminó.
+  readonly pages?: { readonly done: number; readonly total: number };
   readonly done: number;
   readonly total: number;
 }
 
 export interface FileToolOutput {
   readonly fileIds: ReadonlyArray<string>; // de qué archivos sale; el nombre lo arma la UI
-  readonly extension: "pdf" | "docx" | "xlsx" | "md" | "txt";
+  readonly extension: "pdf" | "docx" | "xlsx" | "md" | "txt" | "png" | "jpg";
+  // Al separar o pasar a imágenes: cuál es de las que salen de ese archivo, desde 1.
+  readonly part?: { readonly number: number; readonly total: number };
+  readonly overLimit?: true; // al separar por peso: una sola página ya pasa el máximo
   /** Desde 0. Páginas que salieron como imagen porque no se pudo leer su texto. */
   readonly imagePages?: ReadonlyArray<number>;
   /** Desde 0. Páginas cuyo texto falta en el archivo. */

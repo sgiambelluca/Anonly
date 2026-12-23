@@ -70,6 +70,7 @@ function createConfig(): EngineConfig {
         "pdf-tool": 120000,
         "pdf-layout": 30000,
         "layout-to-file": 120000,
+        "recode-image": 30000,
       },
       maxRetries: {
         "pdf-parse": 1,
@@ -86,6 +87,7 @@ function createConfig(): EngineConfig {
         "pdf-tool": 0,
         "pdf-layout": 0,
         "layout-to-file": 0,
+        "recode-image": 0,
       },
       baseRetryDelayMs: 250,
       maxRetryDelayMs: 2000,

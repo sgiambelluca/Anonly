@@ -210,7 +210,8 @@ export type WorkerJobType =
   | "office-to-pdf" // ADR-257 §2: convierte un Office tal cual, sin limpiarlo; pool file-tools
   | "pdf-tool" // ADR-257 §8: lee o cambia un PDF; el payload dice cuál herramienta
   | "pdf-layout" // ADR-257 §5: lee la forma de las páginas; pool file-tools-pdf
-  | "layout-to-file"; // ADR-257 §5: arma el Word, el Excel, el Markdown o el texto; pool file-tools
+  | "layout-to-file" // ADR-257 §5: arma el Word, el Excel, el Markdown o el texto; pool file-tools
+  | "recode-image"; // ADR-258 §9, paso 3: una página de PNG a JPEG; pool file-tools
 
 /**
  * Códigos de error canónicos del Core.
