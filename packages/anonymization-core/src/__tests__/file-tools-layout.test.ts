@@ -194,6 +194,7 @@ describe("files, de un PDF a otro formato (Orchestrator.md §6.1)", () => {
 
     const cases = [
       { kind: "pdf-to-word", target: { format: "docx" } },
+      { kind: "pdf-to-powerpoint", target: { format: "pptx" } },
       { kind: "pdf-to-excel", sheets: "single", target: { format: "xlsx", sheets: "single" } },
       { kind: "pdf-to-markdown", target: { format: "md" } },
       { kind: "pdf-to-text", target: { format: "txt" } },
@@ -217,9 +218,10 @@ describe("files, de un PDF a otro formato (Orchestrator.md §6.1)", () => {
         { fileId: "b", done: 2, total: 2 },
       ]);
       const inputs = read.mock.calls.map((c) => c[0]);
+      const pictures = target.format === "docx" || target.format === "pptx";
       expect(inputs.map((i) => [i.documentId, i.images])).toEqual([
-        ["a", target.format === "docx"],
-        ["b", target.format === "docx"],
+        ["a", pictures],
+        ["b", pictures],
       ]);
       expect(inputs[1]).not.toHaveProperty("password");
       expect(write.mock.calls[0]?.[0]).toMatchObject({ documentId: "a", target });

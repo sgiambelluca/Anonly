@@ -13,6 +13,7 @@
  */
 
 import {
+  decodeCompareFilesOutput,
   decodeConvertOutput,
   decodeRecodeFileOutput,
   decodeDecryptOfficeOutput,
@@ -20,6 +21,7 @@ import {
   decodeInspectPdfOutput,
   decodeLayoutToFileOutput,
   decodeSplitPointsOutput,
+  type CompareFilesInput,
   type ConvertEngine,
   type ConvertImageInput,
   type DecryptOfficeInput,
@@ -46,9 +48,11 @@ import {
   isEngineErrorCode,
   UnsupportedFormatError,
   type BoundingBox,
+  type CompareInput,
   type EncodedPageImage,
   type EngineConfig,
   type EngineContext,
+  type FileComparison,
   type FileToolFailure,
   type FileToolOutput,
   type FileToolProgress,
@@ -178,6 +182,12 @@ type PdfFileEntry = Extract<FileEntry, { readonly kind: "pdf" }>;
 
 type ReadingProgress = NonNullable<FileToolProgress["reading"]>;
 
+/** Un PDF leído como para el Word. */
+interface ReadPdf {
+  readonly layouts: ReadonlyArray<PageLayout>;
+  readonly pages: ReadonlyArray<LayoutPage>;
+}
+
 interface ActiveRun {
   readonly controller: AbortController;
   readonly fileIds: ReadonlySet<string>;
@@ -224,6 +234,8 @@ function layoutTargetOf(request: FileToolRequest): LayoutTarget {
   switch (request.kind) {
     case "pdf-to-word":
       return { format: "docx" };
+    case "pdf-to-powerpoint":
+      return { format: "pptx" };
     case "pdf-to-excel":
       return { format: "xlsx", sheets: request.sheets };
     case "pdf-to-markdown":
@@ -233,6 +245,22 @@ function layoutTargetOf(request: FileToolRequest): LayoutTarget {
     default:
       throw new InvalidInputError("Pedido de conversión desconocido.");
   }
+}
+
+/** Los formatos que llevan las fotos de la página. */
+const withPictures = (format: LayoutTarget["format"]): boolean =>
+  format === "docx" || format === "pptx";
+
+/** Las imágenes de las páginas, para transferirlas. Sin repetidos: pueden compartir el buffer. */
+function imageBuffers(pages: ReadonlyArray<LayoutPage>): ArrayBuffer[] {
+  return [
+    ...new Set(
+      pages.flatMap((page) => [
+        ...page.layout.images.map(({ image }) => image.bytes),
+        ...page.drawingImages.map((image) => image.bytes),
+      ]),
+    ),
+  ];
 }
 
 function asEngineError(err: unknown): EngineError {
@@ -415,17 +443,7 @@ export class FileTools implements IFileTools {
         throw new InvalidInputError("Solo un PDF se puede pasar a otro formato.");
       }
     }
-    if (options?.signal?.aborted === true) throw new CancelledError();
-
-    const controller = new AbortController();
-    const { signal } = controller;
-    const forwardAbort = (): void => controller.abort();
-    options?.signal?.addEventListener("abort", forwardAbort, { once: true });
-    // Cancelar mata los workers: LibreOffice no se puede interrumpir a mitad de un archivo.
-    signal.addEventListener("abort", () => this.releaseWorker(), { once: true });
-    this.active = { controller, fileIds: new Set(request.fileIds) };
-
-    try {
+    return this.exclusive(request.fileIds, options?.signal, async (signal) => {
       if (isPageTool(request)) {
         return await runPageTool(
           this.pageToolHost(),
@@ -486,11 +504,84 @@ export class FileTools implements IFileTools {
         outputs: [{ fileIds: [...request.fileIds], extension: "pdf", bytes: merged }],
         failures,
       };
+    });
+  }
+
+  async compare(input: CompareInput, options?: FileToolRunOptions): Promise<FileComparison> {
+    this.assertUsable();
+    if (this.active !== undefined) {
+      throw new InvalidInputError("Ya hay una conversión en curso.");
+    }
+    if (input == null || input.originalId === input.modifiedId) {
+      throw new InvalidInputError("Comparar pide dos archivos abiertos.");
+    }
+    const fileIds = [input.originalId, input.modifiedId];
+    const [original, modified] = this.requirePdfs(fileIds.map((id) => this.requireFile(id))) as [
+      PdfFileEntry,
+      PdfFileEntry,
+    ];
+    return this.exclusive(fileIds, options?.signal, async (signal) => {
+      const read = async (entry: PdfFileEntry, index: number): Promise<ReadPdf> => {
+        const { fileId } = entry;
+        const side = await this.readPages(entry, "docx", signal, (reading) =>
+          options?.onProgress?.({ fileId, reading, done: index, total: fileIds.length }),
+        );
+        options?.onProgress?.({ fileId, done: index + 1, total: fileIds.length });
+        return side;
+      };
+      // De a uno: el OCR es lo que más memoria pide.
+      const a = await read(original, 0);
+      const b = await read(modified, 1);
+      if (signal.aborted) throw new CancelledError();
+
+      const payload: CompareFilesInput = {
+        documentId: original.fileId,
+        original: a.pages,
+        modified: b.pages,
+      };
+      const raw = await this.dispatch(
+        "compare-files",
+        payload,
+        imageBuffers([...a.pages, ...b.pages]),
+        (ctx) => this.options.engines.convert.compareFiles(payload, ctx),
+        signal,
+      );
+      const sizes = ({ layouts }: ReadPdf): FileComparison["pages"]["original"] =>
+        layouts.map(({ width, height }) => ({ width, height }));
+      const unread = ({ pages }: ReadPdf): ReadonlyArray<number> =>
+        pages.filter((page) => page.unread).map((page) => page.layout.pageIndex);
+      return {
+        differences: decodeCompareFilesOutput(raw),
+        pages: { original: sizes(a), modified: sizes(b) },
+        scanned: [...a.pages, ...b.pages].some((page) => page.ocrWords !== undefined),
+        unreadPages: { original: unread(a), modified: unread(b) },
+      };
+    });
+  }
+
+  /** De a una por vez; cancelar, o cerrar uno de sus archivos, rechaza con `CancelledError`. */
+  private async exclusive<T>(
+    fileIds: ReadonlyArray<string>,
+    external: AbortSignal | undefined,
+    work: (signal: AbortSignal) => Promise<T>,
+  ): Promise<T> {
+    if (external?.aborted === true) throw new CancelledError();
+
+    const controller = new AbortController();
+    const { signal } = controller;
+    const forwardAbort = (): void => controller.abort();
+    external?.addEventListener("abort", forwardAbort, { once: true });
+    // Cancelar mata los workers: LibreOffice no se puede interrumpir a mitad de un archivo.
+    signal.addEventListener("abort", () => this.releaseWorker(), { once: true });
+    this.active = { controller, fileIds: new Set(fileIds) };
+
+    try {
+      return await work(signal);
     } catch (err: unknown) {
       if (signal.aborted) throw new CancelledError();
       throw err;
     } finally {
-      options?.signal?.removeEventListener("abort", forwardAbort);
+      external?.removeEventListener("abort", forwardAbort);
       this.active = undefined;
       this.releaseWorker();
     }
@@ -760,32 +851,12 @@ export class FileTools implements IFileTools {
     if (entry.kind !== "pdf") {
       throw new InvalidInputError("Solo un PDF se puede pasar a otro formato.", { fileId });
     }
-    const layouts = await this.readLayouts(entry, target.format === "docx", signal);
-    const words = await this.readScans(fileId, layouts, signal, onReading);
-    const pages: LayoutPage[] = [];
-    for (const layout of layouts) {
-      // Las líneas de las tablas de un escaneo salen de la foto de la hoja. Un texto no las lleva.
-      const photo = layout.needsOcr && (target.format === "xlsx" || target.format === "md");
-      const page = photo
-        ? await this.drawPage(fileId, withSheet(layout), SHEET_SCALE, signal)
-        : await this.drawPage(fileId, layout, DRAWING_SCALE, signal);
-      const ocrWords = words.get(layout.pageIndex);
-      if (ocrWords !== undefined) pages.push({ ...page, ocrWords });
-      else pages.push(layout.needsOcr ? { ...page, unread: true } : page);
-    }
-
+    const { pages } = await this.readPages(entry, target.format, signal, onReading);
     const payload: LayoutToFileInput = { documentId: fileId, pages, target };
-    // Sin repetidos: dos imágenes pueden compartir el buffer, y no se transfiere dos veces.
-    const images = new Set(
-      pages.flatMap((page) => [
-        ...page.layout.images.map(({ image }) => image.bytes),
-        ...page.drawingImages.map((image) => image.bytes),
-      ]),
-    );
     const raw = await this.dispatch(
       "layout-to-file",
       payload,
-      [...images],
+      imageBuffers(pages),
       (ctx) => this.options.engines.convert.layoutToFile(payload, ctx),
       signal,
     );
@@ -796,6 +867,30 @@ export class FileTools implements IFileTools {
       ...(imagePages.length > 0 ? { imagePages } : {}),
       ...(unreadPages.length > 0 ? { unreadPages } : {}),
     };
+  }
+
+  /** Las páginas con sus palabras del OCR y sus dibujos, según a qué formato van. */
+  private async readPages(
+    entry: PdfFileEntry,
+    format: LayoutTarget["format"],
+    signal: AbortSignal,
+    onReading: (reading: ReadingProgress) => void,
+  ): Promise<ReadPdf> {
+    const { fileId } = entry;
+    const layouts = await this.readLayouts(entry, withPictures(format), signal);
+    const words = await this.readScans(fileId, layouts, signal, onReading);
+    const pages: LayoutPage[] = [];
+    for (const layout of layouts) {
+      // Las líneas de las tablas de un escaneo salen de la foto de la hoja. Un texto no las lleva.
+      const photo = layout.needsOcr && (format === "xlsx" || format === "md");
+      const page = photo
+        ? await this.drawPage(fileId, withSheet(layout), SHEET_SCALE, signal)
+        : await this.drawPage(fileId, layout, DRAWING_SCALE, signal);
+      const ocrWords = words.get(layout.pageIndex);
+      if (ocrWords !== undefined) pages.push({ ...page, ocrWords });
+      else pages.push(layout.needsOcr ? { ...page, unread: true } : page);
+    }
+    return { layouts, pages };
   }
 
   private async readLayouts(
