@@ -85,7 +85,13 @@ export function createValidInput(documentId: string, password?: string): PdfEngi
   combined.set(body, pdfHeader.length);
 
   if (password !== undefined) {
-    return { documentId, buffer: combined.buffer, password, sourceFormat: "pdf", readHiddenLayer: false };
+    return {
+      documentId,
+      buffer: combined.buffer,
+      password,
+      sourceFormat: "pdf",
+      readHiddenLayer: false,
+    };
   }
   return { documentId, buffer: combined.buffer, sourceFormat: "pdf", readHiddenLayer: false };
 }
@@ -251,19 +257,42 @@ export function buildMockOperatorList(
   const argsArray: unknown[] = [];
 
   const emit = (op: MockAnnotationInnerOp): void => {
-    if (op.kind === "save") { fnArray.push(OPS.save); argsArray.push([]); }
-    else if (op.kind === "restore") { fnArray.push(OPS.restore); argsArray.push([]); }
-    else if (op.kind === "transform") { fnArray.push(OPS.transform); argsArray.push(op.matrix); }
-    else if (op.kind === "beginText") { fnArray.push(OPS.beginText); argsArray.push([]); }
-    else if (op.kind === "setFont") { fnArray.push(OPS.setFont); argsArray.push(["g_d0_f4", op.size]); }
-    else if (op.kind === "moveText") { fnArray.push(OPS.moveText); argsArray.push([op.tx, op.ty]); }
-    else if (op.kind === "showText") { fnArray.push(OPS.showText); argsArray.push([op.glyphs]); }
-    else if (op.kind === "setWordSpacing") { fnArray.push(OPS.setWordSpacing); argsArray.push([op.value]); }
-    else if (op.kind === "setTextMatrix") { fnArray.push(OPS.setTextMatrix); argsArray.push(op.matrix); }
-    else if (op.kind === "textRun") {
-      fnArray.push(OPS.setTextMatrix); argsArray.push(op.textMatrix);
-      fnArray.push(OPS.showText); argsArray.push([op.glyphs]);
-    } else { fnArray.push(OPS.paintImageXObject); argsArray.push(["img", 1, 1]); }
+    if (op.kind === "save") {
+      fnArray.push(OPS.save);
+      argsArray.push([]);
+    } else if (op.kind === "restore") {
+      fnArray.push(OPS.restore);
+      argsArray.push([]);
+    } else if (op.kind === "transform") {
+      fnArray.push(OPS.transform);
+      argsArray.push(op.matrix);
+    } else if (op.kind === "beginText") {
+      fnArray.push(OPS.beginText);
+      argsArray.push([]);
+    } else if (op.kind === "setFont") {
+      fnArray.push(OPS.setFont);
+      argsArray.push(["g_d0_f4", op.size]);
+    } else if (op.kind === "moveText") {
+      fnArray.push(OPS.moveText);
+      argsArray.push([op.tx, op.ty]);
+    } else if (op.kind === "showText") {
+      fnArray.push(OPS.showText);
+      argsArray.push([op.glyphs]);
+    } else if (op.kind === "setWordSpacing") {
+      fnArray.push(OPS.setWordSpacing);
+      argsArray.push([op.value]);
+    } else if (op.kind === "setTextMatrix") {
+      fnArray.push(OPS.setTextMatrix);
+      argsArray.push(op.matrix);
+    } else if (op.kind === "textRun") {
+      fnArray.push(OPS.setTextMatrix);
+      argsArray.push(op.textMatrix);
+      fnArray.push(OPS.showText);
+      argsArray.push([op.glyphs]);
+    } else {
+      fnArray.push(OPS.paintImageXObject);
+      argsArray.push(["img", 1, 1]);
+    }
   };
 
   for (const op of pageTextOps) emit(op);

@@ -29,3 +29,11 @@ export interface PdfEngineOutput {
   // ADR-243 §9, punto 3: solo con sourceFormat "docx" y sin pageOrigin.
   readonly drawnImages?: ReadonlyArray<DrawnImage>;
 }
+
+// ADR-257 §5 (PDF_Engine.md §6). Es también el payload del trabajo "pdf-layout".
+export interface ReadLayoutInput {
+  readonly documentId: string; // el fileId de Contracts.md §3.6
+  readonly buffer: ArrayBuffer; // una copia; se transfiere
+  readonly password?: string;
+  readonly images: boolean; // false: images y drawings salen vacíos
+}

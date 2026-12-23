@@ -135,6 +135,28 @@ describe("PdfWorker entry-point (ADR-036 §3, ADR-041 §4)", () => {
     expect(logs.some((l) => l.meta !== undefined)).toBe(true);
   });
 
+  it("RUN(pdf-layout) lee la forma de las páginas con readLayout (ADR-257)", async () => {
+    vi.mocked(getDocument).mockReturnValue(
+      mockGetDocumentResult({
+        numPages: 0,
+        getOptionalContentConfig: () => Promise.resolve({}),
+        destroy: vi.fn(() => Promise.resolve()),
+      }),
+    );
+    const payload = { documentId: "doc-layout", buffer: validPdfBuffer(), images: false };
+
+    fakeSelf.emitMessage({
+      type: "RUN",
+      jobId: "job-l",
+      signalId: "job-l",
+      jobType: "pdf-layout",
+      payload,
+    });
+
+    await vi.waitFor(() => expect(outboundOfType(fakeSelf, "COMPLETED")).toBeDefined());
+    expect(outboundOfType(fakeSelf, "COMPLETED")?.result).toEqual([]);
+  });
+
   it("RUN(pdf-parse) pasa readHiddenLayer del payload al motor (ADR-245)", async () => {
     // Una imagen a página completa y la capa en modo 3: la página es un escaneo
     // con capa invisible, y el payload decide qué se hace con ella.
