@@ -101,12 +101,27 @@ export class OfficePasswordRequiredError extends EngineError {
 }
 
 /** La herramienta de PDF que falló (`Convert_Engine.md` §6.9). */
-export type PdfTool = "inspect" | "merge" | "word" | "excel" | "markdown" | "text";
-export type PdfToolFailureReason = "open" | "pages" | "write" | "no-tables" | "no-text";
+export type PdfTool =
+  | "inspect"
+  | "merge"
+  | "word"
+  | "excel"
+  | "markdown"
+  | "text"
+  | "arrange"
+  | "split"
+  | "crop"
+  | "number"
+  | "watermark"
+  | "protect"
+  | "unprotect"
+  | "images";
+export type PdfToolFailureReason = "open" | "pages" | "write" | "no-tables" | "no-text" | "font";
 
 /**
  * Un PDF no se pudo abrir, pasa `pdf.maxPageCount` o no se pudo armar el archivo
- * nuevo (ADR-257), o al pasarlo a otro formato no tiene tablas o texto. El
+ * nuevo (ADR-257), al pasarlo a otro formato no tiene tablas o texto, o la marca
+ * de agua lleva una letra que no se puede escribir (`font`). El
  * mensaje no lleva la causa de la librería: no lleva contenido.
  */
 export class PdfToolFailedError extends EngineError {

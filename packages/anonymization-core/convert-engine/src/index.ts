@@ -4,8 +4,11 @@ export {
   decodeConvertOfficeOutput,
   decodeConvertOutput,
   decodeDecryptOfficeOutput,
+  decodeEditPdfOutput,
   decodeInspectPdfOutput,
   decodeLayoutToFileOutput,
+  decodeRecodeImageOutput,
+  decodeSplitPointsOutput,
 } from "./decode-output.js";
 export type {
   AlignDocxInput,
@@ -16,6 +19,8 @@ export type {
   ConvertOutput,
   DecryptOfficeInput,
   DecryptOfficeOutput,
+  EditPdfInput,
+  EditPdfOutput,
   ImageSourceFormat,
   InspectPdfInput,
   InspectPdfOutput,
@@ -25,6 +30,10 @@ export type {
   MergePdfsInput,
   OfficeSourceFormat,
   OfficeToPdfInput,
+  PdfEdit,
+  RecodeImageInput,
+  SplitPointsInput,
+  SplitPointsOutput,
 } from "./convert.types.js";
 export {
   ConvertTimeoutError,

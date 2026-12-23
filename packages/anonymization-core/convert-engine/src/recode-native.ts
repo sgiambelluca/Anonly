@@ -10,6 +10,7 @@
  */
 
 import type { ImageRecoder } from "@anonly/ooxml";
+import type { EncodedPageImage } from "@anonly/shared";
 
 import { readTiffIfds, decodeTiffPage } from "./tiff.js";
 
@@ -77,4 +78,25 @@ export function createNativeRecoder(): ImageRecoder {
       }
     },
   };
+}
+
+/** La calidad de una página pasada a imagen (`Convert_Engine.md` §6.11). */
+const PAGE_JPEG_QUALITY = 0.9;
+
+/** `recodeImage`: el PNG de una página, en JPEG sobre fondo blanco. */
+export async function recodeToJpeg(png: ArrayBuffer): Promise<EncodedPageImage> {
+  const bitmap = await createImageBitmap(new Blob([png], { type: "image/png" }));
+  try {
+    const { width, height } = bitmap;
+    const canvas = new OffscreenCanvas(width, height);
+    const context = canvas.getContext("2d");
+    if (context === null) throw new Error("OffscreenCanvas sin contexto 2d.");
+    context.fillStyle = "#ffffff";
+    context.fillRect(0, 0, width, height);
+    context.drawImage(bitmap, 0, 0);
+    const blob = await canvas.convertToBlob({ type: "image/jpeg", quality: PAGE_JPEG_QUALITY });
+    return { bytes: await blob.arrayBuffer(), format: "jpeg", widthPx: width, heightPx: height };
+  } finally {
+    bitmap.close();
+  }
 }

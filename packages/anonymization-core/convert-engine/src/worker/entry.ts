@@ -3,7 +3,7 @@
  * `decryptOffice`, `convertOffice`, y los de «Convertir archivos») dentro de un Web Worker de SO real
  * (ADR-239 §1, ADR-240 §2, ADR-242 §1, `05_Worker_Architecture.md` §1.1). Un
  * solo worker acepta `convert-image`, `decrypt-office`, `convert-office`,
- * `align-docx`, `office-to-pdf`, `pdf-tool` y `layout-to-file` (`extraJobTypes`);
+ * `align-docx`, `office-to-pdf`, `pdf-tool`, `layout-to-file` y `recode-image` (`extraJobTypes`);
  * `ctx.jobType` dice cuál llegó.
  * Es pura mensajería: envuelve el motor real sin tocar su lógica (patrón de
  * ADR-036 §3 y de `pdf-engine`).
@@ -46,10 +46,13 @@ import type {
   ConvertImageInput,
   ConvertOfficeInput,
   DecryptOfficeInput,
+  EditPdfInput,
   InspectPdfInput,
   LayoutToFileInput,
   MergePdfsInput,
   OfficeToPdfInput,
+  RecodeImageInput,
+  SplitPointsInput,
 } from "../convert.types.js";
 
 const WORKER_CAPABILITIES: WorkerCapabilities = { maxPageBatchSize: 1 };
@@ -82,6 +85,7 @@ function buildLocalDefaultConfig(): EngineConfig {
         "pdf-tool": 120_000,
         "pdf-layout": 30_000,
         "layout-to-file": 120_000,
+        "recode-image": 30_000,
       },
       maxRetries: {
         "pdf-parse": 1,
@@ -98,6 +102,7 @@ function buildLocalDefaultConfig(): EngineConfig {
         "pdf-tool": 0,
         "pdf-layout": 0,
         "layout-to-file": 0,
+        "recode-image": 0,
       },
       baseRetryDelayMs: 250,
       maxRetryDelayMs: 2000,
@@ -228,6 +233,7 @@ startWorkerEntry({
     "office-to-pdf",
     "pdf-tool",
     "layout-to-file",
+    "recode-image",
   ],
   capabilities: WORKER_CAPABILITIES,
   ready: engineInitialized,
@@ -255,12 +261,18 @@ startWorkerEntry({
       case "office-to-pdf":
         return engine.officeToPdf(payload as OfficeToPdfInput, engineCtx);
       case "pdf-tool": {
-        // `tool` distingue las dos operaciones del mismo trabajo (ADR-257).
-        const toolInput = payload as InspectPdfInput | MergePdfsInput;
+        // Las cuatro operaciones del mismo trabajo (ADR-257 y ADR-258 §9): inspeccionar
+        // y unir traen `tool`; las otras dos se distinguen por su forma.
+        const toolInput = payload as
+          InspectPdfInput | MergePdfsInput | EditPdfInput | SplitPointsInput;
+        if ("edit" in toolInput) return engine.editPdf(toolInput, engineCtx);
+        if ("maxBytes" in toolInput) return engine.splitPoints(toolInput, engineCtx);
         return toolInput.tool === "merge"
           ? engine.mergePdfs(toolInput, engineCtx)
           : engine.inspectPdf(toolInput, engineCtx);
       }
+      case "recode-image":
+        return engine.recodeImage(payload as RecodeImageInput, engineCtx);
       case "layout-to-file":
         return engine.layoutToFile(payload as LayoutToFileInput, engineCtx);
       default:
@@ -272,6 +284,10 @@ startWorkerEntry({
   transferablesOf(result) {
     const candidate = result as Readonly<Record<string, unknown>> | null;
     const out: ArrayBuffer[] = [];
+    const parts = candidate?.["parts"];
+    if (Array.isArray(parts)) {
+      for (const part of parts as ReadonlyArray<{ readonly pdf: ArrayBuffer }>) out.push(part.pdf);
+    }
     for (const key of [
       "pdf",
       "package",

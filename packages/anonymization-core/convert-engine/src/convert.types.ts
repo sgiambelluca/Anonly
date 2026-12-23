@@ -1,8 +1,11 @@
 import type {
+  BoundingBox,
   DrawnImage,
+  EncodedPageImage,
   ExcelSheetsMode,
   LayoutPage,
   OfficePdfOptions,
+  PdfSplit,
   Word,
 } from "@anonly/shared";
 
@@ -138,4 +141,49 @@ export interface LayoutToFileOutput {
   readonly imagePages: ReadonlyArray<number>;
   /** Desde 0. Páginas cuyo texto falta, en los formatos que no llevan imágenes. */
   readonly unreadPages: ReadonlyArray<number>;
+}
+
+// ADR-258 §9, paso 3 (`Convert_Engine.md` §6.11)
+export type PdfEdit =
+  | {
+      readonly tool: "arrange";
+      readonly pages: ReadonlyArray<{
+        readonly source: number;
+        readonly pageIndex: number;
+        readonly rotation: 0 | 90 | 180 | 270;
+      }>;
+    }
+  | { readonly tool: "split"; readonly split: PdfSplit }
+  | { readonly tool: "crop"; readonly boxes: ReadonlyArray<BoundingBox> } // una por página, como se ve
+  | { readonly tool: "number"; readonly position: "center" | "right"; readonly skipFirst: boolean }
+  | { readonly tool: "watermark"; readonly text: string }
+  | { readonly tool: "protect"; readonly password: string; readonly restrict: boolean }
+  | { readonly tool: "unprotect" };
+
+export interface EditPdfInput {
+  readonly documentId: string;
+  // Una sola, salvo arrange.
+  readonly sources: ReadonlyArray<{ readonly buffer: ArrayBuffer; readonly password?: string }>;
+  readonly edit: PdfEdit;
+}
+
+export interface EditPdfOutput {
+  // Una sola, salvo split.
+  readonly parts: ReadonlyArray<{ readonly pdf: ArrayBuffer; readonly overLimit?: true }>;
+}
+
+export interface SplitPointsInput {
+  readonly documentId: string;
+  readonly buffer: ArrayBuffer;
+  readonly password?: string;
+  readonly maxBytes: number;
+}
+
+export interface SplitPointsOutput {
+  readonly cuts: ReadonlyArray<number>;
+}
+
+export interface RecodeImageInput {
+  readonly documentId: string;
+  readonly image: EncodedPageImage;
 }

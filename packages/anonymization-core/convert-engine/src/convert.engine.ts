@@ -35,6 +35,7 @@ import {
   InvalidInputError,
   UnsupportedFormatError,
   type EngineContext,
+  type EncodedPageImage,
   type IEngine,
   type LayoutPage,
   type OfficePdfOptions,
@@ -59,6 +60,8 @@ import type {
   ConvertOutput,
   DecryptOfficeInput,
   DecryptOfficeOutput,
+  EditPdfInput,
+  EditPdfOutput,
   ImageSourceFormat,
   InspectPdfInput,
   InspectPdfOutput,
@@ -68,6 +71,9 @@ import type {
   MergePdfsInput,
   OfficeSourceFormat,
   OfficeToPdfInput,
+  RecodeImageInput,
+  SplitPointsInput,
+  SplitPointsOutput,
 } from "./convert.types.js";
 import { decodeNative, probeNative, thumbnailNative } from "./decode-native.js";
 import { isArrayBuffer } from "./decode-output.js";
@@ -84,10 +90,11 @@ import { isOle, readOle } from "./ole.js";
 import { computePageSize, orientedDpi } from "./page-size.js";
 import { appendJpegPage, appendRasterPage, createIntermediatePdf, savePdf } from "./pdf-builder.js";
 import { cleanIntermediatePdf } from "./pdf-clean.js";
+import { runPdfEdit, runSplitPoints, type EditLimits } from "./pdf-edit.js";
 import { appendPdfPages, countPdfPages } from "./pdf-merge.js";
 import { appendDocument, hasSignature, openPdf } from "./pdf-tools.js";
 import { rgbaToRaster, type Raster } from "./pixels.js";
-import { createNativeRecoder } from "./recode-native.js";
+import { createNativeRecoder, recodeToJpeg } from "./recode-native.js";
 import { withLightDrawings, withScanPictures } from "./scan-pictures.js";
 import { decodeTiffPage, readTiffIfds, type TiffIfd } from "./tiff.js";
 
@@ -528,6 +535,70 @@ export class ConvertEngine implements IEngine {
       documentId,
       undefined,
       ctx.config.workerPool.timeouts["layout-to-file"],
+      ctx.abortSignal,
+    );
+  }
+
+  /** ADR-258 §9, paso 3 (`Convert_Engine.md` §6.11): las herramientas de páginas. */
+  async editPdf(input: EditPdfInput, ctx: EngineContext): Promise<EditPdfOutput> {
+    this.assertUsable();
+    if (input == null || input.sources == null || input.sources.length === 0) {
+      throw new InvalidInputError("edit sin fuentes.", { engineId: EngineId.Convert });
+    }
+    const { documentId } = input;
+    for (const source of input.sources) this.validatePdfSource(source, documentId);
+    if (typeof input.edit?.tool !== "string") {
+      throw new InvalidInputError("edit no es válido.", { documentId });
+    }
+    return this.guardPdfTool(documentId, ctx, (limits) => runPdfEdit(input, limits));
+  }
+
+  /** Dónde corta «Por peso» (§6.11). */
+  async splitPoints(input: SplitPointsInput, ctx: EngineContext): Promise<SplitPointsOutput> {
+    this.assertUsable();
+    this.validatePdfSource(input, input?.documentId);
+    return this.guardPdfTool(input.documentId, ctx, (limits) => runSplitPoints(input, limits));
+  }
+
+  /** Una página de PNG a JPEG (§6.11). */
+  async recodeImage(input: RecodeImageInput, ctx: EngineContext): Promise<EncodedPageImage> {
+    this.assertUsable();
+    this.validateBase({ documentId: input?.documentId, buffer: input?.image?.bytes });
+    const { documentId } = input;
+    if (ctx.abortSignal.aborted) throw new CancelledError(documentId);
+    return guardPage(
+      async () => {
+        try {
+          return await recodeToJpeg(input.image.bytes);
+        } catch {
+          throw new PdfToolFailedError("images", "write");
+        }
+      },
+      documentId,
+      undefined,
+      ctx.config.workerPool.timeouts["recode-image"],
+      ctx.abortSignal,
+    );
+  }
+
+  private async guardPdfTool<T>(
+    documentId: string,
+    ctx: EngineContext,
+    work: (limits: EditLimits) => Promise<T>,
+  ): Promise<T> {
+    if (ctx.abortSignal.aborted) throw new CancelledError(documentId);
+    const limits: EditLimits = {
+      maxPageCount: ctx.config.pdf.maxPageCount,
+      checkpoint: async () => {
+        await yieldToEventLoop(this.pendingYields);
+        if (this.disposed || ctx.abortSignal.aborted) throw new CancelledError(documentId);
+      },
+    };
+    return guardPage(
+      () => work(limits),
+      documentId,
+      undefined,
+      ctx.config.workerPool.timeouts["pdf-tool"],
       ctx.abortSignal,
     );
   }

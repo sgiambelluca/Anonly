@@ -6,15 +6,17 @@
  * reconoce, lanza `InvalidInputError`.
  */
 
-import { InvalidInputError } from "@anonly/shared";
+import { InvalidInputError, type EncodedPageImage } from "@anonly/shared";
 
 import type {
   AlignDocxOutput,
   ConvertOfficeOutput,
   ConvertOutput,
   DecryptOfficeOutput,
+  EditPdfOutput,
   InspectPdfOutput,
   LayoutToFileOutput,
+  SplitPointsOutput,
 } from "./convert.types.js";
 
 export function isArrayBuffer(value: unknown): value is ArrayBuffer {
@@ -188,4 +190,63 @@ export function decodeLayoutToFileOutput(value: unknown): LayoutToFileOutput {
     throw new InvalidInputError("El resultado de layout-to-file no trae páginas válidas.");
   }
   return { bytes, imagePages, unreadPages };
+}
+
+/** El resultado de `pdf-tool` con `editPdf` (`Convert_Engine.md` §6.11). */
+export function decodeEditPdfOutput(value: unknown): EditPdfOutput {
+  const parts = (value as { readonly parts?: unknown } | null | undefined)?.parts;
+  if (!Array.isArray(parts) || parts.length === 0) {
+    throw new InvalidInputError("El resultado de pdf-tool (edit) no trae `parts`.");
+  }
+  return {
+    parts: parts.map((part: unknown) => {
+      const candidate = (part ?? {}) as { readonly pdf?: unknown; readonly overLimit?: unknown };
+      if (
+        !isArrayBuffer(candidate.pdf) ||
+        candidate.pdf.byteLength === 0 ||
+        (candidate.overLimit !== undefined && candidate.overLimit !== true)
+      ) {
+        throw new InvalidInputError("El resultado de pdf-tool (edit) trae una parte no válida.");
+      }
+      return {
+        pdf: candidate.pdf,
+        ...(candidate.overLimit === true ? { overLimit: true as const } : {}),
+      };
+    }),
+  };
+}
+
+/** El resultado de `pdf-tool` con `splitPoints`. */
+export function decodeSplitPointsOutput(value: unknown): SplitPointsOutput {
+  const cuts = (value as { readonly cuts?: unknown } | null | undefined)?.cuts;
+  if (
+    !Array.isArray(cuts) ||
+    !cuts.every((cut: unknown) => typeof cut === "number" && Number.isInteger(cut) && cut > 0)
+  ) {
+    throw new InvalidInputError("El resultado de pdf-tool (split-points) no trae `cuts` válidos.");
+  }
+  return { cuts: cuts as ReadonlyArray<number> };
+}
+
+/** El resultado de `recode-image`. */
+export function decodeRecodeImageOutput(value: unknown): EncodedPageImage {
+  const candidate = (value ?? {}) as {
+    readonly bytes?: unknown;
+    readonly format?: unknown;
+    readonly widthPx?: unknown;
+    readonly heightPx?: unknown;
+  };
+  const { bytes, format, widthPx, heightPx } = candidate;
+  if (
+    !isArrayBuffer(bytes) ||
+    bytes.byteLength === 0 ||
+    (format !== "png" && format !== "jpeg") ||
+    typeof widthPx !== "number" ||
+    !(widthPx > 0) ||
+    typeof heightPx !== "number" ||
+    !(heightPx > 0)
+  ) {
+    throw new InvalidInputError("El resultado de recode-image no es una imagen válida.");
+  }
+  return { bytes, format, widthPx, heightPx };
 }

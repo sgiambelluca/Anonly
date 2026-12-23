@@ -30,6 +30,8 @@ const PASSWORD_MESSAGES: ReadonlySet<string> = new Set(["NEEDS PASSWORD", "Passw
 export interface OpenedPdf {
   readonly doc: PDFDocument;
   readonly encrypted: boolean;
+  /** El mismo archivo leído sin descifrar; solo si está cifrado. */
+  readonly raw?: PDFDocument;
 }
 
 function isPasswordFailure(err: unknown): boolean {
@@ -37,7 +39,7 @@ function isPasswordFailure(err: unknown): boolean {
 }
 
 /** Los permisos de un PDF cifrado; `0` (todo restringido) si no se pueden leer. */
-function permissionsOf(raw: PDFDocument): number {
+export function permissionsOf(raw: PDFDocument): number {
   const encrypt = raw.context.lookup(raw.context.trailerInfo.Encrypt);
   if (!(encrypt instanceof PDFDict)) return 0;
   const flags = encrypt.lookup(PDFName.of("P"));
@@ -74,7 +76,7 @@ export async function openPdf(
   if (!given && (permissionsOf(raw) & PERMISSION_MODIFY) === 0) {
     throw new PdfToolPasswordRequiredError(false);
   }
-  return { doc, encrypted: true };
+  return { doc, encrypted: true, raw };
 }
 
 /** Un campo `Sig` con `V` en el `AcroForm`; `FT` se hereda por `Kids`. */
@@ -121,7 +123,7 @@ function hasWidgets(doc: PDFDocument): boolean {
  * Deja cada campo de formulario como contenido de la página, con el valor que se
  * ve. Se lleva los widgets de las firmas: queda el sello y no la firma rota.
  */
-function flattenForm(doc: PDFDocument): void {
+export function flattenForm(doc: PDFDocument): void {
   if (doc.catalog.lookup(PDFName.of("AcroForm")) === undefined && !hasWidgets(doc)) return;
   // Una apariencia que ya está no se regenera. A la que falta la arma la librería
   // con Helvetica: lo que no entra en WinAnsi sale como «?».
