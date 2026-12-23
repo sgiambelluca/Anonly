@@ -253,15 +253,17 @@ export async function createCore(
     ...(runtime !== undefined ? { runtime } : {}),
   });
 
-  // ADR-257: la pantalla «Convertir archivos», con su propio worker (el código
-  // del de `convert`) y sin estado compartido con el Orchestrator.
+  // ADR-257: la pantalla «Convertir archivos», con sus propios workers (el código
+  // del de `convert` y el del de `pdf`) y sin estado compartido con el
+  // Orchestrator.
   const files = new FileTools({
     bus,
     logger,
     cache,
     config: mergedConfig,
-    engines: { convert: engines.convert, render: engines.render },
+    engines,
     ...(runtime?.workers?.convert !== undefined ? { workerFactory: runtime.workers.convert } : {}),
+    ...(runtime?.workers?.pdf !== undefined ? { pdfWorkerFactory: runtime.workers.pdf } : {}),
   });
 
   return {

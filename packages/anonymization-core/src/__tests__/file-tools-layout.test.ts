@@ -1,0 +1,458 @@
+/**
+ * `IFileTools`, de un PDF a otro formato (`Orchestrator.md` §6.1, ADR-258 §9,
+ * paso 2). Los motores son las clases reales con sus métodos espiados; el
+ * transporte remoto se prueba con workers falsos que responden el sobre sin
+ * ejecutar `run()` (ADR-055).
+ */
+
+import { OcrPageFailedError } from "@anonly/ocr-engine";
+import {
+  EngineErrorCode,
+  EngineEvents,
+  EventChannel,
+  InvalidInputError,
+  type FileToolProgress,
+  type FileToolRequest,
+  type PageLayout,
+  type WorkerFactory,
+  type WorkerInbound,
+} from "@anonly/shared";
+import { describe, expect, it, vi } from "vitest";
+
+import { LruCache } from "../cache.js";
+import { FileTools } from "../file-tools.js";
+
+import { PNG_BYTES, pdfAtOffset } from "./fixtures/source-format-fixtures.js";
+import {
+  createEncodedPageImage,
+  createEngineConfig,
+  createFakeWorker,
+  createMockEngines,
+  createMockLogger,
+  createRealBus,
+  type FakeWorker,
+} from "./fixtures/test-helpers.js";
+
+const bytes = (...values: number[]): ArrayBuffer => new Uint8Array(values).buffer;
+
+const layout = (pageIndex: number, extra: Partial<PageLayout> = {}): PageLayout => ({
+  pageIndex,
+  width: 600,
+  height: 800,
+  runs: [],
+  rules: [],
+  fills: [],
+  images: [],
+  drawings: [],
+  links: [],
+  needsOcr: false,
+  ...extra,
+});
+
+const image = (tag: number) => ({
+  bytes: bytes(tag),
+  format: "png" as const,
+  widthPx: 1,
+  heightPx: 1,
+});
+
+const word = (text: string, pageIndex: number) => ({
+  text,
+  bbox: { x: 0, y: 0, width: 10, height: 10 },
+  pageIndex,
+  confidence: 0.9,
+  source: "ocr" as const,
+});
+
+interface Factories {
+  readonly convert?: WorkerFactory;
+  readonly pdf?: WorkerFactory;
+}
+
+function setup(factories: Factories = {}) {
+  const engines = createMockEngines();
+  const bus = createRealBus();
+  const logger = createMockLogger();
+  vi.spyOn(engines.convert, "inspectPdf").mockResolvedValue({
+    pageCount: 3,
+    signed: false,
+    encrypted: false,
+  });
+  const write = vi
+    .spyOn(engines.convert, "layoutToFile")
+    .mockImplementation(() => Promise.resolve({ bytes: bytes(7) }));
+  const read = vi.spyOn(engines.pdf, "readLayout").mockResolvedValue([layout(0)]);
+  const session = vi.spyOn(engines.ocr, "processSession").mockResolvedValue([]);
+  const releaseOcr = vi.spyOn(engines.ocr, "releaseIdleWorkers");
+  vi.spyOn(engines.render, "loadDocument").mockResolvedValue(undefined);
+  vi.spyOn(engines.render, "unloadDocument").mockResolvedValue(undefined);
+  const rasterize = vi
+    .spyOn(engines.render, "rasterizePage")
+    .mockResolvedValue(createEncodedPageImage());
+  const files = new FileTools({
+    bus,
+    logger,
+    cache: new LruCache(),
+    config: createEngineConfig(),
+    engines,
+    ...(factories.convert !== undefined ? { workerFactory: factories.convert } : {}),
+    ...(factories.pdf !== undefined ? { pdfWorkerFactory: factories.pdf } : {}),
+  });
+  const openPdf = (fileId: string, password?: string) =>
+    files.open({
+      fileId,
+      name: "a.pdf",
+      buffer: pdfAtOffset(0),
+      ...(password !== undefined ? { password } : {}),
+    });
+  return { files, engines, bus, logger, write, read, session, releaseOcr, rasterize, openPdf };
+}
+
+/** El OCR falso: pide cada imagen y avisa por el bus del `ctx`, como el motor. */
+function fakeOcr(
+  session: ReturnType<typeof setup>["session"],
+  unreadable: ReadonlySet<number> = new Set(),
+): void {
+  session.mockImplementation(async (requests, produce, ctx) => {
+    const outputs = [];
+    for (const { documentId, pageIndex, ...request } of requests) {
+      await produce({ documentId, pageIndex, ...request }, ctx.abortSignal);
+      if (unreadable.has(pageIndex)) {
+        ctx.bus.emit(EventChannel.Ocr, EngineEvents.OCR_PAGE_FAILED, {
+          documentId,
+          pageIndex,
+          error: new OcrPageFailedError(documentId, pageIndex, "no se lee").serialize(),
+        });
+        continue;
+      }
+      ctx.bus.emit(EventChannel.Ocr, EngineEvents.OCR_PAGE_FINISHED, {
+        documentId,
+        pageIndex,
+        wordCount: 1,
+        confidence: 0.9,
+      });
+      const words = [word(`p${pageIndex}`, pageIndex)];
+      outputs.push({ documentId, pageIndex, words, confidence: 0.9, durationMs: 1 });
+    }
+    return outputs;
+  });
+}
+
+const SCANNED = [
+  layout(0),
+  layout(1, { needsOcr: true }),
+  layout(2, { needsOcr: true, width: 100, height: 50 }),
+];
+
+/** Un worker falso que responde cada `RUN` con lo que devuelva `reply`; `undefined` = no contesta. */
+function replyingWorker(reply: (run: Extract<WorkerInbound, { type: "RUN" }>) => unknown) {
+  const workers: FakeWorker[] = [];
+  const runs: Array<Extract<WorkerInbound, { type: "RUN" }>> = [];
+  const factory = (): FakeWorker => {
+    const worker = createFakeWorker();
+    workers.push(worker);
+    worker.postMessage.mockImplementation((raw) => {
+      const message = raw as WorkerInbound;
+      if (message.type !== "RUN") return;
+      runs.push(message);
+      const result = reply(message);
+      if (result === undefined) return;
+      queueMicrotask(() => worker.emitMessage({ type: "COMPLETED", jobId: message.jobId, result }));
+    });
+    return worker;
+  };
+  return { factory, workers, runs };
+}
+
+const inspected = { pageCount: 1, signed: false, encrypted: false };
+
+describe("files, de un PDF a otro formato (Orchestrator.md §6.1)", () => {
+  it("files.run converts a PDF to each format", async () => {
+    const { files, read, write, session, openPdf } = setup();
+    await openPdf("a", "clave");
+    await openPdf("b");
+    const shared = image(5);
+    const box = { x: 0, y: 0, width: 10, height: 10 };
+    read.mockResolvedValue([
+      layout(0, {
+        images: [
+          { bbox: box, image: shared },
+          { bbox: box, image: shared },
+        ],
+      }),
+    ]);
+
+    const cases = [
+      { kind: "pdf-to-word", target: { format: "docx" } },
+      { kind: "pdf-to-excel", sheets: "single", target: { format: "xlsx", sheets: "single" } },
+      { kind: "pdf-to-markdown", target: { format: "md" } },
+      { kind: "pdf-to-text", target: { format: "txt" } },
+    ] as const;
+    for (const { target, ...request } of cases) {
+      read.mockClear();
+      write.mockClear();
+      const progress: FileToolProgress[] = [];
+      const result = await files.run(
+        { ...request, fileIds: ["a", "b"] },
+        { onProgress: (p) => progress.push(p) },
+      );
+
+      expect(result.failures).toEqual([]);
+      expect(result.outputs).toEqual([
+        { fileIds: ["a"], extension: target.format, bytes: bytes(7) },
+        { fileIds: ["b"], extension: target.format, bytes: bytes(7) },
+      ]);
+      expect(progress).toStrictEqual([
+        { fileId: "a", done: 1, total: 2 },
+        { fileId: "b", done: 2, total: 2 },
+      ]);
+      const inputs = read.mock.calls.map((c) => c[0]);
+      expect(inputs.map((i) => [i.documentId, i.images])).toEqual([
+        ["a", target.format === "docx"],
+        ["b", target.format === "docx"],
+      ]);
+      expect(inputs[1]).not.toHaveProperty("password");
+      expect(write.mock.calls[0]?.[0]).toMatchObject({ documentId: "a", target });
+      expect(write.mock.calls[0]?.[0].pages).toHaveLength(1);
+    }
+    expect(session).not.toHaveBeenCalled();
+    await files.dispose();
+
+    // Por el transporte: cada resultado se decodifica y los motores no corren.
+    let broken = false;
+    const convert = replyingWorker((run) => {
+      if (run.jobType === "pdf-tool") return inspected;
+      return broken ? {} : { bytes: bytes(8) };
+    });
+    const pdf = replyingWorker(() => [
+      layout(0, {
+        images: [
+          { bbox: box, image: shared },
+          { bbox: box, image: shared },
+        ],
+      }),
+    ]);
+    const remote = setup({ convert: convert.factory, pdf: pdf.factory });
+    await remote.openPdf("a", "clave");
+    const done = await remote.files.run({ kind: "pdf-to-word", fileIds: ["a"] });
+    expect(done.outputs[0]?.bytes).toEqual(bytes(8));
+    expect(pdf.runs.map((r) => r.jobType)).toEqual(["pdf-layout"]);
+    expect(convert.runs.map((r) => r.jobType)).toEqual(["pdf-tool", "layout-to-file"]);
+    // Dos imágenes con el mismo buffer lo transfieren una vez.
+    const transfers = convert.workers
+      .flatMap((worker) => worker.postMessage.mock.calls)
+      .find(([message]) => (message as { jobType?: string }).jobType === "layout-to-file")?.[1];
+    expect(transfers).toHaveLength(1);
+    expect(remote.read).not.toHaveBeenCalled();
+    expect(remote.write).not.toHaveBeenCalled();
+    broken = true;
+    const bad = await remote.files.run({ kind: "pdf-to-word", fileIds: ["a"] });
+    expect(bad.failures[0]?.error.code).toBe(EngineErrorCode.INVALID_INPUT);
+    expect(JSON.stringify(bad.failures[0]?.error.serialize())).not.toContain("clave");
+    await remote.files.dispose();
+  });
+
+  it("files.run reads scanned pages with OCR and reports reading", async () => {
+    const { files, read, write, session, releaseOcr, rasterize, openPdf } = setup();
+    await openPdf("a");
+    read.mockResolvedValue(SCANNED);
+    fakeOcr(session);
+    const progress: FileToolProgress[] = [];
+
+    const result = await files.run(
+      { kind: "pdf-to-text", fileIds: ["a"] },
+      { onProgress: (p) => progress.push(p) },
+    );
+
+    expect(result.failures).toEqual([]);
+    const { dpi, languages } = createEngineConfig().ocr;
+    expect(session.mock.calls[0]?.[0]).toEqual(
+      SCANNED.slice(1).map((page) => ({
+        documentId: "a",
+        pageIndex: page.pageIndex,
+        dpi,
+        languages,
+        estimatedBytes:
+          Math.ceil((page.width * dpi) / 72) * Math.ceil((page.height * dpi) / 72) * 4,
+      })),
+    );
+    expect(rasterize.mock.calls.map((c) => [c[0], c[1], c[2], c[4]])).toEqual([
+      ["a", 1, dpi / 72, undefined],
+      ["a", 2, dpi / 72, undefined],
+    ]);
+    expect(progress).toStrictEqual([
+      { fileId: "a", reading: { done: 1, total: 2 }, done: 0, total: 1 },
+      { fileId: "a", reading: { done: 2, total: 2 }, done: 0, total: 1 },
+      { fileId: "a", done: 1, total: 1 },
+    ]);
+    const pages = write.mock.calls[0]?.[0].pages ?? [];
+    expect(pages.map((page) => page.ocrWords?.map((w) => w.text))).toEqual([
+      undefined,
+      ["p1"],
+      ["p2"],
+    ]);
+    expect(releaseOcr).toHaveBeenCalledTimes(1);
+    await files.dispose();
+  });
+
+  it("a page too large for the OCR memory is read with fewer dpi", async () => {
+    const { files, read, session, openPdf } = setup();
+    await openPdf("a");
+    // Una hoja A2: a 300 ppp son unos 139 MB.
+    read.mockResolvedValue(
+      SCANNED.map((page) => (page.needsOcr ? { ...page, width: 1191, height: 1684 } : page)),
+    );
+    fakeOcr(session);
+
+    const result = await files.run({ kind: "pdf-to-text", fileIds: ["a"] });
+
+    expect(result.failures).toEqual([]);
+    const { dpi, maxLiveImageBytes } = createEngineConfig().ocr;
+    for (const request of session.mock.calls[0]?.[0] ?? []) {
+      expect(request.estimatedBytes).toBeLessThanOrEqual(maxLiveImageBytes);
+      expect(request.dpi).toBeLessThan(dpi);
+      expect(request.dpi).toBeGreaterThan(200);
+    }
+    await files.dispose();
+  });
+
+  it("files.run keeps OCR events off the application bus", async () => {
+    const { files, bus, read, session, openPdf } = setup();
+    await openPdf("a");
+    read.mockResolvedValue(SCANNED);
+    fakeOcr(session, new Set([2]));
+    const seen: string[] = [];
+    for (const event of [EngineEvents.OCR_PAGE_FINISHED, EngineEvents.OCR_PAGE_FAILED]) {
+      bus.on(EventChannel.Ocr, event, () => seen.push(event));
+    }
+
+    await files.run({ kind: "pdf-to-text", fileIds: ["a"] });
+
+    expect(session).toHaveBeenCalled();
+    expect(session.mock.calls[0]?.[2].bus).not.toBe(bus);
+    expect(seen).toEqual([]);
+    await files.dispose();
+  });
+
+  it("files.run fails the file when a scanned page cannot be read", async () => {
+    const { files, read, write, session, releaseOcr, openPdf } = setup();
+    await openPdf("a");
+    await openPdf("b");
+    read.mockImplementation((input) =>
+      Promise.resolve(input.documentId === "a" ? SCANNED : [layout(0)]),
+    );
+    fakeOcr(session, new Set([1]));
+    const progress: FileToolProgress[] = [];
+
+    const result = await files.run(
+      { kind: "pdf-to-text", fileIds: ["a", "b"] },
+      { onProgress: (p) => progress.push(p) },
+    );
+
+    expect(result.failures).toMatchObject([
+      { fileId: "a", error: { code: EngineErrorCode.OCR_PAGE_FAILED } },
+    ]);
+    expect(result.outputs.map((o) => o.fileIds)).toEqual([["b"]]);
+    expect(write.mock.calls.map((c) => c[0].documentId)).toEqual(["b"]);
+    expect(progress.filter((p) => p.reading === undefined)).toStrictEqual([
+      { fileId: "a", failed: true, done: 1, total: 2 },
+      { fileId: "b", done: 2, total: 2 },
+    ]);
+    expect(releaseOcr).toHaveBeenCalledTimes(1);
+
+    // Una página que el OCR no devuelve y no avisa tampoco da un archivo incompleto.
+    session.mockResolvedValue([]);
+    const silent = await files.run({ kind: "pdf-to-text", fileIds: ["a"] });
+    expect(silent.outputs).toEqual([]);
+    expect(silent.failures).toHaveLength(1);
+    await files.dispose();
+  });
+
+  it("files.run rasterizes drawings only for Word", async () => {
+    const { files, read, write, rasterize, logger, openPdf } = setup();
+    await openPdf("a");
+    const first = { x: 1, y: 2, width: 30, height: 40 };
+    const second = { x: 5, y: 6, width: 70, height: 80 };
+    // Como el motor: sin `images` no hay dibujos.
+    read.mockImplementation((input) =>
+      Promise.resolve([layout(0, { drawings: input.images ? [first, second] : [] })]),
+    );
+    rasterize.mockRejectedValueOnce(new Error("no se dibuja"));
+
+    const result = await files.run({ kind: "pdf-to-word", fileIds: ["a"] });
+
+    expect(result.failures).toEqual([]);
+    expect(rasterize.mock.calls.map((c) => [c[2], c[4]])).toEqual([
+      [220 / 72, first],
+      [220 / 72, second],
+    ]);
+    // La zona que falló sale de la página, y cada dibujo sigue con su imagen.
+    const page = write.mock.calls[0]?.[0].pages[0];
+    expect(page?.layout.drawings).toEqual([second]);
+    expect(page?.drawingImages).toEqual([createEncodedPageImage()]);
+    expect(logger.warn).toHaveBeenCalledTimes(1);
+
+    rasterize.mockClear();
+    for (const kind of ["pdf-to-markdown", "pdf-to-text"] as const) {
+      await files.run({ kind, fileIds: ["a"] });
+    }
+    await files.run({ kind: "pdf-to-excel", fileIds: ["a"], sheets: "per-table" });
+    expect(rasterize).not.toHaveBeenCalled();
+    await files.dispose();
+  });
+
+  it("files.run rejects a non-PDF in a PDF conversion", async () => {
+    const { files, read, write, openPdf } = setup();
+    await openPdf("a");
+    await files.open({ fileId: "img", name: "b.png", buffer: PNG_BYTES.slice(0) });
+    const onProgress = vi.fn();
+    const requests: ReadonlyArray<FileToolRequest> = [
+      { kind: "pdf-to-word", fileIds: ["a", "img"] },
+      { kind: "pdf-to-excel", fileIds: ["a", "img"], sheets: "single" },
+      { kind: "pdf-to-markdown", fileIds: ["img"] },
+      { kind: "pdf-to-text", fileIds: ["img", "a"] },
+    ];
+    for (const request of requests) {
+      await expect(files.run(request, { onProgress })).rejects.toThrow(InvalidInputError);
+    }
+    expect(read).not.toHaveBeenCalled();
+    expect(write).not.toHaveBeenCalled();
+    expect(onProgress).not.toHaveBeenCalled();
+    await files.dispose();
+  });
+
+  it("cancelling a PDF conversion ends both workers and the OCR", async () => {
+    const convert = replyingWorker((run) => (run.jobType === "pdf-tool" ? inspected : undefined));
+    const pdf = replyingWorker(() => SCANNED);
+    const { files, session, releaseOcr, openPdf } = setup({
+      convert: convert.factory,
+      pdf: pdf.factory,
+    });
+    await openPdf("a");
+    let ocrSignal: AbortSignal | undefined;
+    session.mockImplementation(
+      (_requests, _produce, ctx) =>
+        new Promise((_resolve, reject) => {
+          ocrSignal = ctx.abortSignal;
+          ctx.abortSignal.addEventListener("abort", () => reject(new Error("abortado")));
+        }),
+    );
+    const controller = new AbortController();
+
+    const pending = files.run(
+      { kind: "pdf-to-text", fileIds: ["a"] },
+      { signal: controller.signal },
+    );
+    await vi.waitFor(() => expect(session).toHaveBeenCalled());
+    controller.abort();
+
+    await expect(pending).rejects.toMatchObject({ code: EngineErrorCode.CANCELLED });
+    expect(ocrSignal?.aborted).toBe(true);
+    expect(releaseOcr).toHaveBeenCalled();
+    for (const workers of [convert.workers, pdf.workers]) {
+      expect(workers).toHaveLength(1);
+      expect(workers[0]?.terminate).toHaveBeenCalled();
+    }
+    await files.dispose();
+  });
+});

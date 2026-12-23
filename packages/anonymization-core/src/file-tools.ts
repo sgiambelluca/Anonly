@@ -4,10 +4,10 @@
  * comparten estado, no crea un `Document`, no tiene etapas y no emite eventos de
  * pipeline.
  *
- * Los trabajos corren en un pool propio (`file-tools`, un worker con el código
- * del de `convert`), que se termina al final de cada `run` para devolver la
- * memoria de LibreOffice. Lo que se retiene nunca se transfiere: cada despacho
- * lleva una copia. La contraseña de un Office no se guarda (ADR-242 §3) y la de
+ * Los trabajos corren en dos pools propios (`file-tools`, un worker con el código
+ * del de `convert`, y `file-tools-pdf`, con el del de `pdf`), que se terminan al
+ * final de cada `run` para devolver la memoria. Lo que se retiene nunca se
+ * transfiere: cada despacho lleva una copia. La contraseña de un Office no se guarda (ADR-242 §3) y la de
  * un PDF vive solo mientras el archivo está abierto; ninguna va a un log ni a un
  * error.
  */
@@ -16,26 +16,36 @@ import {
   decodeConvertOutput,
   decodeDecryptOfficeOutput,
   decodeInspectPdfOutput,
+  decodeLayoutToFileOutput,
   type ConvertEngine,
   type ConvertImageInput,
   type DecryptOfficeInput,
   type InspectPdfInput,
+  type LayoutTarget,
+  type LayoutToFileInput,
   type MergePdfsInput,
   type OfficeToPdfInput,
 } from "@anonly/convert-engine";
+import { createEventBus } from "@anonly/event-system";
+import type { OcrEngine, OcrImageProducer, OcrPageRequest } from "@anonly/ocr-engine";
+import { decodePageLayouts, type PdfEngine, type ReadLayoutInput } from "@anonly/pdf-engine";
 import type { RenderEngine } from "@anonly/render-engine";
 import {
   CancelledError,
   EngineError,
   EngineErrorCode,
+  EngineEvents,
+  EventChannel,
   InvalidInputError,
   isEngineErrorCode,
   UnsupportedFormatError,
+  type BoundingBox,
   type EncodedPageImage,
   type EngineConfig,
   type EngineContext,
   type FileToolFailure,
   type FileToolOutput,
+  type FileToolProgress,
   type FileToolRequest,
   type FileToolResult,
   type FileToolRunOptions,
@@ -43,31 +53,45 @@ import {
   type IEventBus,
   type IFileTools,
   type ILogger,
+  type LayoutPage,
   type OfficePdfOptions,
   type OpenedFile,
   type OpenFileInput,
+  type PageLayout,
   type SourceFormat,
+  type Word,
   type WorkerFactory,
   type WorkerJobType,
 } from "@anonly/shared";
 
+import { LruCache } from "./cache.js";
 import { detectSourceFormat } from "./source-format.js";
 import { WorkerPool } from "./worker-pool.js";
 
 /**
- * Cola del pool `file-tools`. No es una clave de `maxQueuePerPool`
+ * Cola de los pools `file-tools` y `file-tools-pdf`. No es una clave de `maxQueuePerPool`
  * (`Contracts.md` §6): pasarla solo emite `WORKER_POOL_SATURATED`.
  */
 const FILE_TOOLS_QUEUE_LIMIT = 8;
+
+/** Los dibujos de una página se conservan como imagen a 220 ppp (`Orchestrator.md` §6.1). */
+const DRAWING_SCALE = 220 / 72;
 
 export interface FileToolsOptions {
   readonly bus: IEventBus;
   readonly logger: ILogger;
   readonly cache: ICache;
   readonly config: EngineConfig;
-  readonly engines: { readonly convert: ConvertEngine; readonly render: RenderEngine };
+  readonly engines: {
+    readonly convert: ConvertEngine;
+    readonly render: RenderEngine;
+    readonly pdf: PdfEngine;
+    readonly ocr: OcrEngine;
+  };
   /** La factory del worker `convert`. Ausente => in-process. */
   readonly workerFactory?: WorkerFactory;
+  /** La factory del worker `pdf`. Ausente => in-process. */
+  readonly pdfWorkerFactory?: WorkerFactory;
 }
 
 interface PageSize {
@@ -101,6 +125,10 @@ type FileEntry = RetainedFile &
     | { readonly kind: "office"; readonly format: OfficeFormat }
   );
 
+type PdfFileEntry = Extract<FileEntry, { readonly kind: "pdf" }>;
+
+type ReadingProgress = NonNullable<FileToolProgress["reading"]>;
+
 interface ActiveRun {
   readonly controller: AbortController;
   readonly fileIds: ReadonlySet<string>;
@@ -124,6 +152,27 @@ function describeFile(entry: FileEntry): OpenedFile {
   };
 }
 
+function makesPdf(
+  request: FileToolRequest,
+): request is Extract<FileToolRequest, { readonly kind: "to-pdf" | "merge-pdf" }> {
+  return request.kind === "to-pdf" || request.kind === "merge-pdf";
+}
+
+function layoutTargetOf(request: FileToolRequest): LayoutTarget {
+  switch (request.kind) {
+    case "pdf-to-word":
+      return { format: "docx" };
+    case "pdf-to-excel":
+      return { format: "xlsx", sheets: request.sheets };
+    case "pdf-to-markdown":
+      return { format: "md" };
+    case "pdf-to-text":
+      return { format: "txt" };
+    default:
+      throw new InvalidInputError("Pedido de conversión desconocido.");
+  }
+}
+
 function asEngineError(err: unknown): EngineError {
   if (err instanceof EngineError) return err;
   return new InvalidInputError(err instanceof Error ? err.message : String(err));
@@ -134,6 +183,7 @@ export class FileTools implements IFileTools {
   private readonly opening = new Map<string, AbortController>();
   private active: ActiveRun | undefined;
   private pool: WorkerPool | undefined;
+  private pdfPool: WorkerPool | undefined;
   /** El worker hay que terminarlo apenas no quede ningún `open` esperándolo. */
   private workerIsStale = false;
   private disposed = false;
@@ -207,9 +257,11 @@ export class FileTools implements IFileTools {
       throw new InvalidInputError("Ya hay una conversión en curso.");
     }
     const entries = this.validateRequest(request);
-    // El paso 2 de ADR-258 §9 todavía no está implementado.
-    if (request.kind !== "to-pdf" && request.kind !== "merge-pdf") {
-      throw new InvalidInputError("Pedido de conversión desconocido.");
+    if (!makesPdf(request)) {
+      layoutTargetOf(request);
+      if (entries.some((entry) => entry.kind !== "pdf")) {
+        throw new InvalidInputError("Solo un PDF se puede pasar a otro formato.");
+      }
     }
     if (options?.signal?.aborted === true) throw new CancelledError();
 
@@ -217,14 +269,8 @@ export class FileTools implements IFileTools {
     const { signal } = controller;
     const forwardAbort = (): void => controller.abort();
     options?.signal?.addEventListener("abort", forwardAbort, { once: true });
-    // Cancelar mata el worker: LibreOffice no se puede interrumpir a mitad de un archivo.
-    signal.addEventListener(
-      "abort",
-      () => {
-        if (this.opening.size === 0) this.releaseWorker();
-      },
-      { once: true },
-    );
+    // Cancelar mata los workers: LibreOffice no se puede interrumpir a mitad de un archivo.
+    signal.addEventListener("abort", () => this.releaseWorker(), { once: true });
     this.active = { controller, fileIds: new Set(request.fileIds) };
 
     try {
@@ -235,8 +281,12 @@ export class FileTools implements IFileTools {
         const { fileId } = entry;
         let failed = false;
         try {
-          const bytes = await this.toPdf(entry, request.office, signal);
-          converted.push({ fileIds: [fileId], extension: "pdf", bytes });
+          const output = makesPdf(request)
+            ? { extension: "pdf" as const, bytes: await this.toPdf(entry, request.office, signal) }
+            : await this.fromPdf(entry, layoutTargetOf(request), signal, (reading) =>
+                options?.onProgress?.({ fileId, reading, done: index, total: entries.length }),
+              );
+          converted.push({ fileIds: [fileId], ...output });
         } catch (err: unknown) {
           if (signal.aborted || isEngineErrorCode(err, EngineErrorCode.CANCELLED)) {
             throw new CancelledError(fileId);
@@ -252,7 +302,7 @@ export class FileTools implements IFileTools {
         });
       }
       if (signal.aborted) throw new CancelledError();
-      if (request.kind === "to-pdf") return { outputs: converted, failures };
+      if (request.kind !== "merge-pdf") return { outputs: converted, failures };
       // Nunca un PDF incompleto.
       if (failures.length > 0) return { outputs: [], failures };
       const merged = await this.merge(entries, converted, signal);
@@ -292,6 +342,8 @@ export class FileTools implements IFileTools {
     }
     this.pool?.dispose();
     this.pool = undefined;
+    this.pdfPool?.dispose();
+    this.pdfPool = undefined;
   }
 
   // ─── Abrir ───
@@ -437,7 +489,147 @@ export class FileTools implements IFileTools {
     return decodeConvertOutput(raw).pdf;
   }
 
-  // ─── Pool ───
+  // ─── De un PDF a otro formato ───
+
+  private async fromPdf(
+    entry: FileEntry,
+    target: LayoutTarget,
+    signal: AbortSignal,
+    onReading: (reading: ReadingProgress) => void,
+  ): Promise<Pick<FileToolOutput, "extension" | "bytes">> {
+    const { fileId } = entry;
+    if (entry.kind !== "pdf") {
+      throw new InvalidInputError("Solo un PDF se puede pasar a otro formato.", { fileId });
+    }
+    const layouts = await this.readLayouts(entry, target.format === "docx", signal);
+    const words = await this.readScans(fileId, layouts, signal, onReading);
+    const pages: LayoutPage[] = [];
+    for (const layout of layouts) {
+      const page = await this.drawPage(fileId, layout, signal);
+      const ocrWords = words.get(layout.pageIndex);
+      pages.push(ocrWords === undefined ? page : { ...page, ocrWords });
+    }
+
+    const payload: LayoutToFileInput = { documentId: fileId, pages, target };
+    // Sin repetidos: dos imágenes pueden compartir el buffer, y no se transfiere dos veces.
+    const images = new Set(
+      pages.flatMap((page) => [
+        ...page.layout.images.map(({ image }) => image.bytes),
+        ...page.drawingImages.map((image) => image.bytes),
+      ]),
+    );
+    const raw = await this.dispatch(
+      "layout-to-file",
+      payload,
+      [...images],
+      (ctx) => this.options.engines.convert.layoutToFile(payload, ctx),
+      signal,
+    );
+    return { extension: target.format, bytes: decodeLayoutToFileOutput(raw).bytes };
+  }
+
+  private async readLayouts(
+    entry: PdfFileEntry,
+    images: boolean,
+    signal: AbortSignal,
+  ): Promise<ReadonlyArray<PageLayout>> {
+    const payload: ReadLayoutInput = {
+      documentId: entry.fileId,
+      buffer: entry.buffer.slice(0),
+      ...(entry.password !== undefined ? { password: entry.password } : {}),
+      images,
+    };
+    const raw = await this.dispatch(
+      "pdf-layout",
+      payload,
+      [payload.buffer],
+      (ctx) => this.options.engines.pdf.readLayout(payload, ctx),
+      signal,
+    );
+    return decodePageLayouts(raw);
+  }
+
+  /**
+   * Las palabras de las páginas con `needsOcr`. El OCR es el de la aplicación,
+   * pero sus eventos van a un bus propio y sus palabras a una caché propia. Si
+   * una página no se puede leer, falla el archivo: no sale un texto incompleto.
+   */
+  private async readScans(
+    fileId: string,
+    layouts: ReadonlyArray<PageLayout>,
+    signal: AbortSignal,
+    onReading: (reading: ReadingProgress) => void,
+  ): Promise<ReadonlyMap<number, ReadonlyArray<Word>>> {
+    const { logger, config } = this.options;
+    const { ocr, render } = this.options.engines;
+    const { dpi: fullDpi, languages, maxLiveImageBytes } = config.ocr;
+    const requests: ReadonlyArray<OcrPageRequest> = layouts
+      .filter((layout) => layout.needsOcr)
+      .map(({ pageIndex, width, height }) => {
+        // Una hoja grande (A2 o más) baja los ppp hasta entrar en la memoria del OCR.
+        const fits = Math.sqrt(maxLiveImageBytes / (width * height * 4)) * 72;
+        const dpi = Math.min(fullDpi, Math.floor(fits * 0.99));
+        const scale = dpi / 72;
+        const estimatedBytes = Math.ceil(width * scale) * Math.ceil(height * scale) * 4;
+        return { documentId: fileId, pageIndex, dpi, languages, estimatedBytes };
+      });
+    if (requests.length === 0) return new Map();
+
+    const bus = createEventBus({ logger });
+    const ctx: EngineContext = { ...this.contextFor(signal), bus, cache: new LruCache() };
+    let done = 0;
+    let failure: EngineError | undefined;
+    bus.on(EventChannel.Ocr, EngineEvents.OCR_PAGE_FINISHED, () => {
+      done += 1;
+      onReading({ done, total: requests.length });
+    });
+    bus.on(EventChannel.Ocr, EngineEvents.OCR_PAGE_FAILED, ({ error }) => {
+      failure ??= EngineError.deserialize(error);
+    });
+    const produce: OcrImageProducer = (request, abortSignal) =>
+      render.rasterizePage(fileId, request.pageIndex, request.dpi / 72, { ...ctx, abortSignal });
+
+    try {
+      const outputs = await ocr.processSession(requests, produce, ctx);
+      if (failure !== undefined || outputs.length < requests.length) {
+        throw failure ?? new InvalidInputError("El OCR no leyó todas las páginas.", { fileId });
+      }
+      return new Map(outputs.map((output) => [output.pageIndex, output.words]));
+    } finally {
+      ocr.releaseIdleWorkers();
+      bus.dispose();
+    }
+  }
+
+  /** La página con sus dibujos hechos imagen. La zona que no se puede dibujar se descarta. */
+  private async drawPage(
+    fileId: string,
+    layout: PageLayout,
+    signal: AbortSignal,
+  ): Promise<LayoutPage> {
+    const { logger, engines } = this.options;
+    const ctx = this.contextFor(signal);
+    const drawings: BoundingBox[] = [];
+    const drawingImages: EncodedPageImage[] = [];
+    for (const bbox of layout.drawings) {
+      const { pageIndex } = layout;
+      try {
+        drawingImages.push(
+          await engines.render.rasterizePage(fileId, pageIndex, DRAWING_SCALE, ctx, bbox),
+        );
+        drawings.push(bbox);
+      } catch {
+        if (signal.aborted) throw new CancelledError(fileId);
+        logger.warn("No se pudo dibujar una zona de una página; se descarta.", {
+          documentId: fileId,
+          pageIndex,
+        });
+      }
+    }
+    return { layout: { ...layout, drawings }, drawingImages };
+  }
+
+  // ─── Pools ───
 
   private dispatch(
     jobType: WorkerJobType,
@@ -448,7 +640,12 @@ export class FileTools implements IFileTools {
   ): Promise<unknown> {
     const { config } = this.options;
     const ctx = this.contextFor(signal);
-    return this.getPool().dispatch<unknown>({
+    const { pdfWorkerFactory, workerFactory } = this.options;
+    const pool =
+      jobType === "pdf-layout"
+        ? (this.pdfPool ??= this.createPool("file-tools-pdf", jobType, pdfWorkerFactory))
+        : (this.pool ??= this.createPool("file-tools", "convert-image", workerFactory));
+    return pool.dispatch<unknown>({
       run: () => run(ctx),
       signal,
       priority: 100,
@@ -459,11 +656,15 @@ export class FileTools implements IFileTools {
     });
   }
 
-  private getPool(): WorkerPool {
-    const { bus, logger, config, workerFactory } = this.options;
-    return (this.pool ??= new WorkerPool({
-      poolKey: "file-tools",
-      jobType: "convert-image",
+  private createPool(
+    poolKey: "file-tools" | "file-tools-pdf",
+    jobType: WorkerJobType,
+    workerFactory: WorkerFactory | undefined,
+  ): WorkerPool {
+    const { bus, logger, config } = this.options;
+    return new WorkerPool({
+      poolKey,
+      jobType,
       size: 1,
       maxQueue: FILE_TOOLS_QUEUE_LIMIT,
       maxRetries: 0,
@@ -473,11 +674,16 @@ export class FileTools implements IFileTools {
       bus,
       logger,
       ...(workerFactory !== undefined ? { workerFactory } : {}),
-    }));
+    });
   }
 
-  /** Termina el worker, o lo deja marcado si un `open` todavía lo necesita. */
+  /**
+   * Termina los workers. El de `convert` queda marcado si un `open` todavía lo
+   * necesita; el de `pdf` no lo usa ningún `open`.
+   */
   private releaseWorker(): void {
+    this.pdfPool?.dispose();
+    this.pdfPool = undefined;
     this.workerIsStale = this.opening.size > 0;
     if (this.workerIsStale) return;
     this.pool?.dispose();
