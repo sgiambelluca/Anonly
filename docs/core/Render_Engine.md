@@ -5,7 +5,9 @@
 > Renderiza páginas del PDF (original o anonimado) a imágenes usando OffscreenCanvas en Web Workers. Produce highlight de grupos habilitados y aplica reemplazos visualmente según `ReplacementMode`. Soporta preview incremental y render full para export.
 
 **EngineId**: `render`
-**Versión del spec**: 1.23.0
+**Versión del spec**: 1.23.1
+
+> **Nota (v1.23.1, ADR-261, 2026-12-23 — los lienzos se sueltan)**: el kernel pone en 0 el ancho y el alto de cada `OffscreenCanvas` apenas saca sus píxeles o lo codifica, también si la codificación falla. Ningún píxel cambia. Ver §12.
 
 > **Nota (v1.23.0, ADR-244 §3, 2026-12-03 — la prueba de visibilidad del PDF con texto)**: `RenderPageInput` gana `visibilityWords` y `RenderPageOutput` gana `textVisibility`, solo en el render del export y solo con `output: "pdf-text"`. En el mismo trabajo, el kernel guarda el dibujo de la página antes de tapar, tapa y codifica la imagen como siempre, dibuja la página otra vez sin el texto y compara los dos dibujos en la caja de cada palabra nativa, con el área propia y un tramo por carácter. Cuatro comprobaciones de la lista filtrada fallan cerrado con `status: "unavailable"`, sin lanzar. El `cleanup()` de ADR-232 pasa a después del segundo dibujo. La imagen del export no cambia. Ver §6, §9, §10, §13 casos 42-49, §14 y §15 ítem 36.
 
@@ -407,7 +409,7 @@ RenderPageOutput {
 - Corre en `RenderPool` (workers con OffscreenCanvas).
 - Costo: 100–500 ms por página preview; 300–1500 ms por página full (150 DPI).
 - **Costo de `disableFontFace: true` (ADR-053)**: dibujar cada glifo como `Path2D` es más lento que `ctx.fillText`, y el impacto crece con la densidad de texto de la página. Es el precio de que el render sea correcto dentro de un Worker, no una opción a revisar: sin eso, las páginas con fuentes subseteadas salen en cuadrados. El PR que lo introduce **mide y reporta** el antes/después; optimizarlo (p. ej. cachear `Path2D` por glifo) es trabajo aparte, no de ese PR.
-- Memoria: 40–120 MB por worker (canvas + PDF.js worker para render).
+- Memoria: 40–120 MB por worker (canvas + PDF.js worker para render). Un lienzo no espera al recolector: se suelta apenas se usó (ADR-261).
 - **ADR-156 (2026-09-11)**: en `mode: "preview"` el kernel ya no transporta el `ImageData` crudo — solo `encoded` (PNG/JPEG) y `degraded`. En `mode: "full"` sigue transportándolo, sin cambios.
 - Cache LRU: `cachePages = 16` páginas preview cacheadas en host. Si la página solicitada está en cache, no se re-renderiza. La clave incorpora la escala efectiva: `documentId:pageIndex:kind:mode:scale:hash(replacements ++ annotations)` (extiende la clave de ADR-031 §2 con `scale` — ADR-037 §3); entradas de escalas distintas coexisten y compiten por los mismos slots. Además del límite por items, el cache tiene un límite por bytes `PREVIEW_CACHE_MAX_BYTES = 200 MB` (`Contracts.md` §6, ADR-037 §3) — desde ADR-156, la entrada guarda solo los bytes codificados (no el `ImageData` crudo), así que ese límite acota del orden de diez veces más páginas que antes. Sin invalidación activa al cambiar de escala: las entradas viejas se evictan por LRU natural. Un cambio de escala **siempre re-renderiza** (no hay resampling del bitmap anterior en el motor; ese escalado transitorio es responsabilidad de la UI, ver `ui/Components.md` §5.2). **La entrada guarda además las anotaciones `Degraded` de ese render** (ADR-062 §4), y el hit las emite en `PREVIEW_UPDATED.degraded` igual que el miss: es lo que hace que el veredicto sobreviva al cache en vez de apagarse al volver a una página ya vista. La clave no cambia — `hash(replacements ++ annotations)` ya invalida cuando el usuario edita el `replacementValue`, que es exactamente el momento en que el veredicto tiene que recalcularse.
 - Virtualización: solo se renderizan páginas visibles + 1 antes + 1 después. El host envía `RENDER_REQUESTED` solo para visibles.

@@ -5,7 +5,7 @@
 > Extrae texto y posiciones de cada página del PDF. Marca las páginas sin texto para que OCR las procese. Descarta metadata sensible.
 
 **EngineId**: `pdf` (valor del enum `EngineId`)
-**Versión del spec**: 1.24.0 (ADR-258 §9, paso 2: `readLayout`; antes ADR-244 y ADR-245: la relectura del PDF exportado y el escaneo con capa invisible)
+**Versión del spec**: 1.24.1 (ADR-261: los lienzos de `readLayout` y de las miniaturas van en memoria común y se sueltan apenas se usan; ADR-258 §9, paso 2: `readLayout`; antes ADR-244 y ADR-245: la relectura del PDF exportado y el escaneo con capa invisible)
 
 > **Nota (v1.24.0, ADR-257 §5 y ADR-258 §9, 2026-12-22 — la forma de una página)**: el motor gana `readLayout`, para pasar un PDF a otro formato desde «Convertir archivos». Es un camino aparte: no arma un `Document`, no emite eventos y no cambia nada de `process`. Ver §6.1.
 
