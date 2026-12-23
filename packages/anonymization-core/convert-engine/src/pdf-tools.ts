@@ -241,7 +241,29 @@ export function frameOf(page: PDFPage): Frame {
   };
 }
 
+/** Un punto de la página vista (origen arriba a la izquierda) en el espacio del PDF. */
+export function toPdfPoint(frame: Frame, vx: number, vy: number): { x: number; y: number } {
+  const { x, y, width, height, angle } = frame;
+  if (angle === 90) return { x: x + vy, y: y + vx };
+  if (angle === 180) return { x: x + width - vx, y: y + vy };
+  if (angle === 270) return { x: x + width - vy, y: y + height - vx };
+  return { x: x + vx, y: y + height - vy };
+}
+
 /** El tamaño de la página como se ve. */
 export function seenSize({ width, height, angle }: Frame): { width: number; height: number } {
   return angle === 90 || angle === 270 ? { width: height, height: width } : { width, height };
+}
+
+/** `FT`, `V` y los demás atributos de un campo se heredan por `Parent`. */
+export function inherited(dict: PDFDict, name: string): PDFObject | undefined {
+  const seen = new Set<PDFDict>();
+  let node: PDFDict | undefined = dict;
+  while (node !== undefined && !seen.has(node)) {
+    seen.add(node);
+    const value = node.lookup(key(name));
+    if (value !== undefined) return value;
+    node = dictAt(node, "Parent");
+  }
+  return undefined;
 }

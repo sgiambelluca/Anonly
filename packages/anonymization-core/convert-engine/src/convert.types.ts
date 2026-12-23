@@ -5,9 +5,12 @@ import type {
   ImagePdfOptions,
   ExcelSheetsMode,
   LayoutPage,
+  LegacyOfficeFormat,
   OfficePdfOptions,
   PdfCompression,
+  PdfFieldValue,
   PdfSplit,
+  PdfStamp,
   TextLayerWord,
   Word,
 } from "@anonly/shared";
@@ -100,10 +103,18 @@ export interface AlignDocxOutput {
 export interface OfficeToPdfInput {
   /** El `fileId` de `Contracts.md` §3.6. */
   readonly documentId: string;
-  /** El paquete OOXML en claro; se transfiere. */
+  /** El paquete OOXML en claro, o el archivo en un formato viejo; se transfiere. */
   readonly buffer: ArrayBuffer;
-  readonly sourceFormat: OfficeSourceFormat;
+  readonly sourceFormat: OfficeSourceFormat | LegacyOfficeFormat;
   readonly options: OfficePdfOptions;
+}
+
+/** De un formato viejo al actual (`Convert_Engine.md` §6.20). */
+export interface UpdateOfficeInput {
+  readonly documentId: string;
+  /** El archivo; se transfiere. */
+  readonly buffer: ArrayBuffer;
+  readonly sourceFormat: LegacyOfficeFormat;
 }
 
 export interface InspectPdfInput {
@@ -171,6 +182,11 @@ export type PdfEdit =
   | {
       readonly tool: "pdfa"; // §6.17
       readonly images: ReadonlyArray<PdfTextLayer & { readonly image: EncodedPageImage }>;
+    }
+  | {
+      readonly tool: "fill"; // §6.18
+      readonly fields: ReadonlyArray<PdfFieldValue>;
+      readonly stamps: ReadonlyArray<PdfStamp>;
     };
 
 export interface PdfTextLayer {

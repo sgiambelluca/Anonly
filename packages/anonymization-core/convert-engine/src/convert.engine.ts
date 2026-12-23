@@ -39,7 +39,9 @@ import {
   type IEngine,
   type ImagePdfOptions,
   type LayoutPage,
+  type LegacyOfficeFormat,
   type OfficePdfOptions,
+  type PdfForm,
 } from "@anonly/shared";
 import { PDFDocument } from "@cantoo/pdf-lib";
 
@@ -81,6 +83,7 @@ import type {
   RepairPdfOutput,
   SplitPointsInput,
   SplitPointsOutput,
+  UpdateOfficeInput,
 } from "./convert.types.js";
 import { decodeNative, probeNative, thumbnailNative } from "./decode-native.js";
 import { isArrayBuffer } from "./decode-output.js";
@@ -91,7 +94,12 @@ import {
   parseEncryptionInfo,
   type EncryptionKind,
 } from "./office-crypto.js";
-import { OFFICE_KIND_BY_FORMAT, OfficeHostFailure } from "./office-host/protocol.js";
+import {
+  OFFICE_KIND_BY_FORMAT,
+  OfficeHostFailure,
+  type OfficeDocumentKind,
+  type OfficeInputFormat,
+} from "./office-host/protocol.js";
 import { createOfficeHost, type OfficeHost } from "./office-host-port.js";
 import { isOle, readOle } from "./ole.js";
 import {
@@ -107,6 +115,7 @@ import { cleanIntermediatePdf } from "./pdf-clean.js";
 import { countTextPages, type TextPageCounts } from "./pdf-content.js";
 import { runPdfEdit, runSplitPoints, type EditLimits } from "./pdf-edit.js";
 import { extractDocumentImages } from "./pdf-extract.js";
+import { readForm } from "./pdf-fill.js";
 import { appendPdfPages, countPdfPages } from "./pdf-merge.js";
 import { repairDocument } from "./pdf-repair.js";
 import { appendDocument, hasSignature, openPdf } from "./pdf-tools.js";
@@ -138,6 +147,46 @@ const OFFICE_FORMATS: ReadonlySet<string> = new Set<OfficeSourceFormat>(["docx",
 
 function isOfficeSourceFormat(value: unknown): value is OfficeSourceFormat {
   return typeof value === "string" && OFFICE_FORMATS.has(value);
+}
+
+const LEGACY_FORMATS: ReadonlySet<string> = new Set<LegacyOfficeFormat>([
+  "doc",
+  "xls",
+  "ppt",
+  "odt",
+  "ods",
+  "odp",
+]);
+
+function isLegacyOfficeFormat(value: unknown): value is LegacyOfficeFormat {
+  return typeof value === "string" && LEGACY_FORMATS.has(value);
+}
+
+/** La parte que tiene que traer el paquete que sale de cada aplicación (§6.20). */
+const MAIN_PART: Readonly<Record<OfficeDocumentKind, string>> = {
+  writer: "word/document.xml",
+  calc: "xl/workbook.xml",
+  impress: "ppt/presentation.xml",
+};
+
+/** Un ZIP con esa entrada en su directorio central. No descomprime nada. */
+function isPackageWith(bytes: ArrayBuffer, part: string): boolean {
+  const view = new DataView(bytes);
+  if (bytes.byteLength < 22 || view.getUint32(0, true) !== 0x04034b50) return false;
+  const lowest = Math.max(0, bytes.byteLength - 22 - 0xffff);
+  let end = bytes.byteLength - 22;
+  while (end >= lowest && view.getUint32(end, true) !== 0x06054b50) end -= 1;
+  if (end < lowest) return false;
+  const decoder = new TextDecoder();
+  let at = view.getUint32(end + 16, true);
+  for (let i = view.getUint16(end + 10, true); i > 0; i -= 1) {
+    if (at + 46 > end || view.getUint32(at, true) !== 0x02014b50) return false;
+    const nameLength = view.getUint16(at + 28, true);
+    if (at + 46 + nameLength > end) return false;
+    if (decoder.decode(new Uint8Array(bytes, at + 46, nameLength)) === part) return true;
+    at += 46 + nameLength + view.getUint16(at + 30, true) + view.getUint16(at + 32, true);
+  }
+  return false;
 }
 
 /** El `details.tool` de `PDF_TOOL_FAILED` de cada formato de `layoutToFile` (§6.10). */
@@ -482,7 +531,7 @@ export class ConvertEngine implements IEngine {
    */
   async officeToPdf(input: OfficeToPdfInput, ctx: EngineContext): Promise<ConvertOutput> {
     this.assertUsable();
-    this.validateOfficeInput(input);
+    this.validateFaithfulInput(input);
     const { documentId } = input;
     if (typeof input.options !== "object" || input.options === null) {
       throw new InvalidInputError("options vacío.", { documentId });
@@ -491,6 +540,49 @@ export class ConvertEngine implements IEngine {
     try {
       return await guardPage(
         () => this.runOfficeToPdf(input, ctx),
+        documentId,
+        undefined,
+        ctx.config.workerPool.timeouts["office-to-pdf"],
+        ctx.abortSignal,
+      );
+    } catch (err: unknown) {
+      this.closeOfficeHost();
+      throw err;
+    }
+  }
+
+  /**
+   * `Convert_Engine.md` §6.20: un formato viejo al actual, por el mismo camino
+   * que `officeToPdf`, con el conversor abierto entre un archivo y el siguiente.
+   */
+  async updateOffice(input: UpdateOfficeInput, ctx: EngineContext): Promise<LayoutToFileOutput> {
+    this.assertUsable();
+    this.validateBase(input);
+    const { documentId, sourceFormat } = input;
+    if (!isLegacyOfficeFormat(sourceFormat)) {
+      throw new InvalidInputError("sourceFormat no es un formato viejo de Office.", {
+        documentId,
+      });
+    }
+    if (ctx.abortSignal.aborted) throw new CancelledError(documentId);
+    try {
+      return await guardPage(
+        async () => {
+          let bytes: ArrayBuffer;
+          try {
+            bytes = await this.convertWithHost(input.buffer, sourceFormat, ctx, {
+              exportAs: "ooxml",
+            });
+          } catch (err: unknown) {
+            if (err instanceof OfficeHostFailure)
+              throw new OfficeConvertFailedError(err.phase, err.message);
+            throw err;
+          }
+          if (!isPackageWith(bytes, MAIN_PART[OFFICE_KIND_BY_FORMAT[sourceFormat]])) {
+            throw new OfficeConvertFailedError("export", "el archivo no tiene su parte principal");
+          }
+          return { bytes, imagePages: [], unreadPages: [] };
+        },
         documentId,
         undefined,
         ctx.config.workerPool.timeouts["office-to-pdf"],
@@ -676,6 +768,23 @@ export class ConvertEngine implements IEngine {
     });
   }
 
+  /** Los casilleros de un PDF y el tamaño de sus páginas (§6.18). No cambia nada. */
+  async readFormFields(input: PdfSourceInput, ctx: EngineContext): Promise<PdfForm> {
+    this.assertUsable();
+    this.validatePdfSource(input, input?.documentId);
+    return this.guardPdfTool(input.documentId, ctx, async (limits) => {
+      const { doc } = await openPdf(new Uint8Array(input.buffer), input.password, "fields");
+      if (doc.getPageCount() > limits.maxPageCount) {
+        throw new PdfToolFailedError("fields", "pages");
+      }
+      try {
+        return readForm(doc);
+      } catch {
+        throw new PdfToolFailedError("fields", "open");
+      }
+    });
+  }
+
   /** Una imagen de la lista a PNG o JPEG, una por página (§6.11). */
   async recodeFile(
     input: RecodeFileInput,
@@ -807,6 +916,16 @@ export class ConvertEngine implements IEngine {
   private validateOfficeInput(input: ConvertOfficeInput): void {
     this.validateBase(input);
     if (!isOfficeSourceFormat(input.sourceFormat)) {
+      throw new InvalidInputError("sourceFormat no es un formato de Office.", {
+        documentId: input.documentId,
+      });
+    }
+  }
+
+  private validateFaithfulInput(input: OfficeToPdfInput): void {
+    this.validateBase(input);
+    const { sourceFormat } = input;
+    if (!isOfficeSourceFormat(sourceFormat) && !isLegacyOfficeFormat(sourceFormat)) {
       throw new InvalidInputError("sourceFormat no es un formato de Office.", {
         documentId: input.documentId,
       });
@@ -1109,9 +1228,9 @@ export class ConvertEngine implements IEngine {
    */
   private async convertWithHost(
     bytes: ArrayBuffer,
-    sourceFormat: OfficeSourceFormat,
+    sourceFormat: OfficeInputFormat,
     ctx: EngineContext,
-    faithful?: OfficePdfOptions,
+    how: { readonly faithful?: OfficePdfOptions; readonly exportAs?: "ooxml" } = {},
   ): Promise<ArrayBuffer> {
     const host = (this.officeHost ??= createOfficeHost(
       ctx.config.convert.officeAssetsBase ?? DEFAULT_OFFICE_ASSETS_BASE,
@@ -1120,7 +1239,7 @@ export class ConvertEngine implements IEngine {
       kind: OFFICE_KIND_BY_FORMAT[sourceFormat],
       extension: sourceFormat,
       bytes,
-      ...(faithful !== undefined ? { faithful } : {}),
+      ...how,
     });
   }
 
@@ -1130,7 +1249,9 @@ export class ConvertEngine implements IEngine {
   ): Promise<ConvertOutput> {
     let pdf: ArrayBuffer;
     try {
-      pdf = await this.convertWithHost(input.buffer, input.sourceFormat, ctx, input.options);
+      pdf = await this.convertWithHost(input.buffer, input.sourceFormat, ctx, {
+        faithful: input.options,
+      });
     } catch (err: unknown) {
       if (err instanceof OfficeHostFailure)
         throw new OfficeConvertFailedError(err.phase, err.message);

@@ -55,6 +55,7 @@ import type {
   RecodeFileInput,
   RecodeImageInput,
   SplitPointsInput,
+  UpdateOfficeInput,
 } from "../convert.types.js";
 
 const WORKER_CAPABILITIES: WorkerCapabilities = { maxPageBatchSize: 1 };
@@ -261,7 +262,10 @@ startWorkerEntry({
       case "align-docx":
         return engine.alignDocx(payload as AlignDocxInput, engineCtx);
       case "office-to-pdf":
-        return engine.officeToPdf(payload as OfficeToPdfInput, engineCtx);
+        // Pasar a PDF trae `options`; pasar al formato actual, no (§6.20).
+        return "options" in (payload as object)
+          ? engine.officeToPdf(payload as OfficeToPdfInput, engineCtx)
+          : engine.updateOffice(payload as UpdateOfficeInput, engineCtx);
       case "pdf-tool": {
         // Las operaciones del mismo trabajo (ADR-257 y ADR-258 §9): editar y cortar por
         // peso se distinguen por su forma; las demás traen `tool`.
@@ -272,12 +276,14 @@ startWorkerEntry({
           | SplitPointsInput
           | (PdfSourceInput & { readonly tool: "extract" })
           | (PdfSourceInput & { readonly tool: "repair" })
-          | (PdfSourceInput & { readonly tool: "pdfa-check" });
+          | (PdfSourceInput & { readonly tool: "pdfa-check" })
+          | (PdfSourceInput & { readonly tool: "fields" });
         if ("edit" in toolInput) return engine.editPdf(toolInput, engineCtx);
         if ("maxBytes" in toolInput) return engine.splitPoints(toolInput, engineCtx);
         if (toolInput.tool === "extract") return engine.extractImages(toolInput, engineCtx);
         if (toolInput.tool === "repair") return engine.repairPdf(toolInput, engineCtx);
         if (toolInput.tool === "pdfa-check") return engine.checkPdfa(toolInput, engineCtx);
+        if (toolInput.tool === "fields") return engine.readFormFields(toolInput, engineCtx);
         return toolInput.tool === "merge"
           ? engine.mergePdfs(toolInput, engineCtx)
           : engine.inspectPdf(toolInput, engineCtx);

@@ -6,6 +6,7 @@ export {
   decodeDecryptOfficeOutput,
   decodeEditPdfOutput,
   decodeExtractImagesOutput,
+  decodeFormFieldsOutput,
   decodeInspectPdfOutput,
   decodeLayoutToFileOutput,
   decodePdfaCheckOutput,
@@ -45,6 +46,7 @@ export type {
   RepairPdfOutput,
   SplitPointsInput,
   SplitPointsOutput,
+  UpdateOfficeInput,
 } from "./convert.types.js";
 export {
   ConvertTimeoutError,

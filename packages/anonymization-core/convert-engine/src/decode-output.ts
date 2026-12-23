@@ -6,7 +6,12 @@
  * reconoce, lanza `InvalidInputError`.
  */
 
-import { InvalidInputError, type EncodedPageImage } from "@anonly/shared";
+import {
+  InvalidInputError,
+  type EncodedPageImage,
+  type PdfForm,
+  type PdfFormField,
+} from "@anonly/shared";
 
 import type {
   AlignDocxOutput,
@@ -325,4 +330,61 @@ export function decodeExtractImagesOutput(value: unknown): ExtractImagesOutput {
     images: (images as ReadonlyArray<unknown>).map(decodeRecodeImageOutput),
     complete: candidate.complete,
   };
+}
+
+const FIELD_KINDS: ReadonlySet<unknown> = new Set<PdfFormField["kind"]>([
+  "text",
+  "checkbox",
+  "radio",
+  "dropdown",
+  "list",
+]);
+
+const isTextList = (value: unknown): boolean =>
+  Array.isArray(value) && value.every((item) => typeof item === "string");
+
+const isPositive = (value: unknown): boolean => typeof value === "number" && value >= 0;
+
+function isWidgetShape(value: unknown): boolean {
+  const widget = (value ?? {}) as Readonly<Record<string, unknown>>;
+  const box = (widget["bbox"] ?? {}) as Readonly<Record<string, unknown>>;
+  return (
+    isPositive(widget["pageIndex"]) &&
+    ["x", "y", "width", "height"].every((side) => Number.isFinite(box[side])) &&
+    (widget["option"] === undefined || typeof widget["option"] === "string")
+  );
+}
+
+function isFieldShape(value: unknown): boolean {
+  const field = (value ?? {}) as Readonly<Record<string, unknown>>;
+  return (
+    typeof field["name"] === "string" &&
+    FIELD_KINDS.has(field["kind"]) &&
+    Array.isArray(field["widgets"]) &&
+    field["widgets"].every(isWidgetShape) &&
+    isTextList(field["values"]) &&
+    (field["options"] === undefined || isTextList(field["options"])) &&
+    (field["maxLength"] === undefined || isPositive(field["maxLength"])) &&
+    ["multiline", "multiple", "readOnly"].every(
+      (flag) => field[flag] === undefined || field[flag] === true,
+    )
+  );
+}
+
+/** El resultado de `pdf-tool` con `fields`. */
+export function decodeFormFieldsOutput(value: unknown): PdfForm {
+  const candidate = (value ?? {}) as { readonly pages?: unknown; readonly fields?: unknown };
+  const { pages, fields } = candidate;
+  if (
+    !Array.isArray(pages) ||
+    !pages.every((page: unknown) => {
+      const size = (page ?? {}) as { readonly width?: unknown; readonly height?: unknown };
+      return isPositive(size.width) && isPositive(size.height);
+    }) ||
+    !Array.isArray(fields) ||
+    !fields.every(isFieldShape)
+  ) {
+    throw new InvalidInputError("El resultado de pdf-tool (fields) no tiene la forma esperada.");
+  }
+  return value as PdfForm;
 }

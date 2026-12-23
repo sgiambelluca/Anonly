@@ -21,6 +21,7 @@ import {
   ZETA_RUN_THREAD_SCRIPT,
   ZETA_THREAD_STARTED,
   type OfficeDocumentKind,
+  type OfficeExportAs,
   type OfficeHostPhase,
   type ThreadConvertRequest,
   type ThreadResponse,
@@ -65,10 +66,11 @@ export interface HostConversion {
   readonly bytes: Uint8Array;
   readonly onPhase: (phase: OfficeHostPhase) => void;
   readonly faithful?: OfficePdfOptions;
+  readonly exportAs?: OfficeExportAs;
 }
 
 export interface LibreOfficeHost {
-  /** Resuelve con el PDF sin limpiar; rechaza con `OfficeHostFailure`. */
+  /** Resuelve con lo exportado (el PDF sin limpiar, o el paquete OOXML); rechaza con `OfficeHostFailure`. */
   convert(conversion: HostConversion): Promise<Uint8Array>;
 }
 
@@ -81,6 +83,7 @@ export const OFFICE_ASSET_FILES = {
 } as const;
 
 const OUTPUT_PATH = "/tmp/output.pdf";
+const OOXML_OUTPUT_PATH = "/tmp/output.ooxml";
 
 /** El scope del Worker clásico en el que corre `office-host.js`. */
 declare const self: BridgeScope;
@@ -180,6 +183,7 @@ export async function startLibreOffice(
 
   const convertOnce = async (conversion: HostConversion): Promise<Uint8Array> => {
     const inputPath = `/tmp/input.${conversion.extension}`;
+    const outputPath = conversion.exportAs === "ooxml" ? OOXML_OUTPUT_PATH : OUTPUT_PATH;
     try {
       conversion.onPhase("load");
       try {
@@ -196,18 +200,19 @@ export async function startLibreOffice(
           id,
           kind: conversion.kind,
           inputPath,
-          outputPath: OUTPUT_PATH,
+          outputPath,
           ...(conversion.faithful !== undefined ? { faithful: conversion.faithful } : {}),
+          ...(conversion.exportAs !== undefined ? { exportAs: conversion.exportAs } : {}),
         };
         port.postMessage(request);
       });
       try {
-        return fileFs().readFile(OUTPUT_PATH);
+        return fileFs().readFile(outputPath);
       } catch (err: unknown) {
         throw new OfficeHostFailure("export", describe(err));
       }
     } finally {
-      for (const path of [inputPath, OUTPUT_PATH]) {
+      for (const path of [inputPath, outputPath]) {
         try {
           fileFs().unlink(path);
         } catch {

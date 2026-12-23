@@ -7,7 +7,7 @@
  * llamadas sin cambiar su comportamiento; `@cantoo/pdf-lib` real.
  */
 
-import { readZip } from "@anonly/ooxml";
+import { readZip, writeZip } from "@anonly/ooxml";
 import {
   EngineErrorCode,
   EngineEvents,
@@ -30,6 +30,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ConvertEngine } from "../convert.engine.js";
 import type { OfficeSourceFormat } from "../convert.types.js";
 import type * as decodeNativeModule from "../decode-native.js";
+import { decodeLayoutToFileOutput } from "../decode-output.js";
 import {
   readAvifHeader,
   readBmpHeader,
@@ -48,6 +49,7 @@ import {
 } from "../office-conversion.js";
 import { OfficeCryptoError, parseEncryptionInfo } from "../office-crypto.js";
 import { OfficeHostFailure } from "../office-host/protocol.js";
+import { attachOfficeThread } from "../office-host/thread-controller.js";
 import { startLibreOffice } from "../office-host/uno-bridge.js";
 import type { OfficeHostConversion } from "../office-host-port.js";
 import { OleFormatError, isOle, readOle } from "../ole.js";
@@ -88,6 +90,7 @@ import {
   hostMock,
   installFakeHost,
 } from "./fixtures/office-test-helpers.js";
+import { createFakeThreadZetajs } from "./fixtures/office-uno-fake.js";
 import { PDF_OWNER_PASSWORD, PDF_PASSWORD, buildPdf } from "./fixtures/pdf-tool-fixtures.js";
 import {
   containsBytes,
@@ -1165,6 +1168,97 @@ describe("ConvertEngine — «Convertir archivos» (ADR-257)", () => {
     buffer: new Uint8Array([1, 2, 3]).buffer,
     sourceFormat,
     options: OPTIONS,
+  });
+
+  it("old Office formats convert and update", async () => {
+    const ctx = createConvertContext();
+    const engine = await engineWith(ctx);
+    const kinds = {
+      doc: ["writer", "word/document.xml", "MS Word 2007 XML"],
+      odt: ["writer", "word/document.xml", "MS Word 2007 XML"],
+      xls: ["calc", "xl/workbook.xml", "Calc MS Excel 2007 XML"],
+      ods: ["calc", "xl/workbook.xml", "Calc MS Excel 2007 XML"],
+      ppt: ["impress", "ppt/presentation.xml", "Impress MS PowerPoint 2007 XML"],
+      odp: ["impress", "ppt/presentation.xml", "Impress MS PowerPoint 2007 XML"],
+    } as const;
+    const pdf = await blankPdf(1);
+    let part = "";
+    const host = installFakeHost(async (conversion) =>
+      conversion.exportAs === "ooxml"
+        ? writeZip([{ name: part, data: new TextEncoder().encode("<x/>") }])
+        : pdf.slice(0),
+    );
+    for (const sourceFormat of ["doc", "odt", "xls", "ods", "ppt", "odp"] as const) {
+      const [kind, mainPart, filterName] = kinds[sourceFormat];
+      const input = { documentId: "f", buffer: new Uint8Array([1, 2]).buffer, sourceFormat };
+
+      // A PDF: la extensión propia y las opciones de su par moderno.
+      await engine.officeToPdf({ ...input, options: OPTIONS }, ctx);
+      expect(host.convert.mock.lastCall?.[0]).toMatchObject({
+        kind,
+        extension: sourceFormat,
+        faithful: OPTIONS,
+      });
+      expect(host.convert.mock.lastCall?.[0]).not.toHaveProperty("exportAs");
+
+      part = mainPart;
+      const out = await engine.updateOffice({ ...input, buffer: input.buffer.slice(0) }, ctx);
+      expect(host.convert.mock.lastCall?.[0]).toMatchObject({
+        kind,
+        extension: sourceFormat,
+        exportAs: "ooxml",
+      });
+      expect(out).toMatchObject({ imagePages: [], unreadPages: [] });
+      expect(decodeLayoutToFileOutput(out).bytes).toBe(out.bytes);
+
+      // Adentro del hilo: ni preproceso ni filtro de PDF.
+      const doc = createFakeDocument({ trackedChanges: true, slideComments: [2] });
+      const api = createFakeLibreOffice(doc);
+      await convertWithLibreOffice(api, FAKE_PATHS, { kind, exportAs: "ooxml" });
+      expect(doc.saveCalls).toEqual([{ path: FAKE_PATHS.output, filterName }]);
+      expect(doc.log).toEqual(["save", "close"]);
+      expect(api.loadOptions).toEqual([{ untrusted: true }]);
+    }
+
+    // El hilo y el adaptador UNO llevan `exportAs` hasta `storeToURL`.
+    const thread = createFakeThreadZetajs();
+    attachOfficeThread(thread.zetajs);
+    thread.port.send({
+      cmd: "convert",
+      id: 1,
+      kind: "writer",
+      inputPath: "/tmp/input.doc",
+      outputPath: "/tmp/output.ooxml",
+      exportAs: "ooxml",
+    });
+    await vi.waitFor(() => expect(thread.port.posted.at(-1)).toEqual({ cmd: "done", id: 1 }));
+    expect(thread.uno.stores).toEqual([
+      {
+        url: "file:///tmp/output.ooxml",
+        args: [
+          expect.objectContaining({ Name: "Overwrite" }),
+          expect.objectContaining({ Name: "FilterName", Value: "MS Word 2007 XML" }),
+        ],
+      },
+    ]);
+
+    // Lo que no es un paquete con su parte principal no sale.
+    for (const bytes of [
+      new Uint8Array([1, 2, 3]).buffer,
+      await writeZip([{ name: "otra.xml", data: new Uint8Array(1) }]),
+    ]) {
+      installFakeHost(() => Promise.resolve(bytes));
+      const fresh = await engineWith(ctx);
+      await expect(
+        fresh.updateOffice(
+          { documentId: "f", buffer: new ArrayBuffer(1), sourceFormat: "doc" },
+          ctx,
+        ),
+      ).rejects.toMatchObject({
+        code: EngineErrorCode.OFFICE_CONVERT_FAILED,
+        details: { phase: "export" },
+      });
+    }
   });
 
   it("officeToPdf maps each option to its export filter data", async () => {

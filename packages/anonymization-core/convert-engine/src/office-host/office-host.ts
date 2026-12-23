@@ -58,6 +58,7 @@ self.addEventListener("message", (event) => {
         extension: request.extension,
         bytes: new Uint8Array(request.bytes),
         ...(request.faithful !== undefined ? { faithful: request.faithful } : {}),
+        ...(request.exportAs !== undefined ? { exportAs: request.exportAs } : {}),
         onPhase: (phase) => post({ cmd: "phase", id: request.id, phase }),
       });
       const out = pdf.buffer.slice(pdf.byteOffset, pdf.byteOffset + pdf.byteLength) as ArrayBuffer;

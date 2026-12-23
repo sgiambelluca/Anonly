@@ -23,6 +23,7 @@ import type { OfficePdfOptions } from "@anonly/shared";
 import {
   OfficeHostFailure,
   type OfficeDocumentKind,
+  type OfficeExportAs,
   type OfficeHostPhase,
 } from "./office-host/protocol.js";
 
@@ -31,6 +32,13 @@ export const PDF_EXPORT_FILTER: Readonly<Record<OfficeDocumentKind, string>> = {
   writer: "writer_pdf_Export",
   calc: "calc_pdf_Export",
   impress: "impress_pdf_Export",
+};
+
+/** Los filtros del formato actual de cada aplicación (§6.20). */
+export const OOXML_EXPORT_FILTER: Readonly<Record<OfficeDocumentKind, string>> = {
+  writer: "MS Word 2007 XML",
+  calc: "Calc MS Excel 2007 XML",
+  impress: "Impress MS PowerPoint 2007 XML",
 };
 
 /**
@@ -75,6 +83,8 @@ export interface OfficeDocumentApi {
   /** Las diapositivas de Impress. */
   slides(): ReadonlyArray<SlideApi>;
   exportPdf(path: string, filterName: string, filterData: Readonly<Record<string, boolean>>): void;
+  /** `storeToURL` con un filtro que no es de PDF (§6.20). */
+  saveAs(path: string, filterName: string): void;
   close(): void;
 }
 
@@ -124,6 +134,8 @@ export interface ConversionOptions {
   readonly onPhase?: (phase: OfficeHostPhase) => void;
   /** Presente: el camino fiel de §6.8. */
   readonly faithful?: OfficePdfOptions;
+  /** `"ooxml"`: el formato actual, sin preproceso (§6.20). Ausente es `"pdf"`. */
+  readonly exportAs?: OfficeExportAs;
 }
 
 function describe(err: unknown): string {
@@ -189,12 +201,13 @@ export function convertWithLibreOffice(
 
 function convertNow(api: LibreOfficeApi, paths: ConversionPaths, options: ConversionOptions): void {
   const { kind, faithful } = options;
+  const toOoxml = options.exportAs === "ooxml";
   let doc: OfficeDocumentApi | null = null;
   try {
     options.onPhase?.("load");
     try {
       doc =
-        faithful === undefined
+        faithful === undefined && !toOoxml
           ? api.loadHidden(paths.input)
           : api.loadHidden(paths.input, { untrusted: true });
     } catch (err: unknown) {
@@ -206,7 +219,9 @@ function convertNow(api: LibreOfficeApi, paths: ConversionPaths, options: Conver
 
     options.onPhase?.("preprocess");
     try {
-      if (faithful === undefined) preprocess(doc, kind);
+      if (toOoxml) {
+        // El archivo pasa entero: no se saca ni se muestra nada.
+      } else if (faithful === undefined) preprocess(doc, kind);
       else if (kind === "writer") doc.showTrackedChanges(faithful.wordTrackedChanges);
       else if (kind === "calc" && faithful.excelFit === "width") doc.fitSheetsToWidth();
     } catch (err: unknown) {
@@ -216,11 +231,14 @@ function convertNow(api: LibreOfficeApi, paths: ConversionPaths, options: Conver
 
     options.onPhase?.("export");
     try {
-      doc.exportPdf(
-        paths.output,
-        PDF_EXPORT_FILTER[kind],
-        faithful === undefined ? PDF_FILTER_DATA : faithfulFilterData(kind, faithful),
-      );
+      if (toOoxml) doc.saveAs(paths.output, OOXML_EXPORT_FILTER[kind]);
+      else {
+        doc.exportPdf(
+          paths.output,
+          PDF_EXPORT_FILTER[kind],
+          faithful === undefined ? PDF_FILTER_DATA : faithfulFilterData(kind, faithful),
+        );
+      }
     } catch (err: unknown) {
       throw new OfficeHostFailure("export", describe(err));
     }

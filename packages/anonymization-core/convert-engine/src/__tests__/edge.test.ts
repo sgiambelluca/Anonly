@@ -28,6 +28,7 @@ import {
   decodeDecryptOfficeOutput,
   decodeEditPdfOutput,
   decodeExtractImagesOutput,
+  decodeFormFieldsOutput,
   decodePdfaCheckOutput,
   decodeRepairPdfOutput,
   decodeInspectPdfOutput,
@@ -1307,6 +1308,23 @@ describe("ConvertEngine — salidas nuevas (ADR-258)", () => {
     }
     for (const value of [null, {}, { imagePages: [-1] }, { imagePages: ["0"] }]) {
       expect(() => decodePdfaCheckOutput(value)).toThrow(InvalidInputError);
+    }
+
+    const widget = { pageIndex: 0, bbox: { x: 0, y: 0, width: 1, height: 1 } };
+    const field = { name: "a", kind: "text", widgets: [widget], values: [] };
+    const form = { pages: [{ width: 1, height: 1 }], fields: [field] };
+    expect(decodeFormFieldsOutput(form)).toBe(form);
+    for (const value of [
+      null,
+      {},
+      { pages: [], fields: {} },
+      { ...form, pages: [{ width: 1 }] },
+      { ...form, fields: [{ ...field, kind: "button" }] },
+      { ...form, fields: [{ ...field, values: [1] }] },
+      { ...form, fields: [{ ...field, widgets: [{ pageIndex: 0 }] }] },
+      { ...form, fields: [{ ...field, readOnly: false }] },
+    ]) {
+      expect(() => decodeFormFieldsOutput(value)).toThrow(InvalidInputError);
     }
   });
 });

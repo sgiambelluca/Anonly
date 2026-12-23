@@ -93,6 +93,7 @@ export interface FakeDocumentOptions {
 
 export interface FakeDocument extends OfficeDocumentApi {
   readonly log: string[];
+  readonly saveCalls: Array<{ readonly path: string; readonly filterName: string }>;
   readonly exportCalls: Array<{
     readonly path: string;
     readonly filterName: string;
@@ -103,6 +104,7 @@ export interface FakeDocument extends OfficeDocumentApi {
 export function createFakeDocument(options: FakeDocumentOptions = {}): FakeDocument {
   const log: string[] = [];
   const exportCalls: FakeDocument["exportCalls"] = [];
+  const saveCalls: FakeDocument["saveCalls"] = [];
   const slides: SlideApi[] = (options.slideComments ?? []).map((initial, slideIndex) => {
     let count = initial;
     return {
@@ -116,6 +118,7 @@ export function createFakeDocument(options: FakeDocumentOptions = {}): FakeDocum
   return {
     log,
     exportCalls,
+    saveCalls,
     disableChangeTracking: () => void log.push("disableChangeTracking"),
     hasTrackedChanges: () => options.trackedChanges === true,
     showTrackedChanges: (show) => void log.push(`showTrackedChanges:${String(show)}`),
@@ -126,6 +129,10 @@ export function createFakeDocument(options: FakeDocumentOptions = {}): FakeDocum
       log.push("export");
       if (options.exportThrows === true) throw new Error("falló el filtro de PDF");
       exportCalls.push({ path, filterName, filterData });
+    },
+    saveAs(path, filterName) {
+      log.push("save");
+      saveCalls.push({ path, filterName });
     },
     close() {
       log.push("close");

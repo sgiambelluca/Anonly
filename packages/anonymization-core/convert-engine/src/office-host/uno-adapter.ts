@@ -258,6 +258,13 @@ export function createUnoLibreOffice(thread: UnoThreadContext): LibreOfficeApi {
           property("FilterData", new zetajs.Any(zetajs.type.sequence(propertyValue), entries)),
         ]);
       }),
+    saveAs: (path, filterName) =>
+      guard(() =>
+        doc.storeToURL(`file://${path}`, [
+          property("Overwrite", true),
+          property("FilterName", filterName),
+        ]),
+      ),
     close: () => guard(() => doc.close(false)),
   });
 

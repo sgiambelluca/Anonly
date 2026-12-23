@@ -63,16 +63,18 @@ import { cleanDocument } from "./pdf-clean-tool.js";
 import { sweepOrphans } from "./pdf-clean.js";
 import { compressDocument, type CompressPreset } from "./pdf-compress.js";
 import { hasText } from "./pdf-content.js";
+import { fillDocument } from "./pdf-fill.js";
 import {
   arrayAt,
   dictAt,
   flattenForm,
   frameOf,
+  inherited,
   openPdf,
   permissionsOf,
   seenSize,
   stampAppearance,
-  type Frame,
+  toPdfPoint,
 } from "./pdf-tools.js";
 
 export interface EditLimits {
@@ -168,19 +170,6 @@ export async function openForRewrite(source: SourceBytes, tool: PdfTool): Promis
 }
 
 // ─── Firmas digitales ───
-
-/** `FT` y `V` se heredan por `Parent`. */
-function inherited(dict: PDFDict, name: string): PDFObject | undefined {
-  const seen = new Set<PDFDict>();
-  let node: PDFDict | undefined = dict;
-  while (node !== undefined && !seen.has(node)) {
-    seen.add(node);
-    const value = node.lookup(key(name));
-    if (value !== undefined) return value;
-    node = dictAt(node, "Parent");
-  }
-  return undefined;
-}
 
 function isSignature(field: PDFDict): boolean {
   return inherited(field, "FT") === key("Sig") && inherited(field, "V") !== undefined;
@@ -595,15 +584,6 @@ async function arrange(
 
 // ─── Sobre la página como se ve ───
 
-/** Un punto de la página vista (origen arriba a la izquierda) en el espacio del PDF. */
-function toPdfPoint(frame: Frame, vx: number, vy: number): { x: number; y: number } {
-  const { x, y, width, height, angle } = frame;
-  if (angle === 90) return { x: x + vy, y: y + vx };
-  if (angle === 180) return { x: x + width - vx, y: y + vy };
-  if (angle === 270) return { x: x + width - vy, y: y + height - vx };
-  return { x: x + vx, y: y + height - vy };
-}
-
 function cropPage(page: PDFPage, box: BoundingBox): void {
   const frame = frameOf(page);
   const a = toPdfPoint(frame, box.x, box.y);
@@ -687,6 +667,8 @@ async function changeInPlace(
     await preparePdfa(doc, edit.images, limits.checkpoint);
     // PDF/A no admite contraseña.
     encryption = undefined;
+  } else if (edit.tool === "fill") {
+    await fillDocument(doc, edit.fields, edit.stamps, documentId, limits.checkpoint);
   } else if (edit.tool === "clean") {
     await cleanDocument(doc, edit.removeHiddenText);
   } else if (edit.tool === "crop") {
@@ -834,6 +816,7 @@ const TOOL_OF: Readonly<Record<PdfEdit["tool"], PdfTool>> = {
   "text-layer": "searchable",
   compress: "compress",
   pdfa: "pdfa",
+  fill: "fill",
 };
 
 /** Cualquier falla de la librería sale como `write`, sin su causa. */
