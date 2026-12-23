@@ -86,6 +86,8 @@ import { WorkerPool } from "./worker-pool.js";
  */
 const FILE_TOOLS_QUEUE_LIMIT = 8;
 
+/** Más ppp tardan más y no se leen mejor (`Orchestrator.md` §6.1). */
+const SCAN_DPI = 200;
 /** Los dibujos de una página se conservan como imagen a 220 ppp (`Orchestrator.md` §6.1). */
 const DRAWING_SCALE = 220 / 72;
 /** La foto de una hoja escaneada de la que solo hacen falta las líneas. */
@@ -656,7 +658,7 @@ export class FileTools implements IFileTools {
       .map(({ pageIndex, width, height }) => {
         // Una hoja grande (A2 o más) baja los ppp hasta entrar en la memoria del OCR.
         const fits = Math.sqrt(maxLiveImageBytes / (width * height * 4)) * 72;
-        const dpi = Math.min(fullDpi, Math.floor(fits * 0.99));
+        const dpi = Math.min(fullDpi, SCAN_DPI, Math.floor(fits * 0.99));
         const scale = dpi / 72;
         const estimatedBytes = Math.ceil(width * scale) * Math.ceil(height * scale) * 4;
         return { documentId: fileId, pageIndex, dpi, languages, estimatedBytes };

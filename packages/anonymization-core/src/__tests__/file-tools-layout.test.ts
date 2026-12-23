@@ -267,7 +267,8 @@ describe("files, de un PDF a otro formato (Orchestrator.md §6.1)", () => {
     );
 
     expect(result.failures).toEqual([]);
-    const { dpi, languages } = createEngineConfig().ocr;
+    const { languages } = createEngineConfig().ocr;
+    const dpi = 200;
     expect(session.mock.calls[0]?.[0]).toEqual(
       SCANNED.slice(1).map((page) => ({
         documentId: "a",
@@ -300,20 +301,20 @@ describe("files, de un PDF a otro formato (Orchestrator.md §6.1)", () => {
   it("a page too large for the OCR memory is read with fewer dpi", async () => {
     const { files, read, session, openPdf } = setup();
     await openPdf("a");
-    // Una hoja A2: a 300 ppp son unos 139 MB.
+    // Una hoja A0: a 200 ppp son unos 248 MB.
     read.mockResolvedValue(
-      SCANNED.map((page) => (page.needsOcr ? { ...page, width: 1191, height: 1684 } : page)),
+      SCANNED.map((page) => (page.needsOcr ? { ...page, width: 2384, height: 3370 } : page)),
     );
     fakeOcr(session);
 
     const result = await files.run({ kind: "pdf-to-text", fileIds: ["a"] });
 
     expect(result.failures).toEqual([]);
-    const { dpi, maxLiveImageBytes } = createEngineConfig().ocr;
+    const { maxLiveImageBytes } = createEngineConfig().ocr;
     for (const request of session.mock.calls[0]?.[0] ?? []) {
       expect(request.estimatedBytes).toBeLessThanOrEqual(maxLiveImageBytes);
-      expect(request.dpi).toBeLessThan(dpi);
-      expect(request.dpi).toBeGreaterThan(200);
+      expect(request.dpi).toBeLessThan(200);
+      expect(request.dpi).toBeGreaterThan(100);
     }
     await files.dispose();
   });
