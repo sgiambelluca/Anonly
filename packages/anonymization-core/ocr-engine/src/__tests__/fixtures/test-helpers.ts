@@ -8,7 +8,7 @@
  * (Code_Standards.md §10; ADR-021 §5; precedente: mockGetDocumentResult en
  * pdf-engine).
  */
-import type { EncodedPageImage, EngineConfig, EngineContext } from "@anonly/shared";
+import type { EncodedPageImage, EngineConfig, EngineContext, OcrPagePayload } from "@anonly/shared";
 import { createEngineContext as sharedCreateEngineContext, createMockConfig as sharedCreateMockConfig } from "@anonly/test-utils";
 import type { createWorker } from "tesseract.js";
 import { vi } from "vitest";
@@ -266,55 +266,31 @@ let stubCanvasContextAvailable = true;
 let stubDrawImageThrowsOnce = false;
 let stubPutImageDataThrowsOnce = false;
 let stubDecodedPixel: readonly [number, number, number, number] = [0, 0, 0, 255];
-let stubDecodedPixelSequence: ReadonlyArray<readonly [number, number, number, number]> | undefined;
 let stubDecodedDataReadThrowsOnce = false;
-/**
- * ADR-165: a diferencia de `stubDecodedPixelSequence` (un color uniforme por
- * franja), los tests de la caja explicada necesitan un patrón NO uniforme
- * dentro de una misma franja — un solo píxel de tinta en una posición
- * precisa. Cada entrada pinta UNA decodificación completa (mismo criterio de
- * "una por llamada, en orden" que la secuencia de color uniforme).
- */
+/** Una función por decodificación, consumidas en orden, para pintar una hoja que no es de un solo color. */
 let stubDecodedPixelPainterSequence:
   | ReadonlyArray<(x: number, y: number) => readonly [number, number, number, number]>
   | undefined;
-/** ADR-165: contenido real que llegó a `putImageData` (no-op en el resto del
- * stub) — permite afirmar que la franja reconocida recibe píxeles sin tocar. */
-let putImageDataCalls: ImageData[] = [];
-
-/** Permite a los tests de ADR-162 elegir el contenido de la franja decodificada. */
+/** El color de lo que se decodifica. */
 export function setStubDecodedPixel(
   pixel: readonly [number, number, number, number],
 ): void {
   stubDecodedPixel = pixel;
-  stubDecodedPixelSequence = undefined;
   stubDecodedDataReadThrowsOnce = false;
   stubDecodedPixelPainterSequence = undefined;
-  putImageDataCalls = [];
-}
-
-export function setStubDecodedPixelSequence(
-  pixels: ReadonlyArray<readonly [number, number, number, number]>,
-): void {
-  stubDecodedPixelSequence = pixels;
 }
 
 export function setStubDecodedDataReadThrowsOnce(): void {
   stubDecodedDataReadThrowsOnce = true;
 }
 
-/** ADR-165: una función de pintado por decodificación, consumida en orden. */
+
+/** Una función de pintado por decodificación, consumida en orden. */
 export function setStubDecodedPixelPainterSequence(
   painters: ReadonlyArray<(x: number, y: number) => readonly [number, number, number, number]>,
 ): void {
   stubDecodedPixelPainterSequence = painters;
 }
-
-/** ADR-165: lo que efectivamente se dibujó vía `putImageData`, en orden de llamada. */
-export function getPutImageDataCalls(): ReadonlyArray<ImageData> {
-  return putImageDataCalls;
-}
-
 
 class StubOffscreenCanvas {
   width: number;
@@ -341,12 +317,11 @@ class StubOffscreenCanvas {
   } | null {
     if (!stubCanvasContextAvailable) return null;
     return {
-      putImageData: (imageData: ImageData): void => {
+      putImageData: (): void => {
         if (stubPutImageDataThrowsOnce) {
           stubPutImageDataThrowsOnce = false;
           throw new Error("stub putImageData failed");
         }
-        putImageDataCalls.push(imageData);
       },
       drawImage: () => {
         if (stubDrawImageThrowsOnce) {
@@ -373,10 +348,7 @@ class StubOffscreenCanvas {
             return image;
           }
         }
-        const nextPixel = stubDecodedPixelSequence?.[0] ?? stubDecodedPixel;
-        if (stubDecodedPixelSequence !== undefined) {
-          stubDecodedPixelSequence = stubDecodedPixelSequence.slice(1);
-        }
+        const nextPixel = stubDecodedPixel;
         for (let index = 0; index < image.data.length; index += 4) {
           image.data[index] = nextPixel[0];
           image.data[index + 1] = nextPixel[1];
@@ -559,7 +531,10 @@ export interface OcrDispatchCall {
 
 export interface TrackingOcrPool {
   readonly dispatch: <T>(params: OcrPoolDispatchParams<T>) => Promise<T>;
+  /** Las lecturas de la cadena de ADR-190. */
   readonly calls: OcrDispatchCall[];
+  /** Las segundas lecturas (ADR-264): las que llevan `known`. */
+  readonly leftovers: OcrDispatchCall[];
   readonly releaseIdleWorkers: () => boolean;
   readonly releaseIdleWorkersCallCount: () => number;
 }
@@ -576,11 +551,17 @@ export interface TrackingOcrPool {
  */
 export function createTrackingOcrPool(): TrackingOcrPool {
   const calls: OcrDispatchCall[] = [];
+  const leftovers: OcrDispatchCall[] = [];
   let releaseIdleWorkersCalls = 0;
   return {
     calls,
+    leftovers,
     dispatch: <T>(params: OcrPoolDispatchParams<T>): Promise<T> => {
-      calls.push({ payload: params.payload, maxRetriesOverride: params.maxRetriesOverride });
+      const second = (params.payload as OcrPagePayload).known !== undefined;
+      (second ? leftovers : calls).push({
+        payload: params.payload,
+        maxRetriesOverride: params.maxRetriesOverride,
+      });
       return params.run();
     },
     // ADR-157 §1bis: cuenta las llamadas en vez de simular la guarda de

@@ -43,9 +43,7 @@ import {
   mockEmptyRecognizeData,
   mockRecognizeData,
   mockTesseractWorker,
-  setStubDecodedDataReadThrowsOnce,
   setStubDecodedPixel,
-  setStubDecodedPixelSequence,
   trackOffscreenCanvasConstructions,
 } from "./fixtures/test-helpers.js";
 
@@ -66,37 +64,6 @@ describe("OcrEngine — edge case tests", () => {
   });
 
   // Caso 1 (§13): página completamente vacía (blanca).
-  it("ink-gate uncertainty fails open and preserves both margin recognizes", async () => {
-    // ADR-190 §2: la pasada principal devuelve una palabra fiable para que la
-    // cadena de verificación no dispare pasos adicionales (que multiplicarían
-    // este conteo) — el foco del test es el fail-open del ink-gate de margen.
-    const UNA_PALABRA_FIABLE = [
-      { text: "x", confidence: 95, bbox: { x0: 0, y0: 0, x1: 5, y1: 5 } },
-    ];
-    const recognize = vi.fn(() =>
-      Promise.resolve({ jobId: "j", data: mockRecognizeData(UNA_PALABRA_FIABLE) }),
-    );
-    vi.mocked(createWorker).mockResolvedValue(
-      mockTesseractWorker(mockRecognizeData(UNA_PALABRA_FIABLE), { recognize }),
-    );
-    setStubDecodedPixelSequence([
-      [0, 0, 0, 255],
-      [255, 255, 255, 255],
-    ]);
-    setStubDecodedDataReadThrowsOnce();
-    await engine.init(ctx);
-    await engine.processPage(
-      {
-        ...createValidOcrPageInput("doc-162-uncertain", 0),
-        image: createEncodedPageImage(100, 40),
-      },
-      ctx,
-    );
-    // La primera inspección falla abierta; la franja que llega al doble corre
-    // sus dos rotaciones (la pasada principal completa el total en 3).
-    expect(recognize).toHaveBeenCalledTimes(3);
-  });
-
   describe("Caso 1: página completamente vacía (blanca)", () => {
     it("empty page returns empty words", async () => {
       vi.mocked(createWorker).mockResolvedValue(mockTesseractWorker(mockEmptyRecognizeData()));
@@ -565,9 +532,10 @@ describe("OcrEngine — edge case tests", () => {
       );
 
       expect(output).toBeDefined();
-      // 2 fallos "timeout" normalizados (reintentados) + 1 éxito = 3 llamadas
-      // (maxRetries default = 2, mismo presupuesto que un OcrTimeoutError real).
-      expect(dispatchCalls).toBe(3);
+      // 2 fallos "timeout" normalizados (reintentados) + 1 éxito (maxRetries
+      // default = 2, mismo presupuesto que un OcrTimeoutError real), y la
+      // segunda lectura (ADR-264).
+      expect(dispatchCalls).toBe(4);
 
       await pooledEngine.dispose();
     });
@@ -901,33 +869,6 @@ describe("OcrEngine — edge case tests", () => {
         globalThis.createImageBitmap = original;
       }
     });
-
-    it("a strip that fails to decode is skipped without costing the upright text", async () => {
-      // La franja falla (createImageBitmap rechaza SOLO para el recorte de 5
-      // argumentos — OSD y el reconocimiento principal siguen andando), y el
-      // texto derecho, ya reconocido, sobrevive intacto — mismo criterio que
-      // el caso 16 con `cropImageData`.
-      const CUERPO = [{ text: "cuerpo", confidence: 95, bbox: { x0: 60, y0: 10, x1: 90, y1: 22 } }];
-      vi.mocked(createWorker).mockResolvedValue(mockTesseractWorker(mockRecognizeData(CUERPO)));
-      await engine.init(ctx);
-
-      const original = globalThis.createImageBitmap;
-      globalThis.createImageBitmap = ((...args: Parameters<typeof original>) => {
-        if (args.length === 5) return Promise.reject(new Error("franja rota"));
-        return original(...args);
-      }) as typeof createImageBitmap;
-      try {
-        const output = await engine.processPage(
-          createValidOcrPageInput("doc-caso22-franja-falla", 0, {
-            image: createEncodedPageImage(100, 40),
-          }),
-          ctx,
-        );
-        expect(output.words.map((w) => w.text)).toEqual(["cuerpo"]);
-      } finally {
-        globalThis.createImageBitmap = original;
-      }
-    });
   });
 
   // ─── ADR-190 §2/§3/§4: cadena de verificación — casos límite ───
@@ -1041,7 +982,7 @@ describe("OcrEngine — edge case tests", () => {
           ctx,
         );
         expect(output.words).toEqual([]);
-        expect(recognitionDispatch).toHaveBeenCalledTimes(inkRatio === 0 ? 1 : 4);
+        expect(recognitionDispatch).toHaveBeenCalledTimes(inkRatio === 0 ? 1 : 5);
         const finished = busEmitSpy.mock.calls.find(
           ([, event]) => event === EngineEvents.OCR_PAGE_FINISHED,
         );
@@ -1223,7 +1164,8 @@ describe("OcrEngine — edge case tests", () => {
 
       const output = await pooledEngine.processPage(createValidOcrPageInput(documentId, 0), ctx);
 
-      expect(dispatch).toHaveBeenCalledTimes(4);
+      // Cuatro ángulos y la segunda lectura (ADR-264).
+      expect(dispatch).toHaveBeenCalledTimes(5);
       expect(output.words).toEqual(firstReading.words);
       expect(output.confidence).toBe(0.4);
       expect(ctx.cache.set).toHaveBeenCalledWith(

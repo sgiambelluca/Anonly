@@ -708,16 +708,12 @@ export class OcrEngine implements IEngine {
     basePayload: Omit<OcrPagePayload, "orientation">,
     ctx: EngineContext,
     timeoutMs: number,
-    upscale?: number,
+    extra: Pick<OcrPagePayload, "upscale" | "known"> = {},
   ): Promise<PageReading | null> {
     const { documentId } = basePayload;
     if (ctx.abortSignal.aborted) throw new CancelledError(documentId);
 
-    const payload: OcrPagePayload = {
-      ...basePayload,
-      orientation,
-      ...(upscale !== undefined ? { upscale } : {}),
-    };
+    const payload: OcrPagePayload = { ...basePayload, orientation, ...extra };
     try {
       const dispatchResult = await this.pool.dispatch({
         run: async () =>
@@ -896,13 +892,22 @@ export class OcrEngine implements IEngine {
           basePayload,
           ctx,
           timeoutMs,
-          upscale,
+          { upscale },
         );
         reading = pickBestReading(reading, attempt);
       }
     }
 
-    const { words, confidence } = reading;
+    // ADR-264: la segunda lectura va una sola vez, en el ángulo que ganó. No
+    // participa de la cadena, y si falla queda lo que ya se leyó.
+    const complete =
+      inkRatio > 0
+        ? await this.tryRecognizeAt(reading.orientation, basePayload, ctx, timeoutMs, {
+            known: reading.words,
+          })
+        : null;
+    const words = complete?.words ?? reading.words;
+    const { confidence } = reading;
     const durationMs = Date.now() - startedAt;
 
     // Caso 3 (§13): páginas con texto detectado pero de baja calidad. Las

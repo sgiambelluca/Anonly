@@ -42,7 +42,18 @@ import { createWorker, PSM } from "tesseract.js";
 
 import { OcrModelMissingError, OcrPageFailedError, OcrTimeoutError } from "../ocr.errors.js";
 
-import { isPixelPresent } from "./ink-predicate.js";
+import {
+  eraseBoxes,
+  faintRows,
+  fromJoined,
+  joinCrops,
+  levelsOf,
+  sidewaysCrops,
+  turnGray,
+  writeGray,
+  type Crop,
+  type GrayImage,
+} from "./leftover-ink.js";
 import {
   resolveTesseractPath,
   TESSERACT_CORE_PATH,
@@ -143,6 +154,12 @@ let worker: TesseractWorker | null = null;
 let loadedLanguages: ReadonlySet<string> = new Set();
 /** ADR-090 §2: último `user_defined_dpi` aplicado a la instancia vigente. */
 let appliedDpi: number | null = null;
+/** Cómo separa Tesseract la tinta del papel: un corte para toda la imagen, o uno por zona. */
+type Thresholding = "0" | "1";
+const ONE_CUT: Thresholding = "0";
+const BY_ZONES: Thresholding = "1";
+/** ADR-264 §3: último `thresholding_method` aplicado. Una instancia nueva nace con uno solo. */
+let appliedThresholding: Thresholding = ONE_CUT;
 /** ADR-112 §1: si la instancia vigente ya tiene aplicado `PAGE_SEG_MODE`. */
 let pageSegModeApplied = false;
 
@@ -199,6 +216,7 @@ async function ensureWorkerLoaded(languages: ReadonlyArray<string>): Promise<voi
   worker = nextWorker;
   loadedLanguages = new Set(languages);
   appliedDpi = null;
+  appliedThresholding = ONE_CUT;
   // ADR-112 §1: la instancia es nueva, así que el modo hay que volver a
   // aplicarlo — mismo criterio que `appliedDpi`.
   pageSegModeApplied = false;
@@ -411,6 +429,16 @@ async function ensureDpiApplied(dpi: number): Promise<void> {
     appliedDpi = dpi;
   } catch {
     // best-effort: seguir reconociendo con la estimación de Tesseract.
+  }
+}
+
+async function ensureThresholding(method: Thresholding): Promise<void> {
+  if (worker === null || appliedThresholding === method) return;
+  try {
+    await worker.setParameters({ thresholding_method: method });
+    appliedThresholding = method;
+  } catch {
+    // best-effort, como el DPI: se lee con el modo que haya.
   }
 }
 
@@ -689,209 +717,26 @@ function toWords(
   });
 }
 
-/*
- * ADR-121: el texto rotado DENTRO de una hoja derecha —un folio, un sello de
- * firma, un cargo— no lo lee nadie. El buscador de líneas de Tesseract busca
- * líneas de base horizontales, y una corrida vertical no es una línea. Y OSD no
- * ayuda: contesta bien, porque la orientación dominante de esa página ES 0.
- *
- * Medido sobre `qa-stamp.pdf` rasterizado: de sus 15 palabras rotadas, la
- * pasada derecha recupera 2.
- *
- * La salida es reconocer también el raster girado. Sobre la PÁGINA COMPLETA
- * cuesta +133 % de tiempo; sobre FRANJAS DE MARGEN recupera exactamente lo
- * mismo (15/15) por +70 %, porque el cuerpo no entra en el recorte y por lo
- * tanto no hay nada que Tesseract lea de costado.
- *
- * Lo que esta variante NO ve: un sello rotado en el MEDIO de la página. Es una
- * apuesta sobre dónde vive el dato —folios y sellos van al margen— y no una
- * garantía.
- */
-const MARGIN_STRIP_RATIO = 0.2;
-
-/*
- * ADR-121 §2: piso de confianza para una palabra de las pasadas rotadas.
- *
- * Las 15 palabras rotadas reales vuelven con 85-96; la basura que sobrevive al
- * descarte por solapamiento está en 62 y 76. Barrido: sin piso quedan 18
- * sobrantes, con 60 quedan 6, con 80 quedan 4 — y con 90 se pierden 2 palabras
- * reales. Se elige 60 y no 80 a propósito: el fixture es sintético y más limpio
- * que un escaneo real, así que el margen va del lado de no perder dato.
- */
-const ROTATED_MIN_CONFIDENCE = 60;
-
 /**
- * ADR-121 §1: recorta una franja vertical del raster. Aritmética de píxeles,
- * sin canvas, por la misma razón que `rotateImageData` (ADR-090 §3): la función
- * queda pura y testeable en el entorno `node` de Vitest.
+ * La caja de una palabra ya leída —en puntos, sobre la hoja ORIGINAL— en
+ * píxeles de la hoja ENDEREZADA: la inversa de lo que hace `toWords`, con el
+ * ángulo complementario y las dimensiones del espacio al que la caja va.
  */
-export function cropImageData(source: ImageData, x0: number, width: number): ImageData {
-  /*
-   * Las dimensiones se truncan a entero antes de indexar. El `ImageData` de un
-   * navegador siempre las trae enteras, pero `viewport.width` de pdf.js NO lo
-   * es: basta un doble de test que lo copie tal cual para que el `set()` de la
-   * última fila se pase del buffer por medio píxel y tire "offset is out of
-   * bounds". Acá eso costaba la página entera, no la franja.
-   */
-  const sourceWidth = Math.trunc(source.width);
-  const height = Math.trunc(source.height);
-  const { data } = source;
-  const startX = Math.max(0, Math.min(sourceWidth, Math.round(x0)));
-  const cropWidth = Math.max(0, Math.min(sourceWidth - startX, Math.round(width)));
-  const out = new Uint8ClampedArray(cropWidth * height * 4);
-  for (let y = 0; y < height; y++) {
-    const from = (y * sourceWidth + startX) * 4;
-    out.set(data.subarray(from, from + cropWidth * 4), y * cropWidth * 4);
-  }
-  return createImageDataResult(out, cropWidth, height, source.colorSpace);
-}
-
-/** Fracción del área del rectángulo MÁS CHICO que comparten dos cajas. */
-function intersectionRatio(a: BoundingBox, b: BoundingBox): number {
-  const x1 = Math.max(a.x, b.x);
-  const y1 = Math.max(a.y, b.y);
-  const x2 = Math.min(a.x + a.width, b.x + b.width);
-  const y2 = Math.min(a.y + a.height, b.y + b.height);
-  if (x2 <= x1 || y2 <= y1) return 0;
-  const smaller = Math.min(a.width * a.height, b.width * b.height);
-  return smaller <= 0 ? 0 : ((x2 - x1) * (y2 - y1)) / smaller;
-}
-
-/*
- * ADR-165 §2.2: la única tolerancia de esta regla, y la mínima que funciona.
- * El barrido de la ADR (112 franjas, d = 0..8) toma la MISMA decisión para
- * cualquier d entre 1 y 8 — no hay un óptimo que calibrar, así que se elige
- * el mínimo, que es también el que menos expone al riesgo de §6 del ADR.
- */
-const EXPLAINED_INK_DILATION_PX = 1;
-
-/** Inversa de `toPagePoints`: puntos de página → píxeles del raster. */
-function fromPagePoints(bbox: BoundingBox, dpi: number): BoundingBox {
+export function wordBoxInUpright(
+  bbox: BoundingBox,
+  dpi: number,
+  orientation: Rotation,
+  uprightWidth: number,
+  uprightHeight: number,
+): BoundingBox {
   const factor = dpi / POINTS_PER_INCH;
-  return {
+  const pixels = {
     x: bbox.x * factor,
     y: bbox.y * factor,
     width: bbox.width * factor,
     height: bbox.height * factor,
   };
-}
-
-/** Expande una caja `amount` px hacia los cuatro lados. */
-function dilateBox(box: BoundingBox, amount: number): BoundingBox {
-  return {
-    x: box.x - amount,
-    y: box.y - amount,
-    width: box.width + amount * 2,
-    height: box.height + amount * 2,
-  };
-}
-
-function isFiniteBox(box: BoundingBox): boolean {
-  return (
-    Number.isFinite(box.x) &&
-    Number.isFinite(box.y) &&
-    Number.isFinite(box.width) &&
-    Number.isFinite(box.height)
-  );
-}
-
-/**
- * ADR-165 §2 / handoff §1.1: proyecta la caja de una palabra de la pasada
- * derecha —en puntos, espacio del raster ORIGINAL, que es donde sale
- * `Word.bbox`— al espacio de píxeles de la franja (el ENDEREZADO, con el
- * `x0` de la franja ya restado), dilatada `EXPLAINED_INK_DILATION_PX`.
- *
- * Es el mapeo INVERSO del que hace `toWords`: ahí `unrotateBbox` lleva una
- * caja del enderezado al original con el ángulo de la página. Acá se va al
- * revés —original a enderezado— así que el ángulo que corresponde es el
- * COMPLEMENTARIO (`(360 - orientation) % 360`), con las dimensiones del
- * espacio AL QUE la caja va (el enderezado) — la misma regla que fija
- * v1.16.1, aplicada en el sentido contrario. `null` ante una caja no finita:
- * el caller decide qué hacer con eso (fail-open, nunca en silencio).
- */
-export function projectWordBoxToStrip(
-  wordBboxPoints: BoundingBox,
-  dpi: number,
-  orientation: Rotation,
-  uprightWidth: number,
-  uprightHeight: number,
-  stripX0: number,
-): BoundingBox | null {
-  const pixelsInOriginal = fromPagePoints(wordBboxPoints, dpi);
-  const complementary = ((360 - orientation) % 360) as Rotation;
-  const pixelsInUpright = unrotateBbox(
-    pixelsInOriginal,
-    complementary,
-    uprightWidth,
-    uprightHeight,
-  );
-  const local = dilateBox(
-    { ...pixelsInUpright, x: pixelsInUpright.x - stripX0 },
-    EXPLAINED_INK_DILATION_PX,
-  );
-  return isFiniteBox(local) ? local : null;
-}
-
-/**
- * Proyecta TODAS las palabras de la pasada derecha al espacio de la franja.
- * `null` si alguna cae en una caja no finita: una sola proyección incoherente
- * basta para no confiar en el resto (ADR-165 §2.5, fail-open).
- */
-function collectExplainedBoxes(
-  words: ReadonlyArray<Word>,
-  dpi: number,
-  orientation: Rotation,
-  uprightWidth: number,
-  uprightHeight: number,
-  stripX0: number,
-): ReadonlyArray<BoundingBox> | null {
-  const boxes: BoundingBox[] = [];
-  for (const word of words) {
-    const box = projectWordBoxToStrip(
-      word.bbox,
-      dpi,
-      orientation,
-      uprightWidth,
-      uprightHeight,
-      stripX0,
-    );
-    if (box === null) return null;
-    boxes.push(box);
-  }
-  return boxes;
-}
-
-function isPointInsideBox(x: number, y: number, box: BoundingBox): boolean {
-  return x >= box.x && x < box.x + box.width && y >= box.y && y < box.y + box.height;
-}
-
-/**
- * ADR-165: `true` si NINGÚN píxel presente de la franja cae fuera de
- * `explainedBoxes` — la franja no puede aportar nada que `intersectionRatio`
- * no fuera a descartar de todos modos. Corta apenas encuentra uno afuera
- * (handoff §1.4): no hace falta contar el resto, y ese corte es lo que
- * mantiene barato el caso que sí se saltea. Geometría incoherente del propio
- * buffer (mismo guard que `isVisuallyWhiteStrip`): `false` — que acá también
- * significa "no está explicada", o sea que corren las pasadas.
- */
-function isStripInkFullyExplained(
-  strip: ImageData,
-  explainedBoxes: ReadonlyArray<BoundingBox>,
-): boolean {
-  const { data, width, height } = strip;
-  if (width <= 0 || height <= 0 || data.length === 0 || data.length !== width * height * 4) {
-    return false;
-  }
-  for (let y = 0; y < height; y++) {
-    for (let x = 0; x < width; x++) {
-      const index = (y * width + x) * 4;
-      if (!isPixelPresent(data[index], data[index + 1], data[index + 2], data[index + 3])) {
-        continue;
-      }
-      if (!explainedBoxes.some((box) => isPointInsideBox(x, y, box))) return false;
-    }
-  }
-  return true;
+  return unrotateBbox(pixels, ((360 - orientation) % 360) as Rotation, uprightWidth, uprightHeight);
 }
 
 /*
@@ -954,259 +799,162 @@ async function recognizeWithTimeout(
   }
 }
 
-/*
- * ADR-160 §3: decodifica SOLO la franja, con el recorte en la propia
- * decodificación (`createImageBitmap(blob, sx, sy, sw, sh)`) — nunca
- * decodifica la página para recortarla después. `sy`/`sh` son `0`/`heightPx`
- * siempre: las franjas de ADR-121 son de alto completo, igual que
- * `cropImageData` (que nunca tocaba el alto, solo el ancho).
- *
- * Un fallo acá (`createImageBitmap` ausente o que rechaza, sin contexto 2D)
- * se propaga tal cual — el caller (`recognizeRotatedMargins`) ya tiene el
- * guard que lo saltea sin voltear la página (caso 16/22 de §13); no hace
- * falta duplicar ese criterio acá.
- */
-async function decodeStrip(
-  blob: Blob,
-  x0: number,
-  width: number,
-  heightPx: number,
+/** Filas que se leen del canvas por vez: la hoja entera en RGBA no se arma nunca. */
+const GRAY_ROWS = 256;
+
+/** La hoja en grises, a un byte por píxel (ADR-264 §2). */
+async function decodeGray(
+  image: EncodedPageImage,
   documentId: string,
   pageIndex: number,
-): Promise<ImageData> {
-  if (typeof OffscreenCanvas === "undefined") {
-    throw new OcrPageFailedError(
-      documentId,
-      pageIndex,
-      "OffscreenCanvas no disponible en este entorno.",
-    );
-  }
-  const bitmap = await createImageBitmap(blob, x0, 0, width, heightPx);
-  const canvas = new OffscreenCanvas(width, heightPx);
+): Promise<GrayImage> {
+  const { widthPx: width, heightPx: height } = image;
+  const blob = new Blob([image.bytes], { type: `image/${image.format}` });
+  const bitmap = await createImageBitmap(blob);
+  const canvas = new OffscreenCanvas(width, Math.min(GRAY_ROWS, height));
   try {
     const context = canvas.getContext("2d", { willReadFrequently: true });
     if (context === null) {
-      throw new OcrPageFailedError(
-        documentId,
-        pageIndex,
-        "No se pudo obtener un contexto 2D de OffscreenCanvas para la franja.",
-      );
+      throw new OcrPageFailedError(documentId, pageIndex, "No hay un contexto 2D para la hoja.");
     }
-    context.drawImage(bitmap, 0, 0);
-    return context.getImageData(0, 0, width, heightPx);
+    context.globalCompositeOperation = "copy";
+    const data = new Uint8Array(width * height);
+    for (let y = 0; y < height; y += GRAY_ROWS) {
+      context.drawImage(bitmap, 0, -y);
+      const rows = context.getImageData(0, 0, width, Math.min(GRAY_ROWS, height - y));
+      writeGray(rows.data, data, y * width);
+    }
+    return { data, width, height };
   } finally {
     bitmap.close();
     releaseCanvasBackingStore(canvas);
   }
 }
 
-/**
- * ADR-121: las pasadas rotadas sobre las franjas de margen.
- *
- * Cuatro reconocimientos —franja izquierda y derecha, cada una a 90° y a 270°—
- * y una regla de fusión de dos partes, las dos medidas:
- *
- * 1. **Se descarta la candidata que solape una palabra ya encontrada derecha.**
- *    El umbral no hay que elegirlo: barrido a 0,01 / 0,3 / 0,5 da exactamente
- *    18 sobrantes en los tres. Una candidata rotada o pisa mucho una palabra
- *    derecha o no la pisa nada; no hay zona gris.
- * 2. **Piso de confianza** (`ROTATED_MIN_CONFIDENCE`), que lleva esos 18 a 6.
- *
- * Sobre un documento SIN texto rotado la regla filtra todo: medido sobre
- * `text-10p.pdf`, las cuatro pasadas producen 4 candidatas y entran **0**. Lo
- * único que cambia ahí es el reloj.
- *
- * Un fallo de cualquiera de las cuatro pasadas **no voltea la página**: se
- * devuelve lo que se haya podido leer. El texto derecho ya está reconocido y
- * perderlo por un extra sería peor que no tener el extra. La cancelación sí se
- * respeta, chequeando entre pasadas.
- *
- * ADR-160 §3: de dónde sale `cropped` es lo único que cambia entre el camino
- * común y el lento — la regla de fusión de acá para abajo (umbral de
- * solape, `ROTATED_MIN_CONFIDENCE`, el guard por franja) es la MISMA función,
- * sin bifurcar. `getStrip` la resuelve: `kernelRecognizeUpright` decodifica
- * la franja directo del blob (`decodeStrip`); `kernelRecognizeRotated` sigue
- * recortando el `ImageData` de página ya decodificado (`cropImageData`, sin
- * cambios). `uprightWidth` reemplaza a `upright.width` porque el camino
- * común no tiene ningún `ImageData` de página del que leerlo.
- *
- * v1.16.1: `uprightWidth` es del raster ENDEREZADO — de ahí sale la
- * geometría de la franja (`stripWidth`, el `x0` de cada lado, el recorte),
- * que es de donde se recorta de verdad; el alto no hace falta acá porque
- * cada franja es de alto completo y `getStrip` ya lo captura por closure.
- * Pero el ÚLTIMO paso del mapeo de cada caja —franja rotada → franja →
- * enderezado → raster ORIGINAL— tiene que deshacer la rotación de PÁGINA con
- * las dimensiones del raster ORIGINAL (`originalWidth`/`originalHeight`),
- * como pide la firma de `unrotateBbox`. En 90/270 el enderezado tiene el
- * ancho y el alto intercambiados respecto del original, así que reusar
- * `uprightWidth` ahí saca la caja de su lugar real. Son dos espacios
- * distintos a propósito; no se unifican.
- */
-async function recognizeRotatedMargins(params: {
-  readonly getStrip: (x0: number, width: number) => Promise<ImageData>;
-  readonly uprightWidth: number;
-  readonly originalWidth: number;
-  readonly originalHeight: number;
-  readonly words: ReadonlyArray<Word>;
-  readonly orientation: Rotation;
-  readonly documentId: string;
-  readonly pageIndex: number;
-  readonly dpi: number;
-  readonly opts: KernelRecognizeOptions;
-}): Promise<Word[]> {
-  const {
-    getStrip,
-    uprightWidth,
-    originalWidth,
-    originalHeight,
-    words,
-    orientation,
-    documentId,
-    pageIndex,
-    dpi,
-    opts,
-  } = params;
-  const stripWidth = Math.round(uprightWidth * MARGIN_STRIP_RATIO);
-  if (stripWidth <= 0) return [];
-
-  const strips: ReadonlyArray<{ readonly x0: number }> = [
-    { x0: 0 },
-    { x0: uprightWidth - stripWidth },
-  ];
-  const rotations: ReadonlyArray<Rotation> = [90, 270];
-  const found: Word[] = [];
-
-  for (const strip of strips) {
-    // El recorte entra al guard igual que el reconocimiento: la pasada rotada
-    // es un extra, y ninguna forma de fallar suya puede costar el texto
-    // derecho que ya está leído.
-    let cropped: ImageData;
-    try {
-      cropped = await getStrip(strip.x0, stripWidth);
-    } catch {
-      continue;
-    }
-
-    /*
-     * ADR-162 §13 caso 23: la compuerta es deliberadamente exacta. Una franja
-     * solo se considera visualmente blanca cuando cada píxel es transparente
-     * o tiene sus tres canales RGB en 255. La decisión se toma una sola vez,
-     * antes de las dos rotaciones; una excepción abre la compuerta (el texto
-     * visible nunca debe perderse por una inspección defensiva).
-     */
-    let visuallyWhite = false;
-    try {
-      visuallyWhite = isVisuallyWhiteStrip(cropped);
-    } catch {
-      visuallyWhite = false;
-    }
-    if (visuallyWhite) continue;
-
-    /*
-     * ADR-165: si toda la tinta que queda cae dentro de una caja de la
-     * pasada derecha (dilatada), esta franja no puede aportar nada nuevo —
-     * `intersectionRatio` descartaría cualquier candidata de todos modos,
-     * después de haber pagado el reconocimiento. Fail-open, mismo criterio
-     * que la compuerta de arriba: cualquier excepción o proyección
-     * incoherente dejan `fullyExplained` en `false`.
-     */
-    let fullyExplained = false;
-    try {
-      const explainedBoxes = collectExplainedBoxes(
-        words,
-        dpi,
-        orientation,
-        uprightWidth,
-        cropped.height,
-        strip.x0,
-      );
-      fullyExplained = explainedBoxes !== null && isStripInkFullyExplained(cropped, explainedBoxes);
-    } catch {
-      fullyExplained = false;
-    }
-    if (fullyExplained) continue;
-
-    for (const rotation of rotations) {
-      if (opts.abortSignal.aborted) throw new CancelledError(documentId);
-      let data: unknown;
-      try {
-        data = await recognizeWithTimeout(
-          toTesseractImage(rotateImageData(cropped, rotation), documentId, pageIndex),
-          documentId,
-          pageIndex,
-          opts.timeoutMs,
-          opts.abortSignal,
-        );
-      } catch (err: unknown) {
-        if (err instanceof CancelledError) throw err;
-        continue;
-      }
-
-      for (const raw of extractTesseractWords(data)) {
-        if (raw.confidence < ROTATED_MIN_CONFIDENCE) continue;
-        const text = raw.text.normalize("NFC");
-        if (text.trim().length === 0) continue;
-
-        // rotado → franja → enderezado → raster original → puntos de página
-        const inStrip = unrotateBbox(
-          {
-            x: raw.bbox.x0,
-            y: raw.bbox.y0,
-            width: raw.bbox.x1 - raw.bbox.x0,
-            height: raw.bbox.y1 - raw.bbox.y0,
-          },
-          rotation,
-          cropped.width,
-          cropped.height,
-        );
-        const inUpright = { ...inStrip, x: inStrip.x + strip.x0 };
-        // v1.16.1: dimensiones del raster ORIGINAL, no las del enderezado —
-        // es la inversa de la rotación de PÁGINA, y unrotateBbox pide el
-        // tamaño de a dónde vuelve, no de dónde sale.
-        const bbox = toPagePoints(
-          unrotateBbox(inUpright, orientation, originalWidth, originalHeight),
-          dpi,
-        );
-
-        if (words.some((word) => intersectionRatio(word.bbox, bbox) > 0)) continue;
-
-        /*
-         * La rotación que el resto del sistema ve es la del raster ORIGINAL:
-         * la de la franja compuesta con la de la hoja (ADR-090 §4 estampa la
-         * de la hoja sobre el texto derecho, y ésta es la misma cuenta un
-         * escalón más adentro).
-         */
-        const composed = ((rotation + orientation) % 360) as Rotation;
-        found.push({
-          text,
-          bbox: composed === 0 ? bbox : { ...bbox, rotation: composed },
-          pageIndex,
-          confidence: clampConfidence(raw.confidence / 100),
-          source: "ocr" as const,
-        });
-      }
-    }
-  }
-  return found;
+/** Leptonica lee PGM directo: los grises llegan a Tesseract sin canvas ni PNG de por medio. */
+function toPgm({ data, width, height }: GrayImage): Blob {
+  return new Blob([`P5\n${width} ${height}\n255\n`, new Uint8Array(data)]);
 }
 
-/** ADR-162: predicado exacto de blanco/transparencia, sin umbrales implícitos. */
-function isVisuallyWhiteStrip(image: ImageData): boolean {
-  const { data } = image;
-  if (
-    image.width <= 0 ||
-    image.height <= 0 ||
-    data.length === 0 ||
-    data.length !== image.width * image.height * 4
-  ) {
-    return false;
-  }
-  for (let index = 0; index < data.length; index += 4) {
-    if (isPixelPresent(data[index], data[index + 1], data[index + 2], data[index + 3])) {
-      return false;
+/** Una palabra ya leída con esta confianza no se vuelve a mirar (`Word.confidence`, 0 a 1). */
+const SURE_WORD_CONFIDENCE = 0.6;
+/** Piso de una palabra muy clara (0 a 100): por debajo, casi todo es ruido. */
+const FAINT_MIN_CONFIDENCE = 80;
+/** Piso de una de costado (ADR-121 §2): más bajo a propósito, para no perder un dato. */
+const SIDEWAYS_MIN_CONFIDENCE = 60;
+
+function overlap(a: BoundingBox, b: BoundingBox): boolean {
+  return (
+    Math.min(a.x + a.width, b.x + b.width) > Math.max(a.x, b.x) &&
+    Math.min(a.y + a.height, b.y + b.height) > Math.max(a.y, b.y)
+  );
+}
+
+/** Una palabra de la segunda lectura, con su caja en píxeles de la hoja enderezada. */
+interface Leftover {
+  readonly word: Word;
+  readonly box: BoundingBox;
+}
+
+/**
+ * ADR-264: lee la tinta que la pasada principal no explicó. `payload.known`
+ * son las palabras que ya se leyeron. Devuelve esas mismas y las nuevas; una
+ * palabra dudosa se va si una nueva cae encima.
+ *
+ * Ninguna lectura que falle cuesta la hoja: lo ya leído vuelve igual.
+ */
+async function recognizeLeftovers(
+  payload: OcrPagePayload,
+  known: ReadonlyArray<Word>,
+  opts: KernelRecognizeOptions,
+): Promise<ReadonlyArray<Word>> {
+  const { documentId, pageIndex, image, dpi, orientation } = payload;
+  const page = turnGray(await decodeGray(image, documentId, pageIndex), orientation);
+  const levels = levelsOf(page);
+  const boxes = known.map(({ bbox }) =>
+    wordBoxInUpright(bbox, dpi, orientation, page.width, page.height),
+  );
+  const isSure = (word: Word): boolean => word.confidence >= SURE_WORD_CONFIDENCE;
+  const taken = boxes.filter((_, i) => isSure(known[i] as Word));
+  eraseBoxes(page, taken, levels.paper);
+
+  const read = async (
+    crops: ReadonlyArray<Crop>,
+    direction: "down" | "across",
+    turn: Rotation,
+    thresholding: Thresholding,
+  ): Promise<Leftover[]> => {
+    const floor = turn === 0 ? FAINT_MIN_CONFIDENCE : SIDEWAYS_MIN_CONFIDENCE;
+    if (crops.length === 0) return [];
+    if (opts.abortSignal.aborted) throw new CancelledError(documentId);
+    const joined = joinCrops(page, crops, levels.paper, direction);
+    let data: unknown;
+    try {
+      await ensureThresholding(thresholding);
+      data = await recognizeWithTimeout(
+        toPgm(turnGray(joined, turn)),
+        documentId,
+        pageIndex,
+        opts.timeoutMs,
+        opts.abortSignal,
+      );
+    } catch (err: unknown) {
+      if (err instanceof CancelledError) throw err;
+      return [];
     }
+    return extractTesseractWords(data).flatMap(({ text, confidence, bbox: { x0, y0, x1, y1 } }) => {
+      if (confidence < floor || text.trim().length === 0) return [];
+      const inJoined = unrotateBbox(
+        { x: x0, y: y0, width: x1 - x0, height: y1 - y0 },
+        turn,
+        joined.width,
+        joined.height,
+      );
+      const box = fromJoined(inJoined, crops, direction);
+      if (box === null) return [];
+      const bbox = toPagePoints(unrotateBbox(box, orientation, image.widthPx, image.heightPx), dpi);
+      // La rotación que ve el resto del sistema es la de la hoja ORIGINAL.
+      const rotation = ((turn + orientation) % 360) as Rotation;
+      const word: Word = {
+        text: text.normalize("NFC"),
+        bbox: rotation === 0 ? bbox : { ...bbox, rotation },
+        pageIndex,
+        confidence: clampConfidence(confidence / 100),
+        source: "ocr",
+      };
+      return [{ word, box }];
+    });
+  };
+
+  const found: Leftover[] = [];
+  /** De dos lecturas de la misma tinta queda la más segura. */
+  const keep = (candidates: Leftover[]): void => {
+    for (const candidate of candidates.sort((a, b) => b.word.confidence - a.word.confidence)) {
+      if (taken.some((box) => overlap(box, candidate.box))) continue;
+      taken.push(candidate.box);
+      found.push(candidate);
+    }
+  };
+
+  keep(await read(faintRows(page, levels, dpi), "down", 0, BY_ZONES));
+  eraseBoxes(
+    page,
+    found.map(({ box }) => box),
+    levels.paper,
+  );
+
+  const { small, large } = sidewaysCrops(page, levels.paper, dpi);
+  const sideways: Leftover[] = [];
+  for (const turn of [90, 270] as const) {
+    sideways.push(...(await read(small, "across", turn, BY_ZONES)));
+    sideways.push(...(await read(large, "across", turn, ONE_CUT)));
   }
-  return true;
+  keep(sideways);
+
+  const kept = known.filter(
+    (word, i) => isSure(word) || !found.some(({ box }) => overlap(box, boxes[i] as BoundingBox)),
+  );
+  return [...kept, ...found.map(({ word }) => word)];
 }
 
 export interface KernelRecognizeOptions {
@@ -1244,24 +992,10 @@ async function kernelRecognizeUpright(
   );
   // ADR-160 §1: dimensiones AUTORITATIVAS del payload (ADR-158 §4) — no hay
   // ningún `ImageData` decodificado del que leerlas en este camino.
-  const words = toWords(data, pageIndex, dpi, 0, image.widthPx, image.heightPx);
-  const confidence = clampConfidence(extractPageConfidence(data) / 100);
-
-  const rotated = await recognizeRotatedMargins({
-    getStrip: (x0, width) => decodeStrip(blob, x0, width, image.heightPx, documentId, pageIndex),
-    uprightWidth: image.widthPx,
-    // Orientación 0: enderezado y original son el mismo raster.
-    originalWidth: image.widthPx,
-    originalHeight: image.heightPx,
-    words,
-    orientation: 0,
-    documentId,
-    pageIndex,
-    dpi,
-    opts,
-  });
-
-  return { words: [...words, ...rotated], confidence };
+  return {
+    words: toWords(data, pageIndex, dpi, 0, image.widthPx, image.heightPx),
+    confidence: clampConfidence(extractPageConfidence(data) / 100),
+  };
 }
 
 /*
@@ -1307,26 +1041,10 @@ async function kernelRecognizeRotated(
   const effectiveDpi = dpi * upscale;
   const scaledWidth = image.widthPx * upscale;
   const scaledHeight = image.heightPx * upscale;
-  const words = toWords(data, pageIndex, effectiveDpi, orientation, scaledWidth, scaledHeight);
-  const confidence = clampConfidence(extractPageConfidence(data) / 100);
-
-  const rotated = await recognizeRotatedMargins({
-    getStrip: (x0, width) => Promise.resolve(cropImageData(scaled, x0, width)),
-    uprightWidth: scaled.width,
-    // v1.16.1: el raster ORIGINAL es `image` (acá, ya agrandado) — en 90/270
-    // `upright`/`scaled` tienen el ancho y el alto intercambiados respecto
-    // de él.
-    originalWidth: scaledWidth,
-    originalHeight: scaledHeight,
-    words,
-    orientation,
-    documentId,
-    pageIndex,
-    dpi: effectiveDpi,
-    opts,
-  });
-
-  return { words: [...words, ...rotated], confidence };
+  return {
+    words: toWords(data, pageIndex, effectiveDpi, orientation, scaledWidth, scaledHeight),
+    confidence: clampConfidence(extractPageConfidence(data) / 100),
+  };
 }
 
 /**
@@ -1384,6 +1102,11 @@ export async function kernelRecognize(
 
   if (opts.abortSignal.aborted) throw new CancelledError(documentId);
 
+  if (payload.known !== undefined) {
+    return { words: await recognizeLeftovers(payload, payload.known, opts), confidence: 0 };
+  }
+  await ensureThresholding(ONE_CUT);
+
   // ADR-190 §2 paso 4: agrandar exige decodificar la imagen completa (no hay
   // agrandado sobre el `Blob` sin decodificar), así que una página con
   // `upscale > 1` pasa por el camino lento aunque su orientación sea 0.
@@ -1429,6 +1152,7 @@ export async function kernelDispose(): Promise<boolean> {
   }
   loadedLanguages = new Set();
   appliedDpi = null;
+  appliedThresholding = ONE_CUT;
   pageSegModeApplied = false;
   return hadWorker;
 }
