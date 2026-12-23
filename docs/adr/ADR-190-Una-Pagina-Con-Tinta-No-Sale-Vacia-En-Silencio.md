@@ -215,8 +215,13 @@ lectura fiable:**
 > con poco texto sigue probando los cuatro ángulos, como en las dos enmiendas de
 > arriba. De las hojas derechas, casi nueve de cada diez son seguras.
 >
+> En la rama sin veredicto, la misma regla corta los intentos: apenas un ángulo da
+> una lectura segura, los que faltan no se prueban.
+>
 > Los recortes de región no cambian. Tampoco cambian los contratos ni los
 > comparadores.
+>
+> Esta enmienda está implementada y **pendiente de aprobación** del humano.
 
 Detalles:
 

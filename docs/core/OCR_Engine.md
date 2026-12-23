@@ -5,11 +5,12 @@
 > Ejecuta OCR sobre las páginas sin texto del PDF. Solo corre si `PdfEngineOutput.textlessPages.length > 0`. Devuelve `Word[]` con `BoundingBox` y `confidence` que el PDF Engine fusiona.
 
 **EngineId**: `ocr`
-**Versión del spec**: 1.19.0
+**Versión del spec**: 1.19.1
 **Última actualización**: 2026-12-23
 
 > **Nota (v1.19.0, enmienda de ADR-190 del 2026-12-23):** una primera lectura
 > segura no prueba otros ángulos (caso 52). Dos pruebas de §14 e item 40 de §15.
+> La v1.19.1 suma que un ángulo seguro corta los intentos que faltan, con una prueba más.
 
 > **Nota (v1.18.0, enmienda RC de ADR-190, aceptada el 2026-10-10;
 > código y pruebas focalizadas implementados; validación integral pendiente):** una página entera sin veredicto OSD, cuya
@@ -652,7 +653,8 @@ OcrPageOutput {
     `SURE_PAGE_CONFIDENCE = 0.8` y al menos `SURE_MIN_WORDS = 20` palabras de
     confianza ≥ 0,60, es la que se entrega: no corren los casos 44 y 48. Vale
     con veredicto del OSD o sin él. Una página con menos palabras, o con menos
-    confianza, sigue la regla que le tocaba.
+    confianza, sigue la regla que le tocaba. En el caso 48, el primer ángulo con
+    una lectura segura es el último que se prueba.
 
 
 ## 14. Casos de prueba
@@ -791,6 +793,7 @@ OcrPageOutput {
 | `RC cancellation aborts before the next recovery dispatch` | `edge.test.ts` | edge | caso 51: abort después de primera lectura vacía; sin trabajo/evento de éxito posterior |
 | `RC retry failures keep the best recovered reading` | `edge.test.ts` | edge | caso 51: recuperar lectura, fallo posterior y mejor lectura retenida, sin perder la página |
 | `a sure first reading skips the other angles` | `edge.test.ts` | edge | caso 52: sin veredicto y con veredicto de 90°, un solo reconocimiento |
+| `a sure angle ends the recovery without trying the rest` | `edge.test.ts` | edge | caso 52: sin veredicto, 90° da una lectura segura; 180° y 270° no se prueban |
 | `a confident reading with few words or a long one with low confidence still tries every angle` | `edge.test.ts` | edge | caso 52: 19 palabras con 0,95, y 20 con 0,79; cuatro reconocimientos |
 | `RC deposits its recovered words before emitting one page-finished event` | `contract.test.ts` | contract | caso 51: frontera host, cache→evento y cardinalidad; misma firma pública |
 
@@ -926,7 +929,7 @@ OcrPageOutput {
   escaneos, aceptando el riesgo residual para esta actualización.
   [Evidencia y retoma](../roadmap/ocr/Orientacion_SV_CP_Retoma_2026-10-10.md).
 
-- [x] 40. (ADR-190, enmienda del 2026-12-23) Lectura segura (caso 52), con sus dos pruebas de §14.
+- [x] 40. (ADR-190, enmienda del 2026-12-23) Lectura segura (caso 52), con sus tres pruebas de §14.
 
 ---
 
