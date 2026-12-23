@@ -121,8 +121,7 @@ ubica esos pasos en la 1.3.1.
 La 1.3 suma una pantalla para pasar archivos de un formato a otro sin
 anonimizarlos. El diseño, el orden de los pasos y lo que falta para PDF a Word
 están en [ADR-257](../adr/ADR-257-Convertir-Archivos-Es-Una-Pantalla-Propia.md).
-El paso 1 (Office e imágenes a PDF, y unir) y el paso 2 (un PDF a Word, Excel, texto
-y Markdown) están implementados y falta su revisión.
+Todos los pasos están implementados y probados en la aplicación. Falta su revisión.
 
 Límites conocidos del paso 2:
 
@@ -130,13 +129,19 @@ Límites conocidos del paso 2:
 - Un membrete a dos columnas sale con sus renglones uno debajo del otro.
 - Falta abrir los resultados en Word y en Excel de Microsoft.
 
-Pendiente del paso 2 antes de cerrar la 1.3:
+Velocidad y memoria, el 23 de diciembre:
 
-- **Memoria en un escaneo largo.** Pasar a Word unas 100 hojas escaneadas llega a unos 4 GB. En el mínimo admitido, de
-  8 GB, no alcanza. Las fotos de todas las hojas se guardan hasta armar el archivo: hay que medir cuánto pesan ahí, soltarlas a medida que
-  se usan y comparar el pico antes y después.
-- **Velocidad.** Casi todo el tiempo se va en el OCR. Falta no buscar texto en una hoja que es una foto, y no leer a
-  más resolución que la que trae el escaneo. Ninguna mejora puede bajar los aciertos.
+- **Un escaneo largo ya entra en memoria.** Pasar a Word unas 100 hojas escaneadas llegaba a unos 4 GB y ahora queda cerca
+  de 2,4. Falta confirmarlo en una computadora de 8 GB.
+- **Tarda menos de la mitad.** Qué se cambió, cuánto gana cada cosa y qué se probó y no quedó está en el
+  [informe del conversor](./mediciones/transversal/Conversor_2026-12-23.md).
+- **Hay seis ADR pendientes de aprobación**, ya implementados: [261](../adr/ADR-261-Los-Lienzos-Se-Sueltan-Apenas-Se-Usan.md),
+  [262](../adr/ADR-262-El-OCR-Usa-La-Compilacion-Mas-Nueva-De-Tesseract.md),
+  [263](../adr/ADR-263-El-Plazo-Del-Conversor-Se-Renueva-Mientras-Avanza.md),
+  [264](../adr/ADR-264-El-OCR-Lee-Una-Segunda-Vez-Solo-La-Tinta-Que-Falto.md),
+  [265](../adr/ADR-265-Una-Hoja-Dudosa-No-Se-Lee-Entera-En-Los-Cuatro-Angulos.md) y
+  [266](../adr/ADR-266-La-Hoja-Siguiente-Se-Prepara-En-Todos-Los-Perfiles.md). También la enmienda del mismo día a
+  [ADR-190](../adr/ADR-190-Una-Pagina-Con-Tinta-No-Sale-Vacia-En-Silencio.md).
 - **La confianza del OCR**, comprobada el 23 de diciembre con 50 hojas de texto conocido, degradadas a cinco calidades. La
   confianza media de una hoja sigue a las palabras acertadas (correlación de 0,95): con 0,9 o más acierta el 97 %; entre
   0,8 y 0,85, el 85 %; entre 0,7 y 0,75, el 68 %; por debajo de 0,6, menos del 45 %. El corte de 0,8 queda
@@ -157,14 +162,16 @@ tanda por vez; las pantallas van en paralelo, en la sesión principal:
 | A | Páginas: ordenar, separar, recortar, numerar, marca de agua, contraseña, imágenes | `Convert_Engine.md` §6.11 | Hecha |
 | B | Limpiar, extraer imágenes, hoja y margen de una imagen, ancho de Excel | §6.11 a §6.13 | Hecha |
 | C | `@anonly/pdf-text`, buscable, comprimir, PDF/A, reparar | `PDF_Text.md`, §6.14 a §6.17 | Hecha |
-| D | Formatos viejos | §6.20 | En marcha |
-| E | Completar y firmar | §6.18 | En marcha |
-| F | Comparar | §6.19, `OOXML.md` §6.9 | Lista para empezar |
-| G | PDF a PowerPoint | `OOXML.md` §6.9.5 | Lista para empezar |
+| D | Formatos viejos | §6.20 | Hecha |
+| E | Completar y firmar | §6.18 | Hecha |
+| F | Comparar | §6.19, `OOXML.md` §6.9 | Hecha |
+| G | PDF a PowerPoint | `OOXML.md` §6.9.5 | Hecha |
 | H | Clic derecho en Windows | ADR-258 §12 | Hecha; falta verla en un Windows con el instalador puesto |
 
-Falta comprobar en la aplicación que nuestro LibreOffice escriba `.docx`, `.xlsx` y `.pptx` (tanda D) y validar el PDF/A
-con veraPDF (tanda C).
+Comprobado en la aplicación: nuestro LibreOffice escribe `.docx`, `.xlsx` y `.pptx` y conserva el texto (tanda D).
+
+Falta antes de publicar: validar el PDF/A con veraPDF (tanda C), abrir los resultados en Word, Excel y PowerPoint de
+Microsoft, y probar el clic derecho con el instalador puesto (tanda H).
 
 ## Pendiente de investigación con documentos reales
 
