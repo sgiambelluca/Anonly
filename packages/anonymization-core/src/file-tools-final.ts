@@ -96,6 +96,25 @@ export async function makeSearchable<F extends OpenPdfFile>(
   };
 }
 
+/** Una página que igual va como imagen no se pierde porque su texto no se pudo leer. */
+async function wordsIfRead<F extends OpenPdfFile>(
+  host: FinalToolHost<F>,
+  fileId: string,
+  layouts: ReadonlyArray<PageLayout>,
+  signal: AbortSignal,
+  onReading: (reading: ReadingProgress) => void,
+): Promise<ReadonlyMap<number, ReadonlyArray<Word>>> {
+  try {
+    return await host.readScans(fileId, layouts, signal, onReading);
+  } catch (err: unknown) {
+    const ofThePage =
+      isEngineErrorCode(err, EngineErrorCode.OCR_PAGE_FAILED) ||
+      isEngineErrorCode(err, EngineErrorCode.OCR_TIMEOUT);
+    if (signal.aborted || !ofThePage) throw err;
+    return new Map();
+  }
+}
+
 export async function toPdfa<F extends OpenPdfFile>(
   host: FinalToolHost<F>,
   file: F,
@@ -125,7 +144,7 @@ export async function toPdfa<F extends OpenPdfFile>(
     const layouts = (await host.readLayouts(file, signal)).filter((layout) =>
       wanted.has(layout.pageIndex),
     );
-    const scanned = await host.readScans(fileId, layouts, signal, onReading);
+    const scanned = await wordsIfRead(host, fileId, layouts, signal, onReading);
     const ctx = host.contextFor(signal);
     for (const layout of layouts) {
       if (signal.aborted) throw new CancelledError(fileId);
@@ -253,7 +272,7 @@ async function redraw<F extends OpenPdfFile>(
       ),
     ).pdf;
 
-    const scanned = await host.readScans(fileId, drawn, signal, () => undefined);
+    const scanned = await wordsIfRead(host, fileId, drawn, signal, () => undefined);
     const pages = drawn.map((layout, pageIndex) => ({
       pageIndex,
       words: layerWords(
