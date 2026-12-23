@@ -191,6 +191,8 @@ test("tres pestañas independientes, solo se puede abrir lo que ya se analizó",
   await expect(page.getByRole("img", { name: "Página 1, original" })).toBeVisible();
   await first.click();
   await expect(enabled).not.toBeChecked();
+  // ADR-256 §8: el panel ya se ve, pero no acepta cambios hasta que la vista está lista.
+  await expect(page.getByRole("img", { name: "Página 1, original" })).toBeVisible();
   await page.keyboard.press("ControlOrMeta+z");
   await expect(enabled).toBeChecked();
   await enabled.click();
