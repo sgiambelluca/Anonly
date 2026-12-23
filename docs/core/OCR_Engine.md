@@ -5,8 +5,12 @@
 > Ejecuta OCR sobre las páginas sin texto del PDF. Solo corre si `PdfEngineOutput.textlessPages.length > 0`. Devuelve `Word[]` con `BoundingBox` y `confidence` que el PDF Engine fusiona.
 
 **EngineId**: `ocr`
-**Versión del spec**: 1.22.0
+**Versión del spec**: 1.23.0
 **Última actualización**: 2026-12-23
+
+> **Nota (v1.23.0, ADR-266, 2026-12-23, pendiente de aprobación):** la hoja de
+> adelanto de ADR-164 vale con cualquier cantidad de lectores, no solo con dos
+> (caso 36). Una prueba de §14 e item 44 de §15.
 
 > **Nota (v1.22.0, ADR-265, 2026-12-23, pendiente de aprobación):** una lectura
 > con texto de verdad también es segura (caso 52), y una hoja muy cargada tantea
@@ -579,8 +583,8 @@ una franja del margen. Los reemplazan los casos 53 a 58 (ADR-264).
     producción espera. Se conserva la reserva tras OSD, durante espera LSTM y
     retry; fallo/cancelación la liberan exactamente una vez. Un request grande
     mantiene caso 17. Mezclar tamaños y regiones sin cambiar su estimación.
-36. **Compatibilidad**: pool size 1 no gana adelanto; sin puerto LSTM no aumenta
-    el límite previo; otros tamaños conservan su límite. processPages mantiene
+36. **Otros tamaños** (ADR-266): con puerto LSTM hay siempre una hoja de adelanto,
+    sea cual sea el tamaño del pool. Sin él no aumenta el límite previo. processPages mantiene
     estimatedBytes 0 y outputs por índice. Sesiones de cero/una/dos requests no
     producen trabajo ficticio ni cambian la cardinalidad de eventos.
 37. **Adelanto cancelado o en producción**: releaseIdleWorkers no actúa mientras
@@ -674,6 +678,7 @@ una franja del margen. Los reemplazan los casos 53 a 58 (ADR-264).
 |---|---|---|---|
 | `orients the third request while two recognitions are blocked without producing a fourth` | `t5-shared-osd.test.ts` | unit | caso 34; falla contra ventana de dos consumidores; pool físico 2 y detect serial |
 | `keeps lookahead under the decoded image budget through recognition and retries` | `t5-shared-osd.test.ts` | unit/edge | caso 35; capacidades de una/dos/tres imágenes y liberación por fallo/abort |
+| `prepares one page ahead of <n> readers, and no more` | `t5-shared-osd.test.ts` | unit | caso 36 (ADR-266): con 1, 4 y 6 lectores |
 | `preserves low-resource fallback and pre-materialized input behavior` | `t5-shared-osd.test.ts` | contract | caso 36; sin cambios de presets, configuración ni firma |
 | `does not release services while producing and cancels the pending lookahead` | `t5-shared-osd.test.ts` | edge | caso 37; producción diferida y trabajo real aún pendiente |
 | `recreates services in a second OCR session and preserves repeated-region identity` | `t5-shared-osd.test.ts` | integration | caso 38; no sustituir segunda sesión por un llamado a dispose |
@@ -948,6 +953,7 @@ una franja del margen. Los reemplazan los casos 53 a 58 (ADR-264).
 - [x] 41. (ADR-262) `tesseract.js` 7.0.0 y sus seis cores en `assets.lock.json`.
 - [x] 42. (ADR-264) La segunda lectura: `worker/leftover-ink.ts`, y `known` en `kernelRecognize`. Reemplaza las franjas de los items 26, 31 y 36.
 - [x] 43. (ADR-265) Lectura segura por texto y tanteo con recorte: `worker/busiest-window.ts`, y `sample` en `kernelRecognize`.
+- [x] 44. (ADR-266) La hoja de adelanto, con cualquier tamaño de pool.
 
 ---
 
