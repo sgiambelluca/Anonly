@@ -437,3 +437,50 @@ test("recorta, numera, marca y pasa a imágenes", async ({ page, electronApp }, 
     timeout: 90_000,
   });
 });
+
+test("limpia un PDF, saca sus fotos y cambia el formato de una imagen", async ({
+  page,
+  electronApp,
+}, info) => {
+  const photo = await page.screenshot();
+  const source = await PDFDocument.create();
+  source.setAuthor("AUTOR OCULTO");
+  await source.attach(new TextEncoder().encode("adjunto"), "nota.txt", { mimeType: "text/plain" });
+  source.addPage([400, 300]).drawImage(await source.embedPng(photo), { width: 300, height: 200 });
+  await openConverter(page, [
+    { name: "Fotos.pdf", mimeType: "application/pdf", buffer: Buffer.from(await source.save()) },
+  ]);
+
+  await button(page, "Limpiar datos ocultos").click({ timeout: 60_000 });
+  await button(page, "Limpiar").click();
+  await expect(panel(page).getByText("El PDF está listo")).toBeVisible({ timeout: 90_000 });
+  const clean = await captureDownload(
+    electronApp,
+    () => button(page, "Guardar").click(),
+    info.outputPath("limpio.pdf"),
+  );
+  const opened = await getDocument({ data: Uint8Array.from(clean), verbosity: 0 }).promise;
+  expect(await opened.getAttachments()).toBeNull();
+  expect((await opened.getMetadata()).info).not.toHaveProperty("Author");
+  await opened.destroy();
+
+  await button(page, "Hacer otra cosa con este archivo").click();
+  await button(page, "Pasar a imágenes").click();
+  await panel(page)
+    .getByLabel(/^Solo las fotos/)
+    .click();
+  await button(page, "Pasar a imágenes").click();
+  await expect(panel(page).getByText("La imagen está lista")).toBeVisible({ timeout: 90_000 });
+
+  await openConverter(page, [{ name: "Foto.png", mimeType: "image/png", buffer: photo }]);
+  await button(page, "Cambiar el formato").click({ timeout: 60_000 });
+  await panel(page).getByLabel(/^WEBP/).click();
+  await button(page, "Cambiar el formato").click();
+  await expect(panel(page).getByText("La imagen está lista")).toBeVisible({ timeout: 90_000 });
+  const webp = await captureDownload(
+    electronApp,
+    () => button(page, "Guardar").click(),
+    info.outputPath("foto.webp"),
+  );
+  expect(webp.subarray(8, 12).toString("latin1")).toBe("WEBP");
+});
