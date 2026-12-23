@@ -1,0 +1,223 @@
+import { readFile } from "node:fs/promises";
+
+import { PDFDocument, StandardFonts } from "pdf-lib";
+import { getDocument } from "pdfjs-dist/legacy/build/pdf.mjs";
+
+import { openDocumentFile, openDocumentMime } from "../fixtures/open-document.js";
+
+import {
+  button,
+  openConverter,
+  pageTexts,
+  panel,
+  parts,
+  plain,
+  reportPdf,
+} from "./support/convertFiles.js";
+import { captureDownload, expect, openApp, test } from "./support/electronApp.js";
+import { rasterizeToScannedPdf } from "./support/scannedPdf.js";
+
+/** «Convertir archivos» en la app real (ADR-258 §9, pasos 4 a 8). */
+
+test.setTimeout(300_000);
+
+test("un escaneo queda buscable y se ve igual", async ({ page, electronApp }, info) => {
+  await openApp(page, "networkidle");
+  const scan = await rasterizeToScannedPdf(page, (await reportPdf()).buffer);
+  await openConverter(page, [{ ...scan, name: "Escaneo.pdf" }]);
+  await button(page, "Hacerlo buscable").click({ timeout: 60_000 });
+  await button(page, "Hacerlo buscable").click();
+  await expect(panel(page).getByText("El PDF está listo")).toBeVisible({ timeout: 180_000 });
+  const bytes = await captureDownload(
+    electronApp,
+    () => button(page, "Guardar").click(),
+    info.outputPath("buscable.pdf"),
+  );
+  expect(await pageTexts(scan.buffer)).toEqual([""]);
+  expect((await pageTexts(bytes)).join("").toLowerCase()).toContain("gastos del trimestre");
+});
+
+test("comprime las fotos y pasa a PDF/A", async ({ page, electronApp }, info) => {
+  await openApp(page, "networkidle");
+  // Ruido: una foto que un PNG no puede achicar.
+  const photo = await page.evaluate(async () => {
+    const canvas = new OffscreenCanvas(1600, 1200);
+    const context = canvas.getContext("2d");
+    if (context === null) throw new Error("sin 2d");
+    const pixels = context.createImageData(1600, 1200);
+    for (let i = 0; i < pixels.data.length; i += 4) {
+      const shade = 120 + 80 * Math.sin(i / 9000) + Math.random() * 40;
+      pixels.data.set([shade, shade * 0.8, 200 - shade / 2, 255], i);
+    }
+    context.putImageData(pixels, 0, 0);
+    return Array.from(new Uint8Array(await (await canvas.convertToBlob()).arrayBuffer()));
+  });
+  const source = await PDFDocument.create();
+  source
+    .addPage([400, 300])
+    .drawImage(await source.embedPng(Uint8Array.from(photo)), { width: 400, height: 300 });
+  const buffer = Buffer.from(await source.save());
+  await openConverter(page, [{ name: "Fotos.pdf", mimeType: "application/pdf", buffer }]);
+
+  await button(page, "Comprimir").click({ timeout: 60_000 });
+  await button(page, "Comprimir").click();
+  await expect(panel(page).getByText("El PDF está listo")).toBeVisible({ timeout: 120_000 });
+  const small = await captureDownload(
+    electronApp,
+    () => button(page, "Guardar").click(),
+    info.outputPath("chico.pdf"),
+  );
+  expect(small.byteLength).toBeLessThan(buffer.byteLength / 2);
+
+  await button(page, "Hacer otra cosa con este archivo").click();
+  await button(page, "Pasar a PDF/A").click();
+  await button(page, "Pasar a PDF/A").click();
+  await expect(panel(page).getByText("El PDF está listo")).toBeVisible({ timeout: 120_000 });
+  const archived = await captureDownload(
+    electronApp,
+    () => button(page, "Guardar").click(),
+    info.outputPath("archivo.pdf"),
+  );
+  expect(archived.toString("latin1")).toContain("pdfaid:part");
+});
+
+test("un formato viejo pasa al de hoy y a PDF", async ({ page, electronApp }, info) => {
+  const cases = [
+    ["odt", "word/document.xml", "Título de prueba"],
+    ["ods", "xl/sharedStrings.xml", "Concepto"],
+    ["odp", "ppt/slides/slide1.xml", "Primera hoja"],
+  ] as const;
+  for (const [extension, part, text] of cases) {
+    const file = {
+      name: `Viejo.${extension}`,
+      mimeType: openDocumentMime[extension],
+      buffer: openDocumentFile(extension),
+    };
+    await openConverter(page, [file]);
+    await button(page, "Actualizar el formato").click({ timeout: 60_000 });
+    await button(page, "Actualizar").click();
+    await expect(panel(page).getByText("El archivo está listo")).toBeVisible({ timeout: 120_000 });
+    const updated = await captureDownload(
+      electronApp,
+      () => button(page, "Guardar").click(),
+      info.outputPath(`${extension}.zip`),
+    );
+    expect(plain((await parts(updated)).get(part))).toContain(text);
+
+    await button(page, "Hacer otra cosa con este archivo").click();
+    await button(page, "Pasar a PDF").click();
+    await button(page, "Pasar a PDF").click();
+    await expect(panel(page).getByText("El PDF está listo")).toBeVisible({ timeout: 120_000 });
+    const pdf = await captureDownload(
+      electronApp,
+      () => button(page, "Guardar").click(),
+      info.outputPath(`${extension}.pdf`),
+    );
+    expect((await pageTexts(pdf)).join("")).toContain(text);
+  }
+});
+
+test("completa un formulario, le suma un texto y lo deja fijo", async ({
+  page,
+  electronApp,
+}, info) => {
+  const source = await PDFDocument.create();
+  const sheet = source.addPage([595, 842]);
+  sheet.drawText("Nombre:", { x: 60, y: 706, size: 12 });
+  const form = source.getForm();
+  form.createTextField("nombre").addToPage(sheet, { x: 130, y: 700, width: 200, height: 22 });
+  form.createCheckBox("acepta").addToPage(sheet, { x: 60, y: 660, width: 16, height: 16 });
+  await openConverter(page, [
+    {
+      name: "Formulario.pdf",
+      mimeType: "application/pdf",
+      buffer: Buffer.from(await source.save()),
+    },
+  ]);
+  await button(page, "Completar y firmar").click({ timeout: 60_000 });
+  await page.getByLabel("nombre", { exact: true }).fill("PERSONA DE PRUEBA");
+  await page.getByLabel("acepta", { exact: true }).check();
+  await button(page, "Texto").click();
+  await page.getByRole("group", { name: "Página 1" }).click({ position: { x: 100, y: 300 } });
+  await page.getByRole("textbox", { name: "Texto agregado" }).fill("AGREGADO A MANO");
+  await button(page, "Terminar").click();
+  await expect(panel(page).getByText("El PDF está listo")).toBeVisible({ timeout: 90_000 });
+  const bytes = await captureDownload(
+    electronApp,
+    () => button(page, "Guardar").click(),
+    info.outputPath("completo.pdf"),
+  );
+  const [text = ""] = await pageTexts(bytes);
+  expect(text).toContain("PERSONA DE PRUEBA");
+  expect(text).toContain("AGREGADO A MANO");
+  const opened = await getDocument({ data: Uint8Array.from(bytes), verbosity: 0 }).promise;
+  expect(await opened.getFieldObjects()).toBeNull();
+  await opened.destroy();
+});
+
+/** Una página con esos renglones. */
+async function linesPdf(name: string, lines: readonly string[]) {
+  const doc = await PDFDocument.create();
+  const sheet = doc.addPage([595, 842]);
+  const font = await doc.embedFont(StandardFonts.Helvetica);
+  lines.forEach((line, i) => sheet.drawText(line, { x: 60, y: 760 - i * 18, size: 11, font }));
+  return { name, mimeType: "application/pdf", buffer: Buffer.from(await doc.save()) };
+}
+
+test("compara dos versiones y marca lo que cambió", async ({ page }) => {
+  await openConverter(page, [
+    await linesPdf("Antes.pdf", [
+      "El plazo de entrega es de treinta dias desde la firma.",
+      "El pago se hace en dos cuotas iguales.",
+    ]),
+    await linesPdf("Despues.pdf", [
+      "El plazo de entrega es de noventa dias desde la firma.",
+      "El pago se hace en dos cuotas iguales.",
+      "Cualquier cambio se avisa por escrito.",
+    ]),
+  ]);
+  await button(page, "Comparar").click({ timeout: 60_000 });
+  await button(page, "Comparar").click();
+  await expect(panel(page).getByText("Hay 2 diferencias")).toBeVisible({ timeout: 120_000 });
+  await expect(panel(page).getByText("noventa")).toBeVisible();
+});
+
+test("un PDF pasa a PowerPoint con una diapositiva por página", async ({
+  page,
+  electronApp,
+}, info) => {
+  await openConverter(page, [
+    {
+      name: "Anexo.pdf",
+      mimeType: "application/pdf",
+      buffer: await readFile("tests/fixtures/text-10p.pdf"),
+    },
+  ]);
+  await button(page, "Pasar a PowerPoint").click({ timeout: 60_000 });
+  await button(page, "Pasar a PowerPoint").click();
+  await expect(panel(page).getByText("El PowerPoint está listo")).toBeVisible({ timeout: 90_000 });
+  const bytes = await captureDownload(
+    electronApp,
+    () => button(page, "Guardar").click(),
+    info.outputPath("Anexo.pptx"),
+  );
+  const names = [...(await parts(bytes)).keys()];
+  expect(names.filter((name) => /^ppt\/slides\/slide\d+\.xml$/.test(name))).toHaveLength(10);
+
+  // El PowerPoint que sale también se abre: vuelve a PDF con sus diez páginas.
+  await openConverter(page, [
+    {
+      name: "Anexo.pptx",
+      mimeType: "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+      buffer: bytes,
+    },
+  ]);
+  await button(page, "Pasar a PDF").click({ timeout: 60_000 });
+  await expect(panel(page).getByText("El PDF está listo")).toBeVisible({ timeout: 120_000 });
+  const back = await captureDownload(
+    electronApp,
+    () => button(page, "Guardar").click(),
+    info.outputPath("vuelta.pdf"),
+  );
+  expect(await pageTexts(back)).toHaveLength(10);
+});
