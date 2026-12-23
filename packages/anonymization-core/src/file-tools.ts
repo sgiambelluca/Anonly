@@ -17,6 +17,7 @@ import {
   decodeDecryptOfficeOutput,
   decodeInspectPdfOutput,
   decodeLayoutToFileOutput,
+  decodeSplitPointsOutput,
   type ConvertEngine,
   type ConvertImageInput,
   type DecryptOfficeInput,
@@ -25,6 +26,7 @@ import {
   type LayoutToFileInput,
   type MergePdfsInput,
   type OfficeToPdfInput,
+  type SplitPointsInput,
 } from "@anonly/convert-engine";
 import { createEventBus } from "@anonly/event-system";
 import type { OcrEngine, OcrImageProducer, OcrPageRequest } from "@anonly/ocr-engine";
@@ -58,6 +60,7 @@ import {
   type OpenedFile,
   type OpenFileInput,
   type PageLayout,
+  type PdfCrop,
   type SourceFormat,
   type Word,
   type WorkerFactory,
@@ -65,6 +68,13 @@ import {
 } from "@anonly/shared";
 
 import { LruCache } from "./cache.js";
+import {
+  isPageTool,
+  marginBoxes,
+  runPageTool,
+  validatePageRequest,
+  type PageToolHost,
+} from "./file-tools-edit.js";
 import { detectSourceFormat } from "./source-format.js";
 import { WorkerPool } from "./worker-pool.js";
 
@@ -122,6 +132,8 @@ type FileEntry = RetainedFile &
         readonly password?: string;
         /** El tamaño en puntos de las páginas que ya se miraron. */
         readonly pageSizes: Map<number, PageSize>;
+        /** Las cajas de recorte ya calculadas: `run` usa las que se mostraron. */
+        readonly cropCache: Map<string, ReadonlyArray<BoundingBox>>;
       }
     | { readonly kind: "image"; readonly format: ImageFormat }
     | { readonly kind: "office"; readonly format: OfficeFormat }
@@ -265,13 +277,52 @@ export class FileTools implements IFileTools {
     }
   }
 
+  async cropBoxes(fileId: string, crop: PdfCrop): Promise<ReadonlyArray<BoundingBox>> {
+    const entry = this.requireIdlePdf(fileId);
+    try {
+      return await this.boxesFor(entry, crop, entry.controller.signal);
+    } catch (err: unknown) {
+      if (entry.controller.signal.aborted) throw new CancelledError(fileId);
+      throw err;
+    }
+  }
+
+  async splitPoints(fileId: string, maxBytes: number): Promise<ReadonlyArray<number>> {
+    const entry = this.requireIdlePdf(fileId);
+    if (!Number.isFinite(maxBytes) || maxBytes <= 0) {
+      throw new InvalidInputError("maxBytes tiene que ser positivo.", { fileId });
+    }
+    const { signal } = entry.controller;
+    const payload: SplitPointsInput = {
+      documentId: fileId,
+      buffer: entry.buffer.slice(0),
+      ...(entry.password !== undefined ? { password: entry.password } : {}),
+      maxBytes,
+    };
+    try {
+      const raw = await this.dispatch(
+        "pdf-tool",
+        payload,
+        [payload.buffer],
+        (ctx) => this.options.engines.convert.splitPoints(payload, ctx),
+        signal,
+      );
+      return decodeSplitPointsOutput(raw).cuts;
+    } catch (err: unknown) {
+      if (signal.aborted) throw new CancelledError(fileId);
+      throw err;
+    }
+  }
+
   async run(request: FileToolRequest, options?: FileToolRunOptions): Promise<FileToolResult> {
     this.assertUsable();
     if (this.active !== undefined) {
       throw new InvalidInputError("Ya hay una conversión en curso.");
     }
     const entries = this.validateRequest(request);
-    if (!makesPdf(request)) {
+    if (isPageTool(request)) {
+      validatePageRequest(request, this.requirePdfs(entries));
+    } else if (!makesPdf(request)) {
       layoutTargetOf(request);
       if (entries.some((entry) => entry.kind !== "pdf")) {
         throw new InvalidInputError("Solo un PDF se puede pasar a otro formato.");
@@ -288,6 +339,15 @@ export class FileTools implements IFileTools {
     this.active = { controller, fileIds: new Set(request.fileIds) };
 
     try {
+      if (isPageTool(request)) {
+        return await runPageTool(
+          this.pageToolHost(),
+          request,
+          this.requirePdfs(entries),
+          signal,
+          options?.onProgress,
+        );
+      }
       const converted: FileToolOutput[] = [];
       const failures: FileToolFailure[] = [];
       for (const [index, entry] of entries.entries()) {
@@ -400,6 +460,7 @@ export class FileTools implements IFileTools {
       signed: inspected.signed,
       ...(opened ? { password } : {}),
       pageSizes: new Map(),
+      cropCache: new Map(),
     };
   }
 
@@ -666,6 +727,43 @@ export class FileTools implements IFileTools {
     return { layout: { ...layout, drawings }, drawingImages };
   }
 
+  // ─── Las páginas de un PDF ───
+
+  private pageToolHost(): PageToolHost<PdfFileEntry> {
+    const { convert, render } = this.options.engines;
+    return {
+      convert,
+      render,
+      contextFor: (signal) => this.contextFor(signal),
+      dispatch: (jobType, payload, transferList, run, signal) =>
+        this.dispatch(jobType, payload, transferList, run, signal),
+      cropBoxes: (entry, crop, signal) => this.boxesFor(entry, crop, signal),
+    };
+  }
+
+  private async boxesFor(
+    entry: PdfFileEntry,
+    crop: PdfCrop,
+    signal: AbortSignal,
+  ): Promise<ReadonlyArray<BoundingBox>> {
+    // TODO(spec): `Orchestrator.md` §6.1 pide las fotos y los dibujos de `readLayout` sin
+    // imágenes, y `PDF_Engine.md` §6.1 dice que así salen vacíos. Recortar «al contenido»
+    // con esa lectura cortaría las fotos: queda sin conectar `contentBoxes` hasta decidirlo.
+    if (crop.mode !== "margin") {
+      throw new InvalidInputError("Recortar al contenido todavía no está disponible.");
+    }
+    if (!Number.isFinite(crop.points) || crop.points < 0) {
+      throw new InvalidInputError("El margen no es válido.", { fileId: entry.fileId });
+    }
+    const key = `margin:${crop.points}`;
+    let boxes = entry.cropCache.get(key);
+    if (boxes === undefined) {
+      boxes = marginBoxes(await this.readLayouts(entry, false, signal), crop.points);
+      entry.cropCache.set(key, boxes);
+    }
+    return boxes;
+  }
+
   // ─── Pools ───
 
   private dispatch(
@@ -751,6 +849,28 @@ export class FileTools implements IFileTools {
     const entry = this.files.get(fileId);
     if (entry === undefined) {
       throw new InvalidInputError("No hay un archivo abierto con ese fileId.", { fileId });
+    }
+    return entry;
+  }
+
+  private requirePdfs(entries: ReadonlyArray<FileEntry>): ReadonlyArray<PdfFileEntry> {
+    return entries.map((entry) => {
+      if (entry.kind !== "pdf") {
+        throw new InvalidInputError("Solo un PDF sirve para esto.", { fileId: entry.fileId });
+      }
+      return entry;
+    });
+  }
+
+  /** El PDF abierto, sin una conversión en curso. */
+  private requireIdlePdf(fileId: string): PdfFileEntry {
+    this.assertUsable();
+    if (this.active !== undefined) {
+      throw new InvalidInputError("Ya hay una conversión en curso.");
+    }
+    const entry = this.requireFile(fileId);
+    if (entry.kind !== "pdf") {
+      throw new InvalidInputError("Solo un PDF sirve para esto.", { fileId });
     }
     return entry;
   }
