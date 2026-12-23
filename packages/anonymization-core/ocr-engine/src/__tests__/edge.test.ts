@@ -1362,16 +1362,28 @@ describe("OcrEngine — edge case tests", () => {
     });
 
     describe("caso 52", () => {
-      const run = async (count: number, confidence: number, angle: 0 | 90, verdict: boolean) => {
-        const data = mockRecognizeData(
+      const reading = (count: number, confidence: number) => ({
+        jobId: "j",
+        data: mockRecognizeData(
           Array.from({ length: count }, (_, i) => ({
             text: `palabra${i}`,
             confidence: 90,
             bbox: { x0: 0, y0: i * 12, x1: 40, y1: i * 12 + 10 },
           })),
           confidence,
-        );
-        const recognize = vi.fn().mockResolvedValue({ jobId: "j", data });
+        ),
+      });
+      const run = async (
+        count: number,
+        confidence: number,
+        angle: 0 | 90,
+        verdict: boolean,
+        first = reading(count, confidence),
+      ) => {
+        const recognize = vi
+          .fn()
+          .mockResolvedValue(reading(count, confidence))
+          .mockResolvedValueOnce(first);
         vi.mocked(createWorker).mockResolvedValue(
           mockTesseractWorker(mockEmptyRecognizeData(), { recognize }),
         );
@@ -1386,6 +1398,10 @@ describe("OcrEngine — edge case tests", () => {
       it("a sure first reading skips the other angles", async () => {
         expect(await run(20, 80, 0, false)).toEqual([0]);
         expect(await run(20, 80, 90, true)).toEqual([90]);
+      });
+
+      it("a sure angle ends the recovery without trying the rest", async () => {
+        expect(await run(20, 80, 0, false, reading(20, 40))).toEqual([0, 90]);
       });
 
       it("a confident reading with few words or a long one with low confidence still tries every angle", async () => {

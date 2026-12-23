@@ -863,6 +863,7 @@ export class OcrEngine implements IEngine {
       for (const angle of [90, 180, 270] as const) {
         const attempt = await this.tryRecognizeAt(angle, basePayload, ctx, timeoutMs);
         reading = pickBestOsdRecoveryReading(reading, attempt);
+        if (isSureReading(reading)) break; // caso 52
       }
     } else if (inkRatio >= INK_PRESENT_RATIO) {
       const tried = new Set<OcrOrientation>([reading.orientation]);
