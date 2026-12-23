@@ -5,7 +5,7 @@
  * ejecutar `run()` (ADR-055).
  */
 
-import { OcrPageFailedError } from "@anonly/ocr-engine";
+import { OcrModelMissingError, OcrPageFailedError } from "@anonly/ocr-engine";
 import {
   EngineErrorCode,
   EngineEvents,
@@ -80,7 +80,9 @@ function setup(factories: Factories = {}) {
   });
   const write = vi
     .spyOn(engines.convert, "layoutToFile")
-    .mockImplementation(() => Promise.resolve({ bytes: bytes(7) }));
+    .mockImplementation(() =>
+      Promise.resolve({ bytes: bytes(7), imagePages: [], unreadPages: [] }),
+    );
   const read = vi.spyOn(engines.pdf, "readLayout").mockResolvedValue([layout(0)]);
   const session = vi.spyOn(engines.ocr, "processSession").mockResolvedValue([]);
   const releaseOcr = vi.spyOn(engines.ocr, "releaseIdleWorkers");
@@ -222,7 +224,7 @@ describe("files, de un PDF a otro formato (Orchestrator.md §6.1)", () => {
     let broken = false;
     const convert = replyingWorker((run) => {
       if (run.jobType === "pdf-tool") return inspected;
-      return broken ? {} : { bytes: bytes(8) };
+      return broken ? {} : { bytes: bytes(8), imagePages: [], unreadPages: [] };
     });
     const pdf = replyingWorker(() => [
       layout(0, {
@@ -334,42 +336,87 @@ describe("files, de un PDF a otro formato (Orchestrator.md §6.1)", () => {
     await files.dispose();
   });
 
-  it("files.run fails the file when a scanned page cannot be read", async () => {
+  it("files.run keeps going when a scanned page cannot be read", async () => {
     const { files, read, write, session, releaseOcr, openPdf } = setup();
     await openPdf("a");
-    await openPdf("b");
-    read.mockImplementation((input) =>
-      Promise.resolve(input.documentId === "a" ? SCANNED : [layout(0)]),
-    );
+    read.mockResolvedValue(SCANNED);
     fakeOcr(session, new Set([1]));
+    write.mockResolvedValue({ bytes: bytes(7), imagePages: [1], unreadPages: [] });
     const progress: FileToolProgress[] = [];
 
     const result = await files.run(
-      { kind: "pdf-to-text", fileIds: ["a", "b"] },
+      { kind: "pdf-to-word", fileIds: ["a"] },
       { onProgress: (p) => progress.push(p) },
     );
 
-    expect(result.failures).toMatchObject([
-      { fileId: "a", error: { code: EngineErrorCode.OCR_PAGE_FAILED } },
+    expect(result.failures).toEqual([]);
+    expect(result.outputs).toEqual([
+      { fileIds: ["a"], extension: "docx", bytes: bytes(7), imagePages: [1] },
     ]);
-    expect(result.outputs.map((o) => o.fileIds)).toEqual([["b"]]);
-    expect(write.mock.calls.map((c) => c[0].documentId)).toEqual(["b"]);
-    expect(progress.filter((p) => p.reading === undefined)).toStrictEqual([
-      { fileId: "a", failed: true, done: 1, total: 2 },
-      { fileId: "b", done: 2, total: 2 },
-    ]);
+    const sent = write.mock.calls[0]?.[0].pages ?? [];
+    expect(sent[1]).toMatchObject({ unread: true });
+    expect(sent[1]?.ocrWords).toBeUndefined();
+    expect(sent.filter((page) => page.unread)).toHaveLength(1);
+    // La hoja que no se leyó también cuenta en el avance.
+    const reading = progress.flatMap((p) => p.reading ?? []);
+    expect(reading.at(-1)).toMatchObject({ done: reading.at(-1)?.total });
     expect(releaseOcr).toHaveBeenCalledTimes(1);
-
-    // Una página que el OCR no devuelve y no avisa tampoco da un archivo incompleto.
-    session.mockResolvedValue([]);
-    const silent = await files.run({ kind: "pdf-to-text", fileIds: ["a"] });
-    expect(silent.outputs).toEqual([]);
-    expect(silent.failures).toHaveLength(1);
     await files.dispose();
   });
 
-  it("files.run rasterizes drawings only for Word", async () => {
-    const { files, read, write, rasterize, logger, openPdf } = setup();
+  it("files.run fails when no scanned page can be read", async () => {
+    const { files, read, write, session, openPdf } = setup();
+    await openPdf("a");
+    read.mockResolvedValue(SCANNED);
+    const scans = SCANNED.filter((page) => page.needsOcr).map((page) => page.pageIndex);
+    fakeOcr(session, new Set(scans));
+    const none = await files.run({ kind: "pdf-to-word", fileIds: ["a"] });
+    expect(none.failures).toMatchObject([
+      { fileId: "a", error: { code: EngineErrorCode.OCR_PAGE_FAILED } },
+    ]);
+
+    // Un error que no es de una hoja corta el archivo aunque las demás se hayan leído.
+    session.mockImplementation((requests, _produce, ctx) => {
+      const [first] = requests;
+      if (first === undefined) return Promise.resolve([]);
+      const { documentId, pageIndex } = first;
+      const error = new OcrModelMissingError(["spa"], "no está").serialize();
+      ctx.bus.emit(EventChannel.Ocr, EngineEvents.OCR_PAGE_FAILED, {
+        documentId,
+        pageIndex,
+        error,
+      });
+      const words = [word("p", pageIndex)];
+      return Promise.resolve([{ documentId, pageIndex, words, confidence: 0.9, durationMs: 1 }]);
+    });
+    const missing = await files.run({ kind: "pdf-to-word", fileIds: ["a"] });
+    expect(missing.failures).toMatchObject([
+      { fileId: "a", error: { code: EngineErrorCode.OCR_MODEL_MISSING } },
+    ]);
+
+    // El OCR que no devuelve nada y no avisa tampoco da un archivo.
+    session.mockResolvedValue([]);
+    const silent = await files.run({ kind: "pdf-to-word", fileIds: ["a"] });
+    expect(silent.outputs).toEqual([]);
+    expect(silent.failures).toHaveLength(1);
+    expect(write).not.toHaveBeenCalled();
+    await files.dispose();
+  });
+
+  it("files.run does not retry a page that timed out", async () => {
+    const { files, read, session, openPdf } = setup();
+    await openPdf("a");
+    read.mockResolvedValue(SCANNED);
+    fakeOcr(session);
+    await files.run({ kind: "pdf-to-text", fileIds: ["a"] });
+    const workerPool = session.mock.calls[0]?.[2].config.workerPool;
+    expect(workerPool?.maxRetries["ocr-page"]).toBe(0);
+    expect(createEngineConfig().workerPool.maxRetries["ocr-page"]).toBeGreaterThan(0);
+    await files.dispose();
+  });
+
+  it("files.run rasterizes drawings only for Word and for scans", async () => {
+    const { files, read, write, rasterize, session, logger, openPdf } = setup();
     await openPdf("a");
     const first = { x: 1, y: 2, width: 30, height: 40 };
     const second = { x: 5, y: 6, width: 70, height: 80 };
@@ -398,6 +445,16 @@ describe("files, de un PDF a otro formato (Orchestrator.md §6.1)", () => {
     }
     await files.run({ kind: "pdf-to-excel", fileIds: ["a"], sheets: "per-table" });
     expect(rasterize).not.toHaveBeenCalled();
+
+    // La foto de un escaneo sí hace falta: de ahí salen las líneas de sus tablas.
+    read.mockResolvedValue([layout(0, { needsOcr: true })]);
+    session.mockResolvedValue([
+      { documentId: "a", pageIndex: 0, words: [], confidence: 1, durationMs: 1 },
+    ]);
+    await files.run({ kind: "pdf-to-excel", fileIds: ["a"], sheets: "per-table" });
+    const sheet = { x: 0, y: 0, width: 600, height: 800 };
+    expect(rasterize.mock.calls.map((c) => [c[2], c[4]])).toEqual([[150 / 72, sheet]]);
+    expect(write.mock.calls.at(-1)?.[0].pages[0]?.layout.drawings).toEqual([sheet]);
     await files.dispose();
   });
 

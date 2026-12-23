@@ -76,6 +76,8 @@ const FILE_TOOLS_QUEUE_LIMIT = 8;
 
 /** Los dibujos de una página se conservan como imagen a 220 ppp (`Orchestrator.md` §6.1). */
 const DRAWING_SCALE = 220 / 72;
+/** La foto de una hoja escaneada de la que solo hacen falta las líneas. */
+const SHEET_SCALE = 150 / 72;
 
 export interface FileToolsOptions {
   readonly bus: IEventBus;
@@ -152,6 +154,12 @@ function describeFile(entry: FileEntry): OpenedFile {
   };
 }
 
+/** La página con toda la hoja como único dibujo. */
+function withSheet(layout: PageLayout): PageLayout {
+  const { width, height } = layout;
+  return { ...layout, drawings: [{ x: 0, y: 0, width, height }] };
+}
+
 function makesPdf(
   request: FileToolRequest,
 ): request is Extract<FileToolRequest, { readonly kind: "to-pdf" | "merge-pdf" }> {
@@ -177,6 +185,12 @@ function asEngineError(err: unknown): EngineError {
   if (err instanceof EngineError) return err;
   return new InvalidInputError(err instanceof Error ? err.message : String(err));
 }
+
+/** Lo que falla por cómo es una hoja, y no por la aplicación. */
+const UNREADABLE_PAGE: ReadonlySet<EngineErrorCode> = new Set([
+  EngineErrorCode.OCR_TIMEOUT,
+  EngineErrorCode.OCR_PAGE_FAILED,
+]);
 
 export class FileTools implements IFileTools {
   private readonly files = new Map<string, FileEntry>();
@@ -496,7 +510,7 @@ export class FileTools implements IFileTools {
     target: LayoutTarget,
     signal: AbortSignal,
     onReading: (reading: ReadingProgress) => void,
-  ): Promise<Pick<FileToolOutput, "extension" | "bytes">> {
+  ): Promise<Omit<FileToolOutput, "fileIds">> {
     const { fileId } = entry;
     if (entry.kind !== "pdf") {
       throw new InvalidInputError("Solo un PDF se puede pasar a otro formato.", { fileId });
@@ -505,9 +519,14 @@ export class FileTools implements IFileTools {
     const words = await this.readScans(fileId, layouts, signal, onReading);
     const pages: LayoutPage[] = [];
     for (const layout of layouts) {
-      const page = await this.drawPage(fileId, layout, signal);
+      // Las líneas de las tablas de un escaneo salen de la foto de la hoja. Un texto no las lleva.
+      const photo = layout.needsOcr && (target.format === "xlsx" || target.format === "md");
+      const page = photo
+        ? await this.drawPage(fileId, withSheet(layout), SHEET_SCALE, signal)
+        : await this.drawPage(fileId, layout, DRAWING_SCALE, signal);
       const ocrWords = words.get(layout.pageIndex);
-      pages.push(ocrWords === undefined ? page : { ...page, ocrWords });
+      if (ocrWords !== undefined) pages.push({ ...page, ocrWords });
+      else pages.push(layout.needsOcr ? { ...page, unread: true } : page);
     }
 
     const payload: LayoutToFileInput = { documentId: fileId, pages, target };
@@ -525,7 +544,13 @@ export class FileTools implements IFileTools {
       (ctx) => this.options.engines.convert.layoutToFile(payload, ctx),
       signal,
     );
-    return { extension: target.format, bytes: decodeLayoutToFileOutput(raw).bytes };
+    const { bytes, imagePages, unreadPages } = decodeLayoutToFileOutput(raw);
+    return {
+      extension: target.format,
+      bytes,
+      ...(imagePages.length > 0 ? { imagePages } : {}),
+      ...(unreadPages.length > 0 ? { unreadPages } : {}),
+    };
   }
 
   private async readLayouts(
@@ -551,8 +576,8 @@ export class FileTools implements IFileTools {
 
   /**
    * Las palabras de las páginas con `needsOcr`. El OCR es el de la aplicación,
-   * pero sus eventos van a un bus propio y sus palabras a una caché propia. Si
-   * una página no se puede leer, falla el archivo: no sale un texto incompleto.
+   * pero sus eventos van a un bus propio y sus palabras a una caché propia. La
+   * página que no se puede leer no está en el resultado, y se informa con el archivo.
    */
   private async readScans(
     fileId: string,
@@ -576,23 +601,36 @@ export class FileTools implements IFileTools {
     if (requests.length === 0) return new Map();
 
     const bus = createEventBus({ logger });
-    const ctx: EngineContext = { ...this.contextFor(signal), bus, cache: new LruCache() };
+    // La hoja que agotó el plazo lo agota de nuevo: no se reintenta.
+    const { workerPool } = config;
+    const maxRetries = { ...workerPool.maxRetries, "ocr-page": 0 };
+    const ctx: EngineContext = {
+      ...this.contextFor(signal),
+      bus,
+      cache: new LruCache(),
+      config: { ...config, workerPool: { ...workerPool, maxRetries } },
+    };
     let done = 0;
     let failure: EngineError | undefined;
-    bus.on(EventChannel.Ocr, EngineEvents.OCR_PAGE_FINISHED, () => {
+    const advance = (): void => {
       done += 1;
       onReading({ done, total: requests.length });
-    });
+    };
+    bus.on(EventChannel.Ocr, EngineEvents.OCR_PAGE_FINISHED, advance);
     bus.on(EventChannel.Ocr, EngineEvents.OCR_PAGE_FAILED, ({ error }) => {
-      failure ??= EngineError.deserialize(error);
+      const cause = EngineError.deserialize(error);
+      // Un error que no es de esta hoja, como un modelo que falta, vale más.
+      if (failure === undefined || UNREADABLE_PAGE.has(failure.code)) failure = cause;
+      advance();
     });
     const produce: OcrImageProducer = (request, abortSignal) =>
       render.rasterizePage(fileId, request.pageIndex, request.dpi / 72, { ...ctx, abortSignal });
 
     try {
       const outputs = await ocr.processSession(requests, produce, ctx);
-      if (failure !== undefined || outputs.length < requests.length) {
-        throw failure ?? new InvalidInputError("El OCR no leyó todas las páginas.", { fileId });
+      const ofThePage = failure === undefined || UNREADABLE_PAGE.has(failure.code);
+      if (!ofThePage || outputs.length === 0) {
+        throw failure ?? new InvalidInputError("El OCR no leyó ninguna página.", { fileId });
       }
       return new Map(outputs.map((output) => [output.pageIndex, output.words]));
     } finally {
@@ -605,6 +643,7 @@ export class FileTools implements IFileTools {
   private async drawPage(
     fileId: string,
     layout: PageLayout,
+    scale: number,
     signal: AbortSignal,
   ): Promise<LayoutPage> {
     const { logger, engines } = this.options;
@@ -614,9 +653,7 @@ export class FileTools implements IFileTools {
     for (const bbox of layout.drawings) {
       const { pageIndex } = layout;
       try {
-        drawingImages.push(
-          await engines.render.rasterizePage(fileId, pageIndex, DRAWING_SCALE, ctx, bbox),
-        );
+        drawingImages.push(await engines.render.rasterizePage(fileId, pageIndex, scale, ctx, bbox));
         drawings.push(bbox);
       } catch {
         if (signal.aborted) throw new CancelledError(fileId);
