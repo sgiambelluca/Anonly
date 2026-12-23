@@ -865,7 +865,12 @@ El estado de «Convertir archivos». Es de la ventana, no de un documento, y se 
 pantalla. Lo escribe `core-adapter/fileTools.ts`, que abre los archivos de a uno por `core.files`:
 
 - **Avance**: `finished` lleva los archivos terminados, y `reading`, las páginas leídas del escaneo en curso.
+  `drawn` lleva las que ya salieron como imagen.
 - **Contraseña**: `asking` dice qué archivo la espera. Lo escrito no pasa por el store.
+  `newPassword` es la de «Poner contraseña»: vive ahí mientras se escribe y se borra al convertir o al salir.
+- **Páginas** (ADR-258 §10): con un solo PDF, `pages` lleva el orden, los giros y las borradas, y `guests`, los PDF que
+  prestaron páginas, que no están en `files`. `pdf` son las opciones de las acciones. `crops` y `sizeCuts` son lo que
+  calculó el Core para mostrarlo; `null` mientras se calcula, y un resultado viejo se descarta.
 - **Salir o vaciar** cancela lo que corre y suelta los archivos. Lo que termine después se descarta.
 - **Ajustes**: con archivos cargados, guardar la configuración no recrea el Core, porque los soltaría. El
   cambio se aplica al quedar la lista vacía (`applyDeferredSettings`).

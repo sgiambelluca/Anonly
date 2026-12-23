@@ -1443,6 +1443,7 @@ riesgo tiene y cuánto tarda la alternativa. Viene destildada (ADR-245 §1).
 - **Nunca se pisa un archivo** y el original no se toca.
 - **De un PDF a otro formato se dice qué pasa y qué conviene revisar.** Si no hay tablas o no hay texto, se dice
   eso y no se guarda un archivo vacío.
+- **El cambio se ve sobre la página antes de aplicarlo**, y se deshace. El archivo original no cambia.
 - **La zona punteada para agregar archivos** (ADR-258 §10) es la misma señal que la zona de carga: acá se suelta.
   No es una celda de alta de §11b.3.
 

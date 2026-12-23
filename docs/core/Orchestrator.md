@@ -300,7 +300,9 @@ no comparten estado, y `createCore` construye los dos.
   1. `pdf.readLayout` en un trabajo `pdf-layout`, con `images: true` solo para Word. Corre en otro pool propio, `file-tools-pdf`, de tamaño 1 y con la factory `runtime.workers.pdf`. `PoolKey` gana la clave y `ManagedPoolKey`
      la excluye. Se termina junto con el otro.
   2. Las páginas con `needsOcr` van a `ocr.processSession`, con las imágenes de `render.rasterizePage` a
-     `config.ocr.dpi` y los idiomas de `config.ocr.languages`. Una hoja tan grande que a esa resolución pasa
+     **200 ppp**, o a `config.ocr.dpi` si es menos, y los idiomas de `config.ocr.languages`. A 300 ppp una hoja tarda un 45 % más
+     y no se lee mejor. La
+     anonimización sigue a `config.ocr.dpi`. Una hoja tan grande que a esa resolución pasa
      `config.ocr.maxLiveImageBytes` va con los ppp que entran. Al terminar se llama a `releaseIdleWorkers`. El
      `ctx` lleva **un bus propio**, que el façade crea para eso: los eventos `OCR_*` no llegan al bus de la
      aplicación, y cada `OCR_PAGE_FINISHED` da un `onProgress` con `reading`. El `ctx` lleva

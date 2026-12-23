@@ -2137,8 +2137,8 @@ los vio en la app, en claro y en oscuro, y quedan así:
 ## 13e. Convertir archivos (1.3, ADR-257)
 
 > Fuente visual: el lienzo «Anonly — Convertir archivos», en claro y en oscuro, aprobado por el
-> mantenedor el 2026-12-22. Acá están los pasos 1 y 2 de ADR-258 §9: pasar a PDF, unir, y pasar un PDF a
-> Word, Excel, texto o Markdown. Cada paso suma sus acciones a esta sección.
+> mantenedor el 2026-12-22. Acá están los pasos 1 a 3 de ADR-258 §9: pasar a PDF, unir, pasar un PDF a
+> otro formato, y cambiar sus páginas o su contraseña. Cada paso suma sus acciones a esta sección.
 
 ```
 apps/react-client/src/components/
@@ -2151,7 +2151,10 @@ apps/react-client/src/components/
     ├── ConvertScreen.tsx       // la pantalla: zona de carga, o archivos y panel
     ├── ConvertFileList.tsx     // la lista, con el avance y las fallas en cada fila
     ├── PdfPageGrid.tsx         // las páginas, con un solo PDF
+    ├── PageSheet.tsx           // una hoja, con lo que va a cambiar dibujado encima, y el lugar de corte
     ├── ConvertPanel.tsx        // menú, detalle, avance y resultado
+    ├── ActionOptions.tsx       // las opciones de cada acción
+    ├── pageTools.ts            // orden, cortes y medidas (puro)
     ├── AddFilesButton.tsx · FileKindIcon.tsx
     ├── convertModel.ts         // qué se ofrece y todos los textos (puro)
     └── saveOutputs.ts          // guardar uno, o varios en una carpeta
@@ -2162,8 +2165,9 @@ apps/react-client/src/components/
 - **Al abrir**: el primer archivo se abre en la zona de carga. Si es el único y falla, el motivo va ahí.
   Con varios, cada uno se abre en su fila y el panel espera a que termine el último.
 - **Medidas** (ADR-258 §10): la pantalla llega a 1440 px de ancho y el panel mide 456 px en todas las fases.
-- **El menú** sale de `menuFor`, en grupos: «Juntos», con varios PDF, y «Pasar a», con un botón por formato.
-  Sin PDF, o con tipos mezclados, es una sola lista sin título.
+- **El menú** sale de `menuFor`, en grupos: «Juntos», con varios PDF; «Pasar a», con un botón por formato;
+  «Páginas» y «Completar y proteger», de a dos por fila. Con varios PDF, las que se aplican a cada uno van en
+  «Cada archivo». Sin PDF, o con tipos mezclados, es una sola lista sin título.
 - **`AddFilesButton`**: debajo de la lista es una zona punteada como la de carga, que siempre queda a la vista;
   la que se desplaza es la lista. En el encabezado de un PDF es un botón. Soltar vale en toda la pantalla.
 - **Avance de un escaneo**: «Leyendo el escaneo: página 3 de 20», con su barra. El renglón está siempre, vacío
@@ -2173,13 +2177,20 @@ apps/react-client/src/components/
   rehace el menú, y conserva la acción elegida si todavía sirve. Los botones quedan siempre abajo.
 - **`ConvertFileList`**: al unir, las filas se ordenan arrastrando o con «Subir» y «Bajar». Una falla queda
   marcada al volver al detalle, para saber qué quitar.
-- **`PdfPageGrid`**: cada miniatura se pide cuando su lugar entra en pantalla, de a una.
+- **`PdfPageGrid`**: cada miniatura se pide cuando su lugar entra en pantalla, de a una. Muestra cómo va a
+  quedar el PDF antes de convertir: el orden, los cortes, el recorte, los números o la marca de agua. Nada se corre
+  al elegir una acción.
+- **Ordenar, girar o borrar**: se arrastra, o se mueve con las flechas. Cada cambio se deshace con Ctrl+Z, y borrar o
+  insertar avisa con «Deshacer». Las páginas de otro PDF van al final, con borde azul y una letra («A1»).
+- **Separar**: el lugar entre dos páginas es un botón. Tocarlo con los cortes «Por peso» a la vista los pasa a mano.
+- **Contraseña nueva**: se escribe a la vista, porque un error de tipeo no tiene arreglo.
 - **Guardar**: uno solo, como el export. Varios, en una carpeta que se elige una vez; si el nombre existe,
   el nuevo lleva un número («Nota (2).pdf»).
 
 | Pieza | Dato |
 |---|---|
 | Abrir, quitar, miniaturas y convertir | `IAnonymizationCore.files` (`Contracts.md` §3.6), por `core-adapter/fileTools.ts` |
+| Recorte y cortes por peso, antes de convertir | `files.cropBoxes` y `files.splitPoints` |
 | Motivo de una falla | `EngineError.code` y `details`, con los textos de §13c.1 y los de `failureMessage` |
 
 ---
