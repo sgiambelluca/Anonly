@@ -294,6 +294,42 @@ export function resultCopy(outputs: number, failures: number, action: ConvertAct
   };
 }
 
+/** Cuántas páginas se nombran antes de decir «y N más». */
+const MAX_LISTED_PAGES = 8;
+
+/** «12, 64 y 66»: los números que se ven en la grilla, desde 1. */
+function listPages(pages: readonly number[]): string {
+  const numbers = pages.slice(0, MAX_LISTED_PAGES).map((page) => String(page + 1));
+  const rest = pages.length - numbers.length;
+  if (rest > 0) return `${numbers.join(", ")} y ${rest} más`;
+  const last = numbers.pop() ?? "";
+  return numbers.length === 0 ? last : `${numbers.join(", ")} y ${last}`;
+}
+
+/** Las páginas cuyo texto no se pudo leer (ADR-258 §11): nunca en silencio. */
+export function unreadCopy(outputs: readonly FileToolOutput[]): string | null {
+  const affected = outputs.filter(({ imagePages, unreadPages }) => imagePages ?? unreadPages);
+  const [only] = affected;
+  if (only === undefined) return null;
+  const asImages = only.imagePages !== undefined;
+  if (outputs.length > 1) {
+    const where = affected.length === 1 ? "En 1 archivo" : `En ${affected.length} archivos`;
+    return asImages
+      ? `${where} hay páginas que quedaron como foto, porque no se pudo leer su texto.`
+      : `${where} falta el texto de algunas páginas, porque no se pudo leer.`;
+  }
+  const pages = only.imagePages ?? only.unreadPages ?? [];
+  const one = pages.length === 1;
+  if (asImages) {
+    return one
+      ? `La página ${listPages(pages)} quedó como foto, porque no se pudo leer su texto.`
+      : `Estas páginas quedaron como foto, porque no se pudo leer su texto: ${listPages(pages)}.`;
+  }
+  return one
+    ? `Falta el texto de la página ${listPages(pages)}, porque no se pudo leer.`
+    : `Falta el texto de estas páginas, porque no se pudo leer: ${listPages(pages)}.`;
+}
+
 const MIME: Readonly<Record<FileToolOutput["extension"], string>> = {
   pdf: "application/pdf",
   docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",

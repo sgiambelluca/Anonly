@@ -14,6 +14,7 @@ import {
   officeOptionsFor,
   outputName,
   resultCopy,
+  unreadCopy,
 } from "../components/convert/convertModel.js";
 
 function opened(sourceFormat: SourceFormat, extra: Partial<OpenedFile> = {}): OpenedFile {
@@ -127,6 +128,27 @@ describe("«Convertir archivos»: resultado", () => {
     expect(resultCopy(2, 1, "to-pdf").detail).toBe("1 archivo no se pudo convertir.");
     expect(resultCopy(0, 2, "to-pdf").title).toBe("No se pudo convertir ningún archivo");
     expect(resultCopy(0, 1, "merge-pdf")).toMatchObject({ ok: false, title: "No se armó el PDF" });
+  });
+
+  it("dice qué páginas no se pudieron leer (ADR-258 §11)", () => {
+    const output = (extra: object) => ({
+      fileIds: ["a"],
+      extension: "docx" as const,
+      bytes: new ArrayBuffer(1),
+      ...extra,
+    });
+    expect(unreadCopy([output({})])).toBeNull();
+    expect(unreadCopy([output({ imagePages: [63] })])).toBe(
+      "La página 64 quedó como foto, porque no se pudo leer su texto.",
+    );
+    expect(unreadCopy([output({ imagePages: [11, 63, 65] })])).toContain(": 12, 64 y 66.");
+    const many = Array.from({ length: 10 }, (_, i) => i);
+    expect(unreadCopy([output({ unreadPages: many })])).toBe(
+      "Falta el texto de estas páginas, porque no se pudo leer: 1, 2, 3, 4, 5, 6, 7, 8 y 2 más.",
+    );
+    expect(unreadCopy([output({ unreadPages: [0] }), output({})])).toBe(
+      "En 1 archivo falta el texto de algunas páginas, porque no se pudo leer.",
+    );
   });
 
   it("explica la falla sin el mensaje interno", () => {

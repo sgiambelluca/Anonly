@@ -37,6 +37,7 @@ import {
   officeOptionsFor,
   outputName,
   resultCopy,
+  unreadCopy,
   WORD_ADVICE,
   type ActionGroup,
   type ConvertActionId,
@@ -338,7 +339,8 @@ function Result({
   /** Hay más de una acción posible para estos archivos. */
   readonly several: boolean;
 }) {
-  const outputs = useConvertStore((state) => state.outputs.length);
+  const results = useConvertStore((state) => state.outputs);
+  const outputs = results.length;
   const failures = useConvertStore(
     (state) => state.files.filter((file) => file.opened !== null && file.failure !== null).length,
   );
@@ -351,6 +353,7 @@ function Result({
   );
   const copy = resultCopy(outputs, failures, action);
   const detail = copy.detail ?? onlyFailure;
+  const unread = unreadCopy(results);
   const Icon = copy.ok ? CircleCheckIcon : TriangleAlertIcon;
   return (
     <>
@@ -362,6 +365,7 @@ function Result({
         <div>
           <p className="font-medium text-text-primary">{copy.title}</p>
           {detail !== null ? <p className="mt-0.5 text-text-secondary">{detail}</p> : null}
+          {unread !== null ? <p className="mt-0.5 text-text-secondary">{unread}</p> : null}
         </div>
       </div>
       <Actions>
