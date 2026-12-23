@@ -1361,6 +1361,39 @@ describe("OcrEngine — edge case tests", () => {
       await pooledEngine.dispose();
     });
 
+    describe("caso 52", () => {
+      const run = async (count: number, confidence: number, angle: 0 | 90, verdict: boolean) => {
+        const data = mockRecognizeData(
+          Array.from({ length: count }, (_, i) => ({
+            text: `palabra${i}`,
+            confidence: 90,
+            bbox: { x0: 0, y0: i * 12, x1: 40, y1: i * 12 + 10 },
+          })),
+          confidence,
+        );
+        const recognize = vi.fn().mockResolvedValue({ jobId: "j", data });
+        vi.mocked(createWorker).mockResolvedValue(
+          mockTesseractWorker(mockEmptyRecognizeData(), { recognize }),
+        );
+        const pool = createTrackingOcrPool();
+        const pooledEngine = new OcrEngine(pool, fakeOrientationPool(angle, 0.05, verdict));
+        await pooledEngine.init(ctx);
+        await pooledEngine.processPage(inputConRaster(`doc-52-${count}-${angle}`), ctx);
+        await pooledEngine.dispose();
+        return pool.calls.map(({ payload }) => (payload as OcrPagePayload).orientation);
+      };
+
+      it("a sure first reading skips the other angles", async () => {
+        expect(await run(20, 80, 0, false)).toEqual([0]);
+        expect(await run(20, 80, 90, true)).toEqual([90]);
+      });
+
+      it("a confident reading with few words or a long one with low confidence still tries every angle", async () => {
+        expect(await run(19, 95, 0, false)).toEqual([0, 90, 180, 270]);
+        expect(await run(20, 79, 0, false)).toEqual([0, 90, 180, 270]);
+      });
+    });
+
     it("a missing OSD verdict with ink tries all angles despite an early false reliable word", async () => {
       const box = { x0: 0, y0: 0, x1: 40, y1: 10 };
       const words = (items: Array<{ text: string; confidence: number }>, confidence: number) =>

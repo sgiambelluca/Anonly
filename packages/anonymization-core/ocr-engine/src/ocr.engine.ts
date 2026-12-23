@@ -106,6 +106,9 @@ const RELIABLE_WORD_CONFIDENCE = 0.6;
 // (`this.orientationKernelPromise`) para no cargar tesseract.js de entrada.
 const INK_PRESENT_RATIO = 0.002;
 
+const SURE_PAGE_CONFIDENCE = 0.8;
+const SURE_MIN_WORDS = 20;
+
 function cacheKey(documentId: string, pageIndex: number): string {
   return `ocr-words:${documentId}:${pageIndex}`;
 }
@@ -456,6 +459,14 @@ function isReliableReading(words: ReadonlyArray<Word>): boolean {
 
 function countReliableWords(words: ReadonlyArray<Word>): number {
   return words.filter((word) => word.confidence >= RELIABLE_WORD_CONFIDENCE).length;
+}
+
+/**
+ * Caso 52 (ADR-190, enmienda del 2026-12-23): una hoja mal girada no llega a
+ * esto. Hace falta el mínimo de palabras: con una o dos sí llega.
+ */
+function isSureReading({ words, confidence }: PageReading): boolean {
+  return confidence >= SURE_PAGE_CONFIDENCE && countReliableWords(words) >= SURE_MIN_WORDS;
 }
 
 /**
@@ -836,7 +847,9 @@ export class OcrEngine implements IEngine {
     // positiva y sin veredicto OSD. Blanco exacto y ruido bajo umbral con
     // lectura no vacía siguen sin activar RC. Las regiones (ADR-065) siguen
     // la cadena general, pero nunca hacen upscale. ──
-    if (
+    if (!isRegion && isSureReading(reading)) {
+      // Caso 52: otro ángulo no la va a mejorar.
+    } else if (
       !isRegion &&
       !firstPass.osdHadVerdict &&
       (isReliableReading(reading.words) ||
