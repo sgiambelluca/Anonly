@@ -42,6 +42,7 @@
   },
   "dependencies": {
     "@anonly/ooxml": "workspace:*",
+    "@anonly/pdf-text": "workspace:*",
     "@anonly/shared": "workspace:*",
     "@cantoo/pdf-lib": "2.11.1",
     "html-entities": "^2.6.0"

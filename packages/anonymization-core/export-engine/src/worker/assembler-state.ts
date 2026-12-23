@@ -10,9 +10,8 @@
  * borra al compilar), así que este módulo no tiene dependencias en tiempo de
  * ejecución y se puede importar estático sin costo.
  */
+import type { GlyphlessFont } from "@anonly/pdf-text";
 import type { PDFDocument } from "@cantoo/pdf-lib";
-
-import type { GlyphlessFont } from "./glyphless-font.js";
 
 export interface AssemblerState {
   readonly documentId: string | null;

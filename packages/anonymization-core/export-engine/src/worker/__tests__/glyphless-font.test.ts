@@ -2,10 +2,9 @@
  * La fuente sin glifos de la capa de texto (ADR-244 §6), con la librería real:
  * el TrueType mínimo, el `ToUnicode` por documento y la geometría de cada palabra.
  */
+import { buildGlyphlessTrueType, GlyphlessFont } from "@anonly/pdf-text";
 import type * as PdfLibModule from "@cantoo/pdf-lib";
 import { describe, expect, it } from "vitest";
-
-import { buildGlyphlessTrueType, GlyphlessFont } from "../glyphless-font.js";
 
 async function newFont(): Promise<{
   readonly font: GlyphlessFont;
