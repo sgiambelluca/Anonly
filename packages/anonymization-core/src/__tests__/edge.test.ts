@@ -801,6 +801,61 @@ describe("Orchestrator — edge cases", () => {
     );
   });
 
+  // ─── Caso 9: cancelar un export ───
+
+  it("cancelling an export returns the document to its stage and it can export again", async () => {
+    const { bus, engines, orchestrator } = makeOrchestrator();
+    await orchestrator.importDocument(createImportInput());
+    const stages: PipelineStage[] = [];
+    const cancelled = vi.fn();
+    const failed = vi.fn();
+    bus.on(EventChannel.Pipeline, EngineEvents.PIPELINE_STAGE_CHANGED, ({ stage }) => {
+      stages.push(stage);
+    });
+    bus.on(EventChannel.Pipeline, EngineEvents.PIPELINE_CANCELLED, cancelled);
+    bus.on(EventChannel.Pipeline, EngineEvents.PIPELINE_FAILED, failed);
+
+    vi.mocked(engines.export.export).mockImplementation(
+      (_input: unknown, ctx: { abortSignal: AbortSignal }) =>
+        new Promise<never>((_resolve, reject) => {
+          ctx.abortSignal.addEventListener("abort", () => reject(new CancelledError("doc-1")));
+        }),
+    );
+    const options = {
+      imageFormat: "jpeg" as const,
+      jpegQuality: 0.85,
+      dpi: 150,
+      includeOriginalMetadata: false as const,
+      includeMarkerLegend: false,
+      filename: "out.pdf",
+      output: "pdf-image" as const,
+      pdfA: false,
+    };
+    const request = (): void => {
+      bus.emit(EventChannel.UI, EngineEvents.EXPORT_REQUESTED, { documentId: "doc-1", options });
+    };
+    request();
+    request(); // Espera detrás del primero: se descarta con él.
+    await vi.waitFor(() => expect(engines.export.export).toHaveBeenCalledTimes(1));
+    expect(orchestrator.getState("doc-1").stage).toBe(PipelineStage.Exporting);
+
+    bus.emit(EventChannel.Pipeline, EngineEvents.CANCEL_REQUESTED, { documentId: "doc-1" });
+
+    await vi.waitFor(() => expect(cancelled).toHaveBeenCalledTimes(1));
+    expect(orchestrator.getState("doc-1").stage).toBe(PipelineStage.Ready);
+    expect(stages).toEqual([PipelineStage.Exporting, PipelineStage.Ready]);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(engines.export.export).toHaveBeenCalledTimes(1);
+
+    // La señal es nueva: el segundo export no nace cancelado.
+    request();
+    await vi.waitFor(() => expect(engines.export.export).toHaveBeenCalledTimes(2));
+    const [, second] = vi.mocked(engines.export.export).mock.calls[1]!;
+    expect((second as { abortSignal: AbortSignal }).abortSignal.aborted).toBe(false);
+    expect(orchestrator.getState("doc-1").stage).toBe(PipelineStage.Exporting);
+    expect(failed).not.toHaveBeenCalled();
+  });
+
   // ─── Caso 10: doble export se encola ───
 
   it("double export queues second request", async () => {

@@ -1383,6 +1383,10 @@ export class PipelineOrchestrator implements IPipelineOrchestrator {
     if (this.reanalyzeInFlight.has(documentId)) {
       return this.cancelReanalyze(documentId);
     }
+    if (this.exportInProgress.has(documentId)) {
+      this.cancelExport(documentId);
+      return Promise.resolve();
+    }
 
     this.abortRegistry.abort(documentId);
     this.state.update(documentId, { stage: PipelineStage.Cancelled, cancelRequested: true });
@@ -1419,6 +1423,23 @@ export class PipelineOrchestrator implements IPipelineOrchestrator {
     this.abortRegistry.release(documentId);
     this.abortRegistry.create(documentId);
 
+    this.bus.emit(EventChannel.Pipeline, EngineEvents.PIPELINE_CANCELLED, {
+      documentId,
+      reason: "user_requested",
+    });
+  }
+
+  /**
+   * Cancelación de un export en curso (caso 9 del spec): la revisión sigue
+   * intacta, así que el documento vuelve a la etapa que tenía y se puede volver
+   * a exportar. Los exports que esperaban detrás se descartan.
+   */
+  private cancelExport(documentId: string): void {
+    this.exportQueues.delete(documentId);
+    this.abortRegistry.abort(documentId);
+    this.abortRegistry.release(documentId);
+    this.abortRegistry.create(documentId);
+    this.returnFromExport(documentId);
     this.bus.emit(EventChannel.Pipeline, EngineEvents.PIPELINE_CANCELLED, {
       documentId,
       reason: "user_requested",
@@ -2338,6 +2359,8 @@ export class PipelineOrchestrator implements IPipelineOrchestrator {
         ],
       };
 
+      // Cancelado mientras se preparaba: ya volvió a su etapa.
+      if (ctx.abortSignal.aborted) return;
       this.stageBeforeExport.set(
         documentId,
         this.state.get(documentId)?.stage ?? PipelineStage.Ready,
@@ -2346,7 +2369,7 @@ export class PipelineOrchestrator implements IPipelineOrchestrator {
 
       await this.engines.export.export(exportInput, ctx);
     } catch (err: unknown) {
-      if (err instanceof CancelledError) return; // caso 9: se descarta, sin más acción.
+      if (err instanceof CancelledError || ctx.abortSignal.aborted) return; // caso 9: cancelExport ya lo devolvió a su etapa.
       // ADR-243 §9, punto 8: un Word limpio que no sale no traba el documento.
       if (this.isReturnableExportError(err)) {
         this.returnFromExport(documentId);
