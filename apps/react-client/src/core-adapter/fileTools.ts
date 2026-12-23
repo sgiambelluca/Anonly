@@ -466,6 +466,8 @@ export async function runAction(action: ConvertActionId): Promise<void> {
       patchFile(fileId, { failure: failureMessage(error.serialize(), name) });
     }
     useConvertStore.setState({ phase: "done", outputs: result.outputs });
+    // Ya cumplió; si falló, queda escrita para probar de nuevo.
+    if (result.failures.length === 0) useConvertStore.setState({ newPassword: "" });
   } catch (error) {
     if (running !== controller) return;
     if (error instanceof EngineError && error.code === EngineErrorCode.CANCELLED) {

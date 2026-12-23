@@ -432,8 +432,16 @@ describe("las páginas de un PDF (ADR-258 §5 y §10)", () => {
     expect(requestFor("protect-pdf", ["a"])).toBeNull();
     useConvertStore.setState({ newPassword: "clave" });
     expect(requestFor("protect-pdf", ["a"])).toMatchObject({ password: "clave", restrict: false });
-    // La contraseña no queda dando vueltas al salir de la acción.
+    // La contraseña no queda dando vueltas al salir de la acción, ni después de usarla.
     chooseAction(null);
+    expect(state().newPassword).toBe("");
+  });
+
+  it("borra la contraseña nueva cuando ya se usó", async () => {
+    files.run.mockResolvedValue({ outputs: [], failures: [] });
+    chooseAction("protect-pdf");
+    useConvertStore.setState({ newPassword: "clave" });
+    await runAction("protect-pdf");
     expect(state().newPassword).toBe("");
   });
 
