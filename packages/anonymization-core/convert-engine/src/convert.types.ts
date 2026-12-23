@@ -50,6 +50,8 @@ export interface ConvertOfficeInput {
   /** El paquete OOXML (en claro); se transfiere. */
   readonly buffer: ArrayBuffer;
   readonly sourceFormat: OfficeSourceFormat;
+  /** ADR-260 §7: quedan más Word por convertir; al terminar bien, el conversor no se cierra. */
+  readonly keepOfficeOpen?: boolean;
 }
 
 export interface ConvertOfficeOutput extends ConvertOutput {

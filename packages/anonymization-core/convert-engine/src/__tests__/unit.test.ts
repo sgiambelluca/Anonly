@@ -849,6 +849,35 @@ describe("ConvertEngine — conversión de un Office (ADR-240)", () => {
     expect(kept.terminate).toHaveBeenCalledTimes(1);
   });
 
+  it("a Word with keepOfficeOpen leaves LibreOffice open for the next one (ADR-260)", async () => {
+    installRecoder();
+    const ctx = createConvertContext();
+    const engine = new ConvertEngine();
+    await engine.init(ctx);
+    const rendered = await pdfWithExtras();
+    const docx = await buildWord();
+    const host = installFakeHost(() => Promise.resolve(rendered.slice().buffer));
+    const word = (documentId: string, keepOfficeOpen: boolean) =>
+      engine.convertOffice(
+        { documentId, buffer: docx.slice(0), sourceFormat: "docx", keepOfficeOpen },
+        ctx,
+      );
+
+    // Con `docxCloseWorkerChars` en 0, sin la marca cada Word cerraría el conversor.
+    await word("doc-1", true);
+    await word("doc-2", true);
+    expect(host.terminate).not.toHaveBeenCalled();
+    expect(hostMock.create).toHaveBeenCalledTimes(1);
+
+    await word("doc-3", false);
+    expect(host.terminate).toHaveBeenCalledTimes(1);
+
+    // Si falla, se cierra igual que siempre.
+    const broken = installFakeHost(() => Promise.reject(new Error("no abre")));
+    await expect(word("doc-4", true)).rejects.toThrow();
+    expect(broken.terminate).toHaveBeenCalledTimes(1);
+  });
+
   it("uses officeAssetsBase from the config and terminates the host on dispose", async () => {
     const ctx = createConvertContext(undefined, {
       ...createConvertContext().config,

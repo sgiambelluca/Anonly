@@ -337,7 +337,8 @@ export class ConvertEngine implements IEngine {
    * ADR-240 §3 a §5 (`Convert_Engine.md` §6.6): LibreOffice abre el paquete,
    * lo preprocesa y lo exporta, y el motor limpia el PDF intermedio. El
    * conversor se carga con este trabajo y se cierra al terminar, con éxito o con
-   * error (§6.4): el Orchestrator termina también el pool.
+   * error (§6.4): el Orchestrator termina también el pool. Con `keepOfficeOpen`
+   * (ADR-260 §7) queda abierto si termina bien.
    */
   async convertOffice(input: ConvertOfficeInput, ctx: EngineContext): Promise<ConvertOfficeOutput> {
     this.assertUsable();
@@ -345,7 +346,8 @@ export class ConvertEngine implements IEngine {
     const { documentId } = input;
     if (ctx.abortSignal.aborted) throw new CancelledError(documentId);
     // Un Word por debajo de `docxCloseWorkerChars` deja el conversor vivo para
-    // `align-docx` (ADR-243 §3, §6.4); todo lo demás lo cierra al terminar.
+    // `align-docx` (ADR-243 §3, §6.4), y con `keepOfficeOpen` queda para el Word
+    // siguiente (ADR-260 §7); todo lo demás lo cierra al terminar.
     let keepOpen = false;
     try {
       const output = await guardPage(
@@ -356,8 +358,9 @@ export class ConvertEngine implements IEngine {
         ctx.abortSignal,
       );
       keepOpen =
-        output.cleanPackage !== undefined &&
-        (output.docxTextLength ?? 0) < ctx.config.convert.docxCloseWorkerChars;
+        input.keepOfficeOpen === true ||
+        (output.cleanPackage !== undefined &&
+          (output.docxTextLength ?? 0) < ctx.config.convert.docxCloseWorkerChars);
       return output;
     } finally {
       if (!keepOpen) this.closeOfficeHost();
