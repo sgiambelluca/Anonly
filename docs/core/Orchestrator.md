@@ -301,10 +301,11 @@ no comparten estado, y `createCore` construye los dos.
      `file-tools-pdf`, de tamaño 1 y con la factory `runtime.workers.pdf`. `PoolKey` gana la clave y `ManagedPoolKey`
      la excluye. Se termina junto con el otro.
   2. Las páginas con `needsOcr` van a `ocr.processSession`, con las imágenes de `render.rasterizePage` a
-     `config.ocr.dpi` y los idiomas de `config.ocr.languages`. Al terminar se llama a `releaseIdleWorkers`. El
+     `config.ocr.dpi` y los idiomas de `config.ocr.languages`. Una hoja tan grande que a esa resolución pasa
+     `config.ocr.maxLiveImageBytes` va con los ppp que entran. Al terminar se llama a `releaseIdleWorkers`. El
      `ctx` lleva **un bus propio**, que el façade crea para eso: los eventos `OCR_*` no llegan al bus de la
-     aplicación, y cada `OCR_PAGE_FINISHED` da un `onProgress` con `reading`. Si una página falla, falla el archivo:
-     no se entrega un texto incompleto sin decirlo.
+     aplicación, y cada `OCR_PAGE_FINISHED` da un `onProgress` con `reading`. Si una página falla, falla el archivo, con
+     el error que dio el OCR: no se entrega un texto incompleto sin decirlo.
   3. Cada zona de `drawings` se dibuja con `render.rasterizePage` y su `region`, a 220 ppp. Una zona que falla se
      descarta con un aviso al logger, sin contenido.
   4. `convert.layoutToFile` en un trabajo `layout-to-file`.

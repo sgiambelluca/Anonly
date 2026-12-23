@@ -919,7 +919,7 @@ Cobertura ≥ 85 % de líneas del paquete (R-13), con su glob en
 - [x] 15. Los artefactos de LibreOffice en `assets.lock.json` y la receta en
   `tools/lowa/` (ADR-240 §1 y §6), y su aviso de licencias.
 - [x] 16. `officeToPdf`, `inspectPdf` y `mergePdfs` (§6.8 y §6.9, ADR-257, paso 1).
-- [ ] 17. `layoutToFile` (§6.10, ADR-258 §9, paso 2) y su trabajo en el worker.
+- [x] 17. `layoutToFile` (§6.10, ADR-258 §9, paso 2) y su trabajo en el worker.
 - [ ] 18. `editPdf`, `splitPoints` y `recodeImage` (§6.11, ADR-258 §9, paso 3) y sus trabajos.
 
 ---
