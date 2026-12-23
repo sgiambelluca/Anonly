@@ -337,6 +337,7 @@ export type {
   LayoutPage,
   LayoutRule,
   LayoutRun,
+  LegacyOfficeFormat,
   OfficePdfOptions,
   OpenedFile,
   OpenFileInput,
@@ -344,5 +345,10 @@ export type {
   PageCrop,
   PdfCompression,
   PdfCrop,
+  PdfFieldValue,
+  PdfForm,
+  PdfFormField,
+  PdfPageSize,
   PdfSplit,
+  PdfStamp,
 } from "./file-tools.js";

@@ -18,6 +18,8 @@ export interface IFileTools {
   cropBoxes(fileId: string, crop: PdfCrop): Promise<ReadonlyArray<PageCrop>>;
   // Dónde corta «Por peso», con la forma de PdfSplit.cuts. Solo con un PDF.
   splitPoints(fileId: string, maxBytes: number): Promise<ReadonlyArray<number>>;
+  // Los casilleros de un PDF y el tamaño de sus páginas, para dibujarlos encima. Solo con un PDF.
+  formFields(fileId: string): Promise<PdfForm>;
   // De a una por vez: con otra en curso, InvalidInputError. Cancelar rechaza
   // con CancelledError y deja los archivos abiertos.
   run(request: FileToolRequest, options?: FileToolRunOptions): Promise<FileToolResult>;
@@ -33,9 +35,12 @@ export interface OpenFileInput {
   readonly repair?: true; // rearma un PDF dañado al abrirlo (Convert_Engine.md §6.14)
 }
 
+// Los que solo entran a esta pantalla: el flujo de anonimizar los sigue rechazando.
+export type LegacyOfficeFormat = "doc" | "xls" | "ppt" | "odt" | "ods" | "odp";
+
 export interface OpenedFile {
   readonly fileId: string;
-  readonly sourceFormat: SourceFormat;
+  readonly sourceFormat: SourceFormat | LegacyOfficeFormat;
   readonly pageCount?: number; // solo con un PDF
   readonly signed?: true; // solo con un PDF: tiene al menos una firma digital
   readonly encrypted?: true; // se abrió con contraseña
@@ -132,7 +137,57 @@ export type FileToolRequest =
     }
   | { readonly kind: "pdf-to-pdfa"; readonly fileIds: ReadonlyArray<string> }
   // Entrega lo que open rearmó.
-  | { readonly kind: "repair-pdf"; readonly fileIds: ReadonlyArray<string> };
+  | { readonly kind: "repair-pdf"; readonly fileIds: ReadonlyArray<string> }
+  // De un LegacyOfficeFormat al actual.
+  | { readonly kind: "update-office"; readonly fileIds: ReadonlyArray<string> }
+  // ADR-258 §8. Con un solo PDF. Lo agregado queda fijo en la página.
+  | {
+      readonly kind: "fill-pdf";
+      readonly fileIds: ReadonlyArray<string>;
+      readonly fields: ReadonlyArray<PdfFieldValue>;
+      readonly stamps: ReadonlyArray<PdfStamp>;
+    };
+
+// En puntos, como se ve la página.
+export interface PdfPageSize {
+  readonly width: number;
+  readonly height: number;
+}
+
+export interface PdfForm {
+  readonly pages: ReadonlyArray<PdfPageSize>;
+  readonly fields: ReadonlyArray<PdfFormField>;
+}
+
+// Un casillero que el PDF ya trae. Las cajas, como se ve la página.
+export interface PdfFormField {
+  readonly name: string; // el nombre completo del campo, único en el PDF
+  readonly kind: "text" | "checkbox" | "radio" | "dropdown" | "list";
+  readonly widgets: ReadonlyArray<{
+    readonly pageIndex: number;
+    readonly bbox: BoundingBox;
+    readonly option?: string; // solo en radio
+  }>;
+  readonly values: ReadonlyArray<string>; // lo que tiene puesto; en checkbox, ["on"] o []
+  readonly options?: ReadonlyArray<string>; // radio, dropdown y list
+  readonly multiline?: true;
+  readonly multiple?: true; // list que admite varias
+  readonly maxLength?: number;
+  readonly readOnly?: true;
+}
+
+export interface PdfFieldValue {
+  readonly name: string;
+  readonly values: ReadonlyArray<string>; // [] lo vacía
+}
+
+// Lo que se pone encima de la página.
+export type PdfStamp = { readonly pageIndex: number; readonly bbox: BoundingBox } & (
+  | { readonly kind: "text"; readonly text: string; readonly fontSize: number }
+  | { readonly kind: "check" | "cross" }
+  // La firma; PNG con su transparencia.
+  | { readonly kind: "image"; readonly image: EncodedPageImage }
+);
 
 export type PdfCompression =
   | { readonly mode: "balanced" | "smallest" }
@@ -197,7 +252,7 @@ export interface FileToolProgress {
 
 export interface FileToolOutput {
   readonly fileIds: ReadonlyArray<string>; // de qué archivos sale; el nombre lo arma la UI
-  readonly extension: "pdf" | "docx" | "xlsx" | "md" | "txt" | "png" | "jpg" | "webp";
+  readonly extension: "pdf" | "docx" | "xlsx" | "pptx" | "md" | "txt" | "png" | "jpg" | "webp";
   // Al separar, pasar a imágenes o extraerlas: cuál es de las que salen de ese archivo, desde 1.
   readonly part?: { readonly number: number; readonly total: number };
   // Al separar por peso, una sola página ya pasa el máximo; al comprimir con target, no llegó.
