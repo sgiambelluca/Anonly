@@ -341,3 +341,51 @@ test("una cola de PDF y Word conserva las salidas de cada archivo y libera las v
   await expect(page.getByRole("button", { name: "Elegir archivos" })).toBeVisible();
   await expect.poll(() => liveBlobUrlCount(page), { timeout: 15000 }).toBe(0);
 });
+
+test("los Word que esperan se convierten juntos y cada uno conserva lo suyo (ADR-260)", async ({
+  page,
+}) => {
+  await installSettingsOverride(page, { nerEnabled: false });
+  // Una conversión suelta termina su worker y, con él, LibreOffice: se anota qué
+  // worker recibió cada una.
+  await page.addInitScript(() => {
+    const seen: number[] = [];
+    const ids = new WeakMap<Worker, number>();
+    let next = 0;
+    const post = Worker.prototype.postMessage as (this: Worker, ...args: unknown[]) => void;
+    Worker.prototype.postMessage = function (this: Worker, ...args: unknown[]) {
+      const message = args[0] as { type?: string; jobType?: string } | undefined;
+      if (message?.type === "RUN" && message.jobType === "convert-office") {
+        if (!ids.has(this)) ids.set(this, next++);
+        seen.push(ids.get(this) ?? -1);
+      }
+      post.apply(this, args);
+    };
+    Object.assign(window, { __conversions: seen });
+  });
+  await openApp(page, "networkidle");
+  const numbers = ["34.567.891", "28.456.789", "31.234.567", "25.678.912"];
+  const words = await Promise.all(
+    numbers.map(async (dni, index) => ({
+      name: `nota-${index + 1}.docx`,
+      mimeType: officeMime.docx,
+      buffer: Buffer.from(await wordFile([`El DNI es ${dni}.`])),
+    })),
+  );
+  await page.locator('input[type="file"]').setInputFiles(words);
+  const tabs = page.getByRole("tablist", { name: "Documentos" }).getByRole("tab");
+  for (let index = 0; index < words.length; index += 1) {
+    await expect(tabs.nth(index)).toContainText(READY, { timeout: 90_000 });
+  }
+  await expect(tabs.nth(0)).toHaveAttribute("aria-selected", "true");
+  for (const [index, dni] of numbers.entries()) {
+    await tabs.nth(index).click();
+    await expect(page.getByRole("checkbox", { name: `Habilitar ${dni}` })).toBeVisible();
+    await expect(page.getByRole("checkbox", { name: /^Habilitar \d/ })).toHaveCount(1);
+  }
+  // El primero, solo; los otros tres, con LibreOffice abierto una sola vez.
+  const conversions = await page.evaluate(
+    () => (window as typeof window & { __conversions?: number[] }).__conversions,
+  );
+  expect(conversions).toEqual([0, 1, 1, 1]);
+});

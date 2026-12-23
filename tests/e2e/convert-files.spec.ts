@@ -1,8 +1,10 @@
 import { readFile } from "node:fs/promises";
 
 import type { Page } from "@playwright/test";
+import { PDFDocument, StandardFonts } from "pdf-lib";
 import { getDocument } from "pdfjs-dist/legacy/build/pdf.mjs";
 
+import { readZip } from "../../packages/anonymization-core/ooxml/src/index.js";
 import {
   excelFile,
   officeMime,
@@ -13,8 +15,9 @@ import {
 
 import { captureDownload, expect, openApp, test } from "./support/electronApp.js";
 import type { E2eFilePayload } from "./support/fixtures.js";
+import { rasterizeToScannedPdf } from "./support/scannedPdf.js";
 
-/** «Convertir archivos» en la app real (ADR-257 §7, paso 1). */
+/** «Convertir archivos» en la app real (ADR-258 §9, pasos 1 y 2). */
 
 test.setTimeout(240_000);
 
@@ -212,7 +215,8 @@ test("un solo PDF muestra sus páginas, y uno con contraseña la pide", async ({
   await dialog.getByLabel("Contraseña").fill("test1234");
   await dialog.getByRole("button", { name: "Abrir" }).click();
   await expect(dialog).toBeHidden();
-  await expect(panel(page).getByText("El PDF nuevo sale sin contraseña.")).toBeVisible();
+  await button(page, "Unir en un solo PDF").click();
+  await expect(panel(page).getByText("El archivo nuevo sale sin contraseña.")).toBeVisible();
 });
 
 test("un Word con contraseña la pide una sola vez y se convierte", async ({
@@ -240,4 +244,102 @@ test("un Word con contraseña la pide una sola vez y se convierte", async ({
     info.outputPath("cifrado.pdf"),
   );
   expect((await pageTexts(bytes)).length).toBeGreaterThan(0);
+});
+
+/** Un título, un párrafo de dos renglones y una tabla con líneas. */
+async function reportPdf(name = "Informe.pdf"): Promise<E2eFilePayload> {
+  const doc = await PDFDocument.create();
+  const page = doc.addPage([595, 842]);
+  const font = await doc.embedFont(StandardFonts.Helvetica);
+  const draw = (text: string, x: number, y: number, size = 11) =>
+    page.drawText(text, { x, y, size, font });
+  draw("Gastos del trimestre", 60, 770, 20);
+  draw("Este informe junta los gastos de la oficina durante los primeros tres meses del", 60, 735);
+  draw("periodo y los ordena por rubro.", 60, 720);
+  const rows = [
+    ["Rubro", "Importe"],
+    ["Papel", "1.250,50"],
+    ["Correo", "980,00"],
+  ];
+  rows.forEach(([label = "", amount = ""], index) => {
+    draw(label, 66, 673 - index * 20);
+    draw(amount, 226, 673 - index * 20);
+  });
+  for (let row = 0; row <= rows.length; row += 1) {
+    const y = 688 - row * 20;
+    page.drawLine({ start: { x: 60, y }, end: { x: 380, y }, thickness: 0.75 });
+  }
+  for (const x of [60, 220, 380]) {
+    page.drawLine({ start: { x, y: 688 }, end: { x, y: 628 }, thickness: 0.75 });
+  }
+  return { name, mimeType: "application/pdf", buffer: Buffer.from(await doc.save()) };
+}
+
+async function parts(bytes: Uint8Array): Promise<ReadonlyMap<string, string>> {
+  const entries = await readZip(Uint8Array.from(bytes).buffer);
+  return new Map(entries.map((entry) => [entry.name, new TextDecoder().decode(entry.data)]));
+}
+
+const plain = (xml = "") => xml.replace(/<[^>]+>/g, "");
+
+test("un PDF pasa a Word, Excel, texto y Markdown", async ({ page, electronApp }, info) => {
+  await openConverter(page, [await reportPdf()]);
+  const convert = async (action: string, title: string, file: string): Promise<Buffer> => {
+    await button(page, action).click({ timeout: 60_000 });
+    await button(page, action).click();
+    await expect(panel(page).getByText(title)).toBeVisible({ timeout: 90_000 });
+    const bytes = await captureDownload(
+      electronApp,
+      () => button(page, "Guardar").click(),
+      info.outputPath(file),
+    );
+    await button(page, "Volver a las opciones").click();
+    return bytes;
+  };
+
+  const docx = await parts(await convert("Pasar a Word", "El Word está listo", "Informe.docx"));
+  const document = docx.get("word/document.xml");
+  expect(plain(document)).toContain("Gastos del trimestre");
+  expect(plain(document)).toContain("tres meses del periodo y los ordena");
+  expect(document).toContain("<w:tbl>");
+
+  const xlsx = await parts(await convert("Pasar a Excel", "El Excel está listo", "Informe.xlsx"));
+  const sheet = [...xlsx].find(([name]) => name.startsWith("xl/worksheets/"))?.[1];
+  expect(sheet).toContain("<v>1250.5</v>");
+  expect(plain([...xlsx.values()].join(""))).not.toContain("trimestre");
+
+  const text = String(await convert("Pasar a texto", "El archivo de texto está listo", "a.txt"));
+  expect(text).toContain("Papel\t1.250,50\r\n");
+  const markdown = String(
+    await convert("Pasar a Markdown", "El archivo Markdown está listo", "a.md"),
+  );
+  expect(markdown).toMatch(/^# Gastos del trimestre$/m);
+  expect(markdown).toMatch(/\| Papel \| 1\.250,50 \|/);
+});
+
+test("un PDF sin tablas lo dice y no guarda un Excel vacío", async ({ page }) => {
+  await openConverter(page, [await pdf("Anexo.pdf", "tests/fixtures/text-10p.pdf")]);
+  await button(page, "Pasar a Excel").click({ timeout: 60_000 });
+  await button(page, "Pasar a Excel").click();
+  await expect(panel(page).getByText("No encontramos tablas en este PDF.")).toBeVisible({
+    timeout: 90_000,
+  });
+  await expect(button(page, "Guardar")).toHaveCount(0);
+});
+
+test("un escaneo se lee antes de pasar a Word", async ({ page, electronApp }, info) => {
+  await openApp(page, "networkidle");
+  const scan = await rasterizeToScannedPdf(page, (await reportPdf()).buffer);
+  await openConverter(page, [{ ...scan, name: "Escaneo.pdf" }]);
+  await button(page, "Pasar a Word").click({ timeout: 60_000 });
+  await button(page, "Pasar a Word").click();
+  await expect(panel(page).getByText("El Word está listo")).toBeVisible({ timeout: 180_000 });
+  const docx = await parts(
+    await captureDownload(
+      electronApp,
+      () => button(page, "Guardar").click(),
+      info.outputPath("Escaneo.docx"),
+    ),
+  );
+  expect(plain(docx.get("word/document.xml")).toLowerCase()).toContain("gastos del trimestre");
 });
