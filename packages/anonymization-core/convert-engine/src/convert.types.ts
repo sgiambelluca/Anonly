@@ -142,8 +142,17 @@ export interface MergePdfsInput {
 
 /** ADR-258 §9, paso 2 (`Convert_Engine.md` §6.10). */
 export type LayoutTarget =
-  | { readonly format: "docx" | "md" | "txt" }
+  | { readonly format: "docx" | "pptx" | "md" | "txt" }
   | { readonly format: "xlsx"; readonly sheets: ExcelSheetsMode };
+
+/** ADR-258 §4 (`Convert_Engine.md` §6.19). */
+export interface CompareFilesInput {
+  /** El original. */
+  readonly documentId: string;
+  /** Las dos lecturas que usa el Word; las imágenes se transfieren. */
+  readonly original: ReadonlyArray<LayoutPage>;
+  readonly modified: ReadonlyArray<LayoutPage>;
+}
 
 export interface LayoutToFileInput {
   readonly documentId: string;

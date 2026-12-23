@@ -332,7 +332,8 @@ function scanOf({
  */
 export async function withScanPictures(
   page: LayoutPage,
-  target: { readonly images: boolean },
+  // keepPoorlyRead: comparar quiere el texto aunque se haya leído mal.
+  target: { readonly images: boolean; readonly keepPoorlyRead?: true },
 ): Promise<LayoutPage> {
   const scan = page.ocrWords === undefined ? undefined : scanOf(page);
   if (scan === undefined || page.ocrWords === undefined) return page;
@@ -343,7 +344,9 @@ export async function withScanPictures(
     if (isPhoto(pixels, ocrWords)) return photo;
     const rules = findScanRules(pixels, bbox, ocrWords);
     // Solo el Word lleva imágenes: a los demás les sirve lo que se haya leído.
-    if (target.images && isPoorlyRead(rules, ocrWords)) return { ...photo, unread: true };
+    if (target.images && !target.keepPoorlyRead && isPoorlyRead(rules, ocrWords)) {
+      return { ...photo, unread: true };
+    }
     const found = findScanPictures(pixels, bbox, page.layout, ocrWords, rules);
     const lined = {
       ...page,

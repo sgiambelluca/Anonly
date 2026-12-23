@@ -3,7 +3,7 @@
  * `decryptOffice`, `convertOffice`, y los de «Convertir archivos») dentro de un Web Worker de SO real
  * (ADR-239 §1, ADR-240 §2, ADR-242 §1, `05_Worker_Architecture.md` §1.1). Un
  * solo worker acepta `convert-image`, `decrypt-office`, `convert-office`,
- * `align-docx`, `office-to-pdf`, `pdf-tool`, `layout-to-file` y `recode-image` (`extraJobTypes`);
+ * `align-docx`, `office-to-pdf`, `pdf-tool`, `layout-to-file`, `recode-image` y `compare-files` (`extraJobTypes`);
  * `ctx.jobType` dice cuál llegó.
  * Es pura mensajería: envuelve el motor real sin tocar su lógica (patrón de
  * ADR-036 §3 y de `pdf-engine`).
@@ -43,6 +43,7 @@ import {
 import { ConvertEngine } from "../convert.engine.js";
 import type {
   AlignDocxInput,
+  CompareFilesInput,
   ConvertImageInput,
   ConvertOfficeInput,
   DecryptOfficeInput,
@@ -89,6 +90,7 @@ function buildLocalDefaultConfig(): EngineConfig {
         "pdf-layout": 30_000,
         "layout-to-file": 120_000,
         "recode-image": 30_000,
+        "compare-files": 120_000,
       },
       maxRetries: {
         "pdf-parse": 1,
@@ -106,6 +108,7 @@ function buildLocalDefaultConfig(): EngineConfig {
         "pdf-layout": 0,
         "layout-to-file": 0,
         "recode-image": 0,
+        "compare-files": 0,
       },
       baseRetryDelayMs: 250,
       maxRetryDelayMs: 2000,
@@ -237,6 +240,7 @@ startWorkerEntry({
     "pdf-tool",
     "layout-to-file",
     "recode-image",
+    "compare-files",
   ],
   capabilities: WORKER_CAPABILITIES,
   ready: engineInitialized,
@@ -292,6 +296,8 @@ startWorkerEntry({
         return "sourceFormat" in (payload as object)
           ? engine.recodeFile(payload as RecodeFileInput, engineCtx)
           : engine.recodeImage(payload as RecodeImageInput, engineCtx);
+      case "compare-files":
+        return engine.compareFiles(payload as CompareFilesInput, engineCtx);
       case "layout-to-file":
         return engine.layoutToFile(payload as LayoutToFileInput, engineCtx);
       default:

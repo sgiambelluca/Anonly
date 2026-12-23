@@ -450,6 +450,13 @@ describe("ConvertWorker — «Convertir archivos» (ADR-257)", () => {
       target: { format: "txt" },
     });
     expect(file).toMatchObject({ bytes: expect.any(ArrayBuffer) as ArrayBuffer });
+    expect(
+      await completed("cmp", "compare-files", {
+        documentId: "f",
+        original: [textLayoutPage()],
+        modified: [textLayoutPage()],
+      }),
+    ).toEqual([]);
   });
 
   it("tells an image of the list apart by sourceFormat and transfers every result", async () => {

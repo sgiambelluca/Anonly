@@ -26,6 +26,7 @@ import {
   decodeConvertOfficeOutput,
   decodeConvertOutput,
   decodeDecryptOfficeOutput,
+  decodeCompareFilesOutput,
   decodeEditPdfOutput,
   decodeExtractImagesOutput,
   decodeFormFieldsOutput,
@@ -1108,6 +1109,19 @@ describe("ConvertEngine — casos límite de «Convertir archivos» (ADR-257)", 
     });
   });
 
+  it("layoutToFile writes a PowerPoint and reports the pages left as images", async () => {
+    const engine = new ConvertEngine();
+    const ctx = createConvertContext();
+    await engine.init(ctx);
+    const unread: LayoutPage = { ...blankLayoutPage(), unread: true };
+    const result = await engine.layoutToFile(
+      { documentId: "f", pages: [textLayoutPage(), unread], target: { format: "pptx" } },
+      ctx,
+    );
+    expect(result.bytes.byteLength).toBeGreaterThan(0);
+    expect(result).toMatchObject({ imagePages: [0], unreadPages: [] });
+  });
+
   it("layoutToFile over its timeout throws CONVERT_TIMEOUT", async () => {
     const ctx = createConvertContext(
       undefined,
@@ -1325,6 +1339,28 @@ describe("ConvertEngine — salidas nuevas (ADR-258)", () => {
       { ...form, fields: [{ ...field, readOnly: false }] },
     ]) {
       expect(() => decodeFormFieldsOutput(value)).toThrow(InvalidInputError);
+    }
+
+    const side = { text: "a", boxes: [widget] };
+    const differences = [
+      { kind: "changed", what: "text", original: side, modified: side },
+      { kind: "added", what: "image", modified: side },
+      { kind: "removed", what: "text", original: side },
+    ];
+    expect(decodeCompareFilesOutput(differences)).toEqual(differences);
+    for (const value of [
+      null,
+      {},
+      [null],
+      [{ kind: "moved", what: "text", original: side, modified: side }],
+      [{ kind: "added", what: "sound", modified: side }],
+      [{ kind: "added", what: "text", original: side, modified: side }],
+      [{ kind: "removed", what: "text", original: side, modified: side }],
+      [{ kind: "changed", what: "text", original: side }],
+      [{ kind: "added", what: "text", modified: { text: "a", boxes: [] } }],
+      [{ kind: "added", what: "text", modified: { text: "a", boxes: [{ pageIndex: 0 }] } }],
+    ]) {
+      expect(() => decodeCompareFilesOutput(value)).toThrow(InvalidInputError);
     }
   });
 });

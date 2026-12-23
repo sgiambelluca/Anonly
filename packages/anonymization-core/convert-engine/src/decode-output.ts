@@ -8,7 +8,9 @@
 
 import {
   InvalidInputError,
+  type ComparisonSide,
   type EncodedPageImage,
+  type FileDifference,
   type PdfForm,
   type PdfFormField,
 } from "@anonly/shared";
@@ -207,6 +209,46 @@ export function decodeLayoutToFileOutput(value: unknown): LayoutToFileOutput {
     throw new InvalidInputError("El resultado de layout-to-file no trae páginas válidas.");
   }
   return { bytes, imagePages, unreadPages };
+}
+
+const DIFFERENCE_KINDS: ReadonlySet<unknown> = new Set(["added", "removed", "changed"]);
+
+function isSide(value: unknown): value is ComparisonSide {
+  const side = (value ?? {}) as { readonly text?: unknown; readonly boxes?: unknown };
+  return (
+    typeof side.text === "string" &&
+    Array.isArray(side.boxes) &&
+    side.boxes.length > 0 &&
+    side.boxes.every((box: unknown) => {
+      const { pageIndex, bbox } = (box ?? {}) as { pageIndex?: unknown; bbox?: unknown };
+      const sides = (bbox ?? {}) as Readonly<Record<string, unknown>>;
+      return (
+        Number.isInteger(pageIndex) &&
+        ["x", "y", "width", "height"].every((key) => Number.isFinite(sides[key]))
+      );
+    })
+  );
+}
+
+/** El resultado de `compare-files` (`Convert_Engine.md` §6.19). */
+export function decodeCompareFilesOutput(value: unknown): ReadonlyArray<FileDifference> {
+  if (!Array.isArray(value)) {
+    throw new InvalidInputError("El resultado de compare-files no es una lista.");
+  }
+  const differences = value.map((item: unknown) => {
+    const { kind, what, original, modified } = (item ?? {}) as Readonly<Record<string, unknown>>;
+    // En added falta el original; en removed, el modificado.
+    if (
+      !DIFFERENCE_KINDS.has(kind) ||
+      (what !== "text" && what !== "image") ||
+      (kind === "added" ? original !== undefined : !isSide(original)) ||
+      (kind === "removed" ? modified !== undefined : !isSide(modified))
+    ) {
+      throw new InvalidInputError("El resultado de compare-files trae una diferencia no válida.");
+    }
+    return item as FileDifference;
+  });
+  return differences;
 }
 
 /** El resultado de `pdf-tool` con `editPdf` (`Convert_Engine.md` §6.11). */

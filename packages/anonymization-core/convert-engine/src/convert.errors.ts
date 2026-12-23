@@ -116,6 +116,8 @@ export type PdfTool =
   | "protect"
   | "unprotect"
   | "images"
+  | "powerpoint"
+  | "compare"
   | "clean"
   | "extract"
   | "searchable"

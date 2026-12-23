@@ -1,6 +1,7 @@
 export { ConvertEngine } from "./convert.engine.js";
 export {
   decodeAlignDocxOutput,
+  decodeCompareFilesOutput,
   decodeConvertOfficeOutput,
   decodeConvertOutput,
   decodeDecryptOfficeOutput,
@@ -18,6 +19,7 @@ export {
 export type {
   AlignDocxInput,
   AlignDocxOutput,
+  CompareFilesInput,
   ConvertImageInput,
   ConvertOfficeInput,
   ConvertOfficeOutput,

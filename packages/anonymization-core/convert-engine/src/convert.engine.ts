@@ -16,6 +16,7 @@ import {
   alignDocx as alignCleanPackage,
   buildDocxFromPages,
   buildMarkdownFromPages,
+  buildPptxFromPages,
   buildTextFromPages,
   buildUnseenDocx,
   buildXlsxFromPages,
@@ -36,6 +37,7 @@ import {
   UnsupportedFormatError,
   type EngineContext,
   type EncodedPageImage,
+  type FileDifference,
   type IEngine,
   type ImagePdfOptions,
   type LayoutPage,
@@ -45,6 +47,7 @@ import {
 } from "@anonly/shared";
 import { PDFDocument } from "@cantoo/pdf-lib";
 
+import { compareDocuments } from "./compare.js";
 import {
   ConvertTimeoutError,
   ImageDecodeFailedError,
@@ -57,6 +60,7 @@ import {
 import type {
   AlignDocxInput,
   AlignDocxOutput,
+  CompareFilesInput,
   ConvertImageInput,
   ConvertOfficeInput,
   ConvertOfficeOutput,
@@ -190,7 +194,17 @@ function isPackageWith(bytes: ArrayBuffer, part: string): boolean {
 }
 
 /** El `details.tool` de `PDF_TOOL_FAILED` de cada formato de `layoutToFile` (§6.10). */
-const LAYOUT_TOOLS = { docx: "word", xlsx: "excel", md: "markdown", txt: "text" } as const;
+const LAYOUT_TOOLS = {
+  docx: "word",
+  pptx: "powerpoint",
+  xlsx: "excel",
+  md: "markdown",
+  txt: "text",
+} as const;
+
+/** Los formatos que llevan imágenes: una hoja que no se pudo leer sale como foto. */
+const carriesImages = (format: LayoutTarget["format"]): boolean =>
+  format === "docx" || format === "pptx";
 
 /** Llama al escritor de `@anonly/ooxml` que corresponde (`Convert_Engine.md` §6.10). */
 async function writeLayout(
@@ -202,7 +216,7 @@ async function writeLayout(
   try {
     const complete = await preparePages(pages, target, onPage);
     const unread = complete.filter((page) => page.unread).map(({ layout }) => layout.pageIndex);
-    const drawsImages = target.format === "docx";
+    const drawsImages = carriesImages(target.format);
     return {
       bytes: await writeTarget(complete, target, failed),
       imagePages: drawsImages ? unread : [],
@@ -222,7 +236,7 @@ async function preparePages(
 ): Promise<ReadonlyArray<LayoutPage>> {
   // De a una: la foto de una hoja abierta ocupa decenas de megas.
   const complete: LayoutPage[] = [];
-  const images = target.format === "docx";
+  const images = carriesImages(target.format);
   for (const page of pages) {
     const read = await withScanPictures(page, { images });
     complete.push(images ? await withLightDrawings(read) : read);
@@ -237,6 +251,7 @@ async function writeTarget(
   failed: (reason: PdfToolFailureReason) => PdfToolFailedError,
 ): Promise<ArrayBuffer> {
   if (target.format === "docx") return buildDocxFromPages(complete);
+  if (target.format === "pptx") return buildPptxFromPages(complete);
   if (target.format === "xlsx") {
     const { bytes, tableCount } = await buildXlsxFromPages(complete, target.sheets);
     if (tableCount === 0) throw failed("no-tables");
@@ -692,6 +707,39 @@ export class ConvertEngine implements IEngine {
       documentId,
       undefined,
       ctx.config.workerPool.timeouts["layout-to-file"],
+      ctx.abortSignal,
+    );
+  }
+
+  /** ADR-258 §4 (`Convert_Engine.md` §6.19): las diferencias entre dos PDF ya leídos. */
+  async compareFiles(
+    input: CompareFilesInput,
+    ctx: EngineContext,
+  ): Promise<ReadonlyArray<FileDifference>> {
+    this.assertUsable();
+    if (input == null || typeof input.documentId !== "string" || input.documentId.length === 0) {
+      throw new InvalidInputError("documentId vacío.", { engineId: EngineId.Convert });
+    }
+    const { documentId, original, modified } = input;
+    if (!Array.isArray(original) || !Array.isArray(modified)) {
+      throw new InvalidInputError("original y modified tienen que ser arreglos.", { documentId });
+    }
+    if (ctx.abortSignal.aborted) throw new CancelledError(documentId);
+    return guardPage(
+      async (advance) => {
+        try {
+          return await compareDocuments(original, modified, async () => {
+            await this.checkpoint(documentId, ctx.abortSignal);
+            advance();
+          });
+        } catch (err: unknown) {
+          if (err instanceof CancelledError) throw err;
+          throw new PdfToolFailedError("compare", "write");
+        }
+      },
+      documentId,
+      undefined,
+      ctx.config.workerPool.timeouts["compare-files"],
       ctx.abortSignal,
     );
   }
