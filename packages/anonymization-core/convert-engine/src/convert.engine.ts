@@ -88,7 +88,7 @@ import { appendPdfPages, countPdfPages } from "./pdf-merge.js";
 import { appendDocument, hasSignature, openPdf } from "./pdf-tools.js";
 import { rgbaToRaster, type Raster } from "./pixels.js";
 import { createNativeRecoder } from "./recode-native.js";
-import { withScanPictures } from "./scan-pictures.js";
+import { withLightDrawings, withScanPictures } from "./scan-pictures.js";
 import { decodeTiffPage, readTiffIfds, type TiffIfd } from "./tiff.js";
 
 const IMAGE_FORMATS: ReadonlySet<string> = new Set<ImageSourceFormat>([
@@ -119,30 +119,48 @@ async function writeLayout({ pages, target }: LayoutToFileInput): Promise<Layout
   const failed = (reason: PdfToolFailureReason): PdfToolFailedError =>
     new PdfToolFailedError(LAYOUT_TOOLS[target.format], reason);
   try {
-    return { bytes: await writeTarget(pages, target, failed) };
+    const complete = await preparePages(pages, target);
+    const unread = complete.filter((page) => page.unread).map(({ layout }) => layout.pageIndex);
+    const drawsImages = target.format === "docx";
+    return {
+      bytes: await writeTarget(complete, target, failed),
+      imagePages: drawsImages ? unread : [],
+      unreadPages: drawsImages ? [] : unread,
+    };
   } catch (err: unknown) {
     if (err instanceof PdfToolFailedError) throw err;
     throw failed("write");
   }
 }
 
-async function writeTarget(
+/** Las páginas con lo que se saca de la foto de una hoja escaneada (§6.10). */
+async function preparePages(
   pages: LayoutToFileInput["pages"],
+  target: LayoutTarget,
+): Promise<ReadonlyArray<LayoutPage>> {
+  // De a una: la foto de una hoja abierta ocupa decenas de megas.
+  const complete: LayoutPage[] = [];
+  const images = target.format === "docx";
+  for (const page of pages) {
+    const read = await withScanPictures(page, { images });
+    complete.push(images ? await withLightDrawings(read) : read);
+  }
+  return complete;
+}
+
+async function writeTarget(
+  complete: ReadonlyArray<LayoutPage>,
   target: LayoutTarget,
   failed: (reason: PdfToolFailureReason) => PdfToolFailedError,
 ): Promise<ArrayBuffer> {
-  if (target.format === "docx") {
-    // De a una: la foto de una hoja abierta ocupa decenas de megas.
-    const complete: LayoutPage[] = [];
-    for (const page of pages) complete.push(await withScanPictures(page));
-    return buildDocxFromPages(complete);
-  }
+  if (target.format === "docx") return buildDocxFromPages(complete);
   if (target.format === "xlsx") {
-    const { bytes, tableCount } = await buildXlsxFromPages(pages, target.sheets);
+    const { bytes, tableCount } = await buildXlsxFromPages(complete, target.sheets);
     if (tableCount === 0) throw failed("no-tables");
     return bytes;
   }
-  const text = target.format === "md" ? buildMarkdownFromPages(pages) : buildTextFromPages(pages);
+  const text =
+    target.format === "md" ? buildMarkdownFromPages(complete) : buildTextFromPages(complete);
   if (text.length === 0) throw failed("no-text");
   // El `.txt` lleva BOM: sin él, el Bloc de notas y Excel pueden leer mal las tildes.
   return toArrayBuffer(new TextEncoder().encode(target.format === "txt" ? `\uFEFF${text}` : text));

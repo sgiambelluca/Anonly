@@ -99,6 +99,33 @@ export async function thumbnailNative(bytes: Uint8Array, mime: string): Promise<
   }
 }
 
+const HEAVY_PNG = 300_000;
+const PHOTO_QUALITY = 0.85;
+
+/**
+ * Un dibujo de la página en JPEG, si como PNG pesa mucho más: tiene una foto. El
+ * dibujo ya viene pintado sobre blanco.
+ */
+export async function lightenNative(image: EncodedPageImage): Promise<EncodedPageImage> {
+  if (image.format !== "png" || image.bytes.byteLength < HEAVY_PNG) return image;
+  try {
+    const bitmap = await createImageBitmap(new Blob([image.bytes], { type: MIME_BY_FORMAT.png }));
+    try {
+      const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
+      const context = canvas.getContext("2d");
+      if (context === null) return image;
+      context.drawImage(bitmap, 0, 0);
+      const blob = await canvas.convertToBlob({ type: "image/jpeg", quality: PHOTO_QUALITY });
+      if (blob.size * 2 > image.bytes.byteLength) return image;
+      return { ...image, bytes: await blob.arrayBuffer(), format: "jpeg" };
+    } finally {
+      bitmap.close();
+    }
+  } catch {
+    return image;
+  }
+}
+
 /**
  * Un recorte de la imagen, en PNG. Las zonas de `covered` salen en blanco. Las
  * cajas están en píxeles y pueden pasarse del borde.

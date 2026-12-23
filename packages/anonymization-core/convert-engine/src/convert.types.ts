@@ -134,4 +134,8 @@ export interface LayoutToFileInput {
 
 export interface LayoutToFileOutput {
   readonly bytes: ArrayBuffer;
+  /** Desde 0. Páginas que quedaron como imagen porque no se pudo leer su texto; vacío si no hay. */
+  readonly imagePages: ReadonlyArray<number>;
+  /** Desde 0. Páginas cuyo texto falta, en los formatos que no llevan imágenes. */
+  readonly unreadPages: ReadonlyArray<number>;
 }

@@ -3,14 +3,23 @@
  * §6.10): el escudo, el sello, la firma. Sin esto se perderían con la foto.
  */
 
-import type { BoundingBox, EncodedPageImage, LayoutPage, Word } from "@anonly/shared";
+import type {
+  BoundingBox,
+  EncodedPageImage,
+  LayoutFill,
+  LayoutPage,
+  LayoutRule,
+  Word,
+} from "@anonly/shared";
 
-import { cropNative, decodeNative, type DecodedPixels } from "./decode-native.js";
+import { cropNative, decodeNative, lightenNative, type DecodedPixels } from "./decode-native.js";
+import { findScanRules } from "./scan-rules.js";
 
 const SCAN_COVERAGE = 0.6;
 const SURE = 0.6;
 const SURE_LETTERS = 3;
 const WORD_MARGIN = 1.5; // pt alrededor de la caja de una palabra
+const LIGHT = 150;
 const INK_CONTRAST = 55; // de 255, contra el papel
 const INK_SHARE = 0.25; // de los píxeles de una celda de 1 pt
 const JOIN = 3.5; // pt
@@ -19,6 +28,10 @@ const MIN_INK = 20; // celdas
 const FRAME_WORDS = 8;
 const STRIP = 6; // cuántas veces más larga que ancha es una sombra
 const DEFAULT_BODY = 10;
+const PHOTO_WORDS = 10; // con menos palabras seguras que esto
+const PHOTO_DARK = 0.25; // y más de esto sin ser papel, la hoja es una foto
+const RULE_MARGIN = 1.5; // pt a cada lado de una línea
+const SHADED = 0.75; // de su caja: es un fondo y no un dibujo
 
 interface Box {
   readonly x0: number;
@@ -74,21 +87,58 @@ function bodyOf(sure: ReadonlySet<Word>): number {
   return heights[heights.length >> 1] ?? DEFAULT_BODY;
 }
 
-/** Dónde hay tinta, en celdas de 1 pt. Vale el canal más oscuro: un sello es de color. */
-function inkCells(pixels: DecodedPixels, columns: number, rows: number): Uint8Array {
-  const { width, height, rgba } = pixels;
-  const darkest = (at: number): number =>
-    Math.min(rgba[at] ?? 255, rgba[at + 1] ?? 255, rgba[at + 2] ?? 255);
+/** El canal más oscuro de un píxel: un sello es de color. */
+const darkestAt = ({ rgba }: DecodedPixels, at: number): number =>
+  Math.min(rgba[at] ?? 255, rgba[at + 1] ?? 255, rgba[at + 2] ?? 255);
+
+/** Desde qué tono es tinta, y qué parte de la hoja lo es. El papel es el tono claro más repetido. */
+function inkTone(pixels: DecodedPixels): { readonly limit: number; readonly dark: number } {
   const histogram = new Uint32Array(256);
-  for (let at = 0; at < rgba.length; at += 4) {
-    const value = darkest(at);
+  for (let at = 0; at < pixels.rgba.length; at += 4) {
+    const value = darkestAt(pixels, at);
     histogram[value] = (histogram[value] ?? 0) + 1;
   }
-  // El papel es el tono más repetido.
-  const paper = histogram.reduce((best, count, tone) => {
-    return count > (histogram[best] ?? 0) ? tone : best;
-  }, 0);
+  let paper = LIGHT;
+  for (let tone = LIGHT; tone < 256; tone += 1) {
+    if ((histogram[tone] ?? 0) > (histogram[paper] ?? 0)) paper = tone;
+  }
   const limit = paper - INK_CONTRAST;
+  const dark = histogram.subarray(0, limit).reduce((sum, count) => sum + count, 0);
+  return { limit, dark: dark / Math.max(1, pixels.rgba.length / 4) };
+}
+
+/** Una foto: casi no tiene papel, y lo que el OCR leyó en ella son manchas. */
+export function isPhoto(pixels: DecodedPixels, words: ReadonlyArray<Word>): boolean {
+  const read = words.filter((w) => w.confidence >= SURE && lettersOf(w) >= SURE_LETTERS);
+  return read.length < PHOTO_WORDS && inkTone(pixels).dark > PHOTO_DARK;
+}
+
+/** La confianza media que hace falta para rearmar una hoja; más alta en una planilla. */
+const MIN_CONFIDENCE = 0.8;
+const FORM_CONFIDENCE = 0.88;
+const FORM_RULES = 50;
+
+/**
+ * Una hoja que el OCR leyó mal: letra borrosa, muy chica o a mano. Rearmada sería
+ * texto equivocado, y una planilla quedaría en pedazos; como imagen se lee entera.
+ */
+export function isPoorlyRead(
+  rules: ReadonlyArray<LayoutRule>,
+  words: ReadonlyArray<Word>,
+): boolean {
+  const needed = rules.length < FORM_RULES ? MIN_CONFIDENCE : FORM_CONFIDENCE;
+  let [letters, sum] = [0, 0];
+  for (const word of words) {
+    letters += lettersOf(word);
+    sum += lettersOf(word) * word.confidence;
+  }
+  return sum < needed * letters;
+}
+
+/** Dónde hay tinta, en celdas de 1 pt. */
+function inkCells(pixels: DecodedPixels, columns: number, rows: number): Uint8Array {
+  const { width, height } = pixels;
+  const { limit } = inkTone(pixels);
   const dark = new Uint16Array(columns * rows);
   const total = new Uint16Array(columns * rows);
   for (let y = 0; y < height; y += 1) {
@@ -96,7 +146,7 @@ function inkCells(pixels: DecodedPixels, columns: number, rows: number): Uint8Ar
     for (let x = 0; x < width; x += 1) {
       const cell = row + Math.min(columns - 1, Math.floor((x * columns) / width));
       total[cell] = (total[cell] ?? 0) + 1;
-      if (darkest((y * width + x) * 4) < limit) dark[cell] = (dark[cell] ?? 0) + 1;
+      if (darkestAt(pixels, (y * width + x) * 4) < limit) dark[cell] = (dark[cell] ?? 0) + 1;
     }
   }
   return Uint8Array.from(dark, (count, i) => (count > (total[i] ?? 0) * INK_SHARE ? 1 : 0));
@@ -150,13 +200,47 @@ function blots(
   return out;
 }
 
+/** Una mota o una línea que el OCR leyó como un signo suelto, fuera de todo renglón. */
+function isSpeck(word: Word, rules: ReadonlyArray<LayoutRule>): boolean {
+  if (word.confidence < SURE && lettersOf(word) < SURE_LETTERS) return true;
+  if (lettersOf(word) > 0) return false;
+  const { x0, y0, x1, y1 } = boxOf(word.bbox, RULE_MARGIN);
+  return rules.some((r) => r.x1 <= x1 && r.x2 >= x0 && r.y1 <= y1 && r.y2 >= y0);
+}
+
+/** El color de una zona pareja: el promedio de sus píxeles. */
+function meanColor({ width, height, rgba }: DecodedPixels, scan: BoundingBox, area: BoundingBox) {
+  const sum = [0, 0, 0];
+  let count = 0;
+  const [sx, sy] = [width / scan.width, height / scan.height];
+  const [x0, y0] = [Math.floor((area.x - scan.x) * sx), Math.floor((area.y - scan.y) * sy)];
+  for (let y = y0; y < Math.min(height, y0 + area.height * sy); y += 2) {
+    for (let x = x0; x < Math.min(width, x0 + area.width * sx); x += 2) {
+      for (let c = 0; c < 3; c += 1) sum[c] = (sum[c] ?? 0) + (rgba[(y * width + x) * 4 + c] ?? 0);
+      count += 1;
+    }
+  }
+  const hex = (v: number): string =>
+    Math.round(v / Math.max(1, count))
+      .toString(16)
+      .padStart(2, "0");
+  return `#${sum.map(hex).join("")}`;
+}
+
 export interface ScanPictures {
   readonly areas: ReadonlyArray<BoundingBox>;
+  /** Las zonas parejas: el fondo de una celda. */
+  readonly fills: ReadonlyArray<LayoutFill>;
   /** Las palabras que siguen como texto. */
   readonly words: ReadonlyArray<Word>;
   /** Las que se leyeron bien: no salen en los recortes. */
   readonly sure: ReadonlySet<Word>;
 }
+
+const touchesRule = (area: BoundingBox, rules: ReadonlyArray<LayoutRule>): boolean => {
+  const { x0, y0, x1, y1 } = boxOf(area, RULE_MARGIN * 2);
+  return rules.some((r) => r.x1 <= x1 && r.x2 >= x0 && r.y1 <= y1 && r.y2 >= y0);
+};
 
 /** Las zonas de la foto que no son texto, en puntos de la página. */
 export function findScanPictures(
@@ -164,19 +248,25 @@ export function findScanPictures(
   scan: BoundingBox,
   page: { readonly width: number; readonly height: number },
   words: ReadonlyArray<Word>,
+  rules: ReadonlyArray<LayoutRule> = [],
 ): ScanPictures {
   const columns = Math.max(1, Math.round(scan.width));
   const rows = Math.max(1, Math.round(scan.height));
   const sure = sureWords(words);
   const least = bodyOf(sure) * MIN_BODIES;
   const ink = inkCells(pixels, columns, rows);
-  for (const { bbox } of sure) {
-    const { x0, y0, x1, y1 } = boxOf(bbox, WORD_MARGIN);
+  const clear = ({ x0, y0, x1, y1 }: Box): void => {
     const moved = { x0: x0 - scan.x, y0: y0 - scan.y, x1: x1 - scan.x, y1: y1 - scan.y };
     eachCell(moved, columns, rows, (cell) => {
       ink[cell] = 0;
     });
+  };
+  for (const { bbox } of sure) clear(boxOf(bbox, WORD_MARGIN));
+  // Las líneas de una tabla unirían en una sola mancha todo lo que tocan.
+  for (const { x1, y1, x2, y2 } of rules) {
+    clear(boxOf({ x: x1, y: y1, width: x2 - x1, height: y2 - y1 }, RULE_MARGIN));
   }
+  const fills: LayoutFill[] = [];
   const areas = blots(ink, columns, rows).flatMap(({ box, ink: count }): BoundingBox[] => {
     const width = box.x1 - box.x0;
     const height = box.y1 - box.y0;
@@ -186,12 +276,41 @@ export function findScanPictures(
     if (atEdge && Math.max(width, height) > STRIP * Math.min(width, height)) return [];
     const area = { x: box.x0 + scan.x, y: box.y0 + scan.y, width, height };
     const inside = [...sure].filter((word) => holds(boxOf(area), word)).length;
+    // Con palabras adentro o al lado de una línea: un sello lleno no toca ninguna.
+    if (count > SHADED * width * height && touchesRule(area, rules)) {
+      fills.push({ bbox: area, color: meanColor(pixels, scan, area) });
+      return [];
+    }
     return inside >= FRAME_WORDS ? [] : [area];
   });
   const kept = words.filter(
-    (word) => sure.has(word) || !areas.some((area) => holds(boxOf(area, 1), word)),
+    (word) =>
+      sure.has(word) ||
+      !(isSpeck(word, rules) || areas.some((area) => holds(boxOf(area, 1), word))),
   );
-  return { areas, words: kept, sure };
+  return { areas, fills, words: kept, sure };
+}
+
+/** La página con sus fotos en JPEG. La foto de una hoja leída no va al Word: queda igual. */
+export async function withLightDrawings(page: LayoutPage): Promise<LayoutPage> {
+  const scan = page.ocrWords === undefined ? undefined : scanOf(page)?.image;
+  const drawingImages: EncodedPageImage[] = [];
+  for (const image of page.drawingImages) {
+    drawingImages.push(image === scan ? image : await lightenNative(image));
+  }
+  return { ...page, drawingImages };
+}
+
+/** Las líneas que no son parte de un sello o de una firma. */
+function outsideOf(
+  rules: ReadonlyArray<LayoutRule>,
+  areas: ReadonlyArray<BoundingBox>,
+): LayoutRule[] {
+  return rules.filter(({ x1, y1, x2, y2 }) => {
+    const holdsPoint = (x: number, y: number) => (area: BoundingBox) =>
+      x >= area.x && x <= area.x + area.width && y >= area.y && y <= area.y + area.height;
+    return !areas.some((area) => holdsPoint(x1, y1)(area) && holdsPoint(x2, y2)(area));
+  });
 }
 
 /** La foto de la hoja: la imagen o el dibujo que la cubre casi entera. */
@@ -207,15 +326,35 @@ function scanOf({
   return [...layout.images, ...drawings].find(({ bbox }) => bbox.width * bbox.height >= least);
 }
 
-/** La página con sus escudos, sellos y firmas como imágenes, y sin las letras que el OCR vio ahí. */
-export async function withScanPictures(page: LayoutPage): Promise<LayoutPage> {
+/**
+ * La página con las líneas de sus tablas, con sus escudos, sellos y firmas como
+ * imágenes, y sin las letras que el OCR vio ahí. Una foto queda como está.
+ */
+export async function withScanPictures(
+  page: LayoutPage,
+  target: { readonly images: boolean },
+): Promise<LayoutPage> {
   const scan = page.ocrWords === undefined ? undefined : scanOf(page);
   if (scan === undefined || page.ocrWords === undefined) return page;
   const { bbox, image } = scan;
   try {
     const pixels = await decodeNative(image.bytes, image.format);
-    const found = findScanPictures(pixels, bbox, page.layout, page.ocrWords);
-    if (found.areas.length === 0) return page;
+    const { ocrWords, ...photo } = page;
+    if (isPhoto(pixels, ocrWords)) return photo;
+    const rules = findScanRules(pixels, bbox, ocrWords);
+    // Solo el Word lleva imágenes: a los demás les sirve lo que se haya leído.
+    if (target.images && isPoorlyRead(rules, ocrWords)) return { ...photo, unread: true };
+    const found = findScanPictures(pixels, bbox, page.layout, ocrWords, rules);
+    const lined = {
+      ...page,
+      ocrWords: found.words,
+      layout: {
+        ...page.layout,
+        rules: [...page.layout.rules, ...outsideOf(rules, found.areas)],
+        fills: [...page.layout.fills, ...found.fills],
+      },
+    };
+    if (!target.images || found.areas.length === 0) return lined;
     const scaleX = pixels.width / bbox.width;
     const scaleY = pixels.height / bbox.height;
     const toPixels = (area: BoundingBox, margin: number): BoundingBox => ({
@@ -232,9 +371,8 @@ export async function withScanPictures(page: LayoutPage): Promise<LayoutPage> {
       })),
     );
     return {
-      ...page,
-      ocrWords: found.words,
-      layout: { ...page.layout, images: [...page.layout.images, ...pictures] },
+      ...lined,
+      layout: { ...lined.layout, images: [...page.layout.images, ...pictures] },
     };
   } catch {
     // Sin la foto, la página sale con el texto que leyó el OCR.

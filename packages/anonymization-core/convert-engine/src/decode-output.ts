@@ -167,13 +167,25 @@ export function decodeInspectPdfOutput(value: unknown): InspectPdfOutput {
 }
 
 /** El resultado de `layout-to-file` (`Convert_Engine.md` §6.10). */
+function isPageList(value: unknown): value is ReadonlyArray<number> {
+  return Array.isArray(value) && value.every((page) => Number.isInteger(page) && page >= 0);
+}
+
 export function decodeLayoutToFileOutput(value: unknown): LayoutToFileOutput {
   if (typeof value !== "object" || value === null) {
     throw new InvalidInputError("El resultado de layout-to-file no es un objeto.");
   }
-  const candidate = value as { readonly bytes?: unknown };
-  if (!isArrayBuffer(candidate.bytes) || candidate.bytes.byteLength === 0) {
+  const candidate = value as {
+    readonly bytes?: unknown;
+    readonly imagePages?: unknown;
+    readonly unreadPages?: unknown;
+  };
+  const { bytes, imagePages, unreadPages } = candidate;
+  if (!isArrayBuffer(bytes) || bytes.byteLength === 0) {
     throw new InvalidInputError("El resultado de layout-to-file no trae `bytes` válidos.");
   }
-  return { bytes: candidate.bytes };
+  if (!isPageList(imagePages) || !isPageList(unreadPages)) {
+    throw new InvalidInputError("El resultado de layout-to-file no trae páginas válidas.");
+  }
+  return { bytes, imagePages, unreadPages };
 }
