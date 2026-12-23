@@ -112,6 +112,7 @@ export function readBlocks(pages: ReadonlyArray<LayoutPage>): DocumentModel {
       height: p.input.height,
       lines: p.lines,
       hasText: p.input.items.length > 0,
+      scanned: p.input.scanned,
     })),
   );
   return markHeadings({

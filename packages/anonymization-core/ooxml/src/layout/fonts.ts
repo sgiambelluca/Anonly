@@ -72,7 +72,7 @@ function widthTable(font: string, bold: boolean): ReadonlyArray<number> | undefi
 }
 
 /** El ancho de un texto en la tipografía del Word, en cuerpos; `undefined` si no se conoce. */
-function naturalWidth(text: string, style: TextStyle): number | undefined {
+export function naturalWidth(text: string, style: TextStyle): number | undefined {
   // Una letra con tilde mide lo mismo que sin ella.
   const letters = [...text.normalize("NFD").replace(/\p{M}/gu, "")];
   const font = fontOf(style);

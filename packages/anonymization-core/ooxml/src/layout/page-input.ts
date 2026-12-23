@@ -6,7 +6,8 @@
 import type { BoundingBox, EncodedPageImage, LayoutPage, LayoutRun, Word } from "@anonly/shared";
 
 import type { PlacedImage, Span, TextStyle } from "./model.js";
-import { cleanText, hexColor, median } from "./util.js";
+import { readScan } from "./scan.js";
+import { cleanText, hexColor } from "./util.js";
 
 export interface Item {
   readonly text: string;
@@ -18,6 +19,7 @@ export interface Item {
   readonly angle: number; // 0 es horizontal
   readonly style: TextStyle;
   readonly url?: string;
+  readonly measured?: true; // leído con OCR: su lugar es aproximado
 }
 
 export interface Segment {
@@ -45,6 +47,7 @@ export interface PageInput {
   readonly fills: ReadonlyArray<Fill>;
   readonly images: ReadonlyArray<PlacedImage>;
   readonly inImage?: Span;
+  readonly scanned: boolean; // el texto es el del OCR
 }
 
 const MIN_OCR_WORDS = 3;
@@ -74,50 +77,6 @@ function itemFromRun(run: LayoutRun): Item {
       italic: run.italic,
       underline: false,
       color: hexColor(run.color),
-      stretch: 1,
-    },
-  };
-}
-
-/** Agrupa las palabras del OCR en renglones por su centro, para darles un cuerpo común. */
-function ocrItems(words: ReadonlyArray<Word>): Item[] {
-  const center = (w: Word): number => w.bbox.y + w.bbox.height / 2;
-  const groups: Word[][] = [];
-  const flat = words.filter((w) => (w.bbox.rotation ?? 0) === 0);
-  for (const word of [...flat].sort((a, b) => center(a) - center(b))) {
-    const group = groups[groups.length - 1];
-    const first = group?.[0];
-    if (group && first && center(word) - center(first) < first.bbox.height * 0.5) group.push(word);
-    else groups.push([word]);
-  }
-  for (const word of words) if ((word.bbox.rotation ?? 0) !== 0) groups.push([word]);
-  return groups.flatMap((group) => {
-    const turned = (group[0]?.bbox.rotation ?? 0) % 180 !== 0;
-    const height = median(group.map((w) => (turned ? w.bbox.width : w.bbox.height)));
-    const size = Math.max(1, Math.round(height * 2) / 2);
-    const bottom = median(group.map((w) => w.bbox.y + w.bbox.height));
-    return group.map((w) => ocrItem(w, size, bottom));
-  });
-}
-
-function ocrItem(word: Word, size: number, baseline: number): Item {
-  const { x, y, width, height, rotation } = word.bbox;
-  return {
-    text: cleanText(word.text),
-    x0: x,
-    x1: x + width,
-    top: y,
-    bottom: y + height,
-    baseline,
-    angle: rotation ?? 0,
-    style: {
-      fontName: "Arial",
-      fontFamily: "sans",
-      size,
-      bold: false,
-      italic: false,
-      underline: false,
-      color: "000000",
       stretch: 1,
     },
   };
@@ -186,9 +145,9 @@ function withLinks(items: ReadonlyArray<Item>, links: LayoutPage["layout"]["link
 }
 
 /** Las pocas palabras del OCR que no reemplazan a la imagen, sin las que ya están en `runs`. */
-function wordsInImage(words: ReadonlyArray<Word>, runs: ReadonlyArray<LayoutRun>): Span | null {
-  const known = runs.map((run) => cleanText(run.text)).join(" ");
-  const items = ocrItems(words).filter((item) => !known.includes(item.text.trim()));
+function wordsInImage(words: ReadonlyArray<Word>, page: LayoutPage["layout"]): Span | null {
+  const known = page.runs.map((run) => cleanText(run.text)).join(" ");
+  const items = readScan(words, page).items.filter((item) => !known.includes(item.text.trim()));
   const [first] = items;
   if (first === undefined) return null;
   return { text: items.map((item) => item.text.trim()).join(" "), style: first.style };
@@ -198,16 +157,19 @@ export function readPageInput(page: LayoutPage): PageInput {
   const { layout } = page;
   const words = page.ocrWords?.filter((w) => cleanText(w.text).trim().length > 0);
   const useOcr = words !== undefined && words.length >= MIN_OCR_WORDS;
-  const raw = useOcr ? ocrItems(words) : layout.runs.map(itemFromRun);
-  const inImage = useOcr || !words ? null : wordsInImage(words, layout.runs);
+  const scan = useOcr ? readScan(words, layout) : undefined;
+  const raw = scan?.items ?? layout.runs.map(itemFromRun);
+  const inImage = useOcr || !words ? null : wordsInImage(words, layout);
   const area = layout.width * layout.height;
   /** La foto de una hoja que ya se leyó con OCR. */
   const isScan = (bbox: BoundingBox): boolean =>
     useOcr && bbox.width * bbox.height >= SCAN_COVERAGE * area;
-  const images = layout.images.filter((i) => !isScan(i.bbox)).map((i) => placed(i.bbox, i.image));
+  const place = (bbox: BoundingBox, image: EncodedPageImage): PlacedImage =>
+    placed(scan?.straighten(bbox) ?? bbox, image);
+  const images = layout.images.filter((i) => !isScan(i.bbox)).map((i) => place(i.bbox, i.image));
   layout.drawings.forEach((bbox, i) => {
     const image = page.drawingImages[i];
-    if (image && !isScan(bbox)) images.push(placed(bbox, image));
+    if (image && !isScan(bbox)) images.push(place(bbox, image));
   });
   const input: PageInput = {
     width: layout.width,
@@ -225,6 +187,7 @@ export function readPageInput(page: LayoutPage): PageInput {
       color: hexColor(color),
     })),
     images,
+    scanned: useOcr,
     ...(inImage === null ? {} : { inImage }),
   };
   const turn = sidewaysAngle(input);

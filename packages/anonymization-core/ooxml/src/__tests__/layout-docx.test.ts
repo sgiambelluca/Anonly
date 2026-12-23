@@ -127,6 +127,44 @@ describe("OOXML — unit: el Word de las páginas", () => {
     expect(elements(document, "w:hyperlink")).toHaveLength(1);
   });
 
+  it("two texts at the same height do not push down the rest of the page", async () => {
+    // Un membrete a dos columnas con los renglones intercalados.
+    const letterhead = [0, 1, 2].flatMap((i) => [
+      textRun(`izquierda ${i}`, 60, 60 + i * 14),
+      textRun(`derecha ${i}`, 400, 66 + i * 14),
+    ]);
+    const xml = await part(
+      await buildDocxFromPages([page([...letterhead, textRun("cuerpo", 60, 200)])]),
+      "word/document.xml",
+    );
+    const spacing = [...xml.matchAll(/<w:spacing ([^>]*)\/>/g)].map((m) => m[1] ?? "");
+    const value = (text: string, name: string) =>
+      Number(new RegExp(`w:${name}="(\\d+)"`).exec(text)?.[1] ?? 0);
+    const used = spacing.reduce((sum, s) => sum + value(s, "before") + value(s, "line"), 0) / 20;
+    // Del primer renglón (52) al último (202).
+    expect(used).toBeGreaterThan(140);
+    expect(used).toBeLessThan(155);
+  });
+
+  it("the body starts below the header and keeps its place", async () => {
+    // Una página tiene algo más arriba que el encabezado: el margen no puede salir de ahí.
+    const sheets = [0, 1, 2].map((i) =>
+      page(
+        [
+          textRun("Expediente 12", 100, 80),
+          textRun(`cuerpo ${"abc"[i]}`, 100, 150),
+          ...(i === 2 ? [textRun("nota suelta", 300, 20)] : []),
+        ],
+        { pageIndex: i },
+      ),
+    );
+    const document = await part(await buildDocxFromPages(sheets), "word/document.xml");
+    const [before = 0] = [...document.matchAll(/w:before="(\d+)"/g)].map((m) => Number(m[1]));
+    // Del pie del encabezado (82) a la primera línea del cuerpo (142), en veinteavos de punto.
+    expect(before).toBeGreaterThan(50 * 20);
+    expect(before).toBeLessThanOrEqual(62 * 20);
+  });
+
   it("header, footer, headings, columns and fonts are written", async () => {
     const pages = [0, 1, 2].map((i) =>
       page(

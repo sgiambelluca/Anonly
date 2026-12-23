@@ -7,6 +7,7 @@ import { makeParagraph } from "./paragraphs.js";
 
 const MARGIN = 0.12;
 const SAME_HEIGHT = 3;
+const SAME_HEIGHT_SCANNED = 8; // cada hoja entra al escáner un poco más arriba o más abajo
 const MIN_PAGES = 3;
 
 export interface PageLines {
@@ -14,6 +15,7 @@ export interface PageLines {
   readonly height: number;
   readonly lines: ReadonlyArray<Line>;
   readonly hasText: boolean;
+  readonly scanned: boolean;
 }
 
 export interface RunningText {
@@ -27,6 +29,13 @@ interface Candidate {
   readonly page: number;
   readonly line: Line;
   readonly numbers: ReadonlyArray<number>;
+}
+
+interface RunningGroup {
+  readonly top: boolean;
+  readonly group: ReadonlyArray<Candidate>;
+  readonly slots: ReadonlySet<number>;
+  readonly offset: number | undefined;
 }
 
 /**
@@ -82,7 +91,9 @@ function candidates(pages: ReadonlyArray<PageLines>): Map<string, Candidate[]> {
             : undefined;
       if (!zone) continue;
       const text = lineText(line);
-      const key = `${zone}|${text.replace(/\d+/g, "#")}`;
+      // El OCR lee distinto un signo de una hoja a otra: «n°», «n*».
+      const same = page.scanned ? text.replace(/[^\p{L}\p{N}]+/gu, " ").trim() : text;
+      const key = `${zone}|${same.replace(/\d+/g, "#")}`;
       const numbers = (text.match(/\d+/g) ?? []).map(Number);
       const entry = { page: index, line, numbers };
       const list = byKey.get(key);
@@ -94,13 +105,17 @@ function candidates(pages: ReadonlyArray<PageLines>): Map<string, Candidate[]> {
 }
 
 /** Los renglones de un mismo texto a la misma altura, uno por página. */
-function byHeight(list: ReadonlyArray<Candidate>): Candidate[][] {
+function byHeight(
+  list: ReadonlyArray<Candidate>,
+  pageLines: ReadonlyArray<PageLines>,
+): Candidate[][] {
   const out: Candidate[][] = [];
   let pages = new Set<number>();
   for (const candidate of [...list].sort((a, b) => a.line.baseline - b.line.baseline)) {
     const group = out[out.length - 1];
     const base = group?.[0]?.line.baseline ?? Number.NEGATIVE_INFINITY;
-    if (group && candidate.line.baseline - base <= SAME_HEIGHT * 2) {
+    const reach = pageLines[candidate.page]?.scanned ? SAME_HEIGHT_SCANNED : SAME_HEIGHT;
+    if (group && candidate.line.baseline - base <= reach * 2) {
       if (!pages.has(candidate.page)) group.push(candidate);
       pages.add(candidate.page);
     } else {
@@ -111,29 +126,58 @@ function byHeight(list: ReadonlyArray<Candidate>): Candidate[][] {
   return out;
 }
 
+/**
+ * Los renglones que se repiten y no tienen texto del cuerpo más afuera. Word pone
+ * el encabezado primero: con algo del cuerpo encima, correría la hoja.
+ */
+function outermost(
+  groups: ReadonlyArray<RunningGroup>,
+  pages: ReadonlyArray<PageLines>,
+): RunningGroup[] {
+  let kept = [...groups];
+  for (let before = -1; before !== kept.length;) {
+    before = kept.length;
+    const running = new Set(kept.flatMap(({ group }) => group.map((c) => c.line)));
+    kept = kept.filter(({ top, group }) => {
+      const inside = group.filter(({ page, line }) =>
+        (pages[page]?.lines ?? []).some(
+          (other) =>
+            !running.has(other) &&
+            (top
+              ? other.baseline < line.baseline - SAME_HEIGHT
+              : other.baseline > line.baseline + SAME_HEIGHT),
+        ),
+      );
+      return inside.length * 2 <= group.length;
+    });
+  }
+  return kept;
+}
+
 export function findRunningText(pages: ReadonlyArray<PageLines>): RunningText {
   const withText = pages.filter((p) => p.hasText).length;
+  const repeated = [...candidates(pages)].flatMap(([key, list]) =>
+    byHeight(list, pages).flatMap((group): RunningGroup[] => {
+      if (group.length < MIN_PAGES || group.length * 2 <= withText) return [];
+      const numbering = pageNumberSlots(group);
+      if (!numbering) return [];
+      return [{ ...numbering, top: key.startsWith("header"), group }];
+    }),
+  );
   const removed = pages.map(() => new Set<Item>());
   const found: Array<{ top: boolean; paragraph: Paragraph }> = [];
   let pageOffset: number | undefined;
-  for (const [key, list] of candidates(pages)) {
-    for (const group of byHeight(list)) {
-      if (group.length < MIN_PAGES || group.length * 2 <= withText) continue;
-      const numbering = pageNumberSlots(group);
-      if (!numbering) continue;
-      const { offset, slots } = numbering;
-      if (offset !== undefined && pageOffset !== undefined && offset !== pageOffset) continue;
-      pageOffset ??= offset;
-      const first = group.reduce((a, b) => (b.page < a.page ? b : a));
-      for (const c of group) for (const item of c.line.items) removed[c.page]?.add(item);
-      const page = pages[first.page];
-      const content = linesBounds(page?.lines ?? []);
-      const paragraph = makeParagraph([first.line], content);
-      found.push({
-        top: key.startsWith("header"),
-        paragraph: { ...paragraph, spans: markPageNumbers(lineSpans(first.line).spans, slots) },
-      });
-    }
+  for (const { top, group, slots, offset } of outermost(repeated, pages)) {
+    if (offset !== undefined && pageOffset !== undefined && offset !== pageOffset) continue;
+    pageOffset ??= offset;
+    const first = group.reduce((x, y) => (y.page < x.page ? y : x));
+    for (const c of group) for (const item of c.line.items) removed[c.page]?.add(item);
+    const content = linesBounds(pages[first.page]?.lines ?? []);
+    const paragraph = makeParagraph([first.line], content);
+    found.push({
+      top,
+      paragraph: { ...paragraph, spans: markPageNumbers(lineSpans(first.line).spans, slots) },
+    });
   }
   found.sort((a, b) => a.paragraph.top - b.paragraph.top);
   return {

@@ -152,7 +152,8 @@ function writePage(page: PageModel, sections: Section[], context: Context): void
     } else {
       section.body.push(paragraphXml(block, section.margins, block.top - cursor, context.rels));
     }
-    cursor = block.bottom;
+    // Dos cosas a la misma altura van una debajo de la otra: lo que sigue descuenta ese corrimiento.
+    cursor = Math.max(cursor, block.top) + (block.bottom - block.top);
     previous = block;
   }
   if (previous?.kind === "table") section.body.push(spacer());
@@ -174,7 +175,10 @@ function buildSections(model: DocumentModel, context: Context): Section[] {
   const sections: Section[] = [];
   for (const group of groups) {
     const { width, height } = group[0] ?? { width: 595, height: 842 };
-    const margins = contentBox(group);
+    const box = contentBox(group);
+    // Word empieza el cuerpo debajo del encabezado: el espacio de arriba se mide desde ahí.
+    const headerEnd = model.header[model.header.length - 1]?.bottom ?? 0;
+    const margins = { ...box, top: Math.max(box.top, headerEnd) };
     sections.push({ width, height, margins, continuous: false, columns: [], body: [] });
     group.forEach((page, i) => {
       if (i > 0) sections[sections.length - 1]?.body.push(spacer(1, PAGE_BREAK));

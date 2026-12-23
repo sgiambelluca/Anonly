@@ -1,3 +1,4 @@
+import type { LayoutRun, Word } from "@anonly/shared";
 import { describe, expect, it } from "vitest";
 
 import type { Block, Paragraph, Table } from "../layout/model.js";
@@ -270,12 +271,122 @@ describe("OOXML — unit: el modelo de las páginas", () => {
     expect(readBlocks([asDrawing]).pages[0]?.images).toHaveLength(0);
     const found = paragraphs(read?.blocks ?? []);
     expect(found.map(textOfParagraph)).toEqual(["Acta de prueba"]);
-    expect(found[0]?.spans[0]?.style).toMatchObject({ fontName: "Arial", size: 11 });
+    // Las cajas miden 12, 9 y 11 de alto; por las letras que tienen, el cuerpo es 12.
+    expect(found[0]?.spans[0]?.style).toMatchObject({ fontName: "Arial", size: 12 });
     const few = readBlocks([
       page([textRun("sello", 100, 300)], layout, { ocrWords: words.slice(0, 2) }),
     ]).pages[0];
     expect(few?.images).toHaveLength(1);
     expect(paragraphs(few?.blocks ?? []).map(textOfParagraph)).toEqual(["sello"]);
+  });
+
+  it("a tilted scan is read in straight lines with one size", () => {
+    // La tinta de cada palabra, en una hoja torcida un grado: 12 pt en todas.
+    const slope = Math.tan(Math.PI / 180);
+    const size = 12;
+    const written = (text: string, x: number, baseline: number): Word => {
+      const above = (/[A-Zbdfhkl]/.test(text) ? 0.72 : 0.52) * size;
+      const below = (/[gpq]/.test(text) ? 0.21 : 0) * size;
+      const width = text.length * 6;
+      const middle = baseline + slope * (x + width / 2) + (below - above) / 2;
+      const height = above + below + slope * width;
+      return {
+        ...ocrWord(text, x - slope * middle, middle - height / 2, height),
+        bbox: { x: x - slope * middle, y: middle - height / 2, width, height },
+      };
+    };
+    const rows = [
+      "La causa que nos ocupa llega como",
+      "nace en su seno para que sean leidos",
+      "un caso cuya prueba se expone",
+      "a menos que haya mora en su pago",
+    ];
+    const words = rows.flatMap((row, i) => {
+      let x = 80;
+      return row.split(" ").map((text) => {
+        const word = written(text, x, 120 + i * 17);
+        x += text.length * 6 + 4;
+        return word;
+      });
+    });
+    const seal = { bbox: { x: 400, y: 100, width: 40, height: 40 }, image: PNG };
+    // Una mota, la sombra del borde y una caja que trae un pedazo del renglón vecino.
+    const speck = { ...ocrWord("—.", 130, 60, 1), confidence: 0.2 };
+    const shadow = { ...ocrWord("[x]", 300, 794, 5), confidence: 0.2 };
+    const read = readBlocks([
+      page([], { needsOcr: true, images: [seal] }, { ocrWords: [speck, shadow, ...words] }),
+    ]).pages[0];
+    const found = paragraphs(read?.blocks ?? []);
+    expect(tables(read?.blocks ?? [])).toHaveLength(0);
+    expect(found.map(textOfParagraph).join(" ")).toBe(rows.join(" "));
+    expect(new Set(found.flatMap((p) => p.spans.map((s) => s.style.size)))).toEqual(new Set([12]));
+    // El sello se corre con la hoja.
+    expect(read?.images[0]?.y).toBeCloseTo(100 - slope * 420, 0);
+  });
+
+  it("a justified line of a scan has no tabs and a tall box does not enlarge the text", () => {
+    // Los huecos de un renglón justificado, con el error de más de un punto del OCR.
+    let x = 100;
+    const line = ["En", "contraposicion", "a", "lo", "sostenido", "por", "la"].map((text, i) => {
+      const width = text.length * 5.5;
+      const word = { ...ocrWord(text, x, 100, 8.6), bbox: { x, y: 100, width, height: 8.6 } };
+      x += width + 14 + (i % 3) * 0.7;
+      return word;
+    });
+    const title = {
+      ...ocrWord("SENTENCIA", 300, 200),
+      bbox: { x: 300, y: 200, width: 69, height: 18 },
+    };
+    const found = paragraphs(
+      readBlocks([page([], { needsOcr: true }, { ocrWords: [...line, title] })]).pages[0]?.blocks ??
+        [],
+    );
+    expect(found.map(textOfParagraph)).toEqual([
+      "En contraposicion a lo sostenido por la",
+      "SENTENCIA",
+    ]);
+    expect(found[1]?.spans[0]?.style.size).toBeLessThan(13);
+  });
+
+  it("the page number of a scan is a footer although each sheet moved", () => {
+    const sheets = [0, 5, 11].map((shift, index) =>
+      page(
+        [],
+        { pageIndex: index, needsOcr: true },
+        {
+          ocrWords: [
+            ocrWord("Texto", 100, 300 + shift),
+            ocrWord("de", 130, 300 + shift),
+            ocrWord("prueba", 145, 300 + shift),
+            ocrWord(String(index + 1), 300, 760 + shift),
+            ocrWord("Causa", 400, 40 + shift),
+            ocrWord(["n°", "n*", "n®"][index] ?? "", 428, 40 + shift),
+            ocrWord("124", 441, 40 + shift),
+          ],
+        },
+      ),
+    );
+    const { header, footer, pages } = readBlocks(sheets);
+    expect(header.map(textOfParagraph)).toEqual(["Causa n° 124"]);
+    expect(footer[0]?.spans).toMatchObject([{ text: "1", pageNumber: true }]);
+    expect(pages.map((p) => paragraphs(p.blocks).map(textOfParagraph))).toEqual([
+      ["Texto de prueba"],
+      ["Texto de prueba"],
+      ["Texto de prueba"],
+    ]);
+  });
+
+  it("a repeated line below the body is not a header", () => {
+    const sheet = (index: number, extra: ReadonlyArray<LayoutRun>) =>
+      page(
+        [...extra, textRun("Expediente 12", 100, 80), textRun(`cuerpo ${"abcd"[index]}`, 100, 300)],
+        {
+          pageIndex: index,
+        },
+      );
+    const above = [0, 1, 2].map((i) => sheet(i, [textRun(`Nota ${"xyz"[i]}`, 100, 50)]));
+    expect(readBlocks(above).header).toHaveLength(0);
+    expect(readBlocks([0, 1, 2].map((i) => sheet(i, []))).header).toHaveLength(1);
   });
 
   it("underlines are a format and a single boxed cell is not a table", () => {

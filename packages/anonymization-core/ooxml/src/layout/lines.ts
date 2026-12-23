@@ -16,6 +16,7 @@ export interface Line {
 const SAME_BASELINE = 0.35;
 export const WIDE_GAP = 1.2; // en cuerpos: separa celdas y columnas
 const SAME_GAP = 0.5;
+const SAME_GAP_MEASURED = 0.15; // en cuerpos: el OCR no ubica las palabras con exactitud
 const JUSTIFIED_SHARE = 0.6;
 
 /**
@@ -28,7 +29,8 @@ function wideGapOf(items: ReadonlyArray<Item>, size: number): number {
   const gaps = items.slice(1).map((item, i) => item.x0 - (items[i]?.x1 ?? item.x0));
   const space = minOf(gaps, 0);
   if (space < size || gaps.length < 2) return wide;
-  const same = gaps.filter((gap) => gap - space <= SAME_GAP).length;
+  const slack = items.some((item) => item.measured) ? SAME_GAP_MEASURED * size : SAME_GAP;
+  const same = gaps.filter((gap) => gap - space <= slack).length;
   const widths = items.map((item) => item.x1 - item.x0);
   const varied = maxOf(widths, 0) - minOf(widths, 0) > size;
   const justified = varied && same >= 2 && same >= gaps.length * JUSTIFIED_SHARE;
