@@ -12,6 +12,7 @@
 import type { ImageRecoder } from "@anonly/ooxml";
 import type { EncodedPageImage } from "@anonly/shared";
 
+import { withCanvas } from "./canvas.js";
 import type { RecodedImage } from "./convert.types.js";
 import { readTiffIfds, decodeTiffPage } from "./tiff.js";
 
@@ -60,16 +61,15 @@ export function createNativeRecoder(): ImageRecoder {
             ? bitmap.height
             : Math.max(1, Math.round(bitmap.height * (1 - crop.t - crop.b)));
         const jpeg = input.mime === "image/jpeg";
-        const canvas = new OffscreenCanvas(sw, sh);
-        const context = canvas.getContext("2d");
-        if (context === null) throw new Error("OffscreenCanvas sin contexto 2d.");
-        if (jpeg) {
-          context.fillStyle = "#ffffff";
-          context.fillRect(0, 0, sw, sh);
-        }
-        context.drawImage(bitmap, sx, sy, sw, sh, 0, 0, sw, sh);
-        const type = jpeg ? "image/jpeg" : "image/png";
-        const blob = await canvas.convertToBlob(jpeg ? { type, quality: JPEG_QUALITY } : { type });
+        const blob = await withCanvas(sw, sh, (context, canvas) => {
+          if (jpeg) {
+            context.fillStyle = "#ffffff";
+            context.fillRect(0, 0, sw, sh);
+          }
+          context.drawImage(bitmap, sx, sy, sw, sh, 0, 0, sw, sh);
+          const type = jpeg ? "image/jpeg" : "image/png";
+          return canvas.convertToBlob(jpeg ? { type, quality: JPEG_QUALITY } : { type });
+        });
         return {
           bytes: new Uint8Array(await blob.arrayBuffer()),
           mime: jpeg ? ("image/jpeg" as const) : ("image/png" as const),
@@ -103,14 +103,13 @@ export async function shrinkToJpeg(
       : new ImageData(source.rgba, source.width, source.height),
   );
   try {
-    const canvas = new OffscreenCanvas(width, height);
-    const context = canvas.getContext("2d");
-    if (context === null) throw new Error("OffscreenCanvas sin contexto 2d.");
-    context.fillStyle = "#ffffff";
-    context.fillRect(0, 0, width, height);
-    context.imageSmoothingQuality = "high";
-    context.drawImage(bitmap, 0, 0, width, height);
-    const blob = await canvas.convertToBlob({ type: "image/jpeg", quality });
+    const blob = await withCanvas(width, height, (context, canvas) => {
+      context.fillStyle = "#ffffff";
+      context.fillRect(0, 0, width, height);
+      context.imageSmoothingQuality = "high";
+      context.drawImage(bitmap, 0, 0, width, height);
+      return canvas.convertToBlob({ type: "image/jpeg", quality });
+    });
     return new Uint8Array(await blob.arrayBuffer());
   } finally {
     bitmap.close();
@@ -127,17 +126,18 @@ async function encodeBitmap<F extends RecodedImage["format"]>(
 ): Promise<RecodedImage & { readonly format: F }> {
   try {
     const { width, height } = bitmap;
-    const canvas = new OffscreenCanvas(width, height);
-    const context = canvas.getContext("2d");
-    if (context === null) throw new Error("OffscreenCanvas sin contexto 2d.");
-    if (format === "jpeg") {
-      context.fillStyle = "#ffffff";
-      context.fillRect(0, 0, width, height);
-    }
-    context.drawImage(bitmap, 0, 0);
-    const blob = await canvas.convertToBlob(
-      format === "png" ? { type: "image/png" } : { type: `image/${format}`, quality: PAGE_QUALITY },
-    );
+    const blob = await withCanvas(width, height, (context, canvas) => {
+      if (format === "jpeg") {
+        context.fillStyle = "#ffffff";
+        context.fillRect(0, 0, width, height);
+      }
+      context.drawImage(bitmap, 0, 0);
+      return canvas.convertToBlob(
+        format === "png"
+          ? { type: "image/png" }
+          : { type: `image/${format}`, quality: PAGE_QUALITY },
+      );
+    });
     return { bytes: await blob.arrayBuffer(), format, widthPx: width, heightPx: height };
   } finally {
     bitmap.close();

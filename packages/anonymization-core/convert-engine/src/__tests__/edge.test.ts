@@ -1128,6 +1128,68 @@ describe("ConvertEngine — casos límite de «Convertir archivos» (ADR-257)", 
     }
   });
 
+  /** Un reloj que avanza lo mismo en cada turno que cede el motor. */
+  function slowClock(ms: number): { readonly restore: () => void } {
+    let clock = 0;
+    const now = vi.spyOn(Date, "now").mockImplementation(() => clock);
+    const realSetTimeout = globalThis.setTimeout;
+    const timer = vi.spyOn(globalThis, "setTimeout").mockImplementation(((
+      run: () => void,
+      delay?: number,
+    ) => {
+      if (delay === 0) clock += ms;
+      return realSetTimeout(run, delay);
+    }) as typeof setTimeout);
+    return {
+      restore: () => {
+        now.mockRestore();
+        timer.mockRestore();
+      },
+    };
+  }
+
+  it("layoutToFile renews its deadline after each page and stops between pages when cancelled", async () => {
+    const ctx = createConvertContext(
+      undefined,
+      createConvertConfig({ timeouts: { "layout-to-file": 500 } }),
+    );
+    const engine = await engineWith(ctx);
+    const pages = Array.from({ length: 5 }, () => textLayoutPage());
+    const input = { documentId: "f", pages, target: { format: "md" } } as const;
+    const clock = slowClock(400);
+    try {
+      // Cinco páginas de 400 ms: 2 s en total, y ninguna pasa el plazo.
+      await expect(engine.layoutToFile(input, ctx)).resolves.toMatchObject({ unreadPages: [] });
+    } finally {
+      clock.restore();
+    }
+
+    const controller = new AbortController();
+    const cancelled = engine.layoutToFile(input, { ...ctx, abortSignal: controller.signal });
+    controller.abort();
+    await expect(cancelled).rejects.toMatchObject({ code: EngineErrorCode.CANCELLED });
+  });
+
+  it("editPdf renews its deadline while it advances", async () => {
+    const ctx = createConvertContext(
+      undefined,
+      createConvertConfig({ timeouts: { "pdf-tool": 500 } }),
+    );
+    const engine = await engineWith(ctx);
+    const pdf = await buildPdf({ pages: Array.from({ length: 5 }, () => ({ size: [100, 100] })) });
+    const input = {
+      documentId: "f",
+      sources: [{ buffer: pdf }],
+      edit: { tool: "pdfa", images: [] },
+    } as const;
+    const clock = slowClock(400);
+    try {
+      await expect(engine.editPdf(input, ctx)).resolves.toMatchObject({ parts: [{}] });
+    } finally {
+      clock.restore();
+    }
+  });
+
   it("a PDF over maxPageCount throws PDF_TOOL_FAILED with reason pages", async () => {
     const ctx = createConvertContext(undefined, createConvertConfig({ maxPageCount: 2 }));
     const engine = await engineWith(ctx);

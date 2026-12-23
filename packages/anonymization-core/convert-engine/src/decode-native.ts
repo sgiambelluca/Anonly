@@ -1,7 +1,7 @@
 /**
  * La frontera con el navegador (`core/Convert_Engine.md` §6.2): `createImageBitmap`
- * y `OffscreenCanvas`. Es el **único** módulo del paquete que las toca, y los
- * tests de Node lo mockean, como `pdf-engine` mockea `pdfjs-dist`.
+ * y `OffscreenCanvas`. Con `canvas.ts` y
+ * `recode-native.ts` son los únicos del paquete que las tocan, y los tests de Node lo mockean, como `pdf-engine` mockea `pdfjs-dist`.
  *
  * Chromium aplica la orientación EXIF y, de un GIF o un WebP animado, entrega
  * el primer cuadro (`Spike_Imagenes` §1 a §3). No se pasa ninguna opción de
@@ -10,6 +10,7 @@
 
 import type { BoundingBox, EncodedPageImage } from "@anonly/shared";
 
+import { withCanvas } from "./canvas.js";
 import type { ImageSourceFormat } from "./convert.types.js";
 
 type NativeFormat = Exclude<ImageSourceFormat, "tiff">;
@@ -60,14 +61,12 @@ export async function decodeNative(
   const bitmap = await createImageBitmap(new Blob([buffer], { type: MIME_BY_FORMAT[format] }));
   try {
     const { width, height } = bitmap;
-    const canvas = new OffscreenCanvas(width, height);
-    const context = canvas.getContext("2d", { willReadFrequently: true });
-    if (context === null) throw new Error("OffscreenCanvas sin contexto 2d.");
-    context.fillStyle = "#ffffff";
-    context.fillRect(0, 0, width, height);
-    context.drawImage(bitmap, 0, 0);
-    const { data } = context.getImageData(0, 0, width, height);
-    return { width, height, rgba: data };
+    return await withCanvas(width, height, (context) => {
+      context.fillStyle = "#ffffff";
+      context.fillRect(0, 0, width, height);
+      context.drawImage(bitmap, 0, 0);
+      return { width, height, rgba: context.getImageData(0, 0, width, height).data };
+    });
   } finally {
     bitmap.close();
   }
@@ -85,12 +84,11 @@ export async function thumbnailNative(bytes: Uint8Array, mime: string): Promise<
   try {
     const bitmap = await createImageBitmap(new Blob([bytes as BlobPart], { type: mime }));
     try {
-      const canvas = new OffscreenCanvas(THUMBNAIL_SIDE, THUMBNAIL_SIDE);
-      const context = canvas.getContext("2d", { willReadFrequently: true });
-      if (context === null) return null;
-      context.imageSmoothingQuality = "high";
-      context.drawImage(bitmap, 0, 0, THUMBNAIL_SIDE, THUMBNAIL_SIDE);
-      return new Uint8Array(context.getImageData(0, 0, THUMBNAIL_SIDE, THUMBNAIL_SIDE).data);
+      return await withCanvas(THUMBNAIL_SIDE, THUMBNAIL_SIDE, (context) => {
+        context.imageSmoothingQuality = "high";
+        context.drawImage(bitmap, 0, 0, THUMBNAIL_SIDE, THUMBNAIL_SIDE);
+        return new Uint8Array(context.getImageData(0, 0, THUMBNAIL_SIDE, THUMBNAIL_SIDE).data);
+      });
     } finally {
       bitmap.close();
     }
@@ -111,11 +109,10 @@ export async function lightenNative(image: EncodedPageImage): Promise<EncodedPag
   try {
     const bitmap = await createImageBitmap(new Blob([image.bytes], { type: MIME_BY_FORMAT.png }));
     try {
-      const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
-      const context = canvas.getContext("2d");
-      if (context === null) return image;
-      context.drawImage(bitmap, 0, 0);
-      const blob = await canvas.convertToBlob({ type: "image/jpeg", quality: PHOTO_QUALITY });
+      const blob = await withCanvas(bitmap.width, bitmap.height, (context, canvas) => {
+        context.drawImage(bitmap, 0, 0);
+        return canvas.convertToBlob({ type: "image/jpeg", quality: PHOTO_QUALITY });
+      });
       if (blob.size * 2 > image.bytes.byteLength) return image;
       return { ...image, bytes: await blob.arrayBuffer(), format: "jpeg" };
     } finally {
@@ -144,12 +141,11 @@ export async function cropNative(
     const from = ((top + row) * width + left) * 4;
     pixels.set(rgba.subarray(from, from + widthPx * 4), row * widthPx * 4);
   }
-  const canvas = new OffscreenCanvas(widthPx, heightPx);
-  const context = canvas.getContext("2d");
-  if (context === null) throw new Error("OffscreenCanvas sin contexto 2d.");
-  context.putImageData(new ImageData(pixels, widthPx, heightPx), 0, 0);
-  context.fillStyle = "#ffffff";
-  for (const box of covered) context.fillRect(box.x - left, box.y - top, box.width, box.height);
-  const blob = await canvas.convertToBlob({ type: "image/png" });
+  const blob = await withCanvas(widthPx, heightPx, (context, canvas) => {
+    context.putImageData(new ImageData(pixels, widthPx, heightPx), 0, 0);
+    context.fillStyle = "#ffffff";
+    for (const box of covered) context.fillRect(box.x - left, box.y - top, box.width, box.height);
+    return canvas.convertToBlob({ type: "image/png" });
+  });
   return { bytes: await blob.arrayBuffer(), format: "png", widthPx, heightPx };
 }

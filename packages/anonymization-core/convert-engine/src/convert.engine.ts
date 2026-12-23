@@ -144,11 +144,14 @@ function isOfficeSourceFormat(value: unknown): value is OfficeSourceFormat {
 const LAYOUT_TOOLS = { docx: "word", xlsx: "excel", md: "markdown", txt: "text" } as const;
 
 /** Llama al escritor de `@anonly/ooxml` que corresponde (`Convert_Engine.md` §6.10). */
-async function writeLayout({ pages, target }: LayoutToFileInput): Promise<LayoutToFileOutput> {
+async function writeLayout(
+  { pages, target }: LayoutToFileInput,
+  onPage: () => Promise<void>,
+): Promise<LayoutToFileOutput> {
   const failed = (reason: PdfToolFailureReason): PdfToolFailedError =>
     new PdfToolFailedError(LAYOUT_TOOLS[target.format], reason);
   try {
-    const complete = await preparePages(pages, target);
+    const complete = await preparePages(pages, target, onPage);
     const unread = complete.filter((page) => page.unread).map(({ layout }) => layout.pageIndex);
     const drawsImages = target.format === "docx";
     return {
@@ -157,7 +160,7 @@ async function writeLayout({ pages, target }: LayoutToFileInput): Promise<Layout
       unreadPages: drawsImages ? [] : unread,
     };
   } catch (err: unknown) {
-    if (err instanceof PdfToolFailedError) throw err;
+    if (err instanceof PdfToolFailedError || err instanceof CancelledError) throw err;
     throw failed("write");
   }
 }
@@ -166,6 +169,7 @@ async function writeLayout({ pages, target }: LayoutToFileInput): Promise<Layout
 async function preparePages(
   pages: LayoutToFileInput["pages"],
   target: LayoutTarget,
+  onPage: () => Promise<void>,
 ): Promise<ReadonlyArray<LayoutPage>> {
   // De a una: la foto de una hoja abierta ocupa decenas de megas.
   const complete: LayoutPage[] = [];
@@ -173,6 +177,7 @@ async function preparePages(
   for (const page of pages) {
     const read = await withScanPictures(page, { images });
     complete.push(images ? await withLightDrawings(read) : read);
+    await onPage();
   }
   return complete;
 }
@@ -246,16 +251,20 @@ interface PendingYield {
  * descarta. El trabajo síncrono (decodificar un TIFF, comprimir) no deja correr el
  * timer, así que el plazo se vuelve a medir contra el reloj cuando la página
  * termina: si pasó, la página falla con `CONVERT_TIMEOUT` aunque haya resuelto.
+ *
+ * Con `advance`, el trabajo de un archivo entero renueva su plazo cada vez que
+ * termina una parte (ADR-263): se corta el que se quedó quieto, no el largo.
  */
 function guardPage<T>(
-  run: () => Promise<T>,
+  run: (advance: () => void) => Promise<T>,
   documentId: string,
   pageIndex: number | undefined,
   timeoutMs: number,
   signal: AbortSignal,
 ): Promise<T> {
   return new Promise<T>((resolve, reject) => {
-    const startedAt = Date.now();
+    let startedAt = Date.now();
+    let settled = false;
     const overdue = (): boolean => timeoutMs > 0 && Date.now() - startedAt > timeoutMs;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const onAbort = (): void => {
@@ -263,19 +272,29 @@ function guardPage<T>(
       reject(new CancelledError(documentId));
     };
     const cleanup = (): void => {
+      settled = true;
       if (timer !== undefined) clearTimeout(timer);
       signal.removeEventListener("abort", onAbort);
     };
-    if (timeoutMs > 0) {
+    const arm = (): void => {
+      if (timeoutMs <= 0) return;
+      clearTimeout(timer);
       timer = setTimeout(() => {
         cleanup();
         reject(new ConvertTimeoutError(pageIndex, timeoutMs));
       }, timeoutMs);
-    }
+    };
+    // Una parte que sola pasó el plazo no lo renueva: el timer vence en el próximo turno.
+    const advance = (): void => {
+      if (settled || overdue()) return;
+      startedAt = Date.now();
+      arm();
+    };
+    arm();
     signal.addEventListener("abort", onAbort, { once: true });
     let work: Promise<T>;
     try {
-      work = run();
+      work = run(advance);
     } catch (err: unknown) {
       work = Promise.reject(err instanceof Error ? err : new Error(String(err)));
     }
@@ -573,7 +592,11 @@ export class ConvertEngine implements IEngine {
     const { documentId } = input;
     if (ctx.abortSignal.aborted) throw new CancelledError(documentId);
     return guardPage(
-      () => writeLayout(input),
+      (advance) =>
+        writeLayout(input, async () => {
+          await this.checkpoint(documentId, ctx.abortSignal);
+          advance();
+        }),
       documentId,
       undefined,
       ctx.config.workerPool.timeouts["layout-to-file"],
@@ -720,22 +743,31 @@ export class ConvertEngine implements IEngine {
     );
   }
 
+  /** Entre partes de un trabajo largo: cede el turno y mira si lo cancelaron. */
+  private async checkpoint(documentId: string, signal: AbortSignal): Promise<void> {
+    await yieldToEventLoop(this.pendingYields);
+    if (this.disposed || signal.aborted) throw new CancelledError(documentId);
+  }
+
   private async guardPdfTool<T>(
     documentId: string,
     ctx: EngineContext,
     work: (limits: EditLimits) => Promise<T>,
   ): Promise<T> {
     if (ctx.abortSignal.aborted) throw new CancelledError(documentId);
-    const limits: EditLimits = {
+    const limits = {
       maxPageCount: ctx.config.pdf.maxPageCount,
       maxImagePixels: ctx.config.convert.maxImagePixels,
-      checkpoint: async () => {
-        await yieldToEventLoop(this.pendingYields);
-        if (this.disposed || ctx.abortSignal.aborted) throw new CancelledError(documentId);
-      },
     };
     return guardPage(
-      () => work(limits),
+      (advance) =>
+        work({
+          ...limits,
+          checkpoint: async () => {
+            await this.checkpoint(documentId, ctx.abortSignal);
+            advance();
+          },
+        }),
       documentId,
       undefined,
       ctx.config.workerPool.timeouts["pdf-tool"],
