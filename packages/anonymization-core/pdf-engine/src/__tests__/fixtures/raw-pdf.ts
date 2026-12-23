@@ -10,17 +10,18 @@
  * del repo: se arman a mano, en memoria, sin tocar el disco.
  */
 export function buildMinimalPdf(contentStream: string): ArrayBuffer {
-  const objects: string[] = [];
-  objects.push(`1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n`);
-  objects.push(`2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n`);
-  objects.push(
-    `3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>\nendobj\n`,
-  );
-  objects.push(`4 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>\nendobj\n`);
-  const streamBytes = Buffer.from(contentStream, "latin1");
-  objects.push(
-    `5 0 obj\n<< /Length ${streamBytes.length} >>\nstream\n${contentStream}\nendstream\nendobj\n`,
-  );
+  return buildPdfFromObjects([
+    "<< /Type /Catalog /Pages 2 0 R >>",
+    "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+    "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>",
+    "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+    `<< /Length ${Buffer.byteLength(contentStream, "latin1")} >>\nstream\n${contentStream}\nendstream`,
+  ]);
+}
+
+/** El archivo entero desde el cuerpo de sus objetos, numerados desde 1. El 1 es el catálogo. */
+export function buildPdfFromObjects(bodies: ReadonlyArray<string>): ArrayBuffer {
+  const objects = bodies.map((body, i) => `${i + 1} 0 obj\n${body}\nendobj\n`);
 
   let pdf = "%PDF-1.7\n";
   const offsets: number[] = [0];

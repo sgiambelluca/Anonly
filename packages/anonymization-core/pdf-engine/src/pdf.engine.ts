@@ -1275,9 +1275,8 @@ class CtmTracker {
 }
 
 // ADR-066 §2, Contexto §3: forma de los argumentos de `beginAnnotation`
-// ([id, rect, transform, matrix, isUsingOwnCanvas]) — solo se usan los tres
-// primeros; `matrix` (Matrix de la appearance stream) y `isUsingOwnCanvas` no
-// participan de la cadena de composición que este ADR fija.
+// ([id, rect, transform, matrix, isUsingOwnCanvas]). `matrix` es la de la
+// appearance stream, y se compone después de `transform` (ADR-259 §3).
 interface BeginAnnotationArgs {
   readonly id: string;
   readonly rect: readonly [number, number, number, number];
@@ -1290,10 +1289,15 @@ function parseBeginAnnotationArgs(args: unknown): BeginAnnotationArgs | undefine
   if (typeof id !== "string") return undefined;
   if (!isNumberArray(rect) || rect.length < 4) return undefined;
   if (!isNumberArray(transform) || transform.length < 6) return undefined;
+  const matrix: unknown = args[3];
+  const placed = toMatrix2D(transform);
   return {
     id,
     rect: [rect[0] ?? 0, rect[1] ?? 0, rect[2] ?? 0, rect[3] ?? 0],
-    transform: toMatrix2D(transform),
+    transform:
+      isNumberArray(matrix) && matrix.length >= 6
+        ? composeMatrix(placed, toMatrix2D(matrix))
+        : placed,
   };
 }
 
@@ -1428,6 +1432,11 @@ class TextState {
 
   setLeading(value: number): void {
     this.leading = value;
+  }
+
+  /** ADR-259 §1: lo que escribe un `showText` corre `Tm`. `Tlm` no se toca. */
+  advance(amount: number): void {
+    this.matrix = composeMatrix(this.matrix, [1, 0, 0, 1, amount, 0]);
   }
 
   /** T*: Td(0, -TL). */
@@ -1676,6 +1685,28 @@ function isWhitespaceGlyph(glyph: unknown): boolean {
  */
 function glyphTakesWordSpacing(glyph: Record<string, unknown>): boolean {
   return glyph["isSpace"] === true;
+}
+
+/*
+ * ADR-259 §1: el avance completo de un `showText`, en espacio de texto y con el
+ * escalado horizontal incluido. Es la misma cuenta por glifo que el flujo.
+ */
+function shownTextAdvance(args: unknown, text: TextState): number {
+  const glyphs: unknown = Array.isArray(args) ? (args as ReadonlyArray<unknown>)[0] : undefined;
+  if (!Array.isArray(glyphs)) return 0;
+  let total = 0;
+  for (const glyph of glyphs as ReadonlyArray<unknown>) {
+    if (typeof glyph === "number") {
+      total += (-glyph / 1000) * text.fontSize * text.horizontalScale;
+      continue;
+    }
+    if (!isRecord(glyph)) continue;
+    const width = typeof glyph.width === "number" ? glyph.width : 0;
+    const wordSpacing = glyphTakesWordSpacing(glyph) ? text.wordSpacing : 0;
+    total +=
+      ((width / 1000) * text.fontSize + text.charSpacing + wordSpacing) * text.horizontalScale;
+  }
+  return total;
 }
 
 /*
@@ -1940,9 +1971,17 @@ function walkOperatorListForAnnotationsAndImages(
     } else if (fn === OPS.setGState) {
       visibility = applyGStateAlpha(visibility, args);
     } else if (fn === OPS.paintFormXObjectBegin) {
+      // ADR-259 §2: un Form guarda el estado gráfico y aplica su matriz.
       visibilityStack.push(visibility);
+      ctm.save();
+      textStateStack.push(text.snapshotGraphicsState());
+      const matrix = Array.isArray(args) ? (args as ReadonlyArray<unknown>)[0] : undefined;
+      if (isNumberArray(matrix) && matrix.length >= 6) ctm.transform(toMatrix2D(matrix));
     } else if (fn === OPS.paintFormXObjectEnd) {
       visibility = visibilityStack.pop() ?? visibility;
+      ctm.restore();
+      const restored = textStateStack.pop();
+      if (restored !== undefined) text.restoreGraphicsState(restored);
     }
 
     if (fn === OPS.save) {
@@ -2055,6 +2094,7 @@ function walkOperatorListForAnnotationsAndImages(
           }
         }
       }
+      text.advance(shownTextAdvance(args, text));
     } else if (!ctm.isInsideAnnotation && (fn === OPS.showText || fn === OPS.showSpacedText)) {
       hasAdditionalPainting = true;
       // ADR-068: el texto de página lo extrae `getTextContent()`; de este
@@ -2067,6 +2107,7 @@ function walkOperatorListForAnnotationsAndImages(
       // ADR-245 §2: un espacio escrito invisible no cuenta; hace falta un glifo
       // visible por escrito que no se vea.
       glyphRuns.push({ start: glyphStart, end: pageGlyphs.length, opIndex: i });
+      text.advance(shownTextAdvance(args, text));
       if (!hiddenByWriting && isWrittenInvisible(visibility)) {
         for (let g = glyphStart; g < pageGlyphs.length; g++) {
           if (!isBlankGlyph(pageGlyphs[g])) {
