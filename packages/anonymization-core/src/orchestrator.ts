@@ -27,6 +27,7 @@ import type {
   AlignDocxInput,
   ConvertImageInput,
   ConvertOfficeInput,
+  ConvertOfficeOutput,
   DecryptOfficeInput,
 } from "@anonly/convert-engine";
 import { buildPageReplacements } from "@anonly/export-engine";
@@ -110,6 +111,8 @@ import {
   type Word,
   type WorkerJobTimeout,
   type WorkerPoolSaturated,
+  WORD_BATCH_MAX_FILE_BYTES,
+  WORD_BATCH_MAX_FILES,
 } from "@anonly/shared";
 
 import { AbortRegistry } from "./abort-registry.js";
@@ -132,7 +135,9 @@ import type {
   IPipelineOrchestrator,
   ManualEntityResult,
   PageOverview,
+  WaitingWord,
 } from "./types.js";
+import { WordBatchStore, type PreparedWord } from "./word-batch.js";
 import { WorkerPoolManager, type ManagedPoolKey } from "./worker-pool.js";
 
 const OCR_WORDS_PREFIX = "ocr-words:";
@@ -400,6 +405,8 @@ export class PipelineOrchestrator implements IPipelineOrchestrator {
       readonly figureText: boolean;
     }
   >();
+  // ADR-260: los Word convertidos por adelantado, hasta el `importDocument` de cada uno.
+  private readonly wordBatch = new WordBatchStore();
   // ADR-242 §3: los Office cifrados que esperan `retryWithPassword`, todavía en
   // `Importing`. Lo retenido de ellos son los bytes cifrados y nunca la contraseña.
   private readonly awaitingOfficePassword = new Set<string>();
@@ -540,11 +547,15 @@ export class PipelineOrchestrator implements IPipelineOrchestrator {
     this.analysisPause = undefined;
   }
 
-  async importDocument(input: ImportDocumentInput): Promise<void> {
+  async importDocument(request: ImportDocumentInput): Promise<void> {
     this.assertNotDisposed();
-    this.validateImportInput(input);
+    this.validateImportInput(request);
 
+    // ADR-260: los que esperan no entran a `retainedInputs`.
+    const { waitingWords, ...own } = request;
+    let input: ImportDocumentInput = own;
     const { documentId } = input;
+    const prepared = this.wordBatch.take(documentId);
     if (input.deferPreview) this.suspendedPreviews.add(documentId);
     this.activeDocumentId = documentId;
     this.documents.delete(documentId);
@@ -563,6 +574,11 @@ export class PipelineOrchestrator implements IPipelineOrchestrator {
       sizeBytes: input.buffer.byteLength,
     });
     this.setStage(documentId, PipelineStage.Importing);
+
+    if (prepared !== undefined) {
+      await this.importPreparedWord(documentId, input, prepared, ctx);
+      return;
+    }
 
     // ADR-238 §2: el formato se reconoce por el contenido, después de
     // DOCUMENT_IMPORTED y antes de Extracting. Un archivo que no entra termina
@@ -599,7 +615,13 @@ export class PipelineOrchestrator implements IPipelineOrchestrator {
       input = pipelineInput;
       if (ctx.abortSignal.aborted || !this.state.has(documentId)) return;
     } else if (isOfficeSourceFormat(recognized)) {
-      const converted = await this.convertOfficeToIntermediate(documentId, input, recognized, ctx);
+      const converted = await this.convertOfficeToIntermediate(
+        documentId,
+        input,
+        recognized,
+        ctx,
+        waitingWords,
+      );
       if (converted === undefined) return;
       pipelineInput = converted;
       input = converted;
@@ -614,33 +636,45 @@ export class PipelineOrchestrator implements IPipelineOrchestrator {
   /**
    * ADR-240 §2 y §7 (`Orchestrator.md` §2, caso 4quater): despacha
    * `convert-office` al pool `convert`, con una copia del buffer, y decodifica
-   * con `decodeConvertOfficeOutput`. El progreso va de 0 a 1: LibreOffice
-   * convierte el documento entero de una vez. Con éxito, con error o
-   * cancelado, **termina el pool**, que se lleva el conversor y su memoria
+   * con `decodeConvertOfficeOutput`. El progreso va de 0 a 1 (con lote, de 0 a
+   * su cantidad): LibreOffice convierte el documento entero de una vez. Con
+   * éxito, con error o cancelado, **termina el pool**, que se lleva el conversor y su memoria
    * (ADR-240 §2). Lo retenido pasa a ser el PDF intermedio: el `.docx`,
    * `.xlsx` o `.pptx` se suelta. Devuelve `undefined` si el documento falló o
    * se canceló (ya resuelto acá: sin despachar nada al pool `pdf`).
+   *
+   * Con `waitingWords` y un Word de poco peso, convierte además los que esperan
+   * sin cerrar LibreOffice (ADR-260, caso 63), y termina el pool siempre: el
+   * `align-docx` del turno corre en uno nuevo.
    */
   private async convertOfficeToIntermediate(
     documentId: string,
     input: ImportDocumentInput,
     sourceFormat: OfficeSourceFormat,
     ctx: EngineContext,
+    waitingWords?: ReadonlyArray<WaitingWord>,
   ): Promise<ImportDocumentInput | undefined> {
-    const payload: ConvertOfficeInput = { documentId, buffer: input.buffer.slice(0), sourceFormat };
-    this.emitProgress(documentId, 0, 1);
+    const batch =
+      waitingWords !== undefined &&
+      sourceFormat === "docx" &&
+      input.buffer.byteLength <= WORD_BATCH_MAX_FILE_BYTES
+        ? this.wordBatch.plan(
+            documentId,
+            waitingWords,
+            (id) => this.state.has(id) || this.documents.has(id),
+          )
+        : undefined;
+    const payload: ConvertOfficeInput = {
+      documentId,
+      buffer: input.buffer.slice(0),
+      sourceFormat,
+      ...(batch !== undefined ? { keepOfficeOpen: true } : {}),
+    };
+    const total = batch === undefined ? 1 : Math.min(WORD_BATCH_MAX_FILES, 1 + batch.words.length);
+    this.emitProgress(documentId, 0, total);
     let keepPool = false;
     try {
-      const raw = await this.pools.getPool("convert").dispatch<unknown>({
-        run: () => this.engines.convert.convertOffice(payload, ctx),
-        signal: ctx.abortSignal,
-        priority: 100,
-        payload,
-        jobType: "convert-office",
-        transferList: [payload.buffer],
-      });
-      const converted = decodeConvertOfficeOutput(raw);
-      this.emitProgress(documentId, 1, 1);
+      const converted = await this.dispatchConvertOffice(payload, ctx);
       const intermediate: ImportDocumentInput = {
         documentId,
         name: input.name,
@@ -654,7 +688,17 @@ export class PipelineOrchestrator implements IPipelineOrchestrator {
           textLength: converted.docxTextLength ?? 0,
           figureText: converted.docxFigureText === true,
         });
-        keepPool = true;
+        keepPool = batch === undefined;
+      }
+      if (batch === undefined) {
+        this.emitProgress(documentId, 1, 1);
+      } else {
+        await this.wordBatch.run({
+          batch,
+          ctx,
+          convert: (next) => this.dispatchConvertOffice(next, ctx),
+          onProgress: (current, size) => this.emitProgress(documentId, current, size),
+        });
       }
       return intermediate;
     } catch (err: unknown) {
@@ -664,6 +708,52 @@ export class PipelineOrchestrator implements IPipelineOrchestrator {
     } finally {
       if (!keepPool) this.pools.disposePool("convert");
     }
+  }
+
+  /** Despacha `convert-office` al pool `convert` y decodifica el resultado. */
+  private async dispatchConvertOffice(
+    payload: ConvertOfficeInput,
+    ctx: EngineContext,
+  ): Promise<ConvertOfficeOutput> {
+    const raw = await this.pools.getPool("convert").dispatch<unknown>({
+      run: () => this.engines.convert.convertOffice(payload, ctx),
+      signal: ctx.abortSignal,
+      priority: 100,
+      payload,
+      jobType: "convert-office",
+      transferList: [payload.buffer],
+    });
+    return decodeConvertOfficeOutput(raw);
+  }
+
+  /**
+   * ADR-260 (caso 64): un Word que ya se convirtió en un lote entra sin
+   * `convert-office`. El resto es como cualquier Word, incluido `align-docx`.
+   */
+  private async importPreparedWord(
+    documentId: string,
+    input: ImportDocumentInput,
+    prepared: PreparedWord,
+    ctx: EngineContext,
+  ): Promise<void> {
+    const pipelineInput: ImportDocumentInput = {
+      documentId,
+      name: input.name,
+      buffer: prepared.pdf,
+    };
+    this.sourceFormatByDocument.set(documentId, "docx");
+    this.retainedInputs.set(documentId, pipelineInput);
+    this.wordByDocument.set(documentId, {
+      cleanPackage: prepared.cleanPackage,
+      textLength: prepared.textLength,
+      figureText: prepared.figureText,
+    });
+    const pause = ctx.waitForResume?.();
+    if (pause) await pause;
+    if (ctx.abortSignal.aborted || !this.state.has(documentId)) return;
+
+    this.setStage(documentId, PipelineStage.Extracting);
+    await this.runPipelineFrom(documentId, pipelineInput, ctx);
   }
 
   /**
@@ -1755,6 +1845,8 @@ export class PipelineOrchestrator implements IPipelineOrchestrator {
   }
 
   async closeDocument(documentId: string): Promise<void> {
+    // ADR-260 §5: antes del corte de abajo, porque uno solo preparado no tiene estado.
+    this.wordBatch.release(documentId);
     // Idempotente: closeDocument() se auto-dispara de nuevo vía la suscripción
     // a DOCUMENT_CLOSED que él mismo emite al final (para que Grouping, que
     // limpia su sesión por suscripción propia, también reciba el evento).
@@ -1829,6 +1921,7 @@ export class PipelineOrchestrator implements IPipelineOrchestrator {
     this.retainedInputs.clear();
     this.sourceFormatByDocument.clear();
     this.wordByDocument.clear();
+    this.wordBatch.clear();
     this.awaitingOfficePassword.clear();
     this.ocrRegionsByDocument.clear();
     this.suspendedPreviews.clear();
