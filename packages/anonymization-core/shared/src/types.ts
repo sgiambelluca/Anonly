@@ -619,6 +619,9 @@ export interface OcrPagePayload {
   // ADR-264: con las palabras que ya se leyeron, el job lee solo la tinta que
   // quedó afuera y devuelve las mismas palabras más las nuevas.
   readonly known?: ReadonlyArray<Word>;
+  // ADR-265: lee solo el recorte de la hoja con más letras, para comparar un
+  // ángulo sin pagar la lectura entera.
+  readonly sample?: true;
 }
 
 export type OcrOrientation = 0 | 90 | 180 | 270;

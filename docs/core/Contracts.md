@@ -2035,6 +2035,10 @@ export interface OcrPagePayload {
   // con confianza menor a 0.6 se va si una nueva cae encima. La confianza del
   // resultado no se usa. No se combina con upscale.
   readonly known?: ReadonlyArray<Word>;
+  // ADR-265: el job lee solo un recorte de la hoja, el que tiene más letras.
+  // Sirve para comparar un ángulo sin pagar la lectura entera: sus palabras no
+  // son las de la hoja. No se combina con upscale ni con known.
+  readonly sample?: true;
 }
 ```
 

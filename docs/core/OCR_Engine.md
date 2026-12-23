@@ -5,8 +5,12 @@
 > Ejecuta OCR sobre las páginas sin texto del PDF. Solo corre si `PdfEngineOutput.textlessPages.length > 0`. Devuelve `Word[]` con `BoundingBox` y `confidence` que el PDF Engine fusiona.
 
 **EngineId**: `ocr`
-**Versión del spec**: 1.21.0
+**Versión del spec**: 1.22.0
 **Última actualización**: 2026-12-23
+
+> **Nota (v1.22.0, ADR-265, 2026-12-23, pendiente de aprobación):** una lectura
+> con texto de verdad también es segura (caso 52), y una hoja muy cargada tantea
+> los otros ángulos con un recorte (casos 59 a 61). Item 43 de §15.
 
 > **Nota (v1.21.0, ADR-264, 2026-12-23, pendiente de aprobación):** después de
 > elegir el ángulo hay una segunda lectura, solo de la tinta que faltó: los
@@ -489,7 +493,7 @@ OcrPageOutput {
   necesita la página entera en píxeles y se decodifica completa, igual que antes
   de ADR-160. Es el ~1 % de las páginas.
 - **Lecturas de Tesseract por página** (ADR-264): una de OSD, una por ángulo
-  que pruebe la cadena de ADR-190, y de cero a cinco pedazos en la segunda
+  que pruebe la cadena de ADR-190 (en una hoja cargada, de un recorte: ADR-265), y de cero a cinco pedazos en la segunda
   lectura: los renglones claros, y los grupos de costado chicos y grandes a 90°
   y a 270°. Sin tinta de sobra son cero.
 - **Instancias de Tesseract vivas** (ADR-164, objetivo T-5): una LSTM por
@@ -624,7 +628,9 @@ una franja del margen. Los reemplazan los casos 53 a 58 (ADR-264).
     confianza ≥ 0,60, es la que se entrega: no corren los casos 44 y 48. Vale
     con veredicto del OSD o sin él. Una página con menos palabras, o con menos
     confianza, sigue la regla que le tocaba. En el caso 48, el primer ángulo con
-    una lectura segura es el último que se prueba.
+    una lectura segura es el último que se prueba. También es segura la que
+    tiene `SURE_TEXT_WORDS = 10` palabras o más de confianza ≥ 0,80 y tres letras
+    o números, si son el 35 % o más de las de confianza ≥ 0,60 (ADR-265 §1).
 
 ### Casos 53–58: la segunda lectura (ADR-264)
 
@@ -645,6 +651,20 @@ una franja del margen. Los reemplazan los casos 53 a 58 (ADR-264).
     `upscale`, y no cambia el ángulo ni la `confidence` de la hoja.
     `unreadableInk` sí se decide con las palabras finales. La hoja siguiente
     vuelve al corte único.
+
+### Casos 59–61: el tanteo de una hoja cargada (ADR-265)
+
+59. **Hoja cargada sin lectura segura ni veredicto del OSD**: con
+    `DENSE_PAGE_WORDS = 100` palabras o más en la primera lectura, los otros tres
+    ángulos se despachan con `sample`. Se lee entero solo el que gana, y compite
+    con la primera como en el caso 48. Con menos palabras rige el caso 48.
+60. **Quién gana el tanteo**: el recorte con confianza de página mayor que la de
+    la primera lectura por 0,05 o más y cinco palabras de confianza ≥ 0,60. Entre
+    varios, el de más palabras de esas. Si no hay ninguno, o fallan, queda la
+    primera lectura. Cancelar corta la hoja.
+61. **El recorte**: la ventana del 35 % del ancho y del alto con más bordes entre
+    tinta y papel, contados por celdas con un tope para que una mancha no gane.
+    Las palabras vuelven con su caja en puntos de la hoja, y no se depositan.
 
 ---
 
@@ -779,6 +799,16 @@ una franja del margen. Los reemplazan los casos 53 a 58 (ADR-264).
 | `a page without ink pays no second reading` | `second-reading.test.ts` | unit | caso 56 |
 | `a second reading that fails keeps what was read` | `second-reading.test.ts` | edge | caso 57 |
 | `cancelling during the second reading cancels the page` | `second-reading.test.ts` | edge | caso 57 |
+| `a page with whole lines of real text is sure even with low page confidence` | `sample.test.ts` | unit | caso 52 (ADR-265 §1) |
+| `a few real words among noise, or short ones, do not make a reading sure` | `sample.test.ts` | edge | caso 52 (ADR-265 §1) |
+| `a dense page reads whole only the angle that wins on a sample` | `sample.test.ts` | unit | casos 59 y 60 |
+| `keeps the first reading when no sample beats it` | `sample.test.ts` | edge | caso 60: poca ventaja, pocas palabras y un recorte que falla |
+| `a page below the dense threshold still reads every angle whole` | `sample.test.ts` | edge | caso 59 |
+| `cancelling during a sample cancels the page` | `sample.test.ts` | edge | caso 60 |
+| `a sample keeps its words in the place of the page, at <ángulo>` | `sample.test.ts` | unit | caso 61: en los cuatro ángulos |
+| `the window lands on the text and not on a solid blot` | `busiest-window.test.ts` | unit | caso 61 |
+| `a dense screen of dots does not outweigh a larger area of text` | `busiest-window.test.ts` | edge | caso 61 |
+| `stays inside a page that is not a whole number of cells, or smaller than one` | `busiest-window.test.ts` | edge | caso 61 |
 | `the second reading runs once, at the angle that won, with the words of that reading` | `second-reading.test.ts` | unit | caso 58 |
 | `the next page goes back to a single cut` | `second-reading.test.ts` | unit | caso 58 |
 
@@ -917,6 +947,7 @@ una franja del margen. Los reemplazan los casos 53 a 58 (ADR-264).
 - [x] 40. (ADR-190, enmienda del 2026-12-23) Lectura segura (caso 52), con sus tres pruebas de §14.
 - [x] 41. (ADR-262) `tesseract.js` 7.0.0 y sus seis cores en `assets.lock.json`.
 - [x] 42. (ADR-264) La segunda lectura: `worker/leftover-ink.ts`, y `known` en `kernelRecognize`. Reemplaza las franjas de los items 26, 31 y 36.
+- [x] 43. (ADR-265) Lectura segura por texto y tanteo con recorte: `worker/busiest-window.ts`, y `sample` en `kernelRecognize`.
 
 ---
 
