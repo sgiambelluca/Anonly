@@ -49,7 +49,8 @@ function continues(group: ReadonlyArray<Line>, next: Line, zone: Zone): boolean 
   }
   const text = lineText(next);
   if (BULLET.test(text) || NUMBERED.test(text)) return false;
-  const aligned = isCentered(next, zone) || isRightAligned(next, zone);
+  // Un título centrado debajo de un renglón lleno no es su continuación.
+  const aligned = [last, next].every((l) => isCentered(l, zone) || isRightAligned(l, zone));
   // Una sangría abre párrafo. En una lista, el segundo renglón va más adentro.
   const inList = BULLET.test(lineText(first)) || NUMBERED.test(lineText(first));
   if (!aligned && !inList && next.x0 - last.x0 > next.size * 0.7) return false;

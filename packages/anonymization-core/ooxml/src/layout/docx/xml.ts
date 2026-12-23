@@ -1,6 +1,7 @@
 /** Piezas de WordprocessingML, con los elementos en el orden del esquema. */
 
 import { escapeAttr, escapeText } from "../../xml.js";
+import { fontOf, halfPoints, tightnessFor, widthPercent } from "../fonts.js";
 import type { Paragraph, Span, TextStyle } from "../model.js";
 
 export const XML_HEADER = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n';
@@ -23,63 +24,22 @@ export const twips = (points: number): number => Math.round(points * 20);
 /** Puntos a unidades del dibujo. */
 export const emu = (points: number): number => Math.round(points * 12700);
 
-const SYSTEM_FONTS = [
-  "Aptos",
-  "Arial",
-  "Book Antiqua",
-  "Bookman Old Style",
-  "Calibri",
-  "Cambria",
-  "Candara",
-  "Century Gothic",
-  "Century Schoolbook",
-  "Comic Sans MS",
-  "Consolas",
-  "Constantia",
-  "Corbel",
-  "Courier New",
-  "Franklin Gothic",
-  "Garamond",
-  "Georgia",
-  "Impact",
-  "Lucida Console",
-  "Lucida Sans Unicode",
-  "Palatino Linotype",
-  "Segoe UI",
-  "Symbol",
-  "Tahoma",
-  "Times New Roman",
-  "Trebuchet MS",
-  "Verdana",
-  "Wingdings",
-];
-const fontKey = (name: string): string =>
-  name
-    .toLowerCase()
-    .replace(/[\s_-]/g, "")
-    .replace(/(psmt|mt|ps)$/, "");
-const FONT_BY_KEY = new Map(SYSTEM_FONTS.map((name) => [fontKey(name), name]));
-const FALLBACK = { sans: "Arial", serif: "Times New Roman", mono: "Courier New" } as const;
-
-export function fontOf(style: TextStyle): string {
-  return FONT_BY_KEY.get(fontKey(style.fontName)) ?? FALLBACK[style.fontFamily];
-}
-
-export function runProperties(style: TextStyle): string {
+export function runProperties(style: TextStyle, tightness = 1): string {
   const font = escapeAttr(fontOf(style));
-  const size = Math.max(2, Math.round(style.size * 2));
+  const size = halfPoints(style);
+  const width = widthPercent(style, tightness);
   return (
     `<w:rPr><w:rFonts w:ascii="${font}" w:hAnsi="${font}" w:cs="${font}"/>` +
     (style.bold ? "<w:b/><w:bCs/>" : "") +
     (style.italic ? "<w:i/><w:iCs/>" : "") +
-    `<w:color w:val="${style.color}"/><w:sz w:val="${size}"/><w:szCs w:val="${size}"/>` +
+    `<w:color w:val="${style.color}"/>${width === 100 ? "" : `<w:w w:val="${width}"/>`}<w:sz w:val="${size}"/><w:szCs w:val="${size}"/>` +
     (style.underline ? '<w:u w:val="single"/>' : "") +
     "</w:rPr>"
   );
 }
 
-function textRun(span: Span): string {
-  const properties = runProperties(span.style);
+function textRun(span: Span, tightness: number): string {
+  const properties = runProperties(span.style, tightness);
   const content = span.text
     .split("\t")
     .map((text) => (text ? `<w:t xml:space="preserve">${escapeText(text)}</w:t>` : ""))
@@ -120,13 +80,13 @@ export class Relationships {
   }
 }
 
-export function runs(spans: ReadonlyArray<Span>, rels: Relationships): string {
+export function runs(spans: ReadonlyArray<Span>, rels: Relationships, tightness = 1): string {
   let out = "";
   for (let i = 0; i < spans.length;) {
     const url = spans[i]?.url;
     let group = "";
     for (let span = spans[i]; span && span.url === url; i += 1, span = spans[i]) {
-      group += textRun(span);
+      group += textRun(span, tightness);
     }
     out += url ? `<w:hyperlink r:id="${rels.link(url)}">${group}</w:hyperlink>` : group;
   }
@@ -161,7 +121,15 @@ export function paragraphXml(
     `<w:spacing w:before="${twips(Math.max(0, before))}" w:after="0" w:line="${twips(paragraph.lineHeight)}" w:lineRule="exact"/>` +
     `<w:ind w:left="${twips(left)}" w:right="${twips(right)}" ${first}/>` +
     (align === "left" ? "" : `<w:jc w:val="${align}"/>`);
-  return `<w:p><w:pPr>${properties}</w:pPr>${runs(paragraph.spans, rels)}</w:p>`;
+  // Un margen mínimo: las medidas van en veinteavos de punto.
+  const width = margins.right - margins.left - left - right - 0.5;
+  const tightness = tightnessFor(
+    paragraph.spans,
+    paragraph.lineCount,
+    width - paragraph.firstLine,
+    width,
+  );
+  return `<w:p><w:pPr>${properties}</w:pPr>${runs(paragraph.spans, rels, tightness)}</w:p>`;
 }
 
 /** Un párrafo de un punto: separa tablas, lleva dibujos y saltos. */

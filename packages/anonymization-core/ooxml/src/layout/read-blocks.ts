@@ -4,6 +4,7 @@ import type { LayoutPage } from "@anonly/shared";
 
 import { findColumns } from "./columns.js";
 import { toRows } from "./corridors.js";
+import { fitWidths } from "./fonts.js";
 import { markHeadings } from "./headings.js";
 import { buildLines, linesBounds, type Line } from "./lines.js";
 import type { Block, DocumentModel, PageModel, RotatedText, Table } from "./model.js";
@@ -22,8 +23,7 @@ interface Prepared {
   readonly rotated: ReadonlyArray<Item>;
 }
 
-function prepare(page: LayoutPage): Prepared {
-  const input = readPageInput(page);
+function prepare(input: PageInput): Prepared {
   const flat = input.items.filter((i) => i.angle === 0);
   const rotated = input.items.filter((i) => i.angle !== 0);
   const ruled = findRuledTables(input, flat);
@@ -105,7 +105,7 @@ function assemble(page: Prepared, removed: ReadonlySet<Item>): PageModel {
 }
 
 export function readBlocks(pages: ReadonlyArray<LayoutPage>): DocumentModel {
-  const prepared = pages.map(prepare);
+  const prepared = fitWidths(pages.map(readPageInput)).map(prepare);
   const running = findRunningText(
     prepared.map((p) => ({
       width: p.input.width,

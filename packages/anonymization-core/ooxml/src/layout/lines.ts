@@ -10,13 +10,37 @@ export interface Line {
   readonly x1: number;
   readonly baseline: number;
   readonly size: number; // el cuerpo más grande del renglón
+  readonly wideGap: number; // el hueco que separa celdas
 }
 
 const SAME_BASELINE = 0.35;
 export const WIDE_GAP = 1.2; // en cuerpos: separa celdas y columnas
+const SAME_GAP = 0.5;
+const JUSTIFIED_SHARE = 0.6;
+
+/**
+ * Desde qué hueco se separan celdas. En un renglón justificado con pocas palabras
+ * los espacios pueden ser anchos, pero son todos iguales aunque las palabras no
+ * midan lo mismo: ahí hace falta un hueco más grande que ese.
+ */
+function wideGapOf(items: ReadonlyArray<Item>, size: number): number {
+  const wide = WIDE_GAP * size;
+  const gaps = items.slice(1).map((item, i) => item.x0 - (items[i]?.x1 ?? item.x0));
+  const space = minOf(gaps, 0);
+  if (space < size || gaps.length < 2) return wide;
+  const same = gaps.filter((gap) => gap - space <= SAME_GAP).length;
+  const widths = items.map((item) => item.x1 - item.x0);
+  const varied = maxOf(widths, 0) - minOf(widths, 0) > size;
+  const justified = varied && same >= 2 && same >= gaps.length * JUSTIFIED_SHARE;
+  return justified ? Math.max(wide, space * 1.5) : wide;
+}
 
 export function makeLine(items: ReadonlyArray<Item>): Line {
   const sorted = [...items].sort((a, b) => a.x0 - b.x0);
+  const size = maxOf(
+    sorted.map((i) => i.style.size),
+    10,
+  );
   return {
     items: sorted,
     x0: sorted[0]?.x0 ?? 0,
@@ -25,10 +49,8 @@ export function makeLine(items: ReadonlyArray<Item>): Line {
       0,
     ),
     baseline: sorted[0]?.baseline ?? 0,
-    size: maxOf(
-      sorted.map((i) => i.style.size),
-      10,
-    ),
+    size,
+    wideGap: wideGapOf(sorted, size),
   };
 }
 
@@ -59,7 +81,7 @@ export function segmentsOf(line: Line): Line[] {
   const out: Item[][] = [];
   let right = Number.NEGATIVE_INFINITY;
   for (const item of line.items) {
-    if (out.length === 0 || item.x0 - right >= WIDE_GAP * line.size) out.push([item]);
+    if (out.length === 0 || item.x0 - right >= line.wideGap) out.push([item]);
     else out[out.length - 1]?.push(item);
     right = Math.max(right, item.x1);
   }
@@ -100,7 +122,7 @@ export function lineSpans(line: Line): { spans: Span[]; tabs: number[] } {
     let prefix = "";
     if (previous) {
       const gap = item.x0 - previous.x1;
-      if (gap >= WIDE_GAP * line.size) {
+      if (gap >= line.wideGap) {
         prefix = "\t";
         tabs.push(item.x0);
       } else if (gap > 0.1 * item.style.size && !/\s$/.test(previous.text)) {

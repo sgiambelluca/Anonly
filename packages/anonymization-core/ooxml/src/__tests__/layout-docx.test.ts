@@ -14,8 +14,10 @@ import {
   wordText,
 } from "./fixtures/layout-fixtures.js";
 
-const attr = (node: { attrs: string[] } | undefined, name: string): string | undefined =>
-  node?.attrs[node.attrs.indexOf(name) + 1];
+const attr = (node: { attrs: string[] } | undefined, name: string): string | undefined => {
+  const at = node?.attrs.indexOf(name) ?? -1;
+  return at < 0 ? undefined : node?.attrs[at + 1];
+};
 
 describe("OOXML — unit: el Word de las páginas", () => {
   it("each page size gets its own section and page break", async () => {
@@ -47,7 +49,15 @@ describe("OOXML — unit: el Word de las páginas", () => {
     const offsets = elements(document, "wp:posOffset").map((n) => Number(n.kids[0]));
     expect(offsets.slice(0, 4)).toEqual([100, 200, 300, 400].map((v) => v * 12700));
     expect(elements(document, "wp:anchor").every((n) => attr(n, "behindDoc") === "1")).toBe(true);
-    expect(attr(elements(document, "a:xfrm")[2], "rot")).toBe(String(270 * 60000));
+    // Un cuarto de vuelta es texto vertical; otro ángulo gira el cuadro.
+    expect(attr(elements(document, "wps:bodyPr")[0], "vert")).toBe("vert270");
+    expect(attr(elements(document, "a:xfrm")[2], "rot")).toBeUndefined();
+    const tilted = await buildDocxFromPages([
+      page([textRun("uno", 100, 100), textRun("dos", 100, 200, { angle: 45 })]),
+    ]);
+    const xml = await part(tilted, "word/document.xml");
+    expect(attr(elements(xml, "a:xfrm")[0], "rot")).toBe(String(45 * 60000));
+    expect(attr(elements(xml, "wps:bodyPr")[0], "vert")).toBeUndefined();
     expect(wordText(document)).toContain("margen");
     const names = [...(await parts(docx)).keys()];
     expect(names).toContain("word/media/image1.png");
@@ -63,6 +73,39 @@ describe("OOXML — unit: el Word de las páginas", () => {
     for (const xml of all.values()) {
       expect(xml).not.toMatch(/creator|lastModifiedBy|dcterms|w:author|w:date|Template/);
     }
+  });
+
+  it("text is narrowed to take the same width as on the page", async () => {
+    // 20 letras de Courier New en cuerpo 11,3: 135,6 pt. Word escribe 11,5.
+    const text = "interpuso recurso ex";
+    const widthOf = async (width: number, fontName = "Courier New", fontSize = 11.3) => {
+      const run = textRun(text, 100, 100, { width, fontName, fontFamily: "mono", fontSize });
+      const document = await part(await buildDocxFromPages([page([run])]), "word/document.xml");
+      return attr(elements(document, "w:w")[0], "w:val");
+    };
+    expect(await widthOf(135.6)).toBe("98");
+    expect(await widthOf(135.6 * 0.9)).toBe("88");
+    expect(await widthOf(120, "Courier New", 10)).toBeUndefined();
+    // Consolas no está en la tabla: solo se compensa el redondeo del cuerpo.
+    expect(await widthOf(80, "Consolas")).toBe("98");
+    // Una medida imposible no deforma el texto.
+    expect(await widthOf(20, "Courier New", 10)).toBeUndefined();
+  });
+
+  it("a paragraph is tightened to keep the lines it had on the page", async () => {
+    // El último renglón va más apretado que los otros: a su ancho normal pasaría a un cuarto.
+    const line = "uno dos tres cuatro cinco seis siete och";
+    const courier = { fontName: "Courier New", fontFamily: "mono" } as const;
+    const widths = async (last: string) => {
+      const runs = [line, line, line, last].map((text, i) =>
+        textRun(text, 100, 100 + i * 12, { ...courier, width: 240 }),
+      );
+      const document = await part(await buildDocxFromPages([page(runs)]), "word/document.xml");
+      return attr(elements(document, "w:w")[0], "w:val");
+    };
+    const normal = Number((await widths(line)) ?? 100);
+    expect(normal).toBeGreaterThan(97);
+    expect(Number(await widths(`${line}o y`))).toBeLessThan(normal);
   });
 
   it("links become hyperlinks", async () => {

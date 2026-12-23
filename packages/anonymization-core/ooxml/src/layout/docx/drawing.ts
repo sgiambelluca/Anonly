@@ -52,16 +52,15 @@ export function pictureXml(id: number, image: PlacedImage, relationId: string): 
 }
 
 export function textBoxXml(id: number, text: RotatedText, content: string): string {
-  const box: Box = {
-    x: text.centerX - text.length / 2,
-    y: text.centerY - text.thickness / 2,
-    width: text.length,
-    height: text.thickness,
-  };
+  // Un cuarto de vuelta va como texto vertical: LibreOffice no gira el de un cuadro girado.
+  const vertical = [90, 270].find((angle) => Math.abs(text.angle - angle) < 3);
+  const [width, height] = vertical ? [text.thickness, text.length] : [text.length, text.thickness];
+  const box: Box = { x: text.centerX - width / 2, y: text.centerY - height / 2, width, height };
+  const direction = vertical === undefined ? "" : ` vert="${vertical === 90 ? "vert" : "vert270"}"`;
   const shape =
-    `<wps:wsp><wps:cNvSpPr txBox="1"/><wps:spPr>${transform(box, text.angle)}<a:noFill/></wps:spPr>` +
+    `<wps:wsp><wps:cNvSpPr txBox="1"/><wps:spPr>${transform(box, vertical === undefined ? text.angle : 0)}<a:noFill/></wps:spPr>` +
     `<wps:txbx><w:txbxContent><w:p>${content}</w:p></w:txbxContent></wps:txbx>` +
-    '<wps:bodyPr wrap="none" lIns="0" tIns="0" rIns="0" bIns="0"/></wps:wsp>';
+    `<wps:bodyPr${direction} wrap="none" lIns="0" tIns="0" rIns="0" bIns="0"/></wps:wsp>`;
   return anchor(
     id,
     box,

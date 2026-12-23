@@ -1,7 +1,7 @@
 /** Tablas sin líneas (§6.9.1, paso 6). */
 
 import { gapsOf, narrow, zoneOf, type Corridor, type Row } from "./corridors.js";
-import { lineText, linesBounds, type Line } from "./lines.js";
+import { lineText, linesBounds, makeLine, type Line } from "./lines.js";
 import type { Cell, CellBorders, Table } from "./model.js";
 import type { Segment } from "./page-input.js";
 import { makeParagraph } from "./paragraphs.js";
@@ -72,23 +72,7 @@ function toTable(
         rowSpan: 1,
         merge: "none",
         borders,
-        paragraphs:
-          x0 === undefined
-            ? []
-            : [
-                makeParagraph(
-                  [
-                    {
-                      items,
-                      x0,
-                      x1: items[items.length - 1]?.x1 ?? x0,
-                      baseline: row.line.baseline,
-                      size,
-                    },
-                  ],
-                  zone,
-                ),
-              ],
+        paragraphs: x0 === undefined ? [] : [makeParagraph([{ ...makeLine(items), size }], zone)],
       };
     });
     return {

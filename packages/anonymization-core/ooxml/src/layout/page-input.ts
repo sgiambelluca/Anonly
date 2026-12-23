@@ -74,6 +74,7 @@ function itemFromRun(run: LayoutRun): Item {
       italic: run.italic,
       underline: false,
       color: hexColor(run.color),
+      stretch: 1,
     },
   };
 }
@@ -117,6 +118,7 @@ function ocrItem(word: Word, size: number, baseline: number): Item {
       italic: false,
       underline: false,
       color: "000000",
+      stretch: 1,
     },
   };
 }
@@ -225,18 +227,27 @@ export function readPageInput(page: LayoutPage): PageInput {
     images,
     ...(inImage === null ? {} : { inImage }),
   };
-  const turn = sidewaysAngle(input.items);
+  const turn = sidewaysAngle(input);
   return turn === 0 ? input : turnPage(input, turn);
 }
 
-/** El ángulo recto que comparte más de la mitad de los caracteres, o 0. */
-function sidewaysAngle(items: ReadonlyArray<Item>): 0 | 90 | 180 | 270 {
+const SIDE_MARGIN = 0.15;
+
+/**
+ * El ángulo recto que comparte más de la mitad de los caracteres, o 0. No cuenta
+ * lo que va de costado en los márgenes: es el sello de una firma digital, que
+ * puede tener más letras que una carátula.
+ */
+function sidewaysAngle({ items, width }: PageInput): 0 | 90 | 180 | 270 {
   const count = { 90: 0, 180: 0, 270: 0 };
   let total = 0;
   for (const item of items) {
     total += item.text.length;
+    const center = (item.x0 + item.x1) / 2 / width;
+    const inMargin = center < SIDE_MARGIN || center > 1 - SIDE_MARGIN;
     for (const angle of [90, 180, 270] as const) {
-      if (Math.abs(item.angle - angle) < 3) count[angle] += item.text.length;
+      if (Math.abs(item.angle - angle) >= 3 || (inMargin && angle !== 180)) continue;
+      count[angle] += item.text.length;
     }
   }
   return ([90, 180, 270] as const).find((angle) => count[angle] * 2 > total) ?? 0;

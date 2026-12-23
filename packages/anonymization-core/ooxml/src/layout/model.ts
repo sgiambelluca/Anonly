@@ -15,6 +15,7 @@ export interface TextStyle {
   readonly italic: boolean;
   readonly underline: boolean;
   readonly color: string; // "rrggbb"
+  readonly stretch: number; // el ancho de sus letras, respecto de la tipografía del Word
 }
 
 export interface Span {

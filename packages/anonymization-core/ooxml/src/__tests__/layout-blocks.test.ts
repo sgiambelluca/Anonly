@@ -33,6 +33,20 @@ describe("OOXML — unit: el modelo de las páginas", () => {
       "uno dos tres cuatro cinco seis siete ocho nueve.",
     );
     expect(found[0]?.lineHeight).toBeCloseTo(12);
+
+    // Un título centrado no sigue al renglón lleno que tiene arriba.
+    const titled = readBlocks([
+      page([
+        full("uno dos tres cuatro", 100),
+        textRun("CENTRADO", 280, 112),
+        full("cinco seis siete ocho", 124),
+      ]),
+    ]);
+    expect(paragraphs(titled.pages[0]?.blocks ?? []).map(textOfParagraph)).toEqual([
+      "uno dos tres cuatro",
+      "CENTRADO",
+      "cinco seis siete ocho",
+    ]);
   });
 
   it("a hyphenated word is joined across lines", () => {
@@ -96,6 +110,32 @@ describe("OOXML — unit: el modelo de las páginas", () => {
     expect(table.rows[1]?.cells[0]).toMatchObject({ merge: "start", rowSpan: 2 });
     expect(table.rows[2]?.cells[0]).toMatchObject({ merge: "continue" });
     expect(cellTexts(table)).toEqual([["Encabezado unido"], ["alto", "b"], ["", "c"]]);
+  });
+
+  it("the wide spaces of a justified line are not columns", () => {
+    const line = (y: number, gap: number, words: ReadonlyArray<string>) => {
+      let x = 100;
+      return words.map((word) => {
+        const run = textRun(word, x, y, { width: word.length * 6 });
+        x += word.length * 6 + gap;
+        return run;
+      });
+    };
+    const model = readBlocks([
+      page([
+        ...line(100, 20, ["Altuve,", "interpuso", "recurso", "extraordinario"]),
+        full("de inaplicabilidad de la ley que fue", 112, 100, 282),
+        textRun("rechazado.", 100, 124),
+      ]),
+    ]);
+    const [paragraph, ...others] = model.pages[0]?.blocks ?? [];
+    expect(others).toEqual([]);
+    expect(textOfParagraph(paragraph as Paragraph)).toBe(
+      "Altuve, interpuso recurso extraordinario de inaplicabilidad de la ley que fue rechazado.",
+    );
+    // Con palabras del mismo ancho, los huecos iguales no dicen nada: son columnas.
+    const [row] = readBlocks([page(line(100, 20, ["uno", "dos", "mil"]))]).pages[0]?.blocks ?? [];
+    expect(textOfParagraph(row as Paragraph)).toBe("uno\tdos\tmil");
   });
 
   it("an unruled table is found by its gaps", () => {
@@ -189,6 +229,12 @@ describe("OOXML — unit: el modelo de las páginas", () => {
       "primer renglón",
       "segundo renglón",
     ]);
+    // El sello de una firma digital va en el margen: la carátula queda derecha.
+    const cover = readBlocks([
+      page([textRun("Carátula", 250, 100), vertical("Firmado digitalmente por alguien", 20)]),
+    ]).pages[0];
+    expect([cover?.width, cover?.height]).toEqual([600, 800]);
+    expect(cover?.rotated).toHaveLength(1);
     for (const angle of [180, 270]) {
       const turned = readBlocks([
         page([{ ...textRun("al revés o de abajo arriba", 100, 100), angle }], {
