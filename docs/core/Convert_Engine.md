@@ -240,6 +240,42 @@ export interface LayoutToFileOutput {
   readonly bytes: ArrayBuffer;
 }
 
+// ADR-258 §9, paso 3
+export type PdfEdit =
+  | { readonly tool: "arrange"; readonly pages: ReadonlyArray<{ readonly source: number; readonly pageIndex: number; readonly rotation: 0 | 90 | 180 | 270 }> }
+  | { readonly tool: "split"; readonly split: PdfSplit }
+  | { readonly tool: "crop"; readonly boxes: ReadonlyArray<BoundingBox> } // una por página, como se ve
+  | { readonly tool: "number"; readonly position: "center" | "right"; readonly skipFirst: boolean }
+  | { readonly tool: "watermark"; readonly text: string }
+  | { readonly tool: "protect"; readonly password: string; readonly restrict: boolean }
+  | { readonly tool: "unprotect" };
+
+export interface EditPdfInput {
+  readonly documentId: string;
+  readonly sources: ReadonlyArray<{ readonly buffer: ArrayBuffer; readonly password?: string }>; // una sola, salvo arrange
+  readonly edit: PdfEdit;
+}
+
+export interface EditPdfOutput {
+  readonly parts: ReadonlyArray<{ readonly pdf: ArrayBuffer; readonly overLimit?: true }>; // una sola, salvo split
+}
+
+export interface SplitPointsInput {
+  readonly documentId: string;
+  readonly buffer: ArrayBuffer;
+  readonly password?: string;
+  readonly maxBytes: number;
+}
+
+export interface SplitPointsOutput {
+  readonly cuts: ReadonlyArray<number>;
+}
+
+export interface RecodeImageInput {
+  readonly documentId: string;
+  readonly image: EncodedPageImage;
+}
+
 export class ConvertEngine implements IEngine {
   readonly id = EngineId.Convert;
   init(ctx: EngineContext): Promise<void>;
@@ -251,6 +287,9 @@ export class ConvertEngine implements IEngine {
   inspectPdf(input: InspectPdfInput, ctx: EngineContext): Promise<InspectPdfOutput>; // §6.9
   mergePdfs(input: MergePdfsInput, ctx: EngineContext): Promise<ConvertOutput>;      // §6.9
   layoutToFile(input: LayoutToFileInput, ctx: EngineContext): Promise<LayoutToFileOutput>; // §6.10
+  editPdf(input: EditPdfInput, ctx: EngineContext): Promise<EditPdfOutput>;                // §6.11
+  splitPoints(input: SplitPointsInput, ctx: EngineContext): Promise<SplitPointsOutput>;    // §6.11
+  recodeImage(input: RecodeImageInput, ctx: EngineContext): Promise<EncodedPageImage>;     // §6.11, a JPEG
   dispose(): Promise<void>;       // termina también el conversor anidado (§6.4)
 }
 
@@ -263,13 +302,17 @@ export function decodeConvertOfficeOutput(value: unknown): ConvertOfficeOutput;
 export function decodeAlignDocxOutput(value: unknown): AlignDocxOutput;
 export function decodeInspectPdfOutput(value: unknown): InspectPdfOutput;
 export function decodeLayoutToFileOutput(value: unknown): LayoutToFileOutput;
+export function decodeEditPdfOutput(value: unknown): EditPdfOutput;
+export function decodeSplitPointsOutput(value: unknown): SplitPointsOutput;
+export function decodeRecodeImageOutput(value: unknown): EncodedPageImage;
 ```
 
 Cada método corre en un trabajo propio del pool `convert`: `convert-image`,
 `decrypt-office`, `convert-office` y `align-docx` (`Contracts.md` §5). Los de la
 pantalla «Convertir archivos» corren en el pool `file-tools`: `office-to-pdf`;
-`pdf-tool` para `inspectPdf` y `mergePdfs`, que el worker distingue por `tool`, y
-`layout-to-file` para `layoutToFile`.
+`pdf-tool` para `inspectPdf`, `mergePdfs`, `editPdf` y `splitPoints`, que el worker
+distingue por `tool` (`"split-points"` para el último); `layout-to-file` para
+`layoutToFile`, y `recode-image` para `recodeImage`.
 
 ### 6.1 Lectores de cabecera
 
@@ -493,6 +536,52 @@ OCR y las imágenes de los dibujos ya puestas por el façade, y llama al escrito
   `xlsx`) o `"no-text"` (solo `md` y `txt`). Cualquier otra falla del escritor,
   `reason: "write"`. `tool` es `"word"`, `"excel"`, `"markdown"` o `"text"`.
 - Plazo: `timeouts["layout-to-file"]`, con `CONVERT_TIMEOUT` y `details: {}`.
+
+### 6.11 `editPdf`, `splitPoints` y `recodeImage`
+
+ADR-258 §9, paso 3. `editPdf` cambia un PDF con `@cantoo/pdf-lib`, en un trabajo `pdf-tool`. Abre como §6.9, con las
+mismas reglas de contraseña y de tope de páginas.
+
+**Dos maneras de escribir:**
+
+- **Sobre el mismo documento**: `crop`, `number`, `watermark`, `protect`, `unprotect`, y `arrange` si no se borra ni se
+  inserta ninguna página. Conserva los marcadores, los vínculos y los formularios.
+- **En un documento nuevo**, con `copyPages` como `mergePdfs`: `split`, y `arrange` si se borra o se inserta. Un
+  marcador o un campo del original puede apuntar a una página borrada y dejarla adentro del archivo.
+
+En los dos casos se barren los objetos sin referencia antes de guardar (§6.6), y se saca la firma digital: el sello
+queda como contenido de la página, y se quitan el campo, `Perms` y `SigFlags`.
+
+**Cada una:**
+
+- **`arrange`**: el giro se suma al de la página, módulo 360.
+- **`crop`**: escribe `CropBox`, con la caja pasada del marco de la página vista al del PDF y sin salirse de la que ya
+  tenía. `MediaBox` no cambia.
+- **`number`**: Helvetica de 10 pt, gris oscuro, con la línea de base a 24 pt del borde de abajo **que se ve**, con el
+  giro y el recorte de la página. `"right"` termina a 36 pt del borde. El número es el de la página en el archivo: con
+  `skipFirst`, la segunda lleva el 2.
+- **`watermark`**: Helvetica en negrita, gris y con 25 % de opacidad, encima del contenido, centrada y sobre la
+  diagonal. El cuerpo es el que hace que ocupe el 70 % de la diagonal, con 96 pt como máximo. Una letra que Helvetica
+  no puede escribir (fuera de WinAnsi) es `PDF_TOOL_FAILED` con `reason: "font"`.
+- **`protect`**: AES-256. Sin `restrict`, la contraseña abre el archivo. Con `restrict`, se abre sin contraseña, sin
+  permiso de imprimir, copiar ni modificar, y la contraseña es la de permisos. El acceso para lectores de pantalla
+  queda siempre permitido.
+- **`split`**: con `"size"`, corta en `splitPoints`. Una parte de una sola página que igual pasa el máximo sale con
+  `overLimit`.
+
+**La contraseña no se conserva sola.** `@cantoo/pdf-lib` abre un PDF cifrado y lo guarda sin cifrar, aunque queden
+restos de `Encrypt` en el archivo (probado el 2026-12-22 con la 2.11.1). Por eso toda edición que no sea `protect` ni
+`unprotect` **vuelve a cifrar** cada parte con la contraseña de la primera fuente. Si esa contraseña era la de
+permisos, el archivo se sigue abriendo sin ella y con los permisos que tenía. Un test abre el resultado sin contraseña
+y tiene que fallar.
+
+**`splitPoints`**: agrega páginas a una parte mientras entre en `maxBytes`. Estima con el tamaño de los objetos que usa
+cada página, sin contar dos veces los compartidos, y comprueba guardando la parte. `editPdf` llama a la misma función:
+lo que se dibuja antes es lo que sale.
+
+**`recodeImage`**: de PNG a JPEG con calidad 0,9 y fondo blanco, con `recode-native.ts`. Plazo:
+`timeouts["recode-image"]`.
+
 
 ---
 
@@ -782,6 +871,20 @@ datos inventados; los Word cifrados son los cuatro del árbol de LibreOffice.
 | `layoutToFile writes each format without opening LibreOffice` | `contract.test.ts` | contract | §6.10 |
 | `layoutToFile fails without tables or without text` | `edge.test.ts` | edge | §6.10, y un Word sin texto sale |
 | `layoutToFile over its timeout throws CONVERT_TIMEOUT` | `edge.test.ts` | edge | §6.10 |
+| `editPdf decodes its outputs` | `pdf-edit.test.ts` | contract | §6.11, los tres decodificadores |
+| `arrange reorders and rotates in place` | `pdf-edit.test.ts` | unit | §6.11, conserva marcadores y formulario |
+| `a deleted page leaves nothing in the file` | `pdf-edit.test.ts` | contract | §6.11, busca su contenido en los bytes ya descomprimidos |
+| `arrange inserts pages from another PDF` | `pdf-edit.test.ts` | unit | §6.11 |
+| `crop writes the visible box on rotated pages` | `pdf-edit.test.ts` | unit | §6.11 |
+| `numbers follow the visible edge and skip the first page` | `pdf-edit.test.ts` | unit | §6.11 |
+| `the watermark is centered and rejects letters without a glyph` | `pdf-edit.test.ts` | unit | §6.11 |
+| `every edit keeps the password of its source` | `pdf-edit.test.ts` | contract | §6.11, de apertura y de permisos |
+| `protect and unprotect change who can open the file` | `pdf-edit.test.ts` | unit | §6.11 |
+| `split by cuts, by page and by size` | `pdf-edit.test.ts` | unit | §6.11 |
+| `splitPoints matches the parts that editPdf writes` | `pdf-edit.test.ts` | contract | §6.11 |
+| `a single page over the limit is marked` | `pdf-edit.test.ts` | edge | §6.11 |
+| `every edit removes the digital signature and keeps its stamp` | `pdf-edit.test.ts` | edge | §6.11 |
+| `recodeImage returns a JPEG on white` | `pdf-edit.test.ts` | unit | §6.11 |
 | `decodeLayoutToFileOutput rejects malformed values` | `edge.test.ts` | edge | §6, patrón ADR-055 |
 
 Cobertura ≥ 85 % de líneas del paquete (R-13), con su glob en
@@ -815,6 +918,7 @@ Cobertura ≥ 85 % de líneas del paquete (R-13), con su glob en
   `tools/lowa/` (ADR-240 §1 y §6), y su aviso de licencias.
 - [x] 16. `officeToPdf`, `inspectPdf` y `mergePdfs` (§6.8 y §6.9, ADR-257, paso 1).
 - [ ] 17. `layoutToFile` (§6.10, ADR-258 §9, paso 2) y su trabajo en el worker.
+- [ ] 18. `editPdf`, `splitPoints` y `recodeImage` (§6.11, ADR-258 §9, paso 3) y sus trabajos.
 
 ---
 

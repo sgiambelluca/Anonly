@@ -308,6 +308,16 @@ no comparten estado, y `createCore` construye los dos.
   4. `convert.layoutToFile` en un trabajo `layout-to-file`.
 
   Un archivo que no es un PDF en el pedido es `InvalidInputError` antes de empezar.
+- **Cambiar un PDF** (ADR-258 §9, paso 3): `convert.editPdf` en un trabajo `pdf-tool`, con la contraseña retenida.
+  `arrange-pages` manda primero el PDF que se ordena y después los que prestan páginas.
+- **`cropBoxes`**: con `"margin"`, la página menos esa medida; si no queda al menos un 20 % de cada lado, la página
+  entera. Con `"content"`, `pdf.readLayout` sin imágenes da las cajas de textos, trazos, rellenos, fotos y dibujos.
+  Las páginas del mismo tamaño comparten la unión de todas, más 14 pt de aire, para que sigan midiendo lo mismo. Una
+  página sin nada queda entera. El resultado se guarda hasta `close`, y `crop-pages` lo reusa.
+- **`splitPoints`**: `convert.splitPoints`.
+- **Pasar a imágenes**: `render.rasterizePage` a 200 ppp, de a una página, con un `onProgress` con `pages` por cada
+  una. Con `"jpeg"`, cada una pasa por `convert.recodeImage`. `rasterizePage` no cambia.
+- **`cropBoxes` y `splitPoints` con un `run` en curso** son `InvalidInputError`, como un segundo `run`.
 - **Los eventos del bus** que emite el motor al convertir una imagen (`CONVERSION_PAGE_FINISHED`) o al descifrar un
   Office (`OFFICE_PASSWORD_REQUIRED`) llevan el `fileId`. El Orchestrator y la UI ignoran los de un id que no es un
   documento suyo. `files` no traduce nada a eventos de pipeline.
@@ -334,6 +344,12 @@ no comparten estado, y `createCore` construye los dos.
 | `files.run rasterizes drawings only for Word` | `file-tools-layout.test.ts` |
 | `files.run rejects a non-PDF in a PDF conversion` | `file-tools-layout.test.ts` |
 | `cancelling a PDF conversion ends both workers and the OCR` | `file-tools-layout.test.ts` |
+| `files.run edits each PDF with its own password` | `file-tools-edit.test.ts` |
+| `files.run arrange-pages sends the sources in order` | `file-tools-edit.test.ts` |
+| `files.cropBoxes shares one size and run reuses it` | `file-tools-edit.test.ts` |
+| `files.splitPoints returns the cuts that run applies` | `file-tools-edit.test.ts` |
+| `files.run pdf-to-images reports each page` | `file-tools-edit.test.ts` |
+| `files.run rejects unprotecting an open PDF` | `file-tools-edit.test.ts` |
 
 ---
 

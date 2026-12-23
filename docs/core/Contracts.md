@@ -40,6 +40,8 @@
 
 > **1.3 / ADR-258 §9, paso 2 (2026-12-22)**: un PDF pasa a Word, Excel, Markdown o texto. §3.6 gana cuatro variantes de `FileToolRequest`, `FileToolProgress.reading`, las extensiones de `FileToolOutput` y los tipos de la forma de una página (`PageLayout` y los suyos); §4, valores nuevos en los `details` de `PDF_TOOL_FAILED`; §5, `WorkerJobType` `"pdf-layout"` y `"layout-to-file"`; §6, sus defaults. Sin eventos nuevos.
 
+> **1.3 / ADR-258 §9, paso 3, primera parte (2026-12-22)**: las páginas de un PDF, la contraseña y pasar a imágenes. §3.6 gana ocho variantes de `FileToolRequest`, `IFileTools.cropBoxes` y `splitPoints`, `FileToolProgress.pages` y `FileToolOutput.part`; §4, valores nuevos en los `details` de `PDF_TOOL_FAILED`; §5, `WorkerJobType` `"recode-image"`; §6, su default. Un resultado conserva la contraseña de su PDF. Sin eventos nuevos.
+
 ---
 
 ## 1. Engine ID
@@ -559,7 +561,7 @@ export function validateFormatsFile(text: string, country: CountryCode): Formats
 
 El puerto de la pantalla «Convertir archivos». No crea un `Document`, no tiene etapas de pipeline y no
 emite eventos: cada llamada devuelve su resultado. Los tipos viven en `@anonly/shared`. Están los pasos 1 y 2
-de ADR-258 §9; los siguientes suman variantes a `FileToolRequest`.
+de ADR-258 §9 y la primera parte del 3; los siguientes suman variantes a `FileToolRequest`.
 
 ```ts
 export interface IFileTools {
@@ -569,6 +571,11 @@ export interface IFileTools {
   // PNG de una página, para la grilla. Solo con un PDF; si no, InvalidInputError.
   // El lado más largo mide maxSidePx píxeles.
   pageThumbnail(fileId: string, pageIndex: number, maxSidePx: number): Promise<EncodedPageImage>;
+  // Lo que queda a la vista de cada página al recortar, para dibujarlo antes de
+  // aplicarlo. run usa las mismas cajas. Solo con un PDF.
+  cropBoxes(fileId: string, crop: PdfCrop): Promise<ReadonlyArray<BoundingBox>>;
+  // Dónde corta «Por peso», con la forma de PdfSplit.cuts. Solo con un PDF.
+  splitPoints(fileId: string, maxBytes: number): Promise<ReadonlyArray<number>>;
   // De a una por vez: con otra en curso, InvalidInputError. Cancelar rechaza
   // con CancelledError y deja los archivos abiertos.
   run(request: FileToolRequest, options?: FileToolRunOptions): Promise<FileToolResult>;
@@ -597,7 +604,33 @@ export type FileToolRequest =
   | { readonly kind: "merge-pdf"; readonly fileIds: ReadonlyArray<string>; readonly office: OfficePdfOptions }
   // ADR-257 §5 y §6, ADR-258 §1. Solo con PDF; si no, InvalidInputError.
   | { readonly kind: "pdf-to-word" | "pdf-to-markdown" | "pdf-to-text"; readonly fileIds: ReadonlyArray<string> }
-  | { readonly kind: "pdf-to-excel"; readonly fileIds: ReadonlyArray<string>; readonly sheets: ExcelSheetsMode };
+  | { readonly kind: "pdf-to-excel"; readonly fileIds: ReadonlyArray<string>; readonly sheets: ExcelSheetsMode }
+  // ADR-258 §9, paso 3. Solo con PDF. Con varios archivos, a cada uno lo mismo;
+  // arrange-pages y split-pdf van con uno solo.
+  // fileIds: el PDF que se ordena y, después, los que prestan páginas.
+  | { readonly kind: "arrange-pages"; readonly fileIds: ReadonlyArray<string>; readonly pages: ReadonlyArray<ArrangedPage> }
+  | { readonly kind: "split-pdf"; readonly fileIds: ReadonlyArray<string>; readonly split: PdfSplit }
+  | { readonly kind: "crop-pages"; readonly fileIds: ReadonlyArray<string>; readonly crop: PdfCrop }
+  | { readonly kind: "number-pages"; readonly fileIds: ReadonlyArray<string>; readonly position: "center" | "right"; readonly skipFirst: boolean }
+  | { readonly kind: "watermark-pdf"; readonly fileIds: ReadonlyArray<string>; readonly text: string } // 1 a 60 caracteres
+  // restrict: se abre sin pedirla, pero no deja imprimir ni copiar.
+  | { readonly kind: "protect-pdf"; readonly fileIds: ReadonlyArray<string>; readonly password: string; readonly restrict: boolean }
+  | { readonly kind: "unprotect-pdf"; readonly fileIds: ReadonlyArray<string> }
+  | { readonly kind: "pdf-to-images"; readonly fileIds: ReadonlyArray<string>; readonly format: "png" | "jpeg" };
+
+// Una página del PDF nuevo. La que no está en la lista, se borró.
+export interface ArrangedPage {
+  readonly fileId: string;
+  readonly pageIndex: number;
+  readonly rotation: 0 | 90 | 180 | 270; // se suma al giro que ya tenía, en el sentido del reloj
+}
+
+export type PdfSplit =
+  | { readonly by: "cuts"; readonly cuts: ReadonlyArray<number> } // la página que abre cada parte nueva, de 1 a pageCount - 1, en orden
+  | { readonly by: "page" }
+  | { readonly by: "size"; readonly maxBytes: number };
+
+export type PdfCrop = { readonly mode: "content" } | { readonly mode: "margin"; readonly points: number };
 
 export type ExcelSheetsMode = "per-table" | "single"; // una hoja por tabla, o todas en una
 
@@ -620,13 +653,18 @@ export interface FileToolProgress {
   // Solo mientras el OCR lee un escaneo: cuántas páginas leyó de las que hacen
   // falta. El archivo no terminó, y done no cambia.
   readonly reading?: { readonly done: number; readonly total: number };
+  // Solo al pasar a imágenes: cuántas páginas salieron. El archivo no terminó.
+  readonly pages?: { readonly done: number; readonly total: number };
   readonly done: number;
   readonly total: number;
 }
 
 export interface FileToolOutput {
   readonly fileIds: ReadonlyArray<string>; // de qué archivos sale; el nombre lo arma la UI
-  readonly extension: "pdf" | "docx" | "xlsx" | "md" | "txt";
+  readonly extension: "pdf" | "docx" | "xlsx" | "md" | "txt" | "png" | "jpg";
+  // Al separar o pasar a imágenes: cuál es de las que salen de ese archivo, desde 1.
+  readonly part?: { readonly number: number; readonly total: number };
+  readonly overLimit?: true; // al separar por peso: una sola página ya pasa el máximo
   readonly bytes: ArrayBuffer;
 }
 
@@ -652,6 +690,13 @@ export interface FileToolResult {
 - **De un PDF a otro formato** da un archivo por PDF, sin contraseña. Un PDF sin tablas no da un Excel vacío, ni uno
   sin texto un `.md` o un `.txt` vacíos: van a `failures` con `PDF_TOOL_FAILED` y `reason` `"no-tables"` o
   `"no-text"`. Un Word sin texto sale con sus imágenes.
+- **Un PDF que sale de otro conserva su contraseña**, con el mismo alcance: pedirla para abrir, o solo limitar. Las
+  excepciones son `merge-pdf`, `protect-pdf`, que pone la nueva, y `unprotect-pdf`. Si se insertan páginas, vale la
+  del primero de `fileIds`.
+- **Un PDF firmado** sale sin la firma digital en todas las variantes que devuelven un PDF distinto. Queda el sello
+  que se ve.
+- **Una página borrada no queda adentro** del archivo nuevo. Lo recortado sí: la pantalla lo avisa (ADR-257 §6).
+- **`unprotect-pdf` con un PDF que no tiene contraseña** es `InvalidInputError`.
 
 #### 3.6.1 La forma de una página
 
@@ -747,7 +792,7 @@ export enum EngineErrorCode {
   OFFICE_CONVERT_FAILED = "OFFICE_CONVERT_FAILED",       // details: { phase: "decrypt" | "clean" | "load" | "preprocess" | "export" | "align" }
   OFFICE_PASSWORD_REQUIRED = "OFFICE_PASSWORD_REQUIRED", // details: { incorrect: boolean }; no lo reintenta el pool (ADR-049 §4)
   // Convert, herramientas de PDF (ADR-257), engineId "convert", retryable false
-  PDF_TOOL_FAILED = "PDF_TOOL_FAILED", // details: { tool: "inspect" | "merge" | "word" | "excel" | "markdown" | "text", reason: "open" | "pages" | "write" | "no-tables" | "no-text" }
+  PDF_TOOL_FAILED = "PDF_TOOL_FAILED", // details: { tool: "inspect" | "merge" | "word" | "excel" | "markdown" | "text" | "arrange" | "split" | "crop" | "number" | "watermark" | "protect" | "unprotect" | "images", reason: "open" | "pages" | "write" | "no-tables" | "no-text" | "font" }
   // OCR
   OCR_PAGE_FAILED = "OCR_PAGE_FAILED",
   OCR_TIMEOUT = "OCR_TIMEOUT",
@@ -1105,7 +1150,8 @@ export type WorkerJobType =
   | "office-to-pdf" // ADR-257 §2: convierte un Office tal cual, sin limpiarlo; pool file-tools
   | "pdf-tool" // ADR-257 §8: lee o cambia un PDF; el payload dice cuál herramienta
   | "pdf-layout" // ADR-257 §5: lee la forma de las páginas; pool file-tools-pdf
-  | "layout-to-file"; // ADR-257 §5: arma el Word, el Excel, el Markdown o el texto; pool file-tools
+  | "layout-to-file" // ADR-257 §5: arma el Word, el Excel, el Markdown o el texto; pool file-tools
+  | "recode-image"; // ADR-258 §9, paso 3: una página de PNG a JPEG; pool file-tools
 
 // ADR-091 §1: el léxico de nombres de pila deja de ser de un motor.
 // Claves PRE-NORMALIZADAS con `normalizeForComparison` (§6): quien
@@ -1616,7 +1662,8 @@ con la misma factory que `convert`: así ni el Orchestrator puede terminar una c
 revés. También corre ahí el `convert-image` de la pantalla. No agrega claves a `maxQueuePerPool`.
 
 **ADR-258 §9, paso 2 (1.3)**: `WorkerJobType` gana `pdf-layout`, con `timeouts` **30000** por página, y
-`layout-to-file`, con **120000** por archivo; los dos con `maxRetries` **0**. `pdf-layout` corre en otro pool
+`layout-to-file`, con **120000** por archivo; los dos con `maxRetries` **0**. `recode-image` (ADR-258 §9, paso 3) lleva **30000** por
+imagen y `maxRetries` **0**, en el pool `file-tools`. `pdf-layout` corre en otro pool
 propio, `file-tools-pdf`, de tamaño fijo 1 y con la factory `pdf`.
 
 ```ts
