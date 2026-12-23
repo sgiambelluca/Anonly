@@ -312,13 +312,19 @@ describe("files, las páginas de un PDF (Orchestrator.md §6.1)", () => {
 
     layouts.mockResolvedValue([layout(0, { fills: [at(100, 100)] })]);
     await expect(files.cropBoxes("a", { mode: "content" })).resolves.toEqual([
-      { x: 86, y: 86, width: 78, height: 48 },
+      { bbox: { x: 86, y: 86, width: 78, height: 48 }, width: 600, height: 800 },
     ]);
     expect(layouts.mock.calls[0]?.[0].images).toBe(true);
 
     layouts.mockResolvedValue([layout(0), layout(1), layout(2, { width: 100 })]);
 
-    const boxes = await files.cropBoxes("a", { mode: "margin", points: 30 });
+    const crops = await files.cropBoxes("a", { mode: "margin", points: 30 });
+    const boxes = crops.map(({ bbox }) => bbox);
+    expect(crops.map(({ width, height }) => [width, height])).toEqual([
+      [600, 800],
+      [600, 800],
+      [100, 800],
+    ]);
 
     expect(boxes).toEqual([
       { x: 30, y: 30, width: 540, height: 740 },
@@ -329,7 +335,7 @@ describe("files, las páginas de un PDF (Orchestrator.md §6.1)", () => {
     await expect(files.cropBoxes("a", { mode: "margin", points: 45 })).resolves.toMatchObject([
       {},
       {},
-      { x: 0, width: 100 },
+      { bbox: { x: 0, width: 100 } },
     ]);
     layouts.mockClear();
 

@@ -60,6 +60,7 @@ import {
   type OpenedFile,
   type OpenFileInput,
   type PageLayout,
+  type PageCrop,
   type PdfCrop,
   type SourceFormat,
   type Word,
@@ -134,7 +135,7 @@ type FileEntry = RetainedFile &
         /** El tamaño en puntos de las páginas que ya se miraron. */
         readonly pageSizes: Map<number, PageSize>;
         /** Las cajas de recorte ya calculadas: `run` usa las que se mostraron. */
-        readonly cropCache: Map<string, ReadonlyArray<BoundingBox>>;
+        readonly cropCache: Map<string, ReadonlyArray<PageCrop>>;
       }
     | { readonly kind: "image"; readonly format: ImageFormat }
     | { readonly kind: "office"; readonly format: OfficeFormat }
@@ -278,7 +279,7 @@ export class FileTools implements IFileTools {
     }
   }
 
-  async cropBoxes(fileId: string, crop: PdfCrop): Promise<ReadonlyArray<BoundingBox>> {
+  async cropBoxes(fileId: string, crop: PdfCrop): Promise<ReadonlyArray<PageCrop>> {
     const entry = this.requireIdlePdf(fileId);
     try {
       return await this.boxesFor(entry, crop, entry.controller.signal);
@@ -738,7 +739,8 @@ export class FileTools implements IFileTools {
       contextFor: (signal) => this.contextFor(signal),
       dispatch: (jobType, payload, transferList, run, signal) =>
         this.dispatch(jobType, payload, transferList, run, signal),
-      cropBoxes: (entry, crop, signal) => this.boxesFor(entry, crop, signal),
+      cropBoxes: async (entry, crop, signal) =>
+        (await this.boxesFor(entry, crop, signal)).map(({ bbox }) => bbox),
     };
   }
 
@@ -746,7 +748,7 @@ export class FileTools implements IFileTools {
     entry: PdfFileEntry,
     crop: PdfCrop,
     signal: AbortSignal,
-  ): Promise<ReadonlyArray<BoundingBox>> {
+  ): Promise<ReadonlyArray<PageCrop>> {
     const margin = crop.mode === "margin" ? crop.points : undefined;
     if (margin !== undefined && (!Number.isFinite(margin) || margin < 0)) {
       throw new InvalidInputError("El margen no es válido.", { fileId: entry.fileId });
@@ -756,7 +758,12 @@ export class FileTools implements IFileTools {
     if (boxes === undefined) {
       // Sin `images` no vienen las cajas de las fotos, y el recorte las cortaría.
       const layouts = await this.readLayouts(entry, margin === undefined, signal);
-      boxes = margin === undefined ? contentBoxes(layouts) : marginBoxes(layouts, margin);
+      const kept = margin === undefined ? contentBoxes(layouts) : marginBoxes(layouts, margin);
+      boxes = layouts.map(({ width, height }, i) => ({
+        bbox: kept[i] ?? { x: 0, y: 0, width, height },
+        width,
+        height,
+      }));
       entry.cropCache.set(key, boxes);
     }
     return boxes;

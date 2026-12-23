@@ -588,7 +588,7 @@ export interface IFileTools {
   pageThumbnail(fileId: string, pageIndex: number, maxSidePx: number): Promise<EncodedPageImage>;
   // Lo que queda a la vista de cada página al recortar, para dibujarlo antes de
   // aplicarlo. run usa las mismas cajas. Solo con un PDF.
-  cropBoxes(fileId: string, crop: PdfCrop): Promise<ReadonlyArray<BoundingBox>>;
+  cropBoxes(fileId: string, crop: PdfCrop): Promise<ReadonlyArray<PageCrop>>;
   // Dónde corta «Por peso», con la forma de PdfSplit.cuts. Solo con un PDF.
   splitPoints(fileId: string, maxBytes: number): Promise<ReadonlyArray<number>>;
   // Los casilleros de un PDF, para dibujarlos sobre la página. Solo con un PDF.
@@ -723,6 +723,13 @@ export type PdfSplit =
   | { readonly by: "size"; readonly maxBytes: number };
 
 export type PdfCrop = { readonly mode: "content" } | { readonly mode: "margin"; readonly points: number };
+
+// Lo que queda a la vista de una página, y cuánto mide entera: en puntos, como se ve.
+export interface PageCrop {
+  readonly bbox: BoundingBox;
+  readonly width: number;
+  readonly height: number;
+}
 
 export type ExcelSheetsMode = "per-table" | "single"; // una hoja por tabla, o todas en una
 

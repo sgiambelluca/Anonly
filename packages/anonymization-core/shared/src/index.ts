@@ -340,6 +340,7 @@ export type {
   OpenedFile,
   OpenFileInput,
   PageLayout,
+  PageCrop,
   PdfCrop,
   PdfSplit,
 } from "./file-tools.js";
