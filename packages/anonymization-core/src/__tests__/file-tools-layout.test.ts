@@ -77,6 +77,8 @@ function setup(factories: Factories = {}) {
     pageCount: 3,
     signed: false,
     encrypted: false,
+    textlessPages: 0,
+    hiddenTextPages: 0,
   });
   const write = vi
     .spyOn(engines.convert, "layoutToFile")
@@ -166,7 +168,13 @@ function replyingWorker(reply: (run: Extract<WorkerInbound, { type: "RUN" }>) =>
   return { factory, workers, runs };
 }
 
-const inspected = { pageCount: 1, signed: false, encrypted: false };
+const inspected = {
+  pageCount: 1,
+  signed: false,
+  encrypted: false,
+  textlessPages: 0,
+  hiddenTextPages: 0,
+};
 
 describe("files, de un PDF a otro formato (Orchestrator.md §6.1)", () => {
   it("files.run converts a PDF to each format", async () => {

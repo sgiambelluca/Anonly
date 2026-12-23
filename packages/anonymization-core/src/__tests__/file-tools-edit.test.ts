@@ -469,7 +469,13 @@ describe("files, las páginas de un PDF (Orchestrator.md §6.1)", () => {
         const message = raw as WorkerInbound;
         if (message.type !== "RUN") return;
         runs.push(message.jobType);
-        const result = { pageCount: 1, signed: false, encrypted: false };
+        const result = {
+          pageCount: 1,
+          signed: false,
+          encrypted: false,
+          textlessPages: 0,
+          hiddenTextPages: 0,
+        };
         queueMicrotask(() =>
           worker.emitMessage({ type: "COMPLETED", jobId: message.jobId, result }),
         );
@@ -483,6 +489,107 @@ describe("files, las páginas de un PDF (Orchestrator.md §6.1)", () => {
       InvalidInputError,
     );
     expect(runs).toEqual(["pdf-tool"]);
+    await files.dispose();
+  });
+});
+
+describe("files, limpiar y extraer (Orchestrator.md §6.1)", () => {
+  it("files.run extract-images falls back to the page reader", async () => {
+    const { files, engines, layouts, open } = await setup();
+    const picture = (tag: number, side = 20) => ({
+      bytes: new Uint8Array([tag]).buffer,
+      format: "png" as const,
+      widthPx: side,
+      heightPx: side,
+    });
+    const extract = vi.spyOn(engines.convert, "extractImages").mockResolvedValue({
+      images: [{ ...picture(1), format: "jpeg" }, picture(2)],
+      complete: true,
+    });
+    const box = { x: 0, y: 0, width: 10, height: 10 };
+    const at = (image: ReturnType<typeof picture>) => ({ bbox: box, image });
+    layouts.mockResolvedValue([
+      layout(0, { images: [at(picture(7)), at(picture(8, 15))] }),
+      layout(1, { images: [at(picture(7)), at(picture(9))] }),
+    ]);
+    await open("a", buildPdf(["a1"]));
+
+    const direct = await files.run({ kind: "extract-images", fileIds: ["a"] });
+
+    expect(layouts).not.toHaveBeenCalled();
+    expect(direct.outputs.map((o) => [o.extension, o.part])).toEqual([
+      ["jpg", { number: 1, total: 2 }],
+      ["png", { number: 2, total: 2 }],
+    ]);
+
+    // Con una que no sale tal cual, se descartan esas y van todas las de la lectura.
+    extract.mockResolvedValue({ images: [picture(2)], complete: false });
+    const fallback = await files.run({ kind: "extract-images", fileIds: ["a"] });
+
+    expect(layouts.mock.calls[0]?.[0].images).toBe(true);
+    expect(fallback.outputs.map((o) => new Uint8Array(o.bytes)[0])).toEqual([7, 9]);
+
+    layouts.mockResolvedValue([layout(0)]);
+    const none = await files.run({ kind: "extract-images", fileIds: ["a"] });
+    expect(none.outputs).toEqual([]);
+    expect(none.failures[0]?.error.details).toEqual({ tool: "extract", reason: "no-images" });
+    await files.dispose();
+  });
+
+  it("cleans each PDF and passes the image page to to-pdf", async () => {
+    const { files, engines, edit, open } = await setup();
+    const convert = vi
+      .spyOn(engines.convert, "convertImage")
+      .mockResolvedValue({ pdf: buildPdf(["i"]), pageCount: 1 });
+    await expect(open("a", buildPdf(["a1"]))).resolves.toMatchObject({
+      textlessPages: 0,
+      hiddenTextPages: 0,
+    });
+    await open("img", PNG_BYTES.slice(0));
+
+    const cleaned = await files.run({
+      kind: "clean-pdf",
+      fileIds: ["a"],
+      removeHiddenText: true,
+    });
+
+    expect(cleaned.outputs.map((o) => [o.fileIds, o.extension])).toEqual([[["a"], "pdf"]]);
+    expect(edit.mock.calls[0]?.[0].edit).toEqual({ tool: "clean", removeHiddenText: true });
+
+    const images = { page: "a4", orientation: "auto", margin: 18 } as const;
+    const office = {
+      wordComments: false,
+      wordTrackedChanges: false,
+      excelFit: "none",
+      powerPointNotes: false,
+    } as const;
+    await files.run({ kind: "to-pdf", fileIds: ["img"], office, images });
+    expect(convert.mock.calls[0]?.[0].page).toEqual(images);
+    await files.dispose();
+  });
+});
+
+describe("files, cambiar el formato de una imagen (Orchestrator.md §6.1)", () => {
+  it("files.run convert-images gives one file per page and only takes images", async () => {
+    const { files, engines, open } = await setup();
+    const image = { bytes: new ArrayBuffer(1), format: "jpeg" as const, widthPx: 1, heightPx: 1 };
+    const recode = vi.spyOn(engines.convert, "recodeFile").mockResolvedValue([image, image]);
+    await open("img", PNG_BYTES.slice(0));
+    await open("a", buildPdf(["a1"]));
+
+    const two = await files.run({ kind: "convert-images", fileIds: ["img"], format: "jpeg" });
+
+    expect(recode.mock.calls[0]?.[0]).toMatchObject({ sourceFormat: "png", format: "jpeg" });
+    expect(two.outputs.map((o) => [o.extension, o.part])).toEqual([
+      ["jpg", { number: 1, total: 2 }],
+      ["jpg", { number: 2, total: 2 }],
+    ]);
+    recode.mockResolvedValue([{ ...image, format: "png" }]);
+    const one = await files.run({ kind: "convert-images", fileIds: ["img"], format: "png" });
+    expect(one.outputs).toEqual([{ fileIds: ["img"], extension: "png", bytes: image.bytes }]);
+    await expect(
+      files.run({ kind: "convert-images", fileIds: ["a"], format: "png" }),
+    ).rejects.toThrow("Solo una imagen");
     await files.dispose();
   });
 });

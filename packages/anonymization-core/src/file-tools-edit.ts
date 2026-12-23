@@ -6,10 +6,13 @@
 
 import {
   decodeEditPdfOutput,
+  decodeExtractImagesOutput,
   decodeRecodeImageOutput,
   type ConvertEngine,
   type EditPdfInput,
+  PdfToolFailedError,
   type PdfEdit,
+  type PdfSourceInput,
   type RecodeImageInput,
 } from "@anonly/convert-engine";
 import type { RenderEngine } from "@anonly/render-engine";
@@ -20,6 +23,7 @@ import {
   InvalidInputError,
   isEngineErrorCode,
   type BoundingBox,
+  type EncodedPageImage,
   type EngineContext,
   type FileToolFailure,
   type FileToolOutput,
@@ -51,9 +55,14 @@ export type PageToolRequest = Extract<
       | "watermark-pdf"
       | "protect-pdf"
       | "unprotect-pdf"
-      | "pdf-to-images";
+      | "pdf-to-images"
+      | "clean-pdf"
+      | "extract-images";
   }
 >;
+
+/** Una imagen más chica que esto de lado no cuenta (`Convert_Engine.md` §6.13). */
+const MIN_IMAGE_SIDE = 16;
 
 const PAGE_TOOLS: ReadonlySet<string> = new Set<PageToolRequest["kind"]>([
   "arrange-pages",
@@ -64,6 +73,8 @@ const PAGE_TOOLS: ReadonlySet<string> = new Set<PageToolRequest["kind"]>([
   "protect-pdf",
   "unprotect-pdf",
   "pdf-to-images",
+  "clean-pdf",
+  "extract-images",
 ]);
 
 /** Lo que estas herramientas necesitan de un PDF abierto. */
@@ -93,6 +104,8 @@ export interface PageToolHost<F extends OpenPdfFile> {
     crop: PdfCrop,
     signal: AbortSignal,
   ) => Promise<ReadonlyArray<BoundingBox>>;
+  /** Las imágenes de todas las páginas, como las lee `pdf.readLayout`. */
+  readonly pageImages: (file: F, signal: AbortSignal) => Promise<ReadonlyArray<EncodedPageImage>>;
 }
 
 export function isPageTool(request: FileToolRequest): request is PageToolRequest {
@@ -222,7 +235,10 @@ async function editPdf<F extends OpenPdfFile>(
 /** El pedido de un PDF a la vez, salvo `arrange-pages`. */
 async function editOf<F extends OpenPdfFile>(
   host: PageToolHost<F>,
-  request: Exclude<PageToolRequest, { readonly kind: "arrange-pages" | "pdf-to-images" }>,
+  request: Exclude<
+    PageToolRequest,
+    { readonly kind: "arrange-pages" | "pdf-to-images" | "extract-images" }
+  >,
   file: F,
   signal: AbortSignal,
 ): Promise<PdfEdit> {
@@ -239,7 +255,54 @@ async function editOf<F extends OpenPdfFile>(
       return { tool: "protect", password: request.password, restrict: request.restrict };
     case "unprotect-pdf":
       return { tool: "unprotect" };
+    case "clean-pdf":
+      return { tool: "clean", removeHiddenText: request.removeHiddenText };
   }
+}
+
+const sameBytes = (a: ArrayBuffer, b: ArrayBuffer): boolean => {
+  if (a.byteLength !== b.byteLength) return false;
+  const other = new Uint8Array(b);
+  return new Uint8Array(a).every((byte, i) => byte === other[i]);
+};
+
+/** Las imágenes sueltas; si alguna no sale tal cual, todas las del lector de páginas. */
+async function extractImages<F extends OpenPdfFile>(
+  host: PageToolHost<F>,
+  file: F,
+  signal: AbortSignal,
+): Promise<ReadonlyArray<FileToolOutput>> {
+  const { fileId, password } = file;
+  const payload: PdfSourceInput = {
+    documentId: fileId,
+    buffer: file.buffer.slice(0),
+    ...(password !== undefined ? { password } : {}),
+  };
+  const message = { tool: "extract", ...payload };
+  const raw = await host.dispatch(
+    "pdf-tool",
+    message,
+    [payload.buffer],
+    (ctx) => host.convert.extractImages(payload, ctx),
+    signal,
+  );
+  const extracted = decodeExtractImagesOutput(raw);
+  let { images } = extracted;
+  if (!extracted.complete) {
+    const unique: EncodedPageImage[] = [];
+    for (const image of await host.pageImages(file, signal)) {
+      if (image.widthPx < MIN_IMAGE_SIDE || image.heightPx < MIN_IMAGE_SIDE) continue;
+      if (!unique.some((other) => sameBytes(other.bytes, image.bytes))) unique.push(image);
+    }
+    images = unique;
+  }
+  if (images.length === 0) throw new PdfToolFailedError("extract", "no-images");
+  return images.map(({ bytes, format }, i) => ({
+    fileIds: [fileId],
+    extension: format === "jpeg" ? ("jpg" as const) : ("png" as const),
+    part: { number: i + 1, total: images.length },
+    bytes,
+  }));
 }
 
 async function toImages<F extends OpenPdfFile>(
@@ -316,6 +379,8 @@ export async function runPageTool<F extends OpenPdfFile>(
             }),
           )),
         );
+      } else if (request.kind === "extract-images") {
+        outputs.push(...(await extractImages(host, file, signal)));
       } else {
         const edit = await editOf(host, request, file, signal);
         const { parts } = await editPdf(host, [file], edit, signal);

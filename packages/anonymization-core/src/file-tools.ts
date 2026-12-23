@@ -14,6 +14,7 @@
 
 import {
   decodeConvertOutput,
+  decodeRecodeFileOutput,
   decodeDecryptOfficeOutput,
   decodeInspectPdfOutput,
   decodeLayoutToFileOutput,
@@ -26,6 +27,7 @@ import {
   type LayoutToFileInput,
   type MergePdfsInput,
   type OfficeToPdfInput,
+  type RecodeFileInput,
   type SplitPointsInput,
 } from "@anonly/convert-engine";
 import { createEventBus } from "@anonly/event-system";
@@ -51,6 +53,7 @@ import {
   type FileToolRequest,
   type FileToolResult,
   type FileToolRunOptions,
+  type ImagePdfOptions,
   type ICache,
   type IEventBus,
   type IFileTools,
@@ -133,6 +136,8 @@ type FileEntry = RetainedFile &
         readonly kind: "pdf";
         readonly pageCount: number;
         readonly signed: boolean;
+        readonly textlessPages: number;
+        readonly hiddenTextPages: number;
         readonly password?: string;
         /** El tamaño en puntos de las páginas que ya se miraron. */
         readonly pageSizes: Map<number, PageSize>;
@@ -164,7 +169,13 @@ function describeFile(entry: FileEntry): OpenedFile {
   return {
     fileId: entry.fileId,
     sourceFormat: formatOf(entry),
-    ...(entry.kind === "pdf" ? { pageCount: entry.pageCount } : {}),
+    ...(entry.kind === "pdf"
+      ? {
+          pageCount: entry.pageCount,
+          textlessPages: entry.textlessPages,
+          hiddenTextPages: entry.hiddenTextPages,
+        }
+      : {}),
     ...(entry.kind === "pdf" && entry.signed ? { signed: true as const } : {}),
     ...(entry.encrypted ? { encrypted: true as const } : {}),
   };
@@ -326,6 +337,10 @@ export class FileTools implements IFileTools {
     const entries = this.validateRequest(request);
     if (isPageTool(request)) {
       validatePageRequest(request, this.requirePdfs(entries));
+    } else if (request.kind === "convert-images") {
+      if (entries.some((entry) => entry.kind !== "image")) {
+        throw new InvalidInputError("Solo una imagen cambia de formato de imagen.");
+      }
     } else if (!makesPdf(request)) {
       layoutTargetOf(request);
       if (entries.some((entry) => entry.kind !== "pdf")) {
@@ -359,12 +374,16 @@ export class FileTools implements IFileTools {
         const { fileId } = entry;
         let failed = false;
         try {
-          const output = makesPdf(request)
-            ? { extension: "pdf" as const, bytes: await this.toPdf(entry, request.office, signal) }
-            : await this.fromPdf(entry, layoutTargetOf(request), signal, (reading) =>
-                options?.onProgress?.({ fileId, reading, done: index, total: entries.length }),
-              );
-          converted.push({ fileIds: [fileId], ...output });
+          if (request.kind === "convert-images") {
+            converted.push(...(await this.recode(entry, request.format, signal)));
+          } else {
+            const output = makesPdf(request)
+              ? { extension: "pdf" as const, bytes: await this.toPdf(entry, request, signal) }
+              : await this.fromPdf(entry, layoutTargetOf(request), signal, (reading) =>
+                  options?.onProgress?.({ fileId, reading, done: index, total: entries.length }),
+                );
+            converted.push({ fileIds: [fileId], ...output });
+          }
         } catch (err: unknown) {
           if (signal.aborted || isEngineErrorCode(err, EngineErrorCode.CANCELLED)) {
             throw new CancelledError(fileId);
@@ -462,6 +481,8 @@ export class FileTools implements IFileTools {
       kind: "pdf",
       pageCount: inspected.pageCount,
       signed: inspected.signed,
+      textlessPages: inspected.textlessPages,
+      hiddenTextPages: inspected.hiddenTextPages,
       ...(opened ? { password } : {}),
       pageSizes: new Map(),
       cropCache: new Map(),
@@ -505,7 +526,7 @@ export class FileTools implements IFileTools {
 
   private async toPdf(
     entry: FileEntry,
-    office: OfficePdfOptions,
+    { office, images }: { readonly office: OfficePdfOptions; readonly images: ImagePdfOptions },
     signal: AbortSignal,
   ): Promise<ArrayBuffer> {
     // Un PDF sale igual que entró.
@@ -517,6 +538,7 @@ export class FileTools implements IFileTools {
         documentId: fileId,
         buffer: entry.buffer.slice(0),
         sourceFormat: entry.format,
+        page: images,
       };
       const raw = await this.dispatch(
         "convert-image",
@@ -541,6 +563,36 @@ export class FileTools implements IFileTools {
       signal,
     );
     return decodeConvertOutput(raw).pdf;
+  }
+
+  /** Una imagen a PNG o JPEG; un TIFF de varias páginas da una por página. */
+  private async recode(
+    entry: FileEntry,
+    format: "png" | "jpeg",
+    signal: AbortSignal,
+  ): Promise<ReadonlyArray<FileToolOutput>> {
+    const { fileId } = entry;
+    if (entry.kind !== "image") throw new InvalidInputError("No es una imagen.", { fileId });
+    const payload: RecodeFileInput = {
+      documentId: fileId,
+      buffer: entry.buffer.slice(0),
+      sourceFormat: entry.format,
+      format,
+    };
+    const raw = await this.dispatch(
+      "recode-image",
+      payload,
+      [payload.buffer],
+      (ctx) => this.options.engines.convert.recodeFile(payload, ctx),
+      signal,
+    );
+    const images = decodeRecodeFileOutput(raw);
+    return images.map(({ bytes }, i) => ({
+      fileIds: [fileId],
+      extension: format === "jpeg" ? ("jpg" as const) : ("png" as const),
+      ...(images.length > 1 ? { part: { number: i + 1, total: images.length } } : {}),
+      bytes,
+    }));
   }
 
   private async merge(
@@ -743,6 +795,10 @@ export class FileTools implements IFileTools {
         this.dispatch(jobType, payload, transferList, run, signal),
       cropBoxes: async (entry, crop, signal) =>
         (await this.boxesFor(entry, crop, signal)).map(({ bbox }) => bbox),
+      pageImages: async (entry, signal) =>
+        (await this.readLayouts(entry, true, signal)).flatMap((layout) =>
+          layout.images.map(({ image }) => image),
+        ),
     };
   }
 

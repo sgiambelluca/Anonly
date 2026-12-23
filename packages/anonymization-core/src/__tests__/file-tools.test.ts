@@ -16,6 +16,7 @@ import {
   EventChannel,
   InvalidInputError,
   type FileToolProgress,
+  type ImagePdfOptions,
   type OfficePdfOptions,
   type WorkerFactory,
   type WorkerInbound,
@@ -44,10 +45,12 @@ import {
   type FakeWorker,
 } from "./fixtures/test-helpers.js";
 
+const IMAGES: ImagePdfOptions = { page: "image", orientation: "auto", margin: 0 };
+
 const OFFICE: OfficePdfOptions = {
   wordComments: true,
   wordTrackedChanges: false,
-  excelSheetPerPage: true,
+  excelFit: "sheet",
   powerPointNotes: false,
 };
 
@@ -62,9 +65,13 @@ function setup(workerFactory?: WorkerFactory) {
   const engines = createMockEngines();
   const bus = createRealBus();
   const logger = createMockLogger();
-  const inspect = vi
-    .spyOn(engines.convert, "inspectPdf")
-    .mockResolvedValue({ pageCount: 3, signed: false, encrypted: false });
+  const inspect = vi.spyOn(engines.convert, "inspectPdf").mockResolvedValue({
+    pageCount: 3,
+    signed: false,
+    encrypted: false,
+    textlessPages: 0,
+    hiddenTextPages: 0,
+  });
   const image = vi.spyOn(engines.convert, "convertImage").mockResolvedValue(converted(1));
   const office = vi.spyOn(engines.convert, "officeToPdf").mockResolvedValue(converted(2));
   const merge = vi.spyOn(engines.convert, "mergePdfs").mockResolvedValue(converted(9));
@@ -125,7 +132,13 @@ function replyingWorker(reply: (run: Extract<WorkerInbound, { type: "RUN" }>) =>
 describe("files (ADR-257, Orchestrator.md §6.1)", () => {
   it("files.open recognizes the format by content and reads a PDF", async () => {
     const { files, inspect, load, decrypt } = setup();
-    inspect.mockResolvedValue({ pageCount: 3, signed: true, encrypted: false });
+    inspect.mockResolvedValue({
+      pageCount: 3,
+      signed: true,
+      encrypted: false,
+      textlessPages: 0,
+      hiddenTextPages: 0,
+    });
     const buffer = pdfFile();
 
     // El nombre y la extensión no deciden nada.
@@ -134,6 +147,8 @@ describe("files (ADR-257, Orchestrator.md §6.1)", () => {
       sourceFormat: "pdf",
       pageCount: 3,
       signed: true,
+      textlessPages: 0,
+      hiddenTextPages: 0,
     });
     expect(inspect.mock.calls[0]?.[0]).toMatchObject({ tool: "inspect", documentId: "f1" });
     expect(load.mock.calls[0]?.[0]).toBe("f1");
@@ -208,12 +223,18 @@ describe("files (ADR-257, Orchestrator.md §6.1)", () => {
     expect(load).not.toHaveBeenCalled();
     for (const fileId of ["pdf", "doc"]) {
       await expect(
-        files.run({ kind: "to-pdf", fileIds: [fileId], office: OFFICE }),
+        files.run({ kind: "to-pdf", fileIds: [fileId], office: OFFICE, images: IMAGES }),
       ).rejects.toThrow(InvalidInputError);
     }
 
     // El mismo fileId se vuelve a usar con la contraseña correcta.
-    inspect.mockResolvedValue({ pageCount: 1, signed: false, encrypted: true });
+    inspect.mockResolvedValue({
+      pageCount: 1,
+      signed: false,
+      encrypted: true,
+      textlessPages: 0,
+      hiddenTextPages: 0,
+    });
     expect(
       await files.open({ fileId: "pdf", name: "a.pdf", buffer: pdfFile(), password: "buena" }),
     ).toMatchObject({ encrypted: true });
@@ -239,7 +260,12 @@ describe("files (ADR-257, Orchestrator.md §6.1)", () => {
       return Promise.resolve(converted(2));
     });
     const progress: FileToolProgress[] = [];
-    const request = { kind: "to-pdf", fileIds: ["doc", "img", "pdf"], office: OFFICE } as const;
+    const request = {
+      kind: "to-pdf",
+      fileIds: ["doc", "img", "pdf"],
+      office: OFFICE,
+      images: IMAGES,
+    } as const;
 
     const result = await files.run(request, { onProgress: (p) => progress.push(p) });
 
@@ -275,7 +301,7 @@ describe("files (ADR-257, Orchestrator.md §6.1)", () => {
     const progress: FileToolProgress[] = [];
 
     const result = await files.run(
-      { kind: "to-pdf", fileIds: ["img", "doc", "pdf"], office: OFFICE },
+      { kind: "to-pdf", fileIds: ["img", "doc", "pdf"], office: OFFICE, images: IMAGES },
       { onProgress: (p) => progress.push(p) },
     );
 
@@ -292,18 +318,34 @@ describe("files (ADR-257, Orchestrator.md §6.1)", () => {
     ]);
     // Algo que no es un EngineError también llega como falla del archivo.
     office.mockRejectedValue(new Error("se rompió"));
-    const other = await files.run({ kind: "to-pdf", fileIds: ["doc"], office: OFFICE });
+    const other = await files.run({
+      kind: "to-pdf",
+      fileIds: ["doc"],
+      office: OFFICE,
+      images: IMAGES,
+    });
     expect(other.failures[0]?.error.code).toBe(EngineErrorCode.INVALID_INPUT);
     await files.dispose();
   });
 
   it("files.run merge-pdf returns no output when a file fails", async () => {
     const { files, inspect, image, office, merge } = setup();
-    inspect.mockResolvedValue({ pageCount: 1, signed: false, encrypted: true });
+    inspect.mockResolvedValue({
+      pageCount: 1,
+      signed: false,
+      encrypted: true,
+      textlessPages: 0,
+      hiddenTextPages: 0,
+    });
     await files.open({ fileId: "img", name: "a", buffer: png() });
     await files.open({ fileId: "doc", name: "b", buffer: await docx() });
     await files.open({ fileId: "pdf", name: "c", buffer: pdfFile(), password: "clave" });
-    const request = { kind: "merge-pdf", fileIds: ["pdf", "img", "doc"], office: OFFICE } as const;
+    const request = {
+      kind: "merge-pdf",
+      fileIds: ["pdf", "img", "doc"],
+      office: OFFICE,
+      images: IMAGES,
+    } as const;
 
     const done = await files.run(request);
     expect(done.failures).toEqual([]);
@@ -336,7 +378,7 @@ describe("files (ADR-257, Orchestrator.md §6.1)", () => {
     image.mockImplementation(
       () => new Promise((resolve) => (release = () => resolve(converted(1)))),
     );
-    const request = { kind: "to-pdf", fileIds: ["img"], office: OFFICE } as const;
+    const request = { kind: "to-pdf", fileIds: ["img"], office: OFFICE, images: IMAGES } as const;
     const first = files.run(request);
     await expect(files.run(request)).rejects.toThrow(InvalidInputError);
     await vi.waitFor(() => expect(image).toHaveBeenCalled());
@@ -356,7 +398,7 @@ describe("files (ADR-257, Orchestrator.md §6.1)", () => {
     const remote = replyingWorker(() => (answer ? converted(1) : undefined));
     const { files } = setup(remote.factory);
     await files.open({ fileId: "img", name: "a", buffer: png() });
-    const request = { kind: "to-pdf", fileIds: ["img"], office: OFFICE } as const;
+    const request = { kind: "to-pdf", fileIds: ["img"], office: OFFICE, images: IMAGES } as const;
     const controller = new AbortController();
 
     const pending = files.run(request, { signal: controller.signal });
@@ -383,7 +425,14 @@ describe("files (ADR-257, Orchestrator.md §6.1)", () => {
     const remote = replyingWorker((run) => {
       if (run.jobType === "decrypt-office") return { package: plain.slice(0) };
       const payload = run.payload as { readonly tool?: string };
-      if (payload.tool === "inspect") return { pageCount: 2, signed: false, encrypted: false };
+      if (payload.tool === "inspect")
+        return {
+          pageCount: 2,
+          signed: false,
+          encrypted: false,
+          textlessPages: 0,
+          hiddenTextPages: 0,
+        };
       return broken ? { output: converted(1) } : converted(run.jobType === "pdf-tool" ? 9 : 2);
     });
     const { files, image, office, inspect } = setup(remote.factory);
@@ -395,6 +444,7 @@ describe("files (ADR-257, Orchestrator.md §6.1)", () => {
       kind: "merge-pdf",
       fileIds: ["doc", "img", "pdf"],
       office: OFFICE,
+      images: IMAGES,
     });
 
     expect(result.outputs[0]?.bytes).toEqual(bytes(9));
@@ -408,7 +458,12 @@ describe("files (ADR-257, Orchestrator.md §6.1)", () => {
     for (const spy of [image, office, inspect]) expect(spy).not.toHaveBeenCalled();
 
     broken = true;
-    const bad = await files.run({ kind: "to-pdf", fileIds: ["img"], office: OFFICE });
+    const bad = await files.run({
+      kind: "to-pdf",
+      fileIds: ["img"],
+      office: OFFICE,
+      images: IMAGES,
+    });
     expect(bad.failures[0]?.error.code).toBe(EngineErrorCode.INVALID_INPUT);
     await files.dispose();
   });
@@ -425,14 +480,20 @@ describe("files (ADR-257, Orchestrator.md §6.1)", () => {
           jobId: message.jobId,
           result:
             message.jobType === "pdf-tool"
-              ? { pageCount: 1, signed: false, encrypted: false }
+              ? {
+                  pageCount: 1,
+                  signed: false,
+                  encrypted: false,
+                  textlessPages: 0,
+                  hiddenTextPages: 0,
+                }
               : converted(1),
         }),
       );
     });
     const { files } = setup(() => remote);
     await files.open({ fileId: "img", name: "a", buffer: png() });
-    const run = files.run({ kind: "to-pdf", fileIds: ["img"], office: OFFICE });
+    const run = files.run({ kind: "to-pdf", fileIds: ["img"], office: OFFICE, images: IMAGES });
     await vi.waitFor(() => expect(pendingJobs).toHaveLength(1));
     const opening = files.open({ fileId: "pdf", name: "b", buffer: pdfFile() });
     pendingJobs[0]?.();
@@ -486,9 +547,9 @@ describe("files (ADR-257, Orchestrator.md §6.1)", () => {
     expect(unload).toHaveBeenCalledTimes(1);
     expect(unload).toHaveBeenCalledWith("pdf");
     await files.close("img");
-    await expect(files.run({ kind: "to-pdf", fileIds: ["img"], office: OFFICE })).rejects.toThrow(
-      InvalidInputError,
-    );
+    await expect(
+      files.run({ kind: "to-pdf", fileIds: ["img"], office: OFFICE, images: IMAGES }),
+    ).rejects.toThrow(InvalidInputError);
 
     // Cerrar un archivo que un run está usando lo cancela.
     await files.open({ fileId: "img", name: "a", buffer: png() });
@@ -499,7 +560,7 @@ describe("files (ADR-257, Orchestrator.md §6.1)", () => {
           ctx.abortSignal.addEventListener("abort", () => reject(new Error("abortado"))),
         ),
     );
-    const run = files.run({ kind: "to-pdf", fileIds: ["img"], office: OFFICE });
+    const run = files.run({ kind: "to-pdf", fileIds: ["img"], office: OFFICE, images: IMAGES });
     await vi.waitFor(() => expect(image).toHaveBeenCalled());
     await files.close("img");
     await expect(run).rejects.toMatchObject({ code: EngineErrorCode.CANCELLED });
@@ -551,7 +612,12 @@ describe("files (ADR-257, Orchestrator.md §6.1)", () => {
     });
 
     await core.files.open({ fileId: "img", name: "a", buffer: png() });
-    const result = await core.files.run({ kind: "to-pdf", fileIds: ["img"], office: OFFICE });
+    const result = await core.files.run({
+      kind: "to-pdf",
+      fileIds: ["img"],
+      office: OFFICE,
+      images: IMAGES,
+    });
 
     expect(result.outputs).toHaveLength(1);
     expect(events).toEqual([]);
@@ -562,7 +628,7 @@ describe("files (ADR-257, Orchestrator.md §6.1)", () => {
     const remote = replyingWorker(() => converted(1));
     const core = await createCore(undefined, { workers: { convert: remote.factory } });
     await core.files.open({ fileId: "img", name: "a", buffer: png() });
-    await core.files.run({ kind: "to-pdf", fileIds: ["img"], office: OFFICE });
+    await core.files.run({ kind: "to-pdf", fileIds: ["img"], office: OFFICE, images: IMAGES });
     expect(remote.workers).toHaveLength(1);
     expect(remote.workers[0]?.terminate).toHaveBeenCalled();
     await core.dispose();
