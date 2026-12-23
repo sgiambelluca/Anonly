@@ -330,7 +330,7 @@ ADR-257 §5. Lee lo que hace falta para rearmar el documento en otro formato. Lo
 7. **Vínculos** (`links`): las anotaciones `Link` con una dirección `http`, `https` o `mailto`. Las demás se ignoran.
 8. **Campos de formulario y anotaciones**: el valor que se ve de un campo entra como un texto más, con la caja del
    campo; su fondo y su borde, como relleno y trazos. Pasa también lo que dibujan `FreeText` y `Stamp`, que se ve en la
-   página. Una anotación que tapa cuenta como lo que tapa. Las notas (`Text`, `Popup`) no pasan.
+   página, y el sello de una firma digital (`Sig`), un texto por renglón. Una anotación que tapa cuenta como lo que tapa. Las notas (`Text`, `Popup`) no pasan.
 9. **`needsOcr`**: `true` si la página no tiene ningún texto visible y dibuja algo, o si una imagen cubre el 60 % de la
    página o más y tiene menos de 200 caracteres visibles. Una página en blanco da `false`. La capa invisible de un
    escaneo no cuenta como texto: es el criterio de ADR-245.
@@ -356,6 +356,7 @@ ADR-257 §5. Lee lo que hace falta para rearmar el documento en otro formato. Lo
 | `a thick stroke hides the text under it` | `layout.test.ts` | edge |
 | `a rounded label keeps its text editable` | `layout.test.ts` | unit |
 | `free text and stamps pass and notes do not` | `layout.test.ts` | unit |
+| `a signature stamp keeps its lines` | `layout.test.ts` | unit |
 | `readLayout asks for the password` | `layout.test.ts` | edge |
 | `rules come from lines, thin rectangles and borders` | `layout.test.ts` | unit |
 | `fills skip white on white` | `layout.test.ts` | unit |
