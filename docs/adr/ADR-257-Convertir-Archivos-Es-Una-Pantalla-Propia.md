@@ -109,7 +109,7 @@ La idea y varias reglas siguen a [pdf2docx](https://github.com/ArtifexSoftware/p
 de Python y no se incluyen. Si se porta código, su licencia entra al aviso de
 terceros (ADR-196).
 
-Un ensayo del 2026-12-22 con cuatro PDF reales, 81 páginas en total, dio esto:
+Un ensayo del 2026-12-22 con cuatro PDF, 81 páginas en total, dio esto:
 
 | Muestra | Páginas | Palabras conservadas |
 |---|---:|---:|

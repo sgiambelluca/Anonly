@@ -218,6 +218,8 @@ export interface InspectPdfOutput {
   readonly pageCount: number;
   readonly signed: boolean;
   readonly encrypted: boolean;
+  readonly textlessPages: number;   // §6.12
+  readonly hiddenTextPages: number; // §6.12
 }
 
 export interface MergePdfsInput {
@@ -228,7 +230,7 @@ export interface MergePdfsInput {
 
 // ADR-258 §9, paso 2
 export type LayoutTarget =
-  | { readonly format: "docx" | "md" | "txt" }
+  | { readonly format: "docx" | "pptx" | "md" | "txt" }
   | { readonly format: "xlsx"; readonly sheets: ExcelSheetsMode };
 
 export interface LayoutToFileInput {
@@ -239,6 +241,8 @@ export interface LayoutToFileInput {
 
 export interface LayoutToFileOutput {
   readonly bytes: ArrayBuffer;
+  readonly imagePages: ReadonlyArray<number>;  // Contracts.md §3.6; vacío si no hay
+  readonly unreadPages: ReadonlyArray<number>;
 }
 
 // ADR-258 §9, paso 3
@@ -249,7 +253,17 @@ export type PdfEdit =
   | { readonly tool: "number"; readonly position: "center" | "right"; readonly skipFirst: boolean }
   | { readonly tool: "watermark"; readonly text: string }
   | { readonly tool: "protect"; readonly password: string; readonly restrict: boolean }
-  | { readonly tool: "unprotect" };
+  | { readonly tool: "unprotect" }
+  | { readonly tool: "clean"; readonly removeHiddenText: boolean }                              // §6.13
+  | { readonly tool: "text-layer"; readonly pages: ReadonlyArray<PdfTextLayer> }                // §6.15
+  | { readonly tool: "compress"; readonly level: PdfCompression }                               // §6.16
+  | { readonly tool: "pdfa"; readonly images: ReadonlyArray<PdfTextLayer & { readonly image: EncodedPageImage }> } // §6.17
+  | { readonly tool: "fill"; readonly fields: ReadonlyArray<PdfFieldValue>; readonly stamps: ReadonlyArray<PdfStamp> }; // §6.18
+
+export interface PdfTextLayer {
+  readonly pageIndex: number;
+  readonly words: ReadonlyArray<TextLayerWord>; // Contracts.md §5, en el marco de la página como se ve
+}
 
 export interface EditPdfInput {
   readonly documentId: string;
@@ -258,7 +272,7 @@ export interface EditPdfInput {
 }
 
 export interface EditPdfOutput {
-  readonly parts: ReadonlyArray<{ readonly pdf: ArrayBuffer; readonly overLimit?: true }>; // una sola, salvo split
+  readonly parts: ReadonlyArray<{ readonly pdf: ArrayBuffer; readonly overLimit?: true; readonly unchanged?: true }>; // una sola, salvo split; unchanged, solo compress
 }
 
 export interface SplitPointsInput {
@@ -277,6 +291,39 @@ export interface RecodeImageInput {
   readonly image: EncodedPageImage;
 }
 
+// Las cuatro que siguen llevan en el mensaje `tool: "extract" | "repair" | "pdfa-check" | "fields"`.
+export interface PdfSourceInput {
+  readonly documentId: string;
+  readonly buffer: ArrayBuffer;
+  readonly password?: string;
+}
+
+export interface ExtractImagesOutput {
+  readonly images: ReadonlyArray<EncodedPageImage>; // en orden de aparición, sin repetir
+  readonly complete: boolean;       // false: alguna no se puede sacar tal cual (§6.13)
+}
+
+export interface RepairPdfOutput {
+  readonly pdf: ArrayBuffer;
+  readonly pages: number;
+}
+
+export interface PdfaCheckOutput {
+  readonly imagePages: ReadonlyArray<number>; // las que tienen que pasar a imagen (§6.17)
+}
+
+export interface CompareFilesInput {
+  readonly documentId: string;      // el original
+  readonly original: ReadonlyArray<LayoutPage>;
+  readonly modified: ReadonlyArray<LayoutPage>;
+}
+
+export interface UpdateOfficeInput {
+  readonly documentId: string;
+  readonly buffer: ArrayBuffer;
+  readonly sourceFormat: LegacyOfficeFormat;
+}
+
 export class ConvertEngine implements IEngine {
   readonly id = EngineId.Convert;
   init(ctx: EngineContext): Promise<void>;
@@ -291,6 +338,12 @@ export class ConvertEngine implements IEngine {
   editPdf(input: EditPdfInput, ctx: EngineContext): Promise<EditPdfOutput>;                // §6.11
   splitPoints(input: SplitPointsInput, ctx: EngineContext): Promise<SplitPointsOutput>;    // §6.11
   recodeImage(input: RecodeImageInput, ctx: EngineContext): Promise<EncodedPageImage>;     // §6.11, a JPEG
+  extractImages(input: PdfSourceInput, ctx: EngineContext): Promise<ExtractImagesOutput>;  // §6.13
+  repairPdf(input: PdfSourceInput, ctx: EngineContext): Promise<RepairPdfOutput>;          // §6.14
+  checkPdfa(input: PdfSourceInput, ctx: EngineContext): Promise<PdfaCheckOutput>;          // §6.17
+  readFormFields(input: PdfSourceInput, ctx: EngineContext): Promise<ReadonlyArray<PdfFormField>>; // §6.18
+  compareFiles(input: CompareFilesInput, ctx: EngineContext): Promise<ReadonlyArray<FileDifference>>; // §6.19
+  updateOffice(input: UpdateOfficeInput, ctx: EngineContext): Promise<LayoutToFileOutput>; // §6.20
   dispose(): Promise<void>;       // termina también el conversor anidado (§6.4)
 }
 
@@ -306,14 +359,21 @@ export function decodeLayoutToFileOutput(value: unknown): LayoutToFileOutput;
 export function decodeEditPdfOutput(value: unknown): EditPdfOutput;
 export function decodeSplitPointsOutput(value: unknown): SplitPointsOutput;
 export function decodeRecodeImageOutput(value: unknown): EncodedPageImage;
+export function decodeExtractImagesOutput(value: unknown): ExtractImagesOutput;
+export function decodeRepairPdfOutput(value: unknown): RepairPdfOutput;
+export function decodePdfaCheckOutput(value: unknown): PdfaCheckOutput;
+export function decodeFormFieldsOutput(value: unknown): ReadonlyArray<PdfFormField>;
+export function decodeCompareFilesOutput(value: unknown): ReadonlyArray<FileDifference>;
 ```
 
 Cada método corre en un trabajo propio del pool `convert`: `convert-image`,
 `decrypt-office`, `convert-office` y `align-docx` (`Contracts.md` §5). Los de la
 pantalla «Convertir archivos» corren en el pool `file-tools`: `office-to-pdf`;
 `pdf-tool` para `inspectPdf`, `mergePdfs`, `editPdf` y `splitPoints`, que el worker
-distingue por `tool` (`"split-points"` para el último); `layout-to-file` para
-`layoutToFile`, y `recode-image` para `recodeImage`.
+distingue por `tool`; `EditPdfInput` lo lleva adentro de `edit`, y `SplitPointsInput` se reconoce por `maxBytes`; `layout-to-file` para
+`layoutToFile`, y `recode-image` para `recodeImage`. Los pasos que siguen suman a `pdf-tool` `extractImages`,
+`repairPdf`, `checkPdfa` y `readFormFields`; `updateOffice` va por `office-to-pdf`, y `compareFiles` por
+`compare-files`.
 
 ### 6.1 Lectores de cabecera
 
@@ -490,7 +550,8 @@ todo su contenido. `convertOffice` no cambia y nunca llama a este método.
    - Word: `ExportNotes` = `wordComments`: cada comentario queda como una nota del
      PDF, con su autor. `ExportNotesInMargin` no se usa: con cualquier comentario,
      nuestro LibreOffice falla al dibujar la columna (`IOException`, 0xc10);
-   - Excel: `SinglePageSheets` = `excelSheetPerPage`;
+   - Excel: `SinglePageSheets` si `excelFit` es `"sheet"`. Con `"width"`, antes de exportar, cada estilo de página lleva
+     `ScaleToPagesX = 1` y `ScaleToPagesY = 0`: entra a lo ancho y sigue en las páginas que haga falta;
    - PowerPoint: `ExportNotesPages` = `powerPointNotes`.
 4. **Devolver** el PDF y `pageCount`.
 
@@ -546,7 +607,29 @@ OCR y las imágenes de los dibujos ya puestas por el façade, y llama al escrito
      de la hoja y es una franja (la sombra del escáner), ni la que ocupa más del 60 % de la hoja.
   4. Cada zona se recorta y entra como una imagen de la página. Las palabras leídas bien no salen en el recorte, porque
      ya van como texto. Las demás palabras de la zona se sacan: se ven en la imagen.
+  5. Una zona pareja (tinta en más del 75 % de su caja) que toca una línea es el fondo de una celda: va a `fills` con su
+     color promedio.
+  6. Se sacan también las motas: un signo de menos de 3 letras leído con menos de 0,6 de confianza fuera de todo renglón
+     leído bien, y uno sin letras ni números encima de una línea, que es la línea misma.
   - Si la foto no se puede abrir, la página sigue como estaba.
+- **Las líneas de una hoja escaneada** (todos los formatos). La foto no trae trazos, y sin ellos una tabla sale como
+  texto suelto. Se buscan en la foto y se suman a `rules`:
+  1. Es tinta lo que es más oscuro que el papel **de esa zona**: una hoja fotografiada no tiene el mismo tono en todos
+     lados.
+  2. Una línea es una tira de tinta de 2,8 pt de grosor o menos, casi sin cortes, con una inclinación de hasta 4°. Mide
+     20 pt o más si es horizontal, y 9 pt o más si es vertical. Va recta, a la altura de su medio.
+  3. No vale la que pasa por adentro de palabras (son sus letras), la que toca el borde de la foto (es la sombra del
+     escáner), ni una de menos de 40 pt que no cruza ninguna otra.
+- **Una hoja que es una foto** queda como imagen, aunque el OCR haya leído letras sueltas en ella: tiene menos de 10
+  palabras leídas bien, y más del 25 % de su superficie es más oscura que el papel.
+- **Una hoja con `unread`** queda entera como imagen en el Word y el PowerPoint, y va en `imagePages`; en los demás no aporta
+  nada y va en `unreadPages`.
+- **Una hoja que no se pudo leer bien** queda entera como imagen en el Word: la confianza media, pesada por letra, es
+  menor a 0,8. Con 50 líneas o más, que es una planilla, menor a 0,88: rearmada sale en pedazos y ocupa el doble de
+  hojas. Es preferible la foto a un texto equivocado, y va también en `imagePages`. Una hoja que es una foto
+  sin texto, no. A los demás formatos, que no llevan imágenes, va lo que se leyó.
+- **Un dibujo con una foto adentro** pasa a JPEG si como PNG pesa más de 300 KB y en JPEG menos de la mitad: el façade
+  dibuja en PNG, y un documento de fotos llegaba a pesar diez veces más que el original.
 - Plazo: `timeouts["layout-to-file"]`, con `CONVERT_TIMEOUT` y `details: {}`.
 
 ### 6.11 `editPdf`, `splitPoints` y `recodeImage`
@@ -559,7 +642,8 @@ mismas reglas de contraseña y de tope de páginas.
 - **Sobre el mismo documento**: `crop`, `number`, `watermark`, `protect`, `unprotect`, y `arrange` si no se borra ni se
   inserta ninguna página. Conserva los marcadores, los vínculos y los formularios.
 - **En un documento nuevo**, con `copyPages` como `mergePdfs`: `split`, y `arrange` si se borra o se inserta. Un
-  marcador o un campo del original puede apuntar a una página borrada y dejarla adentro del archivo.
+  marcador, un vínculo interno o un campo del original puede apuntar a una página borrada y dejarla adentro del archivo:
+  se quitan.
 
 En los dos casos se barren los objetos sin referencia antes de guardar (§6.6), y se saca la firma digital: el sello
 queda como contenido de la página, y se quitan el campo, `Perms` y `SigFlags`.
@@ -585,7 +669,8 @@ queda como contenido de la página, y se quitan el campo, `Perms` y `SigFlags`.
 restos de `Encrypt` en el archivo (probado el 2026-12-22 con la 2.11.1). Por eso toda edición que no sea `protect` ni
 `unprotect` **vuelve a cifrar** cada parte con la contraseña de la primera fuente. Si esa contraseña era la de
 permisos, el archivo se sigue abriendo sin ella y con los permisos que tenía. Un test abre el resultado sin contraseña
-y tiene que fallar.
+y tiene que fallar. Un PDF con las dos contraseñas, abierto con la de permisos, sale con esa en las dos: la otra no se
+puede saber.
 
 **`splitPoints`**: agrega páginas a una parte mientras entre en `maxBytes`. Estima con el tamaño de los objetos que usa
 cada página, sin contar dos veces los compartidos, y comprueba guardando la parte. `editPdf` llama a la misma función:
@@ -593,6 +678,141 @@ lo que se dibuja antes es lo que sale.
 
 **`recodeImage`**: de PNG a JPEG con calidad 0,9 y fondo blanco, con `recode-native.ts`. Plazo:
 `timeouts["recode-image"]`.
+
+**Imágenes a PDF con hoja y margen** (ADR-258 §5): `ConvertImageInput` gana `page?: ImagePdfOptions`. Con `"a4"`, la imagen
+va centrada, entera y sin deformar en lo que deja el margen, y no se agranda más allá de su tamaño real. Con
+`"image"`, la hoja crece lo que pide el margen. Ausente es el camino de anonimizar, sin ningún cambio.
+
+### 6.12 Leer y cortar el contenido de una página
+
+Lo usan §6.13, §6.15, §6.16 y §6.17. Va en `pdf-content.ts`.
+
+- **Un lector propio, con la posición en bytes de cada operador.** `parseContentStream` de `@cantoo/pdf-lib` no sirve
+  para escribir: se saltea las imágenes incrustadas (`BI…EI`), y se perderían.
+- **Se corta, no se vuelve a escribir.** Sacar algo es copiar los bytes originales sin ese tramo. Lo que no se toca
+  queda idéntico.
+- Sigue `q`/`Q`, `cm`, `Tr`, `BDC`/`EMC` y entra en los Form XObject, una vez por objeto y con tope de 12 niveles.
+- **`inspectPdf`** cuenta con él `textlessPages` (dibuja una imagen y ningún texto) y `hiddenTextPages` (todo su texto está en
+  modo 3 o 7). Un contenido que no se puede leer no cuenta en ninguna.
+
+### 6.13 `clean` y `extractImages`
+
+ADR-258 §2. **`clean`** saca del PDF:
+
+- `Info`, el XMP del catálogo y de cualquier objeto, `PieceInfo`, `Thumb`, `LastModified` y el `ID` original;
+- las anotaciones, salvo `Link` y los casilleros; de un `Link`, toda acción que no sea ir a una página o a una dirección
+  `http`, `https` o `mailto`;
+- los adjuntos (`EmbeddedFiles`, `AF`), el código (`JavaScript`, `OpenAction` con acción, `AA`) y `XFA`;
+- `StructTreeRoot` y `MarkInfo`, porque `ActualText` y `Alt` pueden guardar un texto que ya no está en la página;
+- el contenido de las capas apagadas (`OCProperties/D`), cortado con §6.12; después, `OCProperties`;
+- de cada JPEG, los bloques `APP1`, `APP13` y `COM`: ahí van la ubicación, el autor y la miniatura. `APP14` queda, porque
+  dice cómo leer el color;
+- con `removeHiddenText`, los textos en modo 3 o 7.
+
+Un texto blanco sobre blanco o tapado por una imagen **no** se busca: no hay forma segura de saberlo. El detalle no
+lo promete. Al final se barren los objetos sin referencia. **Falla cerrado**: si el contenido de una página no se puede leer y
+había algo que cortar, es `PDF_TOOL_FAILED` con `reason: "write"`.
+
+**`extractImages`** saca cada imagen que dibuja alguna página, en orden y una sola vez (la misma referencia o los
+mismos bytes). Un JPEG sale como está, sin recomprimir. Las demás, en PNG, con su transparencia. No cuenta una de menos
+de 16 píxeles de lado. Un JPEG2000, un fax (CCITT, JBIG2), un color indexado o CMYK no salen por acá: `complete: false`, y
+el façade usa las de `pdf.readLayout` para **todo** el archivo, así no se mezclan ni se repiten. Sin ninguna,
+`reason: "no-images"`.
+
+### 6.14 `repairPdf`
+
+Solo cuando `openPdf` da `reason: "open"` o no puede contar las páginas.
+
+1. Se abre con `throwOnInvalidObject: false`. `@cantoo/pdf-lib` ya lee los objetos de corrido, sin el índice: un
+   `startxref` roto o un archivo cortado abren solos (probado el 2026-12-23).
+2. Sin catálogo o sin árbol de páginas, se arma uno nuevo con todos los objetos `Type /Page`, en el orden del archivo.
+   Cada una necesita `MediaBox`: si no la hereda, A4. Una página sin contenido legible se descarta.
+3. Se guarda y se vuelve a abrir: si no abre, o no quedó ninguna página, `reason: "open"`.
+
+Si esto falla, el façade prueba con pdfjs, que tiene su propia recuperación: si dibuja alguna página, el PDF sale con
+esas páginas como imagen, a 200 ppp, y su texto invisible encima.
+
+### 6.15 `text-layer`: hacer que se pueda buscar
+
+- El texto invisible lo escribe `@anonly/pdf-text` (`core/PDF_Text.md`), el mismo código que usa el Export Engine.
+- Va en un contenido aparte al final de la página, entre `q` y `Q`, y con el contenido original también encerrado: una
+  matriz sin cerrar correría el texto. No se toca nada más.
+- Las cajas llegan en la página como se ve y pasan al marco del PDF, con el giro y el `CropBox`.
+- Una página que ya tiene texto, aunque sea invisible, se saltea: quedaría dos veces.
+
+### 6.16 `compress`
+
+1. Se sacan los objetos sin referencia, se unen las secuencias idénticas y se comprimen las que no lo están.
+2. **Las fotos**: cada imagen se achica a los ppp máximos según el tamaño más grande en que se dibuja, y se guarda en
+   JPEG. Solo se cambia si el resultado pesa menos. Quedan como están las de 1 bit, las máscaras, las de menos de 64
+   píxeles y las que el navegador no decodifica. La transparencia (`SMask`) se conserva.
+3. **Niveles**: `"balanced"` es 150 ppp con calidad 0,75; `"smallest"`, 96 ppp con 0,55.
+4. **`"target"`** prueba 200/0,85, 150/0,75, 120/0,65, 96/0,55 y 72/0,45, y se queda con el primero que entra. Si ninguno
+   entra, sale el más liviano con `overLimit`. Cada prueba parte de los bytes originales, nunca de la anterior.
+5. Si el resultado no pesa al menos un 2 % menos, salen los bytes originales con `unchanged`.
+
+Una sola imagen decodificada vive a la vez.
+
+### 6.17 `checkPdfa` y `pdfa`
+
+El resultado declara PDF/A-2B. Nivel y herramienta: ADR-246 y `Export_Engine.md` §10.3.
+
+**`checkPdfa`** dice qué páginas no se pueden archivar como están. Una página pasa solo si cumple todo; ante la duda,
+va como imagen:
+
+- todas las tipografías que usa están adentro del archivo (`FontFile`, `FontFile2` o `FontFile3`), también las de sus Form
+  XObject. No hace falta para un texto invisible con la de `@anonly/pdf-text`;
+- sin color `DeviceCMYK`, porque el perfil es sRGB, ni una imagen JPEG2000 o con `Interpolate`;
+- sin filtro `LZW`, sin secuencias externas, sin PostScript y sin operadores que no estén en la norma.
+
+**`pdfa`**: aplana los casilleros; las anotaciones con apariencia pasan a ser contenido de la página, para no perder un
+comentario que se ve, y queda `Link`; limpia como `clean` con `removeHiddenText: false`; reemplaza las páginas de `images`
+por su imagen y su texto invisible; y llama a `convertToPDFA({ conformance: "2B" })` antes de guardar. Sin contraseña.
+
+Antes de publicar la acción, una muestra variada pasa por veraPDF, como en ADR-246. Es una herramienta de desarrollo y
+no entra a la aplicación.
+
+### 6.18 `readFormFields` y `fill`
+
+- **`readFormFields`**: texto, casillas, opciones y listas, con sus widgets en la página como se ve. No informa botones ni
+  firmas. Un formulario que es solo XFA da una lista vacía: el usuario puede escribir encima.
+- **`fill`**, en orden: borra `XFA`; pone los valores; **aplana**; dibuja `stamps`, y barre los objetos sin referencia. Un nombre que no
+  existe o uno de solo lectura es `InvalidInputError`.
+- **Letra**: Helvetica. Un texto con una letra fuera de WinAnsi es `reason: "font"`, antes de escribir nada.
+- **`text`**: sale en negro, desde el borde de arriba de su caja, con los renglones del usuario. No se corta ni se achica.
+- **`check` y `cross`**: trazos, no una letra. **`image`**: entera y sin deformar en su caja, con su transparencia.
+- La página girada se tiene en cuenta: lo agregado sale derecho para quien lee.
+
+### 6.19 `compareFiles`
+
+ADR-258 §4. Recibe las dos lecturas que ya usa el Word, con fotos y dibujos. No dibuja páginas.
+
+1. **Las palabras** de cada archivo, en el orden de lectura de `@anonly/ooxml` (`readBlocks`, que pasa a exportarse como
+   `readPlainWords(pages)`: palabra, página y caja). Una palabra partida al final del renglón va unida. Los encabezados y
+   los pies van una sola vez, aparte y sin el número de página: si no, cada salto corrido sería una diferencia.
+2. **Se comparan** en NFC, con los espacios y los guiones blandos afuera, y las comillas y rayas tipográficas igualadas a las rectas.
+   Mayúsculas, tildes, números y puntuación **sí** cuentan.
+3. **La búsqueda** es la de Myers, por palabra, con los extremos iguales recortados y un tope de 20 000 cambios. Si se pasa,
+   se parte por los párrafos que son iguales y únicos en los dos.
+4. **Una diferencia** es un tramo seguido. Lo sacado y lo agregado en el mismo lugar es `changed`. Dos tramos separados
+   por una o dos palabras iguales de hasta 3 letras se unen.
+5. **Con OCR** en alguno de los dos, un cambio de una sola letra en una palabra de confianza menor a 0,8 no se informa.
+6. **Las imágenes** de cada archivo (fotos, sellos, firmas y dibujos) se comparan una a una, en orden, con una huella de
+   16 × 16 grises. Se emparejan con la misma búsqueda; dos huellas a menos del 10 % son la misma imagen. No se compara
+   la página entera: un párrafo nuevo corre todo lo que sigue y la haría distinta. No entra la foto de la hoja misma.
+7. El resultado va en el orden del modificado, y lo sacado, donde estaba.
+
+**No ve** un cambio que es solo de formato: tipografía, color, negrita o el lugar en la hoja. El detalle lo dice.
+
+### 6.20 `updateOffice` y los formatos viejos
+
+- **A PDF**: `officeToPdf` acepta `LegacyOfficeFormat`. `OFFICE_KIND_BY_FORMAT` gana los seis, y el archivo se escribe con su
+  extensión para que LibreOffice elija el lector. Valen las mismas opciones que para su par moderno.
+- **`updateOffice`**: el mismo camino, con `storeToURL` y el filtro `MS Word 2007 XML`, `Calc MS Excel 2007 XML` o
+  `Impress MS PowerPoint 2007 XML`. El host recibe `exportAs: "pdf" | "ooxml"`; ausente es `"pdf"`.
+- **Las macros no pasan**: `.docx`, `.xlsx` y `.pptx` no las llevan. El detalle lo dice.
+- **Con contraseña**: LibreOffice no lo abre y es `OFFICE_CONVERT_FAILED` con `phase: "load"`.
+- Se controla que lo que sale empiece como un ZIP y tenga su parte principal; si no, `phase: "export"`.
 
 
 ---
@@ -697,7 +917,7 @@ documento sin el Word limpio (`core/Orchestrator.md` §2).
 | `OFFICE_CONVERT_FAILED` | `OfficeConvertFailedError` | ADR-240 §8, ADR-242 §4 y ADR-243 §7. `details: { phase }`: `"decrypt"` (OLE, `EncryptionInfo` o HMAC), `"clean"` (§6.6, paso 1), `"load"` (`loadComponentFromURL` da `null`), `"preprocess"` (quedan cambios), `"export"` (el filtro falla), `"align"` (§6.7). Un `RuntimeError` del WebAssembly, o el host anidado que se cae, cuenta en la fase en la que estaba | no | la UI dice que el archivo no se pudo abrir, sin decir que está dañado; en `"align"`, el Orchestrator no lo propaga |
 | `OFFICE_PASSWORD_REQUIRED` | `OfficePasswordRequiredError` | §6.5. `details: { incorrect }` | no lo reintenta el pool (ADR-049 §4) | el Orchestrator espera `retryWithPassword` |
 | `FORMAT_UNSUPPORTED` | `UnsupportedFormatError` (de `@anonly/shared`, `engineId: "core"`) | §6.5: cifrado Extensible, RC4 o IRM. `details: { reason: "office-encryption" }` | no | la UI dice que se guarde el archivo sin contraseña desde Office |
-| `PDF_TOOL_FAILED` | `PdfToolFailedError` | §6.9 y §6.10. `details: { tool, reason }` | no | la UI lo muestra en la fila del archivo |
+| `PDF_TOOL_FAILED` | `PdfToolFailedError` | §6.9 a §6.18. `details: { tool, reason }` | no | la UI lo muestra en la fila del archivo |
 | `PDF_PASSWORD_REQUIRED` | `PdfToolPasswordRequiredError` | §6.9. `details: { incorrect }`. Mismo código que el PDF Engine, sin su evento: el façade discrimina por `code` | no | la UI pide la contraseña |
 | `INVALID_INPUT` | `InvalidInputError` | §9, o un decoder de §6 recibe algo que no tiene la forma de su salida | no | bug del caller o del transporte |
 | `CANCELLED` | `CancelledError` | cancelación | — | flujo normal |
@@ -884,6 +1104,12 @@ datos inventados; los Word cifrados son los cuatro del árbol de LibreOffice.
 | `a Word with keepOfficeOpen leaves LibreOffice open for the next one (ADR-260)` | `unit.test.ts` | unit | §6.4 |
 | `the seal and the signature of a scan go to the Word as images` | `scan-pictures.test.ts` | unit | §6.10 |
 | `frames, scanner shadows and unread lines are not pictures` | `scan-pictures.test.ts` | edge | §6.10 |
+| `the lines of a scanned table are its rules` | `scan-pictures.test.ts` | unit | §6.10 |
+| `the strokes of the letters are not rules` | `scan-pictures.test.ts` | edge | §6.10 |
+| `a page that is a photo stays a photo` | `scan-pictures.test.ts` | unit | §6.10 |
+| `a page the OCR read poorly stays an image in Word` | `scan-pictures.test.ts` | unit | §6.10 |
+| `a shaded cell is a fill and specks are dropped` | `scan-pictures.test.ts` | unit | §6.10 |
+| `a drawing with a photo is written as JPEG` | `scan-pictures.test.ts` | unit | §6.10 |
 | `layoutToFile fails without tables or without text` | `edge.test.ts` | edge | §6.10, y un Word sin texto sale |
 | `layoutToFile over its timeout throws CONVERT_TIMEOUT` | `edge.test.ts` | edge | §6.10 |
 | `editPdf decodes its outputs` | `pdf-edit.test.ts` | contract | §6.11, los tres decodificadores |
@@ -900,6 +1126,35 @@ datos inventados; los Word cifrados son los cuatro del árbol de LibreOffice.
 | `a single page over the limit is marked` | `pdf-edit.test.ts` | edge | §6.11 |
 | `every edit removes the digital signature and keeps its stamp` | `pdf-edit.test.ts` | edge | §6.11 |
 | `recodeImage returns a JPEG on white` | `pdf-edit.test.ts` | unit | §6.11 |
+| `layoutToFile reports the pages it could not read` | `scan-pictures.test.ts` | unit | §6.10, `imagePages` y `unreadPages` |
+| `an image goes centered on A4 with its margin` | `unit.test.ts` | unit | §6.11 |
+| `cutting a content stream keeps every other byte` | `pdf-content.test.ts` | unit | §6.12, con una imagen incrustada |
+| `inspectPdf counts pages without text and with hidden text` | `pdf-content.test.ts` | unit | §6.12 |
+| `clean leaves no trace of what it removes` | `pdf-clean-tool.test.ts` | contract | §6.13, busca cada dato en los bytes ya descomprimidos |
+| `clean keeps the page as it looked` | `pdf-clean-tool.test.ts` | unit | §6.13, texto visible, vínculos y capas prendidas |
+| `clean removes the hidden text only when asked` | `pdf-clean-tool.test.ts` | unit | §6.13 |
+| `clean fails when it cannot read what it must cut` | `pdf-clean-tool.test.ts` | edge | §6.13 |
+| `extractImages returns each image once and JPEG untouched` | `pdf-clean-tool.test.ts` | unit | §6.13 |
+| `repairPdf rebuilds the page tree` | `pdf-repair.test.ts` | unit | §6.14 |
+| `repairPdf without a page to recover fails` | `pdf-repair.test.ts` | edge | §6.14 |
+| `the text layer lands on the words of a rotated page` | `pdf-text-layer.test.ts` | unit | §6.15 |
+| `a page that already has text is skipped` | `pdf-text-layer.test.ts` | edge | §6.15 |
+| `compress shrinks photos and keeps what gets heavier` | `pdf-compress.test.ts` | unit | §6.16 |
+| `compress to a target stops at the first level that fits` | `pdf-compress.test.ts` | unit | §6.16, y `overLimit` |
+| `compress returns the original when nothing is gained` | `pdf-compress.test.ts` | edge | §6.16 |
+| `checkPdfa sends doubtful pages to image` | `pdf-a.test.ts` | unit | §6.17, un caso por regla |
+| `pdfa declares 2B and keeps visible annotations` | `pdf-a.test.ts` | contract | §6.17 |
+| `readFormFields describes each kind of field` | `pdf-fill.test.ts` | contract | §6.18 |
+| `fill writes the values and leaves no fields` | `pdf-fill.test.ts` | unit | §6.18 |
+| `fill draws text, marks and a signature on a rotated page` | `pdf-fill.test.ts` | unit | §6.18 |
+| `fill rejects a letter without a glyph before writing` | `pdf-fill.test.ts` | edge | §6.18 |
+| `compare ignores line and page breaks` | `compare.test.ts` | contract | §6.19 |
+| `compare reports added, removed and changed text` | `compare.test.ts` | unit | §6.19, con sus cajas |
+| `compare reports a different signature with the same text` | `compare.test.ts` | unit | §6.19 |
+| `compare skips doubtful OCR letters` | `compare.test.ts` | edge | §6.19 |
+| `compare handles two unrelated long files` | `compare.test.ts` | edge | §6.19, 60 000 palabras en menos de 5 s |
+| `old Office formats convert and update` | `unit.test.ts` | unit | §6.20, con el host simulado: extensión, filtro y `exportAs` |
+| `every new output is decoded` | `edge.test.ts` | edge | §6, los decodificadores de §6.13 a §6.19 |
 | `decodeLayoutToFileOutput rejects malformed values` | `edge.test.ts` | edge | §6, patrón ADR-055 |
 
 Cobertura ≥ 85 % de líneas del paquete (R-13), con su glob en
@@ -934,6 +1189,12 @@ Cobertura ≥ 85 % de líneas del paquete (R-13), con su glob en
 - [x] 16. `officeToPdf`, `inspectPdf` y `mergePdfs` (§6.8 y §6.9, ADR-257, paso 1).
 - [x] 17. `layoutToFile` (§6.10, ADR-258 §9, paso 2) y su trabajo en el worker.
 - [ ] 18. `editPdf`, `splitPoints` y `recodeImage` (§6.11, ADR-258 §9, paso 3) y sus trabajos.
+- [ ] 19. La hoja y el margen de una imagen (§6.11), `excelFit` (§6.8) y `pdf-content.ts` (§6.12).
+- [ ] 20. `clean` y `extractImages` (§6.13).
+- [ ] 21. `repairPdf` (§6.14), `text-layer` (§6.15), `compress` (§6.16) y PDF/A (§6.17).
+- [ ] 22. `readFormFields` y `fill` (§6.18).
+- [ ] 23. `compareFiles` (§6.19), con su trabajo.
+- [ ] 24. Los formatos viejos (§6.20).
 
 ---
 

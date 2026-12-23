@@ -290,8 +290,8 @@ ADR-257 §5. Lee lo que hace falta para rearmar el documento en otro formato. Lo
 **Regla general: solo pasa lo que se ve.** Un texto que en la página no se ve no puede aparecer en el archivo nuevo.
 
 1. **Textos** (`runs`). Salen de `getTextContent`, con el espacio que separa dos palabras, y toman el color, la
-   opacidad y el modo de dibujo del operator list, con el emparejamiento por glifo que ya usa el motor. No entra un
-   texto:
+   opacidad y el modo de dibujo del operator list, con el emparejamiento por glifo que ya usa el motor. Un texto
+   transparente toma el color que se ve, mezclado con su fondo: una marca de agua sale clara. No entra un texto:
    - con modo de dibujo 3 o 7, u opacidad 0;
    - fuera de la página o del recorte vigente;
    - del mismo color que su fondo: el último relleno liso que lo contiene, o blanco si no hay ninguno. «Del mismo
@@ -303,7 +303,8 @@ ADR-257 §5. Lee lo que hace falta para rearmar el documento en otro formato. Lo
    y si el nombre no lo dice, de las marcas de la fuente. Un glifo de viñeta de Symbol o Wingdings pasa a su signo
    Unicode (`•`, `▪`, `✓`).
 3. **Trazos** (`rules`): cada segmento recto horizontal o vertical, y cada rectángulo de menos de 2,5 pt de alto o de
-   ancho. Un rectángulo con borde da sus cuatro lados. Un trazo invisible o blanco sobre blanco no entra.
+   ancho. Un rectángulo con borde da sus cuatro lados. Un trazo invisible o blanco sobre blanco no entra. Uno repetido
+   en el mismo lugar y del mismo color, como el lado que comparten dos celdas, entra al menos una vez.
 4. **Rellenos** (`fills`): los rectángulos lisos que no son blancos sobre blanco y no son un trazo.
 5. **Imágenes** (`images`): se dibujan con su matriz en un `OffscreenCanvas`, así que salen derechas, y se recortan
    al rectángulo de recorte vigente. Hasta 220 ppp en el tamaño en que se ven. PNG si tienen transparencia o pocos
@@ -320,16 +321,20 @@ ADR-257 §5. Lee lo que hace falta para rearmar el documento en otro formato. Lo
    caja; la imagen la hace el façade con el Render Engine. Son:
    - un grupo de trazos con curvas, o de más de 12 segmentos que no forman una grilla, de más de 12 pt de lado: un
      logo, un gráfico;
+   - un código QR o de barras hecho con recuadros: 20 o más que se tocan, sin texto adentro, y con menos de 60 pt² de
+     superficie por recuadro. Las celdas de una tabla son mucho más grandes;
    - un texto con una tipografía de código de barras o QR, o cuyos caracteres son en su mayoría de uso privado.
 
    El texto que cae entero en un dibujo queda en la imagen y sale de `runs`. Si el dibujo contiene más de 20
-   palabras, o corta un renglón que sigue afuera, no es un dibujo: es un fondo, y el texto manda. Un recuadro con
+   palabras, o corta un renglón que sigue afuera, no es un dibujo: es un fondo, y el texto manda. **Un plano** es la
+   excepción: 10 curvas o más en el 15 % de la página o más, con rótulos de 3,5 palabras en promedio. Sus calles no se
+   pueden rearmar, y sin ellas los rótulos no dicen nada. Un recuadro con
    puntas redondeadas y texto adentro (un botón, una etiqueta: 2 trazados o menos) tampoco es un dibujo: su relleno va
    a `fills` y su borde a `rules`, con la forma de su caja. Si el dibujo es una imagen tapada con más de 20 palabras
    encima, sigue siendo un dibujo y el texto queda además en `runs`: repetir texto es mejor que destapar la imagen.
 7. **Vínculos** (`links`): las anotaciones `Link` con una dirección `http`, `https` o `mailto`. Las demás se ignoran.
 8. **Campos de formulario y anotaciones**: el valor que se ve de un campo entra como un texto más, con la caja del
-   campo; su fondo y su borde, como relleno y trazos. Pasa también lo que dibujan `FreeText` y `Stamp`, que se ve en la
+   campo, o la parte que ocupa el texto si es un solo renglón; su fondo y su borde, como relleno y trazos. Pasa también lo que dibujan `FreeText` y `Stamp`, que se ve en la
    página, y el sello de una firma digital (`Sig`), un texto por renglón. Una anotación que tapa cuenta como lo que tapa. Las notas (`Text`, `Popup`) no pasan.
 9. **`needsOcr`**: `true` si la página no tiene ningún texto visible y dibuja algo, o si una imagen cubre el 60 % de la
    página o más y tiene menos de 200 caracteres visibles. Una página en blanco da `false`. La capa invisible de un
@@ -359,6 +364,11 @@ ADR-257 §5. Lee lo que hace falta para rearmar el documento en otro formato. Lo
 | `a signature stamp keeps its lines` | `layout.test.ts` | unit |
 | `readLayout asks for the password` | `layout.test.ts` | edge |
 | `rules come from lines, thin rectangles and borders` | `layout.test.ts` | unit |
+| `a rule drawn twice is kept once` | `layout.test.ts` | edge |
+| `faded text takes the color that is seen` | `layout.test.ts` | unit |
+| `a one line field value takes the width of its text` | `layout.test.ts` | unit |
+| `a plan with many labels is a drawing` | `layout.test.ts` | unit |
+| `a code made of small boxes is a drawing and a table is not` | `layout.test.ts` | unit |
 | `fills skip white on white` | `layout.test.ts` | unit |
 | `images are clipped, upright and capped in resolution` | `layout.test.ts` | unit |
 | `a vector drawing and a barcode font become drawings` | `layout.test.ts` | unit |

@@ -297,30 +297,55 @@ no comparten estado, y `createCore` construye los dos.
   Office, `office-to-pdf`; un PDF pasa sin tocarse. `merge-pdf` hace lo mismo y une al final. Una falla va a
   `failures` y sigue el próximo.
 - **De un PDF a otro formato** (ADR-258 §9, paso 2), por archivo:
-  1. `pdf.readLayout` en un trabajo `pdf-layout`, con `images: true` solo para Word. Corre en otro pool propio,
-     `file-tools-pdf`, de tamaño 1 y con la factory `runtime.workers.pdf`. `PoolKey` gana la clave y `ManagedPoolKey`
+  1. `pdf.readLayout` en un trabajo `pdf-layout`, con `images: true` solo para Word. Corre en otro pool propio, `file-tools-pdf`, de tamaño 1 y con la factory `runtime.workers.pdf`. `PoolKey` gana la clave y `ManagedPoolKey`
      la excluye. Se termina junto con el otro.
   2. Las páginas con `needsOcr` van a `ocr.processSession`, con las imágenes de `render.rasterizePage` a
      `config.ocr.dpi` y los idiomas de `config.ocr.languages`. Una hoja tan grande que a esa resolución pasa
      `config.ocr.maxLiveImageBytes` va con los ppp que entran. Al terminar se llama a `releaseIdleWorkers`. El
      `ctx` lleva **un bus propio**, que el façade crea para eso: los eventos `OCR_*` no llegan al bus de la
-     aplicación, y cada `OCR_PAGE_FINISHED` da un `onProgress` con `reading`. Si una página falla, falla el archivo, con
-     el error que dio el OCR: no se entrega un texto incompleto sin decirlo.
-  3. Cada zona de `drawings` se dibuja con `render.rasterizePage` y su `region`, a 220 ppp. Una zona que falla se
+     aplicación, y cada `OCR_PAGE_FINISHED` da un `onProgress` con `reading`. El `ctx` lleva
+     también `maxRetries["ocr-page"]` en 0: la hoja que agotó el plazo lo agota de nuevo. Con `OCR_TIMEOUT` u
+     `OCR_PAGE_FAILED`, esa página va con `unread` y el archivo sigue: una fotocopia manchada no puede hacer perder las otras
+     cien. Si fallan todas, o con otro error, como `OCR_MODEL_MISSING`, falla el archivo. Lo que no se leyó vuelve en
+     `imagePages` o `unreadPages`, nunca en silencio.
+  3. Cada zona de `drawings` se dibuja con `render.rasterizePage` y su `region`, a 220 ppp. Para Excel y Markdown no hay
+     dibujos, pero una página con `needsOcr` va con la hoja entera como dibujo, a 150 ppp: de esa foto salen las líneas
+     de sus tablas (`Convert_Engine.md` §6.10). Una zona que falla se
      descarta con un aviso al logger, sin contenido.
   4. `convert.layoutToFile` en un trabajo `layout-to-file`.
 
   Un archivo que no es un PDF en el pedido es `InvalidInputError` antes de empezar.
 - **Cambiar un PDF** (ADR-258 §9, paso 3): `convert.editPdf` en un trabajo `pdf-tool`, con la contraseña retenida.
-  `arrange-pages` manda primero el PDF que se ordena y después los que prestan páginas.
+  `arrange-pages` manda primero el PDF que se ordena y después los que prestan páginas, y da un solo `onProgress`, con el primer `fileId` y `done` 1 de 1. Los
+  workers que abren `cropBoxes`, `splitPoints` y `formFields` se terminan con el `run` siguiente, o al cerrar el último archivo.
 - **`cropBoxes`**: con `"margin"`, la página menos esa medida; si no queda al menos un 20 % de cada lado, la página
-  entera. Con `"content"`, `pdf.readLayout` sin imágenes da las cajas de textos, trazos, rellenos, fotos y dibujos.
+  entera. Con `"content"`, `pdf.readLayout` con `images: true` da las cajas de textos, trazos, rellenos, fotos y dibujos: sin eso no las informa, y el recorte cortaría una foto. Las imágenes se sueltan enseguida; quedan solo las cajas. La foto que cubre una hoja escaneada entera no cuenta: esa página queda como está.
   Las páginas del mismo tamaño comparten la unión de todas, más 14 pt de aire, para que sigan midiendo lo mismo. Una
   página sin nada queda entera. El resultado se guarda hasta `close`, y `crop-pages` lo reusa.
 - **`splitPoints`**: `convert.splitPoints`.
 - **Pasar a imágenes**: `render.rasterizePage` a 200 ppp, de a una página, con un `onProgress` con `pages` por cada
   una. Con `"jpeg"`, cada una pasa por `convert.recodeImage`. `rasterizePage` no cambia.
-- **`cropBoxes` y `splitPoints` con un `run` en curso** son `InvalidInputError`, como un segundo `run`.
+- **PDF a PowerPoint**: el mismo camino que el Word, con las fotos y los dibujos.
+- **Limpiar, comprimir y completar**: `convert.editPdf`. **Extraer imágenes**: `convert.extractImages`; con `complete: false`,
+  se descartan esas y salen las de `pdf.readLayout` con `images: true`, una vez cada una.
+- **Hacer que se pueda buscar**: `pdf.readLayout` sin imágenes, el OCR del punto 2 sobre las páginas con `needsOcr`, y
+  `editPdf` con `text-layer`. Las que no se leyeron van en `unreadPages`.
+- **PDF/A**: `convert.checkPdfa`. Cada página que devuelve se dibuja con `render.rasterizePage` a 200 ppp, en JPEG, y su texto sale de
+  `pdf.readLayout`, o del OCR si no tiene. Después, `editPdf` con `pdfa`. Van en `imagePages`.
+- **Reparar**: `open` con `repair` llama a `convert.repairPdf` y retiene lo que devuelve. Si falla, prueba con el Render
+  Engine: carga el archivo, dibuja a 200 ppp las páginas que pueda y arma el PDF con `convert-image` y `text-layer`.
+  `repair-pdf` entrega el buffer retenido. Un PDF que abre bien ignora `repair`.
+- **Formatos viejos**: `detectSourceFormat` los sigue rechazando, y su resultado gana `legacy?: LegacyOfficeFormat`. Solo
+  `files.open` lo mira; `importDocument` no cambia, y un test lo comprueba. `to-pdf` y `merge-pdf` los aceptan;
+  `update-office` usa `convert.updateOffice`.
+- **`convert-images`**: `convert.convertImage` no hace falta: cada imagen se decodifica y se guarda con `recodeImage`, que
+  gana `format`. Un TIFF de varias páginas da una imagen por página.
+- **`formFields`**: `convert.readFormFields`. Se guarda hasta `close`.
+- **`compare`**: lee los dos como para el Word, de a uno, y manda `compareFiles` en un trabajo `compare-files`. Al terminar
+  suelta las fotos: solo quedan las diferencias.
+- **Memoria de una conversión larga**: las fotos y los dibujos de una página se sueltan apenas pasan al worker que arma el
+  archivo. Nunca hay dos copias de las de todo el documento.
+- **`cropBoxes`, `splitPoints`, `formFields` y `compare` con un `run` en curso** son `InvalidInputError`, como un segundo `run`.
 - **Los eventos del bus** que emite el motor al convertir una imagen (`CONVERSION_PAGE_FINISHED`) o al descifrar un
   Office (`OFFICE_PASSWORD_REQUIRED`) llevan el `fileId`. El Orchestrator y la UI ignoran los de un id que no es un
   documento suyo. `files` no traduce nada a eventos de pipeline.
@@ -343,8 +368,10 @@ no comparten estado, y `createCore` construye los dos.
 | `files.run converts a PDF to each format` | `file-tools-layout.test.ts` |
 | `files.run reads scanned pages with OCR and reports reading` | `file-tools-layout.test.ts` |
 | `files.run keeps OCR events off the application bus` | `file-tools-layout.test.ts` |
-| `files.run fails the file when a scanned page cannot be read` | `file-tools-layout.test.ts` |
-| `files.run rasterizes drawings only for Word` | `file-tools-layout.test.ts` |
+| `files.run keeps going when a scanned page cannot be read` | `file-tools-layout.test.ts` |
+| `files.run fails when no scanned page can be read` | `file-tools-layout.test.ts` |
+| `files.run does not retry a page that timed out` | `file-tools-layout.test.ts` |
+| `files.run rasterizes drawings only for Word and for scans` | `file-tools-layout.test.ts` |
 | `files.run rejects a non-PDF in a PDF conversion` | `file-tools-layout.test.ts` |
 | `cancelling a PDF conversion ends both workers and the OCR` | `file-tools-layout.test.ts` |
 | `files.run edits each PDF with its own password` | `file-tools-edit.test.ts` |
@@ -353,6 +380,14 @@ no comparten estado, y `createCore` construye los dos.
 | `files.splitPoints returns the cuts that run applies` | `file-tools-edit.test.ts` |
 | `files.run pdf-to-images reports each page` | `file-tools-edit.test.ts` |
 | `files.run rejects unprotecting an open PDF` | `file-tools-edit.test.ts` |
+| `files.run extract-images falls back to the page reader` | `file-tools-edit.test.ts` |
+| `files.run make-searchable reads only pages without text` | `file-tools-final.test.ts` |
+| `files.run pdf-to-pdfa draws only the pages that need it` | `file-tools-final.test.ts` |
+| `files.open repairs a damaged PDF and run returns it` | `file-tools-final.test.ts` |
+| `old Office formats open here and importDocument still rejects them` | `file-tools-final.test.ts` |
+| `files.formFields and fill-pdf round trip` | `file-tools-final.test.ts` |
+| `files.compare reads both files and returns differences` | `file-tools-compare.test.ts` |
+| `cancelling files.compare leaves both files open` | `file-tools-compare.test.ts` |
 
 ---
 

@@ -172,9 +172,45 @@ El mantenedor aprobó el lienzo «Convertir archivos» con todas las acciones el
   PDF/A explica para qué sirve y que, si nadie lo pidió, no hace falta. Las páginas
   que quedaron como imagen se avisan al terminar.
 
+### 11. Precisiones de los pasos 3 a 8 (2026-12-23)
+
+Los contratos están en `Contracts.md` §3.6, y el detalle, en `Convert_Engine.md` §6.12 a §6.20, `Orchestrator.md` §6.1,
+`OOXML.md` §6.9 y `PDF_Text.md`. Lo que cambia o aclara lo de arriba:
+
+- **Una hoja que no se puede leer va como foto** (decisión del mantenedor, 2026-12-23). Antes, una sola hacía fallar el
+  documento. Vale también para la que se leyó con muy poca confianza. En los formatos que no llevan fotos, el texto
+  falta y la pantalla dice en qué páginas.
+- **Comparar (§4) mira cada foto, sello, firma y dibujo por separado**, no la imagen de la página: un párrafo nuevo corre
+  todo lo demás, y la página entera sería distinta. Un cambio que es solo de tipografía, color o lugar no se informa, y
+  el detalle lo dice.
+- **Limpiar (§2)** no promete encontrar un texto blanco sobre blanco. Saca también la ubicación que una cámara guarda
+  adentro de una foto.
+- **OpenDocument** (`.odt`, `.ods` y `.odp`) también pasa al formato actual, por el mismo camino que `.doc`. Las macros no
+  pasan.
+- **Reparar (§3)** es una opción de `open`: una vez reparado, el archivo sirve para cualquier otra acción.
+- **Un paquete puro nuevo**, `@anonly/pdf-text`, con código que ya existía en el Export Engine.
+
+### 12. El clic derecho, por dentro
+
+Es del shell; el Core no cambia.
+
+- **Registro**: el instalador escribe, por cada extensión de la lista, `HKCU\Software\Classes\SystemFileAssociations\.ext\shell\AnonlyConvert`
+  con el texto, el ícono, `MultiSelectModel=Player` y el comando `"Anonly.exe" --convert "%1"`. El desinstalador
+  borra solo esas claves. No escribe `UserChoice` ni el tipo por defecto. Una actualización las vuelve a escribir.
+- **Una sola instancia**: `requestSingleInstanceLock`. La segunda pasa sus argumentos y termina. La primera junta los que
+  llegan con menos de 400 ms entre uno y otro, hasta 100 archivos.
+- **Qué se acepta**: solo lo que sigue a `--convert`, con ruta absoluta, que sea un archivo común y con una extensión de la
+  lista. Lo demás se ignora. Si un archivo no se puede leer, se avisa con su nombre.
+- **Hacia la pantalla**: el `main` lee cada archivo cuando el renderer lo pide y manda `{ name, bytes }`, nunca la ruta. El
+  `preload` expone `anonlyShell.onConvertFiles(listener)` y `anonlyShell.readConvertFile(token)`; el token es de un solo uso
+  y no sirve para otro archivo.
+- **Con un documento abierto**: la ventana pasa al frente, y un aviso dice que los archivos se abren al volver a Inicio.
+  Quedan esperando en memoria, solo como tokens.
+- **macOS y Linux** no tienen este menú en la 1.3.
+
 ## Consecuencias
 
-- No hay dependencias nuevas ni acceso a la red.
+- No hay dependencias nuevas ni acceso a la red. PDF/A se valida con veraPDF, que es una herramienta de desarrollo.
 - PDF a Markdown no reemplaza la exportación a `.md` de la 1.4
   (`Roadmap_1.x.md` §7.1): esa sale anonimizada; esta, con todo su contenido.
 - Falta probar con archivos variados que nuestro LibreOffice escriba bien

@@ -440,6 +440,13 @@ Para evitar reidentificación por patrones:
 > «Borrar datos locales» (§10.1) sigue borrando solo los caches de modelos y WASM. Los formatos son configuración, como los settings.
 - `IndexedDB`: solo modelos y wasm cacheados. Nunca documentos.
 
+> **«Convertir con Anonly» (ADR-258 §12, 1.3).** Es la única entrada por la que el shell lee un archivo del usuario sin su
+> diálogo. Lo acotan cuatro reglas: solo lo que sigue a `--convert`, solo extensiones de la lista, solo cuando el renderer lo
+> pide con un token de un solo uso, y la ruta nunca llega al renderer ni a un log. Los archivos no se guardan.
+>
+> **La firma de «Completar y firmar» (ADR-258 §8)** vive en la memoria del renderer mientras la pantalla está abierta. No va a
+> `localStorage`, a `IndexedDB` ni al disco.
+
 > **Memoria de reclasificación (ADR-085)**: cuando el usuario corrige el tipo de una entidad, el motor lo recuerda para que la corrección se propague a las ocurrencias que aparezcan después. Esa memoria incluye el **valor** corregido (`normalizedValue`), o sea contenido del documento — y por eso vive **solo en RAM, en la sesión de Grouping, por documento**, y se borra en `DOCUMENT_CLOSED`. **No** va a `localStorage` ni a `IndexedDB`: una lista de correcciones es un índice destilado de las entidades de la pericia (nombres de personas, organizaciones, direcciones), lo más sensible que se podría persistir. El costo aceptado es que reabrir el documento obliga a re-corregir (ADR-085, Consecuencias).
 
 ---

@@ -419,7 +419,7 @@ El resultado no lleva el valor ni dónde apareció.
 
 ### 6.9 De las páginas de un PDF a un archivo
 
-ADR-257 §5 y §6, ADR-258 §1. Cuatro escritores sobre una misma lectura:
+ADR-257 §5 y §6, ADR-258 §1 y §6. Cinco escritores sobre una misma lectura:
 
 ```ts
 export function buildDocxFromPages(pages: ReadonlyArray<LayoutPage>): Promise<ArrayBuffer>;
@@ -433,10 +433,25 @@ export function buildXlsxFromPages(
 ): Promise<XlsxResult>;
 export function buildMarkdownFromPages(pages: ReadonlyArray<LayoutPage>): string; // "" si no hay texto
 export function buildTextFromPages(pages: ReadonlyArray<LayoutPage>): string;     // "" si no hay texto
+export function buildPptxFromPages(pages: ReadonlyArray<LayoutPage>): Promise<ArrayBuffer>; // §6.9.5
+
+// Para comparar dos archivos (Convert_Engine.md §6.19).
+export interface PlainWord {
+  readonly text: string;
+  readonly pageIndex: number;
+  readonly bbox: BoundingBox;
+  readonly paragraph: number;       // crece en cada párrafo o celda
+  readonly confidence?: number;     // solo con OCR
+}
+export interface PlainWords {
+  readonly body: ReadonlyArray<PlainWord>;      // en orden de lectura
+  readonly furniture: ReadonlyArray<PlainWord>; // encabezado y pie, una vez y sin el número de página
+}
+export function readPlainWords(pages: ReadonlyArray<LayoutPage>): PlainWords;
 ```
 
 Los tipos de entrada están en `Contracts.md` §3.6.1. El código va en `src/layout/`: primero se arma un modelo
-(`readBlocks`, interno) y los cuatro escritores salen de él. Así, una tabla es la misma tabla en todos.
+(`readBlocks`, interno) y los cinco escritores salen de él. Así, una tabla es la misma tabla en todos.
 
 #### 6.9.1 El modelo
 
@@ -444,7 +459,7 @@ Por página, en este orden:
 
 1. **Páginas con OCR** (`ocrWords` presente): los textos son las palabras del OCR, en Arial. Una hoja escaneada casi
    nunca está derecha: la inclinación es la que más junta los pies de las palabras (hasta 3,5°, con 20 palabras o más),
-   y se corrige antes de armar los renglones. Las imágenes de la hoja se corren con ella. El cuerpo sale del alto de la
+   y se corrige antes de armar los renglones. Las imágenes y los trazos de la hoja se corren con ella. El cuerpo sale del alto de la
    tinta y de las letras que tiene la palabra: «casa» ocupa menos alto que «Pago» con el mismo cuerpo. Si el alto da un
    cuerpo 35 % más grande que el ancho, vale el del ancho: la caja trae un pedazo del renglón vecino. Vale el del
    renglón, a medio punto, y el de la página si difieren menos del 20 %. Se descartan `runs` y la imagen o el dibujo que
@@ -457,6 +472,8 @@ Por página, en este orden:
    va un espacio si el hueco pasa 0,1 del cuerpo y ninguno lo trae. Un hueco de 1,2 cuerpos separa columnas, salvo en un
    renglón justificado: ahí los huecos son iguales aunque las palabras midan distinto (hasta medio punto, o 0,15 del
    cuerpo con OCR). Un subrayado es un trazo pegado debajo del texto: va como formato y no cuenta como borde.
+   Un dato escrito encima de una línea de 8 puntos o más, a menos de 0,6 cuerpos, toma el lugar de los puntos que tapa.
+   Un renglón que termina en una línea de puntos cierra su párrafo.
 4. **Encabezados y pies**: un renglón en el 12 % de arriba o de abajo de la página, que se repite a la misma altura (±3
    pt, u 8 en las leídas con OCR) en 3 páginas o más, y en más de la mitad de las que tienen texto. Dos renglones son el
    mismo si solo cambian sus números y, en las leídas con OCR, sus signos. Si en esas páginas queda texto del cuerpo más
@@ -464,25 +481,35 @@ Por página, en este orden:
    Sale del cuerpo. Si el número que cambia sigue al de la página, es el número de página.
 5. **Tablas con líneas**: trazos que se tocan y arman una grilla de dos celdas o más, con algún texto adentro. Los
    bordes de un relleno valen como trazo. Una celda ocupa varias columnas o filas si falta el trazo que las separa.
-   Un marco con una sola celda no es una tabla.
+   Un marco con una sola celda no es una tabla. Un texto que no entra en su celda ocupa también la de al lado, si está
+   vacía, tiene el mismo fondo y ningún trazo las separa. Una fila sin líneas verticales usa las columnas de la tabla
+   si todos sus textos empiezan junto a un borde y ninguno lo cruza. Dos trazos a menos de 4 puntos son el mismo borde;
+   en una hoja escaneada, a menos de 8. Un marco de una sola columna con los renglones intercalados no es una tabla con
+   líneas: sus columnas se buscan como en una sin ellas.
 6. **Tablas sin líneas**: 3 renglones seguidos o más, con el mismo pasillo vacío de 1,2 cuerpos o más entre columnas.
    Con trazos solo horizontales alcanza con 2 renglones. No es una tabla si es texto en columnas (paso 7), ni si la
-   primera columna son viñetas o números de lista.
+   primera columna son viñetas o números de lista. **Con los renglones intercalados** alcanza con una fila: si dos
+   renglones están a menos de 0,8 cuerpos uno del otro y no se pisan, van al lado y no uno debajo del otro, como una
+   fecha en dos renglones junto a un detalle a otra altura.
 7. **Columnas de texto**: dos o tres zonas separadas por un pasillo vacío, con 8 renglones o más, un ancho de al menos
    el 25 % de la página y 4 palabras o más por renglón. Se leen una después de la otra.
 8. **Párrafos**: renglones seguidos con el mismo cuerpo e interlineado, y el anterior lleno. Un renglón está lleno si
    la primera palabra del siguiente no entraba. Corta también una sangría, una viñeta o un número de lista. Una
-   palabra partida con guión al final del renglón se une si sigue en minúscula.
+   palabra partida con guión al final del renglón se une si sigue en minúscula. El borde derecho es el de cada bloque
+   de texto, no el de la página: un sello o un pie más anchos no cambian si un párrafo está centrado o justificado. A
+   doble espacio sigue siendo un párrafo si el renglón llega a ese borde. Una lista de rótulos cortos, de menos del 40 %
+   del ancho, no define un borde: cada uno es un párrafo.
 9. **Títulos**: párrafos cortos (2 renglones o menos) con un cuerpo 15 % más grande que el del texto, que es el que
    más caracteres tiene en el documento. Hasta tres niveles, del más grande al más chico.
-10. **Texto girado**: queda aparte, con su lugar y su ángulo.
+10. **Texto con lugar propio**: el girado, con su ángulo, y los renglones del 7 % de abajo de la hoja que están separados
+    del texto por 1,8 cuerpos, o del 12 % si los separan 3,5 y lo último llega a ese 7 %, como el sello de una impresión. En el cuerpo, cualquier corrimiento los pasaría a otra hoja.
 
 #### 6.9.2 El Word
 
 - **Una sección por tamaño de página**, y un salto de página donde termina cada una. Los márgenes salen del contenido de
   sus páginas, y el de arriba no es menor que el final del encabezado. Dos textos a la misma altura que no arman tabla
   ni columnas van uno debajo del otro, y ese corrimiento se descuenta del espacio que sigue. El margen de abajo deja
-  aire, para que un renglón de más no pase a otra hoja.
+  aire, y si lo escrito no entra se achican los espacios más grandes, para que un renglón de más no pase a otra hoja.
 - **Encabezado y pie** en `word/header1.xml` y `word/footer1.xml`, con el campo `PAGE` donde va el número.
 - **Párrafos** con su alineación, sangría, interlineado exacto y espacio de arriba. Los títulos usan `Heading1` a
   `Heading3`, con el formato del original. Viñetas y números quedan como texto, con sangría francesa.
@@ -491,10 +518,14 @@ Por página, en este orden:
 - **Ancho de letra** (`w:w`): un renglón tiene que ocupar lo mismo que en la página, o el texto pasa a otra hoja. Se
   compara lo que mide el texto con lo que mediría en Arial, Times New Roman o Courier New, por tipografía y para todo
   el documento. Con otra tipografía no hay con qué comparar. También compensa el cuerpo, que Word redondea a medios
-  puntos. Un párrafo que igual llevaría más renglones que en la página se aprieta hasta un 12 % más.
+  puntos. Un párrafo que igual llevaría más renglones que en la página se aprieta hasta un 12 % más; el de un solo
+  renglón, como el de una celda angosta, hasta un 40 %.
 - **Tablas** de Word con ancho fijo, celdas unidas, color de fondo, y borde solo donde hay un trazo.
+  El texto más la línea del borde tienen que entrar en el alto de la fila: ceden los espacios y después el interlineado,
+  hasta un 15 %. Al alto de una fila con borde se le descuenta medio punto, que LibreOffice le vuelve a sumar.
+- **Trazos sueltos**: los que no son de una tabla ni un subrayado van dibujados en su lugar, hasta 400 por página.
 - **Imágenes y dibujos** anclados a la página, en su lugar y con su tamaño, detrás del texto.
-- **Texto girado** en un cuadro de texto con su ángulo. Un cuarto de vuelta va como texto vertical: LibreOffice no gira
+- **Texto con lugar propio** en un cuadro de texto, con su ángulo si está girado. Un cuarto de vuelta va como texto vertical: LibreOffice no gira
   el texto de un cuadro girado.
 - **Vínculos** como hipervínculos.
 - **Columnas de texto** con `w:cols`, en una sección continua.
@@ -521,7 +552,24 @@ Por página, en este orden:
 - En los dos, el encabezado y el pie van una sola vez, al principio y al final, sin el número de página. Las imágenes
   no pasan.
 
-#### 6.9.5 Reglas
+#### 6.9.5 El PowerPoint
+
+ADR-258 §6. Una diapositiva por página, con todo en su lugar: acá nada corre de una hoja a otra.
+
+- **El tamaño** es el de la mayoría de las páginas, porque un `.pptx` tiene uno solo. Una página distinta va centrada y a
+  escala, sin deformarse. PowerPoint admite de 1 a 56 pulgadas: fuera de eso, se escala.
+- **Cada párrafo, título o texto con lugar propio** es un cuadro de texto en su lugar, con sus renglones partidos como en la
+  página, sin ajuste de línea ni de tamaño y sin márgenes internos. Los párrafos seguidos de una misma columna van en un solo
+  cuadro, para poder editarlos juntos. Alineación, color, negrita, cursiva, subrayado y vínculos, como en el Word.
+- **Tablas**: con líneas, una tabla de PowerPoint (`a:tbl`) con anchos, altos, celdas unidas, fondos y bordes. Sin
+  líneas, un cuadro por celda.
+- **Fondos y trazos**: un relleno es un rectángulo y un trazo, una línea, detrás del texto, hasta 400 por página.
+- **Fotos y dibujos** en su lugar y con su tamaño. Una hoja que quedó como imagen ocupa la diapositiva entera.
+- **Encabezado, pie y número de página** van en cada diapositiva como texto común.
+- **El paquete mínimo que abre PowerPoint**: `presentation.xml`, un patrón y un diseño en blanco, un tema con Arial, y una
+  parte por diapositiva. Sin notas, animaciones, autor ni fecha.
+
+#### 6.9.6 Reglas
 
 - **No se pierde texto.** Todo texto de `runs` u `ocrWords` termina en un párrafo, una celda, un encabezado, un pie o un
   cuadro. Si un paso duda, queda como párrafo. Hay cuatro excepciones: una mota que el OCR leyó con menos de 0,6 de
@@ -538,6 +586,13 @@ Por página, en este orden:
 
 | Nombre | Archivo | Tipo |
 |---|---|---|
+| `every visible run ends up in the PowerPoint exactly once` | `layout-pptx.test.ts` | contract |
+| `the PowerPoint is a well-formed and deterministic package` | `layout-pptx.test.ts` | contract |
+| `each block keeps its place on the slide` | `layout-pptx.test.ts` | unit |
+| `pages of another size are centered without distortion` | `layout-pptx.test.ts` | unit |
+| `a ruled table becomes a slide table` | `layout-pptx.test.ts` | unit |
+| `plain words follow the reading order and join hyphens` | `layout-plain-words.test.ts` | unit |
+| `plain words set the header and footer apart` | `layout-plain-words.test.ts` | unit |
 | `every visible run ends up in the Word exactly once` | `layout-contract.test.ts` | contract |
 | `the four writers are deterministic` | `layout-contract.test.ts` | contract |
 | `the Word and the Excel are well-formed packages` | `layout-contract.test.ts` | contract |
@@ -547,6 +602,16 @@ Por página, en este orden:
 | `a ruled table keeps merged cells and shading` | `layout-blocks.test.ts` | unit |
 | `the wide spaces of a justified line are not columns` | `layout-blocks.test.ts` | unit |
 | `an unruled table is found by its gaps` | `layout-blocks.test.ts` | unit |
+| `cells with lines at different heights are rows of a table` | `layout-blocks.test.ts` | unit |
+| `text wider than its cell takes the empty one beside it` | `layout-blocks.test.ts` | unit |
+| `a wide line below does not change how the text above is aligned` | `layout-blocks.test.ts` | edge |
+| `the lines of a tilted scan are straightened with it` | `layout-blocks.test.ts` | unit |
+| `a row without vertical rules keeps the columns of the row above` | `layout-blocks.test.ts` | unit |
+| `a value written over a dotted line takes the place of its dots` | `layout-blocks.test.ts` | unit |
+| `a one column frame with interleaved lines finds its columns` | `layout-blocks.test.ts` | unit |
+| `close lines of a scan are one border` | `layout-blocks.test.ts` | unit |
+| `a list of short labels is not a paragraph` | `layout-blocks.test.ts` | edge |
+| `a line at the very bottom of the page is placed apart from the body` | `layout-blocks.test.ts` | unit |
 | `two text columns are read one after the other and are not a table` | `layout-blocks.test.ts` | unit |
 | `headings come from the size of the text` | `layout-blocks.test.ts` | unit |
 | `a bulleted list is not an unruled table` | `layout-blocks.test.ts` | edge |
@@ -558,6 +623,10 @@ Por página, en este orden:
 | `a repeated line below the body is not a header` | `layout-blocks.test.ts` | edge |
 | `each page size gets its own section and page break` | `layout-docx.test.ts` | unit |
 | `images, drawings and rotated text keep their place` | `layout-docx.test.ts` | unit |
+| `the lines that are not part of a table are drawn` | `layout-docx.test.ts` | unit |
+| `a text close to the bottom of the page does not open another page` | `layout-docx.test.ts` | edge |
+| `the text of a cell does not make its row taller` | `layout-docx.test.ts` | edge |
+| `a word wider than its cell is tightened and does not split` | `layout-docx.test.ts` | edge |
 | `the Word carries no author, date or file name` | `layout-docx.test.ts` | contract |
 | `text is narrowed to take the same width as on the page` | `layout-docx.test.ts` | unit |
 | `a paragraph is tightened to keep the lines it had on the page` | `layout-docx.test.ts` | unit |

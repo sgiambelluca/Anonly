@@ -40,6 +40,8 @@
 
 > **1.3 / ADR-258 §9, paso 2 (2026-12-22)**: un PDF pasa a Word, Excel, Markdown o texto. §3.6 gana cuatro variantes de `FileToolRequest`, `FileToolProgress.reading`, las extensiones de `FileToolOutput` y los tipos de la forma de una página (`PageLayout` y los suyos); §4, valores nuevos en los `details` de `PDF_TOOL_FAILED`; §5, `WorkerJobType` `"pdf-layout"` y `"layout-to-file"`; §6, sus defaults. Sin eventos nuevos.
 
+> **1.3 / ADR-258 §9, pasos 3 (segunda parte) a 8 (2026-12-23)**: limpiar, extraer imágenes, hacer buscable, comprimir, PDF/A, reparar, formatos viejos, completar y firmar, comparar y PowerPoint. §3.6 gana once variantes de `FileToolRequest`, `IFileTools.formFields` y `compare`, `OpenFileInput.repair`, cuatro campos de `OpenedFile`, tres de `FileToolOutput` y `LegacyOfficeFormat`; `OfficePdfOptions.excelSheetPerPage` pasa a `excelFit`, y `to-pdf` y `merge-pdf` ganan `images`. §3.6.1 gana `LayoutPage.unread`. §4, valores nuevos en los `details` de `PDF_TOOL_FAILED`; §5, `WorkerJobType` `"compare-files"`. Una página que el OCR no pudo leer ya no hace fallar el archivo. Sin eventos ni códigos nuevos.
+
 > **1.3 / ADR-258 §9, paso 3, primera parte (2026-12-22)**: las páginas de un PDF, la contraseña y pasar a imágenes. §3.6 gana ocho variantes de `FileToolRequest`, `IFileTools.cropBoxes` y `splitPoints`, `FileToolProgress.pages` y `FileToolOutput.part`; §4, valores nuevos en los `details` de `PDF_TOOL_FAILED`; §5, `WorkerJobType` `"recode-image"`; §6, su default. Un resultado conserva la contraseña de su PDF. Sin eventos nuevos.
 
 ---
@@ -573,8 +575,8 @@ export function validateFormatsFile(text: string, country: CountryCode): Formats
 ### 3.6 Convertir archivos (`IFileTools`, ADR-257)
 
 El puerto de la pantalla «Convertir archivos». No crea un `Document`, no tiene etapas de pipeline y no
-emite eventos: cada llamada devuelve su resultado. Los tipos viven en `@anonly/shared`. Están los pasos 1 y 2
-de ADR-258 §9 y la primera parte del 3; los siguientes suman variantes a `FileToolRequest`.
+emite eventos: cada llamada devuelve su resultado. Los tipos viven en `@anonly/shared`. Cubre los
+ocho pasos de ADR-258 §9, salvo el 7, que es del shell (`architecture/08_Security_Model.md`).
 
 ```ts
 export interface IFileTools {
@@ -589,6 +591,11 @@ export interface IFileTools {
   cropBoxes(fileId: string, crop: PdfCrop): Promise<ReadonlyArray<BoundingBox>>;
   // Dónde corta «Por peso», con la forma de PdfSplit.cuts. Solo con un PDF.
   splitPoints(fileId: string, maxBytes: number): Promise<ReadonlyArray<number>>;
+  // Los casilleros de un PDF, para dibujarlos sobre la página. Solo con un PDF.
+  formFields(fileId: string): Promise<ReadonlyArray<PdfFormField>>;
+  // Las diferencias entre dos PDF abiertos. No genera un archivo. Cuenta como un
+  // run: de a uno por vez, y se cancela igual.
+  compare(input: CompareInput, options?: FileToolRunOptions): Promise<FileComparison>;
   // De a una por vez: con otra en curso, InvalidInputError. Cancelar rechaza
   // con CancelledError y deja los archivos abiertos.
   run(request: FileToolRequest, options?: FileToolRunOptions): Promise<FileToolResult>;
@@ -601,22 +608,29 @@ export interface OpenFileInput {
   readonly name: string;
   readonly buffer: ArrayBuffer;
   readonly password?: string;
+  readonly repair?: true;         // rearma un PDF dañado al abrirlo (Convert_Engine.md §6.14)
 }
+
+// Los que solo entran a esta pantalla: el flujo de anonimizar los sigue rechazando.
+export type LegacyOfficeFormat = "doc" | "xls" | "ppt" | "odt" | "ods" | "odp";
 
 export interface OpenedFile {
   readonly fileId: string;
-  readonly sourceFormat: SourceFormat;
+  readonly sourceFormat: SourceFormat | LegacyOfficeFormat;
   readonly pageCount?: number;    // solo con un PDF
   readonly signed?: true;         // solo con un PDF: tiene al menos una firma digital
   readonly encrypted?: true;      // se abrió con contraseña
+  readonly textlessPages?: number; // solo con un PDF: páginas con una foto y sin ningún texto; con más de 0 se ofrece hacerlo buscable
+  readonly hiddenTextPages?: number; // solo con un PDF: páginas cuyo único texto es invisible, como el de un escaneo buscable
+  readonly repaired?: { readonly pages: number }; // se abrió con repair y hubo que rearmarlo: cuántas páginas se recuperaron
 }
 
 export type FileToolRequest =
-  | { readonly kind: "to-pdf"; readonly fileIds: ReadonlyArray<string>; readonly office: OfficePdfOptions }
+  | { readonly kind: "to-pdf"; readonly fileIds: ReadonlyArray<string>; readonly office: OfficePdfOptions; readonly images: ImagePdfOptions }
   // El PDF sale en el orden de fileIds.
-  | { readonly kind: "merge-pdf"; readonly fileIds: ReadonlyArray<string>; readonly office: OfficePdfOptions }
+  | { readonly kind: "merge-pdf"; readonly fileIds: ReadonlyArray<string>; readonly office: OfficePdfOptions; readonly images: ImagePdfOptions }
   // ADR-257 §5 y §6, ADR-258 §1. Solo con PDF; si no, InvalidInputError.
-  | { readonly kind: "pdf-to-word" | "pdf-to-markdown" | "pdf-to-text"; readonly fileIds: ReadonlyArray<string> }
+  | { readonly kind: "pdf-to-word" | "pdf-to-powerpoint" | "pdf-to-markdown" | "pdf-to-text"; readonly fileIds: ReadonlyArray<string> }
   | { readonly kind: "pdf-to-excel"; readonly fileIds: ReadonlyArray<string>; readonly sheets: ExcelSheetsMode }
   // ADR-258 §9, paso 3. Solo con PDF. Con varios archivos, a cada uno lo mismo;
   // arrange-pages y split-pdf van con uno solo.
@@ -629,7 +643,72 @@ export type FileToolRequest =
   // restrict: se abre sin pedirla, pero no deja imprimir ni copiar.
   | { readonly kind: "protect-pdf"; readonly fileIds: ReadonlyArray<string>; readonly password: string; readonly restrict: boolean }
   | { readonly kind: "unprotect-pdf"; readonly fileIds: ReadonlyArray<string> }
-  | { readonly kind: "pdf-to-images"; readonly fileIds: ReadonlyArray<string>; readonly format: "png" | "jpeg" };
+  | { readonly kind: "pdf-to-images"; readonly fileIds: ReadonlyArray<string>; readonly format: "png" | "jpeg" }
+  // ADR-258 §2. removeHiddenText saca también el texto invisible de un escaneo buscable.
+  | { readonly kind: "clean-pdf"; readonly fileIds: ReadonlyArray<string>; readonly removeHiddenText: boolean }
+  | { readonly kind: "extract-images"; readonly fileIds: ReadonlyArray<string> }
+  | { readonly kind: "convert-images"; readonly fileIds: ReadonlyArray<string>; readonly format: "png" | "jpeg" } // solo imágenes
+  // ADR-258 §9, paso 4.
+  | { readonly kind: "make-searchable"; readonly fileIds: ReadonlyArray<string> }
+  | { readonly kind: "compress-pdf"; readonly fileIds: ReadonlyArray<string>; readonly level: PdfCompression }
+  | { readonly kind: "pdf-to-pdfa"; readonly fileIds: ReadonlyArray<string> }
+  | { readonly kind: "repair-pdf"; readonly fileIds: ReadonlyArray<string> } // entrega lo que open rearmó
+  | { readonly kind: "update-office"; readonly fileIds: ReadonlyArray<string> } // de un LegacyOfficeFormat al actual
+  // ADR-258 §8. Con un solo PDF. Lo agregado queda fijo en la página.
+  | { readonly kind: "fill-pdf"; readonly fileIds: ReadonlyArray<string>; readonly fields: ReadonlyArray<PdfFieldValue>; readonly stamps: ReadonlyArray<PdfStamp> };
+
+export type PdfCompression =
+  | { readonly mode: "balanced" | "smallest" }
+  | { readonly mode: "target"; readonly maxBytes: number };
+
+// Un casillero que el PDF ya trae. Las cajas, como se ve la página.
+export interface PdfFormField {
+  readonly name: string;                 // el nombre completo del campo, único en el PDF
+  readonly kind: "text" | "checkbox" | "radio" | "dropdown" | "list";
+  readonly widgets: ReadonlyArray<{ readonly pageIndex: number; readonly bbox: BoundingBox; readonly option?: string }>; // option, solo en radio
+  readonly values: ReadonlyArray<string>; // lo que tiene puesto; en checkbox, ["on"] o []
+  readonly options?: ReadonlyArray<string>; // radio, dropdown y list
+  readonly multiline?: true;
+  readonly multiple?: true;              // list que admite varias
+  readonly maxLength?: number;
+  readonly readOnly?: true;
+}
+
+export interface PdfFieldValue {
+  readonly name: string;
+  readonly values: ReadonlyArray<string>; // [] lo vacía
+}
+
+// Lo que se pone encima de la página.
+export type PdfStamp = { readonly pageIndex: number; readonly bbox: BoundingBox } & (
+  | { readonly kind: "text"; readonly text: string; readonly fontSize: number }
+  | { readonly kind: "check" | "cross" }
+  | { readonly kind: "image"; readonly image: EncodedPageImage } // la firma; PNG con su transparencia
+);
+
+export interface CompareInput {
+  readonly originalId: string;
+  readonly modifiedId: string;           // puede ser el mismo archivo abierto dos veces, no el mismo id
+}
+
+export interface ComparisonSide {
+  readonly text: string;                 // "" en una diferencia de imagen
+  readonly boxes: ReadonlyArray<{ readonly pageIndex: number; readonly bbox: BoundingBox }>; // una por renglón
+}
+
+export interface FileDifference {
+  readonly kind: "added" | "removed" | "changed";
+  readonly what: "text" | "image";
+  readonly original?: ComparisonSide;    // ausente en added
+  readonly modified?: ComparisonSide;    // ausente en removed
+}
+
+export interface FileComparison {
+  readonly differences: ReadonlyArray<FileDifference>; // en orden de lectura
+  readonly scanned: boolean;             // alguno pasó por el OCR: puede haber errores de lectura
+  // Páginas que no se pudieron leer, en cada uno: ahí no se comparó el texto.
+  readonly unreadPages: { readonly original: ReadonlyArray<number>; readonly modified: ReadonlyArray<number> };
+}
 
 // Una página del PDF nuevo. La que no está en la lista, se borró.
 export interface ArrangedPage {
@@ -651,8 +730,15 @@ export type ExcelSheetsMode = "per-table" | "single"; // una hoja por tabla, o t
 export interface OfficePdfOptions {
   readonly wordComments: boolean;      // como notas del PDF
   readonly wordTrackedChanges: boolean; // false: el texto sale como si estuvieran aceptados
-  readonly excelSheetPerPage: boolean;
+  readonly excelFit: "none" | "sheet" | "width"; // cada hoja en una página, o al ancho de la página
   readonly powerPointNotes: boolean;
+}
+
+// Solo para las imágenes de la lista (ADR-258 §5).
+export interface ImagePdfOptions {
+  readonly page: "image" | "a4";         // la hoja mide lo que la imagen, o A4
+  readonly orientation: "auto" | "portrait" | "landscape"; // solo con a4; auto sigue a cada imagen
+  readonly margin: 0 | 18 | 36;          // puntos, en los cuatro lados
 }
 
 export interface FileToolRunOptions {
@@ -674,10 +760,16 @@ export interface FileToolProgress {
 
 export interface FileToolOutput {
   readonly fileIds: ReadonlyArray<string>; // de qué archivos sale; el nombre lo arma la UI
-  readonly extension: "pdf" | "docx" | "xlsx" | "md" | "txt" | "png" | "jpg";
-  // Al separar o pasar a imágenes: cuál es de las que salen de ese archivo, desde 1.
+  readonly extension: "pdf" | "docx" | "xlsx" | "pptx" | "md" | "txt" | "png" | "jpg";
+  // Al separar, pasar a imágenes o extraerlas: cuál es de las que salen de ese archivo, desde 1.
   readonly part?: { readonly number: number; readonly total: number };
-  readonly overLimit?: true; // al separar por peso: una sola página ya pasa el máximo
+  readonly overLimit?: true; // al separar por peso, una sola página ya pasa el máximo; al comprimir con target, no llegó
+  readonly alreadySmall?: true; // al comprimir: no se pudo achicar, y bytes son los del original
+  // Desde 0. Páginas que salieron como imagen porque no se pudo leer su texto (Word y PowerPoint)
+  // o porque no se podían archivar como estaban (PDF/A).
+  readonly imagePages?: ReadonlyArray<number>;
+  // Desde 0. Páginas cuyo texto falta en el archivo: Excel, Markdown, texto y PDF buscable.
+  readonly unreadPages?: ReadonlyArray<number>;
   readonly bytes: ArrayBuffer;
 }
 
@@ -700,6 +792,15 @@ export interface FileToolResult {
   cuál. Los demás archivos se intentan igual, para informar todas las fallas juntas.
 - **La contraseña** de un PDF queda en memoria mientras el archivo está abierto, porque hace falta para dibujarlo.
   La de un Office no se retiene (ADR-242 §3). Nunca va a un log, a un error ni a un evento.
+- **Una página que el OCR no pudo leer no hace fallar el archivo.** En el Word y el PowerPoint sale como imagen y va en
+  `imagePages`; en los demás su texto falta y va en `unreadPages`, y la pantalla lo dice con el número de página. Si no
+  se pudo leer ninguna de las que hacían falta, el archivo falla con el error del OCR.
+- **`make-searchable`** no cambia lo que se ve. Solo agrega texto a las páginas sin ninguno; con `textlessPages` en 0 es
+  `InvalidInputError`.
+- **`repair-pdf`** con un archivo sin `repaired` es `InvalidInputError`. Un PDF que no abre rechaza `open` con
+  `PDF_TOOL_FAILED` y `reason: "open"`; con `repair` y sin recuperar ninguna página, también, y no se retiene nada.
+- **`pdf-to-pdfa`** sale sin contraseña, porque el formato no la admite. **`fill-pdf`** no deja casilleros: quien recibe
+  el archivo no los cambia con un clic.
 - **De un PDF a otro formato** da un archivo por PDF, sin contraseña. Un PDF sin tablas no da un Excel vacío, ni uno
   sin texto un `.md` o un `.txt` vacíos: van a `failures` con `PDF_TOOL_FAILED` y `reason` `"no-tables"` o
   `"no-text"`. Un Word sin texto sale con sus imágenes.
@@ -772,6 +873,7 @@ export interface LayoutLink {
 export interface LayoutPage {
   readonly layout: PageLayout;
   readonly ocrWords?: ReadonlyArray<Word>;                  // con needsOcr
+  readonly unread?: true;                                   // con needsOcr y sin ocrWords: el OCR no la pudo leer
   readonly drawingImages: ReadonlyArray<EncodedPageImage>;  // una por layout.drawings, en orden
 }
 ```
@@ -805,7 +907,7 @@ export enum EngineErrorCode {
   OFFICE_CONVERT_FAILED = "OFFICE_CONVERT_FAILED",       // details: { phase: "decrypt" | "clean" | "load" | "preprocess" | "export" | "align" }
   OFFICE_PASSWORD_REQUIRED = "OFFICE_PASSWORD_REQUIRED", // details: { incorrect: boolean }; no lo reintenta el pool (ADR-049 §4)
   // Convert, herramientas de PDF (ADR-257), engineId "convert", retryable false
-  PDF_TOOL_FAILED = "PDF_TOOL_FAILED", // details: { tool: "inspect" | "merge" | "word" | "excel" | "markdown" | "text" | "arrange" | "split" | "crop" | "number" | "watermark" | "protect" | "unprotect" | "images", reason: "open" | "pages" | "write" | "no-tables" | "no-text" | "font" }
+  PDF_TOOL_FAILED = "PDF_TOOL_FAILED", // details: { tool: "inspect" | "merge" | "word" | "excel" | "markdown" | "text" | "arrange" | "split" | "crop" | "number" | "watermark" | "protect" | "unprotect" | "images" | "powerpoint" | "clean" | "extract" | "searchable" | "compress" | "pdfa" | "repair" | "fields" | "fill" | "compare", reason: "open" | "pages" | "write" | "no-tables" | "no-text" | "no-images" | "font" }
   // OCR
   OCR_PAGE_FAILED = "OCR_PAGE_FAILED",
   OCR_TIMEOUT = "OCR_TIMEOUT",
@@ -1164,7 +1266,8 @@ export type WorkerJobType =
   | "pdf-tool" // ADR-257 §8: lee o cambia un PDF; el payload dice cuál herramienta
   | "pdf-layout" // ADR-257 §5: lee la forma de las páginas; pool file-tools-pdf
   | "layout-to-file" // ADR-257 §5: arma el Word, el Excel, el Markdown o el texto; pool file-tools
-  | "recode-image"; // ADR-258 §9, paso 3: una página de PNG a JPEG; pool file-tools
+  | "recode-image" // ADR-258 §9, paso 3: una página de PNG a JPEG; pool file-tools
+  | "compare-files"; // ADR-258 §4: las diferencias entre dos PDF ya leídos; pool file-tools
 
 // ADR-091 §1: el léxico de nombres de pila deja de ser de un motor.
 // Claves PRE-NORMALIZADAS con `normalizeForComparison` (§6): quien
@@ -1675,7 +1778,8 @@ con la misma factory que `convert`: así ni el Orchestrator puede terminar una c
 revés. También corre ahí el `convert-image` de la pantalla. No agrega claves a `maxQueuePerPool`.
 
 **ADR-258 §9, paso 2 (1.3)**: `WorkerJobType` gana `pdf-layout`, con `timeouts` **30000** por página, y
-`layout-to-file`, con **120000** por archivo; los dos con `maxRetries` **0**. `recode-image` (ADR-258 §9, paso 3) lleva **30000** por
+`layout-to-file`, con **120000** por archivo; los dos con `maxRetries` **0**. `compare-files` (ADR-258 §4) lleva los
+mismos valores que `layout-to-file`. `recode-image` (ADR-258 §9, paso 3) lleva **30000** por
 imagen y `maxRetries` **0**, en el pool `file-tools`. `pdf-layout` corre en otro pool
 propio, `file-tools-pdf`, de tamaño fijo 1 y con la factory `pdf`.
 

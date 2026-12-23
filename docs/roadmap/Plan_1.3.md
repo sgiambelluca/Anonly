@@ -128,7 +128,19 @@ Límites conocidos del paso 2:
 
 - En un escaneo no se reconocen la negrita, la cursiva ni la tipografía.
 - Un membrete a dos columnas sale con sus renglones uno debajo del otro.
-- No se abrió ningún resultado en Word ni en Excel de Microsoft.
+- Falta abrir los resultados en Word y en Excel de Microsoft.
+
+Pendiente del paso 2 antes de cerrar la 1.3:
+
+- **Memoria en un escaneo largo.** Pasar a Word unas 100 hojas escaneadas llega a unos 4 GB. En el mínimo admitido, de
+  8 GB, no alcanza. Las fotos de todas las hojas se guardan hasta armar el archivo: hay que medir cuánto pesan ahí, soltarlas a medida que
+  se usan y comparar el pico antes y después.
+- **Velocidad.** Casi todo el tiempo se va en el OCR. Falta no buscar texto en una hoja que es una foto, y no leer a
+  más resolución que la que trae el escaneo. Ninguna mejora puede bajar los aciertos.
+- **La confianza del OCR**, comprobada el 23 de diciembre con 50 hojas de texto conocido, degradadas a cinco calidades. La
+  confianza media de una hoja sigue a las palabras acertadas (correlación de 0,95): con 0,9 o más acierta el 97 %; entre
+  0,8 y 0,85, el 85 %; entre 0,7 y 0,75, el 68 %; por debajo de 0,6, menos del 45 %. El corte de 0,8 queda
+  (`Convert_Engine.md` §6.10).
 
 El 22 de diciembre se sumaron más acciones después de recorrer iLovePDF:
 comparar dos PDF, limpiar datos ocultos, extraer imágenes, pasar a Markdown y a
@@ -136,6 +148,23 @@ PowerPoint, reparar, actualizar formatos viejos y el clic derecho de Windows. El
 alcance y el orden vigente están en
 [ADR-258](../adr/ADR-258-Convertir-Archivos-Suma-Comparar-Limpiar-Y-El-Clic-Derecho.md).
 Todo entra en la 1.3, también «Completar y firmar» y PDF a PowerPoint.
+
+**Los pasos 3 a 8 quedaron especificados el 23 de diciembre** (ADR-258 §11 y §12). Orden de trabajo de la lógica, de a una
+tanda por vez; las pantallas van en paralelo, en la sesión principal:
+
+| Tanda | Qué incluye | Especificación | Estado |
+|---|---|---|---|
+| A | Páginas: ordenar, separar, recortar, numerar, marca de agua, contraseña, imágenes | `Convert_Engine.md` §6.11 | En marcha |
+| B | Limpiar, extraer imágenes, hoja y margen de una imagen, ancho de Excel | §6.11 a §6.13 | Lista para empezar |
+| C | `@anonly/pdf-text`, buscable, comprimir, PDF/A, reparar | `PDF_Text.md`, §6.14 a §6.17 | Lista para empezar |
+| D | Formatos viejos | §6.20 | Lista para empezar |
+| E | Completar y firmar | §6.18 | Lista para empezar |
+| F | Comparar | §6.19, `OOXML.md` §6.9 | Lista para empezar |
+| G | PDF a PowerPoint | `OOXML.md` §6.9.5 | Lista para empezar |
+| H | Clic derecho en Windows | ADR-258 §12 | Lista para empezar |
+
+Falta comprobar en la aplicación que nuestro LibreOffice escriba `.docx`, `.xlsx` y `.pptx` (tanda D) y validar el PDF/A
+con veraPDF (tanda C).
 
 ## Pendiente de investigación con documentos reales
 
