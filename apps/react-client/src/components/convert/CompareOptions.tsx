@@ -78,7 +78,7 @@ export function CompareOptions({ files }: { readonly files: readonly OpenedFile[
 }
 
 const TONE: Readonly<Record<FileDifference["kind"], string>> = {
-  changed: "text-[#b45309] dark:text-[#fbbf24]",
+  changed: "text-warning-strong",
   added: "text-success-strong",
   removed: "text-error",
 };
