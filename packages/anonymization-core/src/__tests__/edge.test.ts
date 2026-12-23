@@ -544,6 +544,7 @@ describe("Orchestrator — edge cases", () => {
     expect(await detectSourceFormat(buildOle(["WordDocument"], 4000))).toEqual({
       kind: "unsupported",
       reason: "office-legacy",
+      legacy: "doc",
     });
   });
 

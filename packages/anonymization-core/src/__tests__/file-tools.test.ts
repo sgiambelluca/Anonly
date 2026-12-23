@@ -172,8 +172,9 @@ describe("files (ADR-257, Orchestrator.md §6.1)", () => {
       { fileId: "f4", sourceFormat: "docx", encrypted: true },
     );
 
+    const template = "application/vnd.oasis.opendocument.text-template";
     await expect(
-      files.open({ fileId: "f5", name: "o.odt", buffer: await openDocumentZip() }),
+      files.open({ fileId: "f5", name: "o.ott", buffer: await openDocumentZip(template) }),
     ).rejects.toMatchObject({ code: EngineErrorCode.FORMAT_UNSUPPORTED });
     // Lo descifrado tiene que ser un Office.
     decrypt.mockResolvedValue({ package: pdfFile() });

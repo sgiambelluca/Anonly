@@ -16,6 +16,7 @@ import {
   decodeConvertOutput,
   decodeRecodeFileOutput,
   decodeDecryptOfficeOutput,
+  decodeFormFieldsOutput,
   decodeInspectPdfOutput,
   decodeLayoutToFileOutput,
   decodeSplitPointsOutput,
@@ -29,6 +30,7 @@ import {
   type OfficeToPdfInput,
   type RecodeFileInput,
   type SplitPointsInput,
+  type UpdateOfficeInput,
 } from "@anonly/convert-engine";
 import { createEventBus } from "@anonly/event-system";
 import type { OcrEngine, OcrImageProducer, OcrPageRequest } from "@anonly/ocr-engine";
@@ -59,12 +61,14 @@ import {
   type IFileTools,
   type ILogger,
   type LayoutPage,
+  type LegacyOfficeFormat,
   type OfficePdfOptions,
   type OpenedFile,
   type OpenFileInput,
   type PageLayout,
   type PageCrop,
   type PdfCrop,
+  type PdfForm,
   type SourceFormat,
   type Word,
   type WorkerFactory,
@@ -129,6 +133,16 @@ interface PageSize {
 type ImageFormat = Exclude<SourceFormat, "pdf" | "docx" | "xlsx" | "pptx">;
 type OfficeFormat = Extract<SourceFormat, "docx" | "xlsx" | "pptx">;
 
+/** A qué formato de hoy pasa cada formato viejo. */
+const UPDATED_FORMAT: Readonly<Record<LegacyOfficeFormat, OfficeFormat>> = {
+  doc: "docx",
+  odt: "docx",
+  xls: "xlsx",
+  ods: "xlsx",
+  ppt: "pptx",
+  odp: "pptx",
+};
+
 interface RetainedFile {
   readonly fileId: string;
   /** El original; el paquete en claro, si era un Office cifrado. */
@@ -152,9 +166,12 @@ type FileEntry = RetainedFile &
         readonly pageSizes: Map<number, PageSize>;
         /** Las cajas de recorte ya calculadas: `run` usa las que se mostraron. */
         readonly cropCache: Map<string, ReadonlyArray<PageCrop>>;
+        /** Los casilleros, una vez leídos. */
+        readonly formCache: { form?: PdfForm };
       }
     | { readonly kind: "image"; readonly format: ImageFormat }
     | { readonly kind: "office"; readonly format: OfficeFormat }
+    | { readonly kind: "legacy"; readonly format: LegacyOfficeFormat }
   );
 
 type PdfFileEntry = Extract<FileEntry, { readonly kind: "pdf" }>;
@@ -170,7 +187,7 @@ function isOfficeFormat(format: SourceFormat): format is OfficeFormat {
   return format === "docx" || format === "xlsx" || format === "pptx";
 }
 
-function formatOf(entry: FileEntry): SourceFormat {
+function formatOf(entry: FileEntry): OpenedFile["sourceFormat"] {
   return entry.kind === "pdf" ? "pdf" : entry.format;
 }
 
@@ -339,6 +356,33 @@ export class FileTools implements IFileTools {
     }
   }
 
+  async formFields(fileId: string): Promise<PdfForm> {
+    const entry = this.requireIdlePdf(fileId);
+    const cached = entry.formCache.form;
+    if (cached !== undefined) return cached;
+    const { signal } = entry.controller;
+    const payload = {
+      documentId: fileId,
+      buffer: entry.buffer.slice(0),
+      ...(entry.password !== undefined ? { password: entry.password } : {}),
+    };
+    try {
+      const raw = await this.dispatch(
+        "pdf-tool",
+        { tool: "fields", ...payload },
+        [payload.buffer],
+        (ctx) => this.options.engines.convert.readFormFields(payload, ctx),
+        signal,
+      );
+      const form = decodeFormFieldsOutput(raw);
+      entry.formCache.form = form;
+      return form;
+    } catch (err: unknown) {
+      if (signal.aborted) throw new CancelledError(fileId);
+      throw err;
+    }
+  }
+
   async run(request: FileToolRequest, options?: FileToolRunOptions): Promise<FileToolResult> {
     this.assertUsable();
     if (this.active !== undefined) {
@@ -360,6 +404,10 @@ export class FileTools implements IFileTools {
     } else if (request.kind === "repair-pdf") {
       if (this.requirePdfs(entries).some((entry) => entry.repaired === undefined)) {
         throw new InvalidInputError("Ese PDF no hizo falta repararlo.");
+      }
+    } else if (request.kind === "update-office") {
+      if (entries.some((entry) => entry.kind !== "legacy")) {
+        throw new InvalidInputError("Solo un formato viejo de Office se puede actualizar.");
       }
     } else if (!makesPdf(request)) {
       layoutTargetOf(request);
@@ -398,6 +446,8 @@ export class FileTools implements IFileTools {
         try {
           if (request.kind === "convert-images") {
             converted.push(...(await this.recode(entry, request.format, signal)));
+          } else if (request.kind === "update-office") {
+            converted.push(await this.updateOffice(entry, signal));
           } else if (request.kind === "repair-pdf") {
             const bytes = entry.buffer.slice(0);
             converted.push({ fileIds: [fileId], extension: "pdf", bytes });
@@ -453,6 +503,8 @@ export class FileTools implements IFileTools {
     this.files.delete(fileId);
     entry.controller.abort();
     if (this.active?.fileIds.has(fileId) === true) this.active.controller.abort();
+    // Los workers que abrieron las consultas no esperan al próximo `run`.
+    if (this.files.size === 0 && this.active === undefined) this.releaseWorker();
     if (entry.kind === "pdf") await this.options.engines.render.unloadDocument(fileId);
   }
 
@@ -479,11 +531,15 @@ export class FileTools implements IFileTools {
     const { signal } = controller;
     const detection = await detectSourceFormat(buffer);
     if (signal.aborted) throw new CancelledError(fileId);
-    if (detection.kind === "unsupported") throw new UnsupportedFormatError(detection.reason);
+    const base = { fileId, buffer, controller, encrypted: false };
+    if (detection.kind === "unsupported") {
+      const { legacy, reason } = detection;
+      if (legacy === undefined) throw new UnsupportedFormatError(reason);
+      return { ...base, kind: "legacy", format: legacy };
+    }
     if (detection.kind === "encrypted-office") return this.readEncryptedOffice(input, controller);
 
     const { format } = detection;
-    const base = { fileId, buffer, controller, encrypted: false };
     if (isOfficeFormat(format)) return { ...base, kind: "office", format };
     if (format !== "pdf") return { ...base, kind: "image", format };
 
@@ -516,6 +572,7 @@ export class FileTools implements IFileTools {
       ...(opened ? { password } : {}),
       pageSizes: new Map(),
       cropCache: new Map(),
+      formCache: {},
     };
   }
 
@@ -613,6 +670,27 @@ export class FileTools implements IFileTools {
       signal,
     );
     return decodeConvertOutput(raw).pdf;
+  }
+
+  private async updateOffice(entry: FileEntry, signal: AbortSignal): Promise<FileToolOutput> {
+    const { fileId } = entry;
+    if (entry.kind !== "legacy") {
+      throw new InvalidInputError("No es un formato viejo.", { fileId });
+    }
+    const payload: UpdateOfficeInput = {
+      documentId: fileId,
+      buffer: entry.buffer.slice(0),
+      sourceFormat: entry.format,
+    };
+    const raw = await this.dispatch(
+      "office-to-pdf",
+      payload,
+      [payload.buffer],
+      (ctx) => this.options.engines.convert.updateOffice(payload, ctx),
+      signal,
+    );
+    const { bytes } = decodeLayoutToFileOutput(raw);
+    return { fileIds: [fileId], extension: UPDATED_FORMAT[entry.format], bytes };
   }
 
   /** Una imagen a otro formato; un TIFF de varias páginas da una por página. */

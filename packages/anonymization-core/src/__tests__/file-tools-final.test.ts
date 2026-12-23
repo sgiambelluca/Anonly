@@ -8,6 +8,8 @@ import { inflateSync } from "node:zlib";
 
 import {
   EngineErrorCode,
+  EngineEvents,
+  EventChannel,
   InvalidInputError,
   type EncodedPageImage,
   type LayoutRun,
@@ -17,13 +19,17 @@ import { describe, expect, it, vi } from "vitest";
 
 import { LruCache } from "../cache.js";
 import { FileTools } from "../file-tools.js";
+import { PipelineOrchestrator } from "../orchestrator.js";
 
+import { buildOle, openDocumentZip } from "./fixtures/source-format-fixtures.js";
 import {
   createEncodedPageImage,
   createEngineConfig,
+  createImportInput,
   createMockEngines,
   createMockLogger,
   createRealBus,
+  wireHappyPathSpies,
 } from "./fixtures/test-helpers.js";
 
 const PNG = Uint8Array.from(
@@ -76,6 +82,27 @@ const broken = (): ArrayBuffer =>
   );
 /** Nada que la librería pueda rearmar. */
 const unrecoverable = (): ArrayBuffer => bytesOf("%PDF-1.7\nbasura\n");
+
+/** Una página con un casillero de texto. */
+function formPdf(): ArrayBuffer {
+  const objects = [
+    "<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [4 0 R] >> >>",
+    "<< /Type /Pages /Count 1 /Kids [3 0 R] >>",
+    "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 600 800] /Annots [4 0 R] >>",
+    "<< /Type /Annot /Subtype /Widget /FT /Tx /T (nombre) /V (antes) /Rect [10 700 210 720] /P 3 0 R >>",
+  ];
+  let file = "%PDF-1.7\n";
+  const offsets = objects.map((body, i) => {
+    const at = file.length;
+    file += `${i + 1} 0 obj\n${body}\nendobj\n`;
+    return at;
+  });
+  const xref = file.length;
+  file += `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n`;
+  file += offsets.map((at) => `${String(at).padStart(10, "0")} 00000 n \n`).join("");
+  file += `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
+  return bytesOf(file);
+}
 
 /** El archivo con sus flujos descomprimidos. */
 function inflated(pdf: ArrayBuffer): string {
@@ -340,5 +367,133 @@ describe("IFileTools: buscable, comprimir, PDF/A y reparar", () => {
     });
     // El mismo `fileId` queda libre.
     await expect(t.open("a", buildPdf([""]))).resolves.toMatchObject({ pageCount: 1 });
+  });
+
+  it("old Office formats open here and importDocument still rejects them", async () => {
+    const t = await setup();
+    const toPdfSpy = vi
+      .spyOn(t.engines.convert, "officeToPdf")
+      .mockImplementation(() => Promise.resolve({ pdf: buildPdf([""]), pageCount: 1 }));
+    const update = vi
+      .spyOn(t.engines.convert, "updateOffice")
+      .mockImplementation(() =>
+        Promise.resolve({ bytes: bytesOf("PK"), imagePages: [], unreadPages: [] }),
+      );
+    const word = buildOle(["WordDocument"]);
+    const slides = await openDocumentZip("application/vnd.oasis.opendocument.presentation");
+
+    await expect(t.open("doc", word.slice(0))).resolves.toEqual({
+      fileId: "doc",
+      sourceFormat: "doc",
+    });
+    await expect(t.open("odp", slides.slice(0))).resolves.toEqual({
+      fileId: "odp",
+      sourceFormat: "odp",
+    });
+
+    const updated = await t.files.run({ kind: "update-office", fileIds: ["doc", "odp"] });
+    expect(updated.failures).toEqual([]);
+    expect(updated.outputs.map((output) => output.extension)).toEqual(["docx", "pptx"]);
+    expect(update.mock.calls.map(([input]) => input.sourceFormat)).toEqual(["doc", "odp"]);
+
+    const office = {
+      excelFit: "width" as const,
+      wordComments: false,
+      wordTrackedChanges: false,
+      powerPointNotes: false,
+    };
+    const images = { page: "a4" as const, orientation: "auto" as const, margin: 0 as const };
+    const pdfs = await t.files.run({ kind: "to-pdf", fileIds: ["doc"], office, images });
+    expect(pdfs.outputs[0]?.extension).toBe("pdf");
+    const merged = await t.files.run({
+      kind: "merge-pdf",
+      fileIds: ["doc", "odp"],
+      office,
+      images,
+    });
+    expect((await t.inspect(merged.outputs[0]?.bytes ?? new ArrayBuffer(0))).pageCount).toBe(2);
+    expect(toPdfSpy.mock.calls.map(([input]) => input.sourceFormat)).toEqual(["doc", "doc", "odp"]);
+
+    await t.open("pdf", buildPdf([""]));
+    await expect(t.files.run({ kind: "update-office", fileIds: ["pdf"] })).rejects.toThrow(
+      InvalidInputError,
+    );
+    await expect(t.files.run({ kind: "pdf-to-word", fileIds: ["doc"] })).rejects.toThrow(
+      InvalidInputError,
+    );
+
+    for (const [buffer, reason] of [
+      [word, "office-legacy"],
+      [slides, "opendocument"],
+    ] as const) {
+      const bus = createRealBus();
+      const engines = createMockEngines();
+      wireHappyPathSpies(engines, bus);
+      const orchestrator = new PipelineOrchestrator({
+        bus,
+        logger: createMockLogger(),
+        cache: new LruCache(),
+        config: createEngineConfig(),
+        engines,
+      });
+      const failed = vi.fn();
+      bus.on(EventChannel.Pipeline, EngineEvents.PIPELINE_FAILED, failed);
+
+      await orchestrator.importDocument(createImportInput({ buffer }));
+
+      expect(failed.mock.calls[0]?.[0]).toMatchObject({
+        error: { code: EngineErrorCode.FORMAT_UNSUPPORTED, details: { reason } },
+      });
+    }
+  });
+
+  it("files.formFields and fill-pdf round trip", async () => {
+    const t = await setup();
+    const readForm = vi.spyOn(t.engines.convert, "readFormFields");
+    await t.open("a", formPdf());
+
+    const form = await t.files.formFields("a");
+    expect(form.pages).toEqual([{ width: 600, height: 800 }]);
+    expect(form.fields).toMatchObject([{ name: "nombre", kind: "text", values: ["antes"] }]);
+    // Se guarda hasta `close`.
+    await expect(t.files.formFields("a")).resolves.toBe(form);
+    expect(readForm).toHaveBeenCalledTimes(1);
+
+    const signature = png();
+    const result = await t.files.run({
+      kind: "fill-pdf",
+      fileIds: ["a"],
+      fields: [{ name: "nombre", values: ["despues"] }],
+      stamps: [
+        {
+          pageIndex: 0,
+          bbox: { x: 10, y: 10, width: 50, height: 20 },
+          kind: "image",
+          image: signature,
+        },
+      ],
+    });
+
+    expect(result.failures).toEqual([]);
+    expect(result.outputs[0]).toMatchObject({ fileIds: ["a"], extension: "pdf" });
+    // Quien pide conserva su imagen.
+    expect(signature.bytes.byteLength).toBeGreaterThan(0);
+    const bytes = result.outputs[0]?.bytes ?? new ArrayBuffer(0);
+    expect(inflated(bytes)).not.toContain("/AcroForm");
+    await t.open("salida", bytes.slice(0));
+    await expect(t.files.formFields("salida")).resolves.toMatchObject({ fields: [] });
+
+    await t.open("b", formPdf());
+    await expect(
+      t.files.run({ kind: "fill-pdf", fileIds: ["a", "b"], fields: [], stamps: [] }),
+    ).rejects.toThrow(InvalidInputError);
+    const running = t.files.run({ kind: "fill-pdf", fileIds: ["b"], fields: [], stamps: [] });
+    await expect(t.files.formFields("b")).rejects.toThrow(InvalidInputError);
+    await running;
+
+    const closing = t.files.formFields("b");
+    await t.files.close("b");
+    await expect(closing).rejects.toMatchObject({ code: EngineErrorCode.CANCELLED });
+    await expect(t.files.formFields("b")).rejects.toThrow(InvalidInputError);
   });
 });

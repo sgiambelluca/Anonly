@@ -4918,16 +4918,22 @@ describe("source-format — reconocimiento por contenido (ADR-238 §2)", () => {
   });
 
   it("an OpenDocument zip is opendocument", async () => {
-    for (const mime of [
-      "application/vnd.oasis.opendocument.text",
-      "application/vnd.oasis.opendocument.spreadsheet",
-      "application/vnd.oasis.opendocument.presentation",
-    ]) {
+    for (const [mime, legacy] of [
+      ["application/vnd.oasis.opendocument.text", "odt"],
+      ["application/vnd.oasis.opendocument.spreadsheet", "ods"],
+      ["application/vnd.oasis.opendocument.presentation", "odp"],
+    ] as const) {
       expect(await detectSourceFormat(await openDocumentZip(mime))).toEqual({
         kind: "unsupported",
         reason: "opendocument",
+        legacy,
       });
     }
+    const template = await openDocumentZip("application/vnd.oasis.opendocument.text-template");
+    expect(await detectSourceFormat(template)).toEqual({
+      kind: "unsupported",
+      reason: "opendocument",
+    });
   });
 
   it("an OLE container with EncryptionInfo and EncryptedPackage is an encrypted Office", async () => {
@@ -4939,10 +4945,16 @@ describe("source-format — reconocimiento por contenido (ADR-238 §2)", () => {
   });
 
   it("an OLE container with a legacy Office stream is office-legacy", async () => {
-    for (const stream of ["WordDocument", "Workbook", "Book", "PowerPoint Document"]) {
+    for (const [stream, legacy] of [
+      ["WordDocument", "doc"],
+      ["Workbook", "xls"],
+      ["Book", "xls"],
+      ["PowerPoint Document", "ppt"],
+    ] as const) {
       expect(await detectSourceFormat(buildOle(["Otro", stream]))).toEqual({
         kind: "unsupported",
         reason: "office-legacy",
+        legacy,
       });
     }
   });

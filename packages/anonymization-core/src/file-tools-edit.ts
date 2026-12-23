@@ -58,7 +58,8 @@ export type PageToolRequest = Extract<
       | "pdf-to-images"
       | "clean-pdf"
       | "extract-images"
-      | "compress-pdf";
+      | "compress-pdf"
+      | "fill-pdf";
   }
 >;
 
@@ -77,6 +78,7 @@ const PAGE_TOOLS: ReadonlySet<string> = new Set<PageToolRequest["kind"]>([
   "clean-pdf",
   "extract-images",
   "compress-pdf",
+  "fill-pdf",
 ]);
 
 /** Lo que estas herramientas necesitan de un PDF abierto. */
@@ -121,6 +123,9 @@ export function validatePageRequest(
 ): void {
   if (request.kind === "split-pdf" && files.length > 1) {
     throw new InvalidInputError("Separar va con un solo archivo.");
+  }
+  if (request.kind === "fill-pdf" && files.length > 1) {
+    throw new InvalidInputError("Completar va con un solo archivo.");
   }
   if (request.kind === "unprotect-pdf" && files.some((file) => !file.encrypted)) {
     throw new InvalidInputError("Ese PDF no tiene contraseña.");
@@ -263,6 +268,9 @@ async function editOf<F extends OpenPdfFile>(
       return { tool: "clean", removeHiddenText: request.removeHiddenText };
     case "compress-pdf":
       return { tool: "compress", level: request.level };
+    case "fill-pdf":
+      // Las firmas no van en `transfer`: el worker recibe su copia y quien pide conserva la suya.
+      return { tool: "fill", fields: request.fields, stamps: request.stamps };
   }
 }
 
