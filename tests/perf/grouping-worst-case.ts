@@ -59,6 +59,7 @@ function config(): EngineContext["config"] {
         "pdf-layout": 30_000,
         "layout-to-file": 120_000,
         "recode-image": 30_000,
+        "compare-files": 120_000,
       },
       maxRetries: {
         "pdf-parse": 0,
@@ -76,6 +77,7 @@ function config(): EngineContext["config"] {
         "pdf-layout": 0,
         "layout-to-file": 0,
         "recode-image": 0,
+        "compare-files": 0,
       },
       baseRetryDelayMs: 0,
       maxRetryDelayMs: 0,

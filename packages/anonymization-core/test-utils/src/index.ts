@@ -85,6 +85,7 @@ export function createMockConfig(overrides?: Partial<EngineConfig>): EngineConfi
         "pdf-layout": 30000,
         "layout-to-file": 120000,
         "recode-image": 30000,
+        "compare-files": 120000,
       },
       maxRetries: {
         "pdf-parse": 1,
@@ -102,6 +103,7 @@ export function createMockConfig(overrides?: Partial<EngineConfig>): EngineConfi
         "pdf-layout": 0,
         "layout-to-file": 0,
         "recode-image": 0,
+        "compare-files": 0,
       },
       baseRetryDelayMs: 250,
       maxRetryDelayMs: 2000,

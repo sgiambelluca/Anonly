@@ -20,6 +20,9 @@ export interface IFileTools {
   splitPoints(fileId: string, maxBytes: number): Promise<ReadonlyArray<number>>;
   // Los casilleros de un PDF y el tamaño de sus páginas, para dibujarlos encima. Solo con un PDF.
   formFields(fileId: string): Promise<PdfForm>;
+  // Las diferencias entre dos PDF abiertos. No genera un archivo. Cuenta como un
+  // run: de a uno por vez, y se cancela igual.
+  compare(input: CompareInput, options?: FileToolRunOptions): Promise<FileComparison>;
   // De a una por vez: con otra en curso, InvalidInputError. Cancelar rechaza
   // con CancelledError y deja los archivos abiertos.
   run(request: FileToolRequest, options?: FileToolRunOptions): Promise<FileToolResult>;
@@ -68,7 +71,7 @@ export type FileToolRequest =
     }
   // ADR-257 §5 y §6, ADR-258 §1. Solo con PDF; si no, InvalidInputError.
   | {
-      readonly kind: "pdf-to-word" | "pdf-to-markdown" | "pdf-to-text";
+      readonly kind: "pdf-to-word" | "pdf-to-powerpoint" | "pdf-to-markdown" | "pdf-to-text";
       readonly fileIds: ReadonlyArray<string>;
     }
   | {
@@ -218,6 +221,38 @@ export interface PageCrop {
 
 export type ExcelSheetsMode = "per-table" | "single"; // una hoja por tabla, o todas en una
 
+export interface CompareInput {
+  readonly originalId: string;
+  readonly modifiedId: string; // puede ser el mismo archivo abierto dos veces, no el mismo id
+}
+
+export interface ComparisonSide {
+  readonly text: string; // "" en una diferencia de imagen
+  // Una por renglón.
+  readonly boxes: ReadonlyArray<{ readonly pageIndex: number; readonly bbox: BoundingBox }>;
+}
+
+export interface FileDifference {
+  readonly kind: "added" | "removed" | "changed";
+  readonly what: "text" | "image";
+  readonly original?: ComparisonSide; // ausente en added
+  readonly modified?: ComparisonSide; // ausente en removed
+}
+
+export interface FileComparison {
+  readonly differences: ReadonlyArray<FileDifference>; // en orden de lectura
+  readonly pages: {
+    readonly original: ReadonlyArray<PdfPageSize>;
+    readonly modified: ReadonlyArray<PdfPageSize>;
+  };
+  readonly scanned: boolean; // alguno pasó por el OCR: puede haber errores de lectura
+  // Páginas que no se pudieron leer, en cada uno: ahí no se comparó el texto.
+  readonly unreadPages: {
+    readonly original: ReadonlyArray<number>;
+    readonly modified: ReadonlyArray<number>;
+  };
+}
+
 // ADR-257 §2. Cada opción vale solo para su tipo de archivo.
 export interface OfficePdfOptions {
   readonly wordComments: boolean; // como notas del PDF
@@ -258,7 +293,7 @@ export interface FileToolOutput {
   // Al separar por peso, una sola página ya pasa el máximo; al comprimir con target, no llegó.
   readonly overLimit?: true;
   readonly alreadySmall?: true; // al comprimir: no se pudo achicar, y bytes son los del original
-  /** Desde 0. Páginas que salieron como imagen: sin texto legible (Word) o no archivables (PDF/A). */
+  /** Desde 0. Páginas que salieron como imagen: sin texto legible (Word y PowerPoint) o no archivables (PDF/A). */
   readonly imagePages?: ReadonlyArray<number>;
   /** Desde 0. Páginas cuyo texto falta en el archivo. */
   readonly unreadPages?: ReadonlyArray<number>;

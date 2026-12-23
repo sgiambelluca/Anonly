@@ -356,6 +356,7 @@ describe("PdfWorker entry-point (ADR-036 §3, ADR-041 §4)", () => {
           "pdf-layout": 30_000,
           "layout-to-file": 120_000,
           "recode-image": 30_000,
+          "compare-files": 120_000,
         },
         maxRetries: {
           "pdf-parse": 1,
@@ -372,6 +373,7 @@ describe("PdfWorker entry-point (ADR-036 §3, ADR-041 §4)", () => {
           "pdf-layout": 0,
           "layout-to-file": 0,
           "recode-image": 0,
+          "compare-files": 0,
         },
         baseRetryDelayMs: 250,
         maxRetryDelayMs: 2000,
