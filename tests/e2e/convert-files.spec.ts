@@ -17,7 +17,7 @@ import { captureDownload, expect, openApp, test } from "./support/electronApp.js
 import type { E2eFilePayload } from "./support/fixtures.js";
 import { rasterizeToScannedPdf } from "./support/scannedPdf.js";
 
-/** «Convertir archivos» en la app real (ADR-258 §9, pasos 1 y 2). */
+/** «Convertir archivos» en la app real (ADR-258 §9, pasos 1 a 3). */
 
 test.setTimeout(240_000);
 
@@ -342,4 +342,98 @@ test("un escaneo se lee antes de pasar a Word", async ({ page, electronApp }, in
     ),
   );
   expect(plain(docx.get("word/document.xml")).toLowerCase()).toContain("gastos del trimestre");
+});
+
+test("ordena, borra e inserta páginas, y separa donde se marca", async ({
+  page,
+  electronApp,
+}, info) => {
+  await openConverter(page, [await pdf("Anexo.pdf", "tests/fixtures/text-10p.pdf")]);
+  await button(page, "Ordenar, girar o borrar").click({ timeout: 60_000 });
+  const sheets = page.getByRole("list", { name: "Páginas" });
+  await sheets.getByRole("button", { name: "Borrar la página 1", exact: true }).click();
+  await sheets.getByRole("button", { name: "Borrar la página 2", exact: true }).click();
+  await page.keyboard.press("Control+z");
+  await sheets.getByRole("button", { name: "Girar la página 2", exact: true }).click();
+  await sheets.getByRole("button", { name: /^Página 2\./ }).press("ArrowRight");
+  await page.locator("input[data-insert-pages]").setInputFiles(await reportPdf());
+  await expect(page.getByText("10 páginas, con 1 de Informe.pdf")).toBeVisible();
+  await button(page, "Aplicar").click();
+  await expect(panel(page).getByText("El PDF está listo")).toBeVisible({ timeout: 90_000 });
+  const arranged = await captureDownload(
+    electronApp,
+    () => button(page, "Guardar").click(),
+    info.outputPath("ordenado.pdf"),
+  );
+  const original = await pageTexts(await readFile("tests/fixtures/text-10p.pdf"));
+  const texts = await pageTexts(arranged);
+  expect(texts.slice(0, 9)).toEqual([original[2], original[1], ...original.slice(3)]);
+  expect(texts[9]).toContain("Gastos del trimestre");
+  const saved = await PDFDocument.load(arranged);
+  expect(saved.getPages().map((sheet) => sheet.getRotation().angle)).toEqual([
+    0, 90, 0, 0, 0, 0, 0, 0, 0, 0,
+  ]);
+
+  await button(page, "Volver a las opciones").click();
+  await button(page, "Volver a las opciones").click();
+  await button(page, "Separar en partes").click();
+  await expect(button(page, "Separar")).toBeDisabled();
+  await sheets.getByRole("button", { name: "Cortar después de la página 3" }).click();
+  await expect(panel(page).getByText("Quedan 2 partes")).toBeVisible();
+  await button(page, "Separar").click();
+  await expect(panel(page).getByText("Los 2 PDF están listos")).toBeVisible({ timeout: 90_000 });
+});
+
+test("la contraseña nueva abre el PDF, y sin ella no se abre", async ({
+  page,
+  electronApp,
+}, info) => {
+  await openConverter(page, [await reportPdf()]);
+  await button(page, "Contraseña").click({ timeout: 60_000 });
+  await panel(page).getByLabel("Contraseña", { exact: true }).fill("clave de prueba");
+  await button(page, "Poner contraseña").click();
+  await expect(panel(page).getByText("El PDF está listo")).toBeVisible({ timeout: 90_000 });
+  const bytes = await captureDownload(
+    electronApp,
+    () => button(page, "Guardar").click(),
+    info.outputPath("protegido.pdf"),
+  );
+  await expect(pageTexts(bytes)).rejects.toThrow(/password/i);
+  const opened = await getDocument({
+    data: Uint8Array.from(bytes),
+    password: "clave de prueba",
+    verbosity: 0,
+  }).promise;
+  expect(opened.numPages).toBe(1);
+  await opened.destroy();
+});
+
+test("recorta, numera, marca y pasa a imágenes", async ({ page, electronApp }, info) => {
+  await openConverter(page, [await pdf("Anexo.pdf", "tests/fixtures/text-10p.pdf")]);
+  const apply = async (action: string, submit: string, file: string): Promise<Buffer> => {
+    await button(page, action).click({ timeout: 60_000 });
+    await button(page, submit).click();
+    await expect(panel(page).getByText("El PDF está listo")).toBeVisible({ timeout: 90_000 });
+    const bytes = await captureDownload(
+      electronApp,
+      () => button(page, "Guardar").click(),
+      info.outputPath(file),
+    );
+    await button(page, "Hacer otra cosa con este archivo").click();
+    return bytes;
+  };
+  const cropped = await PDFDocument.load(await apply("Recortar márgenes", "Recortar", "r.pdf"));
+  for (const sheet of cropped.getPages()) {
+    expect(sheet.getCropBox().height).toBeLessThan(sheet.getMediaBox().height / 2);
+  }
+  const numbered = await pageTexts(await apply("Numerar", "Numerar", "n.pdf"));
+  numbered.forEach((text, index) => expect(text).toMatch(new RegExp(`${index + 1}$`)));
+  const marked = await pageTexts(await apply("Marca de agua", "Poner la marca", "m.pdf"));
+  for (const text of marked) expect(text).toContain("BORRADOR");
+
+  await button(page, "Pasar a imágenes").click();
+  await button(page, "Pasar a imágenes").click();
+  await expect(panel(page).getByText("Las 10 imágenes están listas")).toBeVisible({
+    timeout: 90_000,
+  });
 });
