@@ -43,7 +43,6 @@ export function ConvertScreen() {
   const [only] = files;
   const loading = files.length === 0 || (files.length === 1 && only?.opened === null);
   const single = files.length === 1 && only?.opened?.sourceFormat === "pdf" ? only : null;
-  const askingFile = files.find((file) => file.id === asking?.fileId);
 
   return (
     <div className="relative h-full overflow-y-auto">
@@ -82,9 +81,9 @@ export function ConvertScreen() {
       {loading ? null : <DropOverlay canAdd={phase !== "running"} onFiles={add} />}
       <PasswordFormDialog
         open={asking !== null}
-        fileName={askingFile?.name ?? "El archivo"}
+        fileName={asking?.name ?? "El archivo"}
         wrong={asking?.wrong === true}
-        dismissLabel={files.length > 1 ? "No agregarlo" : "Cancelar"}
+        dismissLabel={files.length > 1 || single !== null ? "No agregarlo" : "Cancelar"}
         onDismiss={() => submitFilePassword(null)}
         onSubmit={submitFilePassword}
       />

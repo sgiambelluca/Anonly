@@ -13,6 +13,8 @@ import {
   mimeOf,
   officeOptionsFor,
   outputName,
+  overLimitCopy,
+  partName,
   resultCopy,
   unreadCopy,
 } from "../components/convert/convertModel.js";
@@ -31,8 +33,15 @@ describe("«Convertir archivos»: qué se ofrece (ADR-257 §1)", () => {
     expect(actionsFor([opened("pdf")])).toEqual([
       "pdf-to-word",
       "pdf-to-excel",
+      "pdf-to-images",
       "pdf-to-text",
       "pdf-to-markdown",
+      "arrange-pages",
+      "split-pdf",
+      "crop-pages",
+      "number-pages",
+      "watermark-pdf",
+      "protect-pdf",
     ]);
     expect(actionsFor([opened("pdf"), opened("pdf")])[0]).toBe("merge-pdf");
     expect(actionsFor([opened("docx")])).toEqual(["to-pdf"]);
@@ -40,14 +49,27 @@ describe("«Convertir archivos»: qué se ofrece (ADR-257 §1)", () => {
   });
 
   it("agrupa el menú de los PDF y deja en una lista el de los demás", () => {
-    expect(menuFor([opened("pdf")]).map((group) => group.title)).toEqual(["Pasar a"]);
+    expect(menuFor([opened("pdf")]).map((group) => group.title)).toEqual([
+      "Pasar a",
+      "Páginas",
+      "Completar y proteger",
+    ]);
     expect(menuFor([opened("pdf"), opened("pdf")]).map((group) => group.title)).toEqual([
       "Juntos",
       "Pasar a",
+      "Cada archivo",
     ]);
     expect(menuFor([opened("docx"), opened("pdf")])).toEqual([
-      { title: null, tiles: false, actions: ["to-pdf", "merge-pdf"] },
+      { title: null, layout: "rows", actions: ["to-pdf", "merge-pdf"] },
     ]);
+  });
+
+  it("ofrece quitar la contraseña solo si todos la tienen", () => {
+    const locked = opened("pdf", { encrypted: true });
+    expect(actionsFor([locked])).toContain("unprotect-pdf");
+    expect(actionsFor([locked])).not.toContain("protect-pdf");
+    expect(actionsFor([locked, opened("pdf")])).toContain("protect-pdf");
+    expect(actionsFor([locked, opened("pdf")])).not.toContain("unprotect-pdf");
   });
 
   it("entra directo si hay una sola acción y conserva la elegida mientras sirva", () => {
@@ -79,6 +101,11 @@ describe("«Convertir archivos»: qué se ofrece (ADR-257 §1)", () => {
     // Un PDF que solo pasa a PDF sale igual que entró.
     expect(actionNotes("to-pdf", [signed, locked])).toEqual([]);
     expect(actionNotes("to-pdf", [opened("docx", { encrypted: true })])).toHaveLength(1);
+    // Cambiar un PDF conserva la contraseña y rompe la firma.
+    expect(
+      actionNotes("arrange-pages", [opened("pdf", { signed: true, encrypted: true })]),
+    ).toEqual(["Este PDF está firmado. El archivo nuevo sale sin la firma digital."]);
+    expect(actionNotes("pdf-to-images", [locked])).toEqual(["Las imágenes salen sin contraseña."]);
   });
 });
 
@@ -88,6 +115,16 @@ describe("«Convertir archivos»: nombres", () => {
     expect(outputName("sin extensión", "pdf")).toBe("sin extensión.pdf");
     expect(mergedName("Anexo: 1/2.pdf")).toBe("Anexo 12.pdf");
     expect(mergedName("  ")).toBe("Documentos unidos.pdf");
+  });
+
+  it("numera las partes para que la carpeta las muestre en orden", () => {
+    const part = (number: number, total: number) =>
+      ({ extension: "png", part: { number, total } }) as const;
+    expect(partName("Acta v1.2.pdf", part(3, 120), "página")).toBe("Acta v1.2 - página 003.png");
+    expect(partName("Acta.pdf", { ...part(2, 3), extension: "pdf" }, "parte")).toBe(
+      "Acta - parte 2.pdf",
+    );
+    expect(partName("Acta.docx", { extension: "pdf" }, "parte")).toBe("Acta.pdf");
   });
 
   it("guarda cada formato con su tipo", () => {
@@ -125,6 +162,7 @@ describe("«Convertir archivos»: resultado", () => {
     });
     expect(resultCopy(1, 0, "pdf-to-excel").title).toBe("El Excel está listo");
     expect(resultCopy(3, 0, "pdf-to-text").title).toBe("Los 3 archivos de texto están listos");
+    expect(resultCopy(12, 0, "pdf-to-images").title).toBe("Las 12 imágenes están listas");
     expect(resultCopy(2, 1, "to-pdf").detail).toBe("1 archivo no se pudo convertir.");
     expect(resultCopy(0, 2, "to-pdf").title).toBe("No se pudo convertir ningún archivo");
     expect(resultCopy(0, 1, "merge-pdf")).toMatchObject({ ok: false, title: "No se armó el PDF" });
@@ -151,6 +189,14 @@ describe("«Convertir archivos»: resultado", () => {
     );
   });
 
+  it("avisa la página que sola pasa el peso pedido", () => {
+    const output = { fileIds: ["a"], extension: "pdf" as const, bytes: new ArrayBuffer(1) };
+    const over = { ...output, overLimit: true as const };
+    expect(overLimitCopy([output])).toBeNull();
+    expect(overLimitCopy([over, output])).toContain("Hay una página");
+    expect(overLimitCopy([over, over])).toContain("Hay 2 páginas");
+  });
+
   it("explica la falla sin el mensaje interno", () => {
     const messages = [
       failureMessage(engineError(EngineErrorCode.PDF_TOOL_FAILED, { reason: "open" }), "a.pdf"),
@@ -161,6 +207,7 @@ describe("«Convertir archivos»: resultado", () => {
         "a.pdf",
       ),
       failureMessage(engineError(EngineErrorCode.PDF_TOOL_FAILED, { reason: "no-text" }), "a.pdf"),
+      failureMessage(engineError(EngineErrorCode.PDF_TOOL_FAILED, { reason: "font" }), "a.pdf"),
       failureMessage(engineError(EngineErrorCode.OCR_PAGE_FAILED), "a.pdf"),
       failureMessage(engineError(EngineErrorCode.WORKER_CRASHED), "a.docx"),
       failureMessage(engineError(EngineErrorCode.OFFICE_CONVERT_FAILED), "a.docx"),

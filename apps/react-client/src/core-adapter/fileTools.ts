@@ -14,9 +14,21 @@ import {
   type EncodedPageImage,
   type FileToolRequest,
   type IFileTools,
+  type OpenedFile,
 } from "@anonly/anonymization-core";
 
 import { failureMessage, type ConvertActionId } from "../components/convert/convertModel.js";
+import {
+  cropFor,
+  insertedPages,
+  megasToBytes,
+  movePage,
+  pagesOf,
+  rotatePage,
+  toggleCut,
+  type GridPage,
+  type PdfToolOptions,
+} from "../components/convert/pageTools.js";
 import { describeImportFailure } from "../components/screens/importFailure.js";
 import { EMPTY_CONVERT_STATE, useConvertStore, type ConvertFile } from "../store/convert.store.js";
 
@@ -27,6 +39,11 @@ import { getCoreWhenReady } from "./index.js";
 let session = 0;
 let opening: Promise<void> = Promise.resolve();
 let running: AbortController | null = null;
+/** El último cálculo de recortes o cortes por peso: el anterior se descarta. */
+let preview = 0;
+let previewTimer: ReturnType<typeof setTimeout> | undefined;
+/** Para deshacer en «Ordenar, girar o borrar». */
+let pagesBefore: (readonly GridPage[])[] = [];
 let answerPassword: ((password: string | null) => void) | null = null;
 
 async function tools(): Promise<IFileTools> {
@@ -59,7 +76,10 @@ export function clearFiles(): void {
   running?.abort();
   running = null;
   answerPassword?.(null);
+  dropPreview();
+  pagesBefore = [];
   for (const file of useConvertStore.getState().files) release(file.id);
+  for (const guest of useConvertStore.getState().guests.keys()) release(guest);
   useConvertStore.setState({ ...EMPTY_CONVERT_STATE, open: useConvertStore.getState().open });
   // Un ajuste guardado con archivos abiertos esperaba a que no quede ninguno.
   applyDeferredSettings();
@@ -89,19 +109,41 @@ export function addFiles(picked: readonly File[]): Promise<void> {
     finished: [],
     outputs: [],
   }));
+  resetPages();
   const current = session;
   opening = opening.then(async () => {
     for (const { file, id } of entries) {
       if (current !== session) return;
       if (isListed(id)) await openFile(id, file, current);
     }
-    if (current === session) useConvertStore.setState({ openingId: null });
+    if (current !== session) return;
+    useConvertStore.setState({ openingId: null });
+    resetPages();
   });
   return opening;
 }
 
 async function openFile(id: string, file: File, current: number): Promise<void> {
   useConvertStore.setState({ openingId: id });
+  const wanted = () => current === session && isListed(id);
+  try {
+    const opened = await openAsking(id, file, wanted);
+    if (opened !== null) patchFile(id, { opened });
+    else if (wanted()) removeFile(id);
+  } catch (error) {
+    if (wanted()) fail(id, file.name, error);
+  }
+}
+
+/**
+ * Abre un archivo, pidiendo la contraseña las veces que haga falta. `null` si el
+ * usuario no la puso, o si mientras tanto dejó de hacer falta.
+ */
+async function openAsking(
+  id: string,
+  file: File,
+  wanted: () => boolean,
+): Promise<OpenedFile | null> {
   let password: string | null = null;
   for (;;) {
     try {
@@ -112,20 +154,14 @@ async function openFile(id: string, file: File, current: number): Promise<void> 
         buffer: await file.arrayBuffer(),
         ...(password === null ? {} : { password }),
       });
-      if (current === session && isListed(id)) patchFile(id, { opened });
-      else release(id);
-      return;
+      if (wanted()) return opened;
+      release(id);
+      return null;
     } catch (error) {
-      if (current !== session || !isListed(id)) return;
-      if (needsPassword(error)) {
-        password = await askPassword(id, error.details.incorrect === true);
-        if (current !== session) return;
-        if (password !== null) continue;
-        removeFile(id);
-        return;
-      }
-      fail(id, file.name, error);
-      return;
+      if (!wanted()) return null;
+      if (!needsPassword(error)) throw error;
+      password = await askPassword(id, file.name, error.details.incorrect === true);
+      if (password === null) return null;
     }
   }
 }
@@ -138,8 +174,8 @@ function needsPassword(error: unknown): error is EngineError {
   );
 }
 
-function askPassword(fileId: string, wrong: boolean): Promise<string | null> {
-  useConvertStore.setState({ asking: { fileId, wrong } });
+function askPassword(fileId: string, name: string, wrong: boolean): Promise<string | null> {
+  useConvertStore.setState({ asking: { fileId, name, wrong } });
   return new Promise((resolve) => {
     answerPassword = (password) => {
       answerPassword = null;
@@ -172,6 +208,7 @@ export function removeFile(id: string): void {
   if (remaining.length === 0) return clearFiles();
   release(id);
   useConvertStore.setState({ files: remaining, phase: "choose", finished: [], outputs: [] });
+  resetPages();
 }
 
 /** Lleva un archivo al lugar de otro. */
@@ -185,17 +222,200 @@ export function moveFile(id: string, targetId: string): void {
 }
 
 export function chooseAction(action: ConvertActionId | null): void {
+  const changed = action !== useConvertStore.getState().action;
   useConvertStore.setState({ action, phase: "choose", finished: [], outputs: [] });
+  // «Volver» después de una falla deja todo como estaba.
+  if (!changed) return;
+  useConvertStore.setState({ newPassword: "" });
+  resetPages();
+  refreshPreview(0);
 }
 
-function requestFor(action: ConvertActionId, fileIds: readonly string[]): FileToolRequest {
-  const { office, excelSheets } = useConvertStore.getState();
+// ─── Las páginas del único PDF ───
+
+function onlyPdf() {
+  const { files } = useConvertStore.getState();
+  const [file] = files;
+  return files.length === 1 && file?.opened?.sourceFormat === "pdf" ? file : null;
+}
+
+/** Como están en el archivo, y sin las de otros. */
+function resetPages(): void {
+  const file = onlyPdf();
+  for (const guest of useConvertStore.getState().guests.keys()) release(guest);
+  pagesBefore = [];
+  useConvertStore.setState((state) => ({
+    pages: file === null ? [] : pagesOf(file.id, file.opened?.pageCount ?? 0),
+    guests: new Map(),
+    pdf: { ...state.pdf, cuts: [] },
+  }));
+}
+
+/** Cambia las páginas y guarda cómo estaban. */
+function changePages(change: (pages: readonly GridPage[]) => readonly GridPage[]): void {
+  const { pages } = useConvertStore.getState();
+  const next = change(pages);
+  if (next === pages) return;
+  pagesBefore.push(pages);
+  useConvertStore.setState({ pages: next });
+}
+
+export function undoPages(): void {
+  const pages = pagesBefore.pop();
+  if (pages !== undefined) useConvertStore.setState({ pages });
+}
+
+/** Un arrastre pasa por muchos lugares, y se deshace de una vez: lo guarda al empezar. */
+export function startPageDrag(): void {
+  pagesBefore.push(useConvertStore.getState().pages);
+}
+
+export function dragPage(key: string, targetKey: string): void {
+  useConvertStore.setState((state) => ({ pages: movePage(state.pages, key, targetKey) }));
+}
+
+/** Con el teclado: un lugar antes o después. */
+export function nudgePage(key: string, by: -1 | 1): void {
+  changePages((pages) => {
+    const target = pages[pages.findIndex((page) => page.key === key) + by];
+    return target === undefined ? pages : movePage(pages, key, target.key);
+  });
+}
+
+export function turnPage(key: string): void {
+  changePages((pages) => rotatePage(pages, key));
+}
+
+/** La última no se borra: un PDF sin páginas no existe. */
+export function deletePage(key: string): boolean {
+  if (useConvertStore.getState().pages.length < 2) return false;
+  changePages((pages) => pages.filter((page) => page.key !== key));
+  return true;
+}
+
+/** Suma al final las páginas de otro PDF. `null` si el usuario no puso la contraseña. */
+export async function insertPagesFrom(
+  file: File,
+): Promise<{ readonly added: number } | { readonly problem: string } | null> {
+  const current = session;
+  const host = onlyPdf()?.id;
+  const id = crypto.randomUUID();
+  const wanted = () => current === session && host !== undefined && onlyPdf()?.id === host;
+  let opened: OpenedFile | null;
+  try {
+    opened = await openAsking(id, file, wanted);
+  } catch (error) {
+    return {
+      problem:
+        error instanceof EngineError
+          ? failureMessage(error.serialize(), file.name)
+          : "El archivo no se pudo abrir.",
+    };
+  }
+  if (opened === null) return null;
+  if (opened.sourceFormat !== "pdf") {
+    release(id);
+    return { problem: "Solo se pueden insertar páginas de un PDF." };
+  }
+  const { guests } = useConvertStore.getState();
+  const extra = insertedPages(id, file.name, opened.pageCount ?? 0, guests.size);
+  useConvertStore.setState({ guests: new Map(guests).set(id, file.name) });
+  changePages((pages) => [...pages, ...extra]);
+  return { added: extra.length };
+}
+
+// ─── Opciones con vista previa ───
+
+export function setPdfOptions(patch: Partial<PdfToolOptions>): void {
+  useConvertStore.setState((state) => ({ pdf: { ...state.pdf, ...patch } }));
+  // Mientras se escribe un número no se recalcula con cada tecla.
+  refreshPreview("splitMegas" in patch || "cropMillimeters" in patch ? 400 : 0);
+}
+
+/** Tocar entre dos páginas corta ahí, también si los cortes venían de otra opción. */
+export function cutAfter(page: number, shown: readonly number[]): void {
+  setPdfOptions({ splitBy: "cuts", cuts: toggleCut(shown, page) });
+}
+
+function dropPreview(): void {
+  preview += 1;
+  clearTimeout(previewTimer);
+}
+
+/** Calcula lo que se dibuja sobre las páginas: el recorte, o los cortes por peso. */
+function refreshPreview(delay: number): void {
+  dropPreview();
+  const { action, pdf } = useConvertStore.getState();
+  const file = onlyPdf();
+  const crop = action === "crop-pages" ? cropFor(pdf) : null;
+  const bytes =
+    action === "split-pdf" && pdf.splitBy === "size" ? megasToBytes(pdf.splitMegas) : null;
+  useConvertStore.setState({ crops: null, sizeCuts: null });
+  if (file === null || (crop === null && bytes === null)) return;
+  const current = preview;
+  previewTimer = setTimeout(() => {
+    void (async () => {
+      try {
+        const files = await tools();
+        const result =
+          crop !== null
+            ? { crops: await files.cropBoxes(file.id, crop) }
+            : { sizeCuts: await files.splitPoints(file.id, bytes ?? 0) };
+        if (current === preview) useConvertStore.setState(result);
+      } catch {
+        // Sin vista previa se puede aplicar igual: si algo falla, lo dice el resultado.
+        if (current === preview && bytes !== null) useConvertStore.setState({ sizeCuts: [] });
+      }
+    })();
+  }, delay);
+}
+
+/** `null`: a la acción le falta algo que escribir. */
+export function requestFor(
+  action: ConvertActionId,
+  fileIds: readonly string[],
+): FileToolRequest | null {
+  const { office, excelSheets, pdf, newPassword, pages } = useConvertStore.getState();
   switch (action) {
     case "to-pdf":
     case "merge-pdf":
       return { kind: action, fileIds, office };
     case "pdf-to-excel":
       return { kind: action, fileIds, sheets: excelSheets };
+    case "arrange-pages": {
+      const used = new Set(pages.map((page) => page.fileId));
+      return {
+        kind: action,
+        fileIds: [...fileIds, ...[...used].filter((id) => !fileIds.includes(id))],
+        pages: pages.map(({ fileId, pageIndex, rotation }) => ({ fileId, pageIndex, rotation })),
+      };
+    }
+    case "split-pdf": {
+      if (pdf.splitBy === "page") return { kind: action, fileIds, split: { by: "page" } };
+      if (pdf.splitBy === "cuts") {
+        return pdf.cuts.length === 0
+          ? null
+          : { kind: action, fileIds, split: { by: "cuts", cuts: pdf.cuts } };
+      }
+      const maxBytes = megasToBytes(pdf.splitMegas);
+      return maxBytes === null ? null : { kind: action, fileIds, split: { by: "size", maxBytes } };
+    }
+    case "crop-pages": {
+      const crop = cropFor(pdf);
+      return crop === null ? null : { kind: action, fileIds, crop };
+    }
+    case "number-pages":
+      return { kind: action, fileIds, position: pdf.numberAt, skipFirst: pdf.skipFirst };
+    case "watermark-pdf": {
+      const text = pdf.watermark.trim();
+      return text === "" ? null : { kind: action, fileIds, text };
+    }
+    case "protect-pdf":
+      return newPassword === ""
+        ? null
+        : { kind: action, fileIds, password: newPassword, restrict: pdf.restrict };
+    case "pdf-to-images":
+      return { kind: action, fileIds, format: pdf.imageFormat };
     default:
       return { kind: action, fileIds };
   }
@@ -205,6 +425,11 @@ export async function runAction(action: ConvertActionId): Promise<void> {
   const { files, phase } = useConvertStore.getState();
   const ready = files.filter((file) => file.opened !== null);
   if (phase === "running" || ready.length === 0) return;
+  const request = requestFor(
+    action,
+    ready.map((file) => file.id),
+  );
+  if (request === null) return;
   const controller = new AbortController();
   running = controller;
   useConvertStore.setState({
@@ -212,34 +437,29 @@ export async function runAction(action: ConvertActionId): Promise<void> {
     phase: "running",
     finished: [],
     reading: null,
+    drawn: null,
     outputs: [],
     // Un archivo que falló en la corrida anterior vuelve a intentarse.
     files: files.map((file) => (file.opened === null ? file : { ...file, failure: null })),
   });
   try {
-    const result = await (
-      await tools()
-    ).run(
-      requestFor(
-        action,
-        ready.map((file) => file.id),
-      ),
-      {
-        signal: controller.signal,
-        onProgress: ({ fileId, failed, reading }) => {
-          if (running !== controller) return;
-          if (reading !== undefined) {
-            useConvertStore.setState({ reading });
-            return;
-          }
-          if (failed) patchFile(fileId, { failure: "No se pudo convertir." });
-          useConvertStore.setState((state) => ({
-            finished: [...state.finished, fileId],
-            reading: null,
-          }));
-        },
+    const files = await tools();
+    const result = await files.run(request, {
+      signal: controller.signal,
+      onProgress: ({ fileId, failed, reading, pages }) => {
+        if (running !== controller) return;
+        if (reading !== undefined || pages !== undefined) {
+          useConvertStore.setState({ reading: reading ?? null, drawn: pages ?? null });
+          return;
+        }
+        if (failed) patchFile(fileId, { failure: "No se pudo convertir." });
+        useConvertStore.setState((state) => ({
+          finished: [...state.finished, fileId],
+          reading: null,
+          drawn: null,
+        }));
       },
-    );
+    });
     if (running !== controller) return;
     for (const { fileId, error } of result.failures) {
       const name = ready.find((file) => file.id === fileId)?.name ?? "";

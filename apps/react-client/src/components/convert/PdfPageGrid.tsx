@@ -1,77 +1,98 @@
 /**
- * Las páginas del único PDF cargado (ADR-257 §1). Cada miniatura se pide
- * cuando su lugar entra en pantalla, y de a una: un PDF largo no llena la
- * memoria ni la cola de dibujo.
+ * Las páginas del único PDF cargado (ADR-257 §1, ADR-258 §10). Sobre cada una
+ * se ve lo que va a cambiar: el orden, los cortes, el recorte, el número o la
+ * marca de agua.
  */
 
 import { XIcon } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect } from "react";
 
-import { pageThumbnail, removeFile } from "../../core-adapter/fileTools.js";
+import {
+  cutAfter,
+  deletePage,
+  dragPage,
+  nudgePage,
+  removeFile,
+  startPageDrag,
+  turnPage,
+  undoPages,
+} from "../../core-adapter/fileTools.js";
 import { useConvertStore, type ConvertFile } from "../../store/convert.store.js";
 import { IconButton } from "../common/IconButton.js";
+import { showToast } from "../common/toast.js";
+import { useDragReorder } from "../documents/useDragReorder.js";
 import { formatFileSize } from "../export/exportProgressFormat.js";
 
 import { AddFilesButton } from "./AddFilesButton.js";
 import { pageCountLabel } from "./convertModel.js";
 import { FileKindIcon } from "./FileKindIcon.js";
+import { CutMark, PageSheet, type SheetMark } from "./PageSheet.js";
+import { arrangedDetail, type GridPage } from "./pageTools.js";
 
-/** Alto de la hoja en la grilla. La imagen se pide al doble, para que se vea nítida. */
-const SHEET_PX = 124;
+function removePage(page: GridPage): void {
+  if (!deletePage(page.key)) return;
+  showToast({
+    title: `${page.name} borrada`,
+    actions: [{ label: "Deshacer", shortcut: "Ctrl+Z", run: undoPages }],
+  });
+}
+
+/** Ctrl+Z deshace el último cambio de páginas, salvo mientras se escribe. */
+function useUndoKey(active: boolean): void {
+  useEffect(() => {
+    if (!active) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (!event.ctrlKey || event.shiftKey || event.key.toLowerCase() !== "z") return;
+      if (event.target instanceof HTMLInputElement) return;
+      event.preventDefault();
+      undoPages();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [active]);
+}
 
 export function PdfPageGrid({ file }: { readonly file: ConvertFile }) {
   const editable = useConvertStore((state) => state.phase === "choose");
+  const action = useConvertStore((state) => state.action);
+  const pages = useConvertStore((state) => state.pages);
+  const guests = useConvertStore((state) => state.guests);
+  const options = useConvertStore((state) => state.pdf);
+  const crops = useConvertStore((state) => state.crops);
+  const sizeCuts = useConvertStore((state) => state.sizeCuts);
+  const { dragging, dragProps } = useDragReorder<GridPage>((page, target) =>
+    dragPage(page.key, target.key),
+  );
+
   const pageCount = file.opened?.pageCount ?? 0;
-  const gridRef = useRef<HTMLOListElement>(null);
-  const [images, setImages] = useState<ReadonlyMap<number, string>>(new Map());
+  const arranging = action === "arrange-pages" && editable;
+  const splitting = action === "split-pdf";
+  const cuts =
+    options.splitBy === "page"
+      ? pages.slice(1).map((page) => page.pageIndex)
+      : options.splitBy === "size"
+        ? (sizeCuts ?? [])
+        : options.cuts;
+  useUndoKey(arranging);
 
-  useEffect(() => {
-    const grid = gridRef.current;
-    if (grid === null) return;
-    const wanted: number[] = [];
-    const urls: string[] = [];
-    let alive = true;
-    let working = false;
-
-    async function draw(): Promise<void> {
-      if (working) return;
-      working = true;
-      for (let index = wanted.shift(); alive && index !== undefined; index = wanted.shift()) {
-        const page = index;
-        try {
-          const image = await pageThumbnail(file.id, page, SHEET_PX * 2);
-          if (!alive) return;
-          const url = URL.createObjectURL(
-            new Blob([image.bytes], { type: `image/${image.format}` }),
-          );
-          urls.push(url);
-          setImages((previous) => new Map(previous).set(page, url));
-        } catch {
-          // Una página que no se puede dibujar queda en blanco: igual se convierte.
-        }
+  function markOf(index: number): SheetMark | null {
+    switch (action) {
+      case "crop-pages": {
+        const crop = crops?.[index];
+        return crop === undefined ? null : { kind: "crop", crop };
       }
-      working = false;
+      case "number-pages":
+        return options.skipFirst && index === 0
+          ? null
+          : { kind: "number", text: String(index + 1), at: options.numberAt };
+      case "watermark-pdf":
+        return { kind: "watermark", text: options.watermark.trim() };
+      default:
+        return null;
     }
+  }
 
-    const observer = new IntersectionObserver(
-      (entries) => {
-        for (const entry of entries) {
-          if (!entry.isIntersecting) continue;
-          observer.unobserve(entry.target);
-          wanted.push(Number((entry.target as HTMLElement).dataset.page));
-        }
-        void draw();
-      },
-      { rootMargin: "200px" },
-    );
-    for (const sheet of grid.children) observer.observe(sheet);
-    return () => {
-      alive = false;
-      observer.disconnect();
-      for (const url of urls) URL.revokeObjectURL(url);
-      setImages(new Map());
-    };
-  }, [file.id, pageCount]);
+  const arranged = action === "arrange-pages" ? arrangedDetail(pages, pageCount, guests) : null;
 
   return (
     <section
@@ -84,8 +105,8 @@ export function PdfPageGrid({ file }: { readonly file: ConvertFile }) {
           <span className="block truncate text-sm font-medium text-text-primary" title={file.name}>
             {file.name}
           </span>
-          <span className="block text-[12.5px] leading-[17px] text-text-secondary">
-            {pageCountLabel(pageCount)}, {formatFileSize(file.size)}
+          <span className="block truncate text-[12.5px] leading-[17px] text-text-secondary">
+            {arranged ?? `${pageCountLabel(pageCount)}, ${formatFileSize(file.size)}`}
           </span>
         </span>
         {editable ? (
@@ -98,31 +119,40 @@ export function PdfPageGrid({ file }: { readonly file: ConvertFile }) {
         ) : null}
       </div>
       <ol
-        ref={gridRef}
         aria-label="Páginas"
-        className="flex min-h-0 flex-1 flex-wrap content-start gap-x-9 gap-y-3.5 overflow-y-auto px-6 pb-4 pt-5"
+        className="flex min-h-0 flex-1 flex-wrap content-start gap-y-3.5 overflow-y-auto pb-4 pl-6 pt-5"
       >
-        {Array.from({ length: pageCount }, (_, index) => (
-          <li
-            key={index}
-            data-page={index}
-            className="flex w-[92px] flex-col items-center gap-1 text-[12.5px] text-text-secondary"
-          >
-            <span className="flex h-[124px] w-[92px] items-center justify-center">
-              {images.has(index) ? (
-                <img
-                  src={images.get(index)}
-                  alt=""
-                  draggable={false}
-                  className="max-h-full max-w-full rounded-[3px] border border-border bg-white"
+        {pages.map((page, index) => {
+          const drag = dragProps(page, arranging);
+          return (
+            <li
+              key={page.key}
+              {...drag}
+              onDragStart={(event) => {
+                if (arranging) startPageDrag();
+                drag.onDragStart(event);
+              }}
+              className={`flex ${dragging?.key === page.key ? "opacity-45" : ""}`}
+            >
+              <PageSheet
+                page={page}
+                mark={markOf(index)}
+                onTurn={arranging ? () => turnPage(page.key) : undefined}
+                onDelete={arranging && pages.length > 1 ? () => removePage(page) : undefined}
+                onNudge={arranging ? (by) => nudgePage(page.key, by) : undefined}
+              />
+              {splitting && index < pages.length - 1 ? (
+                <CutMark
+                  page={index + 1}
+                  cut={cuts.includes(index + 1)}
+                  onToggle={editable ? () => cutAfter(index + 1, cuts) : undefined}
                 />
               ) : (
-                <span className="h-full w-full rounded-[3px] border border-border bg-white" />
+                <span className="w-9" />
               )}
-            </span>
-            {index + 1}
-          </li>
-        ))}
+            </li>
+          );
+        })}
       </ol>
     </section>
   );

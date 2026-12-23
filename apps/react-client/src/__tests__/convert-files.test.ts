@@ -14,6 +14,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const files = {
   open: vi.fn<IFileTools["open"]>(),
   pageThumbnail: vi.fn<IFileTools["pageThumbnail"]>(),
+  cropBoxes: vi.fn<IFileTools["cropBoxes"]>(),
+  splitPoints: vi.fn<IFileTools["splitPoints"]>(),
   run: vi.fn<IFileTools["run"]>(),
   close: vi.fn<IFileTools["close"]>(),
 };
@@ -34,11 +36,21 @@ const {
   chooseAction,
   clearFiles,
   closeConvertScreen,
+  cutAfter,
+  deletePage,
+  dragPage,
+  insertPagesFrom,
   moveFile,
+  nudgePage,
   openConvertScreen,
   removeFile,
+  requestFor,
   runAction,
+  setPdfOptions,
+  startPageDrag,
   submitFilePassword,
+  turnPage,
+  undoPages,
 } = await import("../core-adapter/fileTools.js");
 const { useConvertStore } = await import("../store/convert.store.js");
 
@@ -293,5 +305,148 @@ describe("convertir (ADR-257 §3)", () => {
     await runAction("to-pdf");
     expect(state()).toMatchObject({ phase: "done", outputs: [] });
     expect(state().files[0]?.failure).toContain("se interrumpió");
+  });
+});
+
+describe("las páginas de un PDF (ADR-258 §5 y §10)", () => {
+  const labels = () => state().pages.map((page) => page.label);
+  const crop = { bbox: { x: 1, y: 1, width: 8, height: 8 }, width: 10, height: 10 };
+
+  beforeEach(async () => {
+    files.cropBoxes.mockResolvedValue([crop, crop, crop]);
+    files.splitPoints.mockResolvedValue([2]);
+    await addFiles([file("a.pdf")]);
+  });
+
+  it("ordena, gira y borra, y deshace de a un cambio", () => {
+    chooseAction("arrange-pages");
+    const id = state().files[0]!.id;
+    startPageDrag();
+    dragPage(`${id}:2`, `${id}:1`);
+    dragPage(`${id}:2`, `${id}:0`);
+    turnPage(`${id}:0`);
+    expect(deletePage(`${id}:1`)).toBe(true);
+    expect(requestFor("arrange-pages", [id])).toEqual({
+      kind: "arrange-pages",
+      fileIds: [id],
+      pages: [
+        { fileId: id, pageIndex: 2, rotation: 0 },
+        { fileId: id, pageIndex: 0, rotation: 90 },
+      ],
+    });
+    undoPages();
+    undoPages();
+    expect(state().pages.map((page) => page.rotation)).toEqual([0, 0, 0]);
+    expect(labels()).toEqual(["3", "1", "2"]);
+    // Un arrastre pasó por dos lugares y se deshace de una vez.
+    undoPages();
+    expect(labels()).toEqual(["1", "2", "3"]);
+    nudgePage(`${id}:0`, -1);
+    nudgePage(`${id}:0`, 1);
+    expect(labels()).toEqual(["2", "1", "3"]);
+    // Volver al menú deja el archivo como estaba.
+    chooseAction(null);
+    expect(labels()).toEqual(["1", "2", "3"]);
+  });
+
+  it("no borra la última página", () => {
+    const id = state().files[0]!.id;
+    deletePage(`${id}:0`);
+    deletePage(`${id}:1`);
+    expect(deletePage(`${id}:2`)).toBe(false);
+    expect(labels()).toEqual(["3"]);
+  });
+
+  it("suma al final las páginas de otro PDF y lo suelta al salir", async () => {
+    chooseAction("arrange-pages");
+    const id = state().files[0]!.id;
+    await expect(insertPagesFrom(file("Anexo.pdf"))).resolves.toEqual({ added: 3 });
+    expect(labels()).toEqual(["1", "2", "3", "A1", "A2", "A3"]);
+    expect(names()).toEqual(["a.pdf"]);
+    const [guest] = [...state().guests.keys()];
+    expect(requestFor("arrange-pages", [id])?.fileIds).toEqual([id, guest]);
+    chooseAction(null);
+    await vi.waitFor(() => expect(files.close).toHaveBeenCalledWith(guest));
+    expect(state().guests.size).toBe(0);
+  });
+
+  it("dice por qué no se pudo insertar, y no agrega nada", async () => {
+    await expect(insertPagesFrom(file("nota.docx"))).resolves.toMatchObject({
+      problem: expect.stringContaining("PDF") as string,
+    });
+    files.open.mockRejectedValueOnce(engineError(EngineErrorCode.PDF_INVALID));
+    await expect(insertPagesFrom(file("roto.pdf"))).resolves.toHaveProperty("problem");
+    files.open.mockRejectedValueOnce(engineError(EngineErrorCode.PDF_PASSWORD_REQUIRED));
+    const locked = insertPagesFrom(file("cerrado.pdf"));
+    await vi.waitFor(() => expect(state().asking?.name).toBe("cerrado.pdf"));
+    submitFilePassword(null);
+    await expect(locked).resolves.toBeNull();
+    expect(labels()).toEqual(["1", "2", "3"]);
+  });
+
+  it("corta donde se marca, también desde los cortes por peso", async () => {
+    chooseAction("split-pdf");
+    expect(requestFor("split-pdf", ["a"])).toBeNull();
+    setPdfOptions({ splitBy: "size", splitMegas: "2" });
+    expect(state().sizeCuts).toBeNull();
+    await vi.waitFor(() => expect(state().sizeCuts).toEqual([2]));
+    expect(files.splitPoints).toHaveBeenCalledWith(state().files[0]!.id, 2_000_000);
+    expect(requestFor("split-pdf", ["a"])).toMatchObject({
+      split: { by: "size", maxBytes: 2_000_000 },
+    });
+    cutAfter(1, state().sizeCuts ?? []);
+    expect(state().pdf).toMatchObject({ splitBy: "cuts", cuts: [1, 2] });
+    expect(requestFor("split-pdf", ["a"])).toMatchObject({ split: { by: "cuts", cuts: [1, 2] } });
+    setPdfOptions({ splitBy: "page" });
+    expect(requestFor("split-pdf", ["a"])).toMatchObject({ split: { by: "page" } });
+  });
+
+  it("muestra el recorte y descarta el que quedó viejo", async () => {
+    let finishOld: ((crops: (typeof crop)[]) => void) | undefined;
+    files.cropBoxes.mockImplementationOnce(() => new Promise((resolve) => (finishOld = resolve)));
+    chooseAction("crop-pages");
+    await vi.waitFor(() => expect(finishOld).toBeDefined());
+    setPdfOptions({ cropBy: "margin" });
+    await vi.waitFor(() => expect(state().crops).toHaveLength(3));
+    finishOld?.([]);
+    await Promise.resolve();
+    expect(state().crops).toHaveLength(3);
+    setPdfOptions({ cropMillimeters: "" });
+    expect(requestFor("crop-pages", ["a"])).toBeNull();
+    expect(state().crops).toBeNull();
+  });
+
+  it("arma el pedido de numerar, marcar, proteger y pasar a imágenes", () => {
+    setPdfOptions({
+      numberAt: "right",
+      skipFirst: true,
+      watermark: "  COPIA ",
+      imageFormat: "jpeg",
+    });
+    expect(requestFor("number-pages", ["a"])).toMatchObject({ position: "right", skipFirst: true });
+    expect(requestFor("watermark-pdf", ["a"])).toMatchObject({ text: "COPIA" });
+    expect(requestFor("pdf-to-images", ["a"])).toMatchObject({ format: "jpeg" });
+    setPdfOptions({ watermark: "  " });
+    expect(requestFor("watermark-pdf", ["a"])).toBeNull();
+    chooseAction("protect-pdf");
+    expect(requestFor("protect-pdf", ["a"])).toBeNull();
+    useConvertStore.setState({ newPassword: "clave" });
+    expect(requestFor("protect-pdf", ["a"])).toMatchObject({ password: "clave", restrict: false });
+    // La contraseña no queda dando vueltas al salir de la acción.
+    chooseAction(null);
+    expect(state().newPassword).toBe("");
+  });
+
+  it("muestra cuántas páginas salieron como imagen", async () => {
+    const id = state().files[0]!.id;
+    files.run.mockImplementation((_request, options) => {
+      options?.onProgress?.({ fileId: id, pages: { done: 1, total: 3 }, done: 0, total: 1 });
+      expect(state()).toMatchObject({ drawn: { done: 1, total: 3 }, finished: [] });
+      options?.onProgress?.({ fileId: id, done: 1, total: 1 });
+      expect(state()).toMatchObject({ drawn: null, finished: [id] });
+      return Promise.resolve({ outputs: [], failures: [] });
+    });
+    await runAction("pdf-to-images");
+    expect(files.run).toHaveBeenCalledTimes(1);
   });
 });

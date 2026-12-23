@@ -32,13 +32,13 @@ export interface ActionCopy {
   readonly button: string;
   /** Qué hace, si el título no alcanza. */
   readonly about?: string;
-  /** El nombre corto de su botón en «Pasar a». */
-  readonly tile?: string;
-  /** Cómo se nombra lo que sale. */
+  /** El nombre corto de su botón en el menú. */
+  readonly short?: string;
+  /** Cómo se nombra lo que sale; «#» es cuántos. */
   readonly result: { readonly one: string; readonly many: string };
 }
 
-const PDF_RESULT = { one: "El PDF está listo", many: "PDF están listos" };
+const PDF_RESULT = { one: "El PDF está listo", many: "Los # PDF están listos" };
 
 export const ACTION_COPY: Readonly<Record<ConvertActionId, ActionCopy>> = {
   "to-pdf": { title: "Pasar a PDF", button: "Pasar a PDF", result: PDF_RESULT },
@@ -46,30 +46,75 @@ export const ACTION_COPY: Readonly<Record<ConvertActionId, ActionCopy>> = {
   "pdf-to-word": {
     title: "Pasar a Word",
     button: "Pasar a Word",
-    tile: "Word",
-    result: { one: "El Word está listo", many: "Word están listos" },
+    short: "Word",
+    result: { one: "El Word está listo", many: "Los # Word están listos" },
   },
   "pdf-to-excel": {
     title: "Pasar a Excel",
     button: "Pasar a Excel",
-    tile: "Excel",
+    short: "Excel",
     about:
       "Anonly busca las tablas del PDF y arma una planilla con ellas. El texto que está fuera de las tablas no pasa.",
-    result: { one: "El Excel está listo", many: "Excel están listos" },
+    result: { one: "El Excel está listo", many: "Los # Excel están listos" },
   },
   "pdf-to-text": {
     title: "Pasar a texto",
     button: "Pasar a texto",
-    tile: "Texto",
+    short: "Texto",
     about: "Sale el texto solo, en el orden en que se lee. Las fotos y los colores no pasan.",
-    result: { one: "El archivo de texto está listo", many: "archivos de texto están listos" },
+    result: {
+      one: "El archivo de texto está listo",
+      many: "Los # archivos de texto están listos",
+    },
   },
   "pdf-to-markdown": {
     title: "Pasar a Markdown",
     button: "Pasar a Markdown",
-    tile: "Markdown",
+    short: "Markdown",
     about: "Sale el texto con sus títulos, listas y tablas marcados. Las fotos no pasan.",
-    result: { one: "El archivo Markdown está listo", many: "archivos Markdown están listos" },
+    result: {
+      one: "El archivo Markdown está listo",
+      many: "Los # archivos Markdown están listos",
+    },
+  },
+  "pdf-to-images": {
+    title: "Pasar a imágenes",
+    button: "Pasar a imágenes",
+    short: "Imágenes",
+    result: { one: "La imagen está lista", many: "Las # imágenes están listas" },
+  },
+  "arrange-pages": {
+    title: "Ordenar, girar o borrar",
+    button: "Aplicar",
+    about: "Arrastrá las páginas para cambiar el orden. Debajo de cada una están girar y borrar.",
+    result: PDF_RESULT,
+  },
+  "split-pdf": { title: "Separar en partes", button: "Separar", result: PDF_RESULT },
+  "crop-pages": {
+    title: "Recortar los márgenes",
+    short: "Recortar márgenes",
+    button: "Recortar",
+    about: "Lo recortado deja de verse, pero sigue dentro del archivo.",
+    result: PDF_RESULT,
+  },
+  "number-pages": { title: "Numerar", button: "Numerar", result: PDF_RESULT },
+  "watermark-pdf": {
+    title: "Poner una marca de agua",
+    short: "Marca de agua",
+    button: "Poner la marca",
+    result: PDF_RESULT,
+  },
+  "protect-pdf": {
+    title: "Poner contraseña",
+    short: "Contraseña",
+    button: "Poner contraseña",
+    result: PDF_RESULT,
+  },
+  "unprotect-pdf": {
+    title: "Quitar la contraseña",
+    button: "Quitar la contraseña",
+    about: "El PDF nuevo se abre sin pedirla y se puede imprimir y copiar.",
+    result: PDF_RESULT,
   },
 };
 
@@ -160,29 +205,49 @@ export function kindFromName(name: string): FileKind {
 export interface ActionGroup {
   /** `null`: el menú es una sola lista. */
   readonly title: string | null;
-  /** «Pasar a» lleva un botón por formato; lo demás, una fila por acción. */
-  readonly tiles: boolean;
+  /** Un botón por formato, dos acciones por fila, o una. */
+  readonly layout: "tiles" | "pairs" | "rows";
   readonly actions: readonly ConvertActionId[];
 }
 
 const PDF_TO: readonly ConvertActionId[] = [
   "pdf-to-word",
   "pdf-to-excel",
+  "pdf-to-images",
   "pdf-to-text",
   "pdf-to-markdown",
 ];
+const PAGE_TOOLS: readonly ConvertActionId[] = [
+  "arrange-pages",
+  "split-pdf",
+  "crop-pages",
+  "number-pages",
+];
+
+/** Un PDF con contraseña la puede perder; los demás, tenerla (ADR-257 §4). */
+function passwordAction(files: readonly OpenedFile[]): ConvertActionId {
+  return files.every((file) => file.encrypted) ? "unprotect-pdf" : "protect-pdf";
+}
 
 /** El menú para lo que está abierto (ADR-257 §1 y ADR-258 §10). */
 export function menuFor(files: readonly OpenedFile[]): readonly ActionGroup[] {
   if (files.length === 0) return [];
   const several = files.length > 1;
   if (files.every((file) => file.sourceFormat === "pdf")) {
-    return [
-      ...(several ? [{ title: "Juntos", tiles: false, actions: ["merge-pdf"] as const }] : []),
-      { title: "Pasar a", tiles: true, actions: PDF_TO },
-    ];
+    const protect: readonly ConvertActionId[] = ["watermark-pdf", passwordAction(files)];
+    return several
+      ? [
+          { title: "Juntos", layout: "rows", actions: ["merge-pdf"] },
+          { title: "Pasar a", layout: "tiles", actions: PDF_TO },
+          { title: "Cada archivo", layout: "pairs", actions: protect },
+        ]
+      : [
+          { title: "Pasar a", layout: "tiles", actions: PDF_TO },
+          { title: "Páginas", layout: "pairs", actions: PAGE_TOOLS },
+          { title: "Completar y proteger", layout: "pairs", actions: protect },
+        ];
   }
-  return [{ title: null, tiles: false, actions: several ? ["to-pdf", "merge-pdf"] : ["to-pdf"] }];
+  return [{ title: null, layout: "rows", actions: several ? ["to-pdf", "merge-pdf"] : ["to-pdf"] }];
 }
 
 /** Las mismas acciones, sin los grupos. */
@@ -204,23 +269,41 @@ export function officeOptionsFor(files: readonly OpenedFile[]): typeof OFFICE_OP
   return OFFICE_OPTIONS.filter((option) => kinds.has(option.kind));
 }
 
+/** Las que cambian el mismo PDF: conservan la contraseña, pero no la firma digital. */
+const EDITS: ReadonlySet<ConvertActionId> = new Set([
+  ...PAGE_TOOLS,
+  "watermark-pdf",
+  "protect-pdf",
+  "unprotect-pdf",
+]);
+
 /** Lo que el archivo nuevo pierde (ADR-257 §4). */
 export function actionNotes(
   action: ConvertActionId,
   files: readonly OpenedFile[],
 ): readonly string[] {
   const notes: string[] = [];
-  if (action === "merge-pdf" && files.some((file) => file.signed)) {
+  if ((action === "merge-pdf" || EDITS.has(action)) && files.some((file) => file.signed)) {
+    const signed = files.filter((file) => file.signed).length;
     notes.push(
-      files.filter((file) => file.signed).length === 1
-        ? "Uno de los PDF está firmado. El archivo nuevo sale sin la firma digital."
-        : "Hay varios PDF firmados. El archivo nuevo sale sin las firmas digitales.",
+      files.length === 1
+        ? "Este PDF está firmado. El archivo nuevo sale sin la firma digital."
+        : signed === 1
+          ? "Uno de los PDF está firmado. El archivo nuevo sale sin la firma digital."
+          : "Hay varios PDF firmados. El archivo nuevo sale sin las firmas digitales.",
     );
   }
+  if (EDITS.has(action)) return notes;
   const losesPassword = files.some(
     (file) => file.encrypted && (action !== "to-pdf" || file.sourceFormat !== "pdf"),
   );
-  if (losesPassword) notes.push("El archivo nuevo sale sin contraseña.");
+  if (losesPassword) {
+    notes.push(
+      action === "pdf-to-images"
+        ? "Las imágenes salen sin contraseña."
+        : "El archivo nuevo sale sin contraseña.",
+    );
+  }
   return notes;
 }
 
@@ -228,6 +311,22 @@ export function actionNotes(
 export function outputName(sourceName: string, extension: string): string {
   const dot = sourceName.lastIndexOf(".");
   return `${dot > 0 ? sourceName.slice(0, dot) : sourceName}.${extension}`;
+}
+
+/**
+ * «Contrato - parte 2.pdf», o «Contrato - página 02.png» si cada una es una
+ * página. Los ceros hacen que la carpeta las muestre en orden.
+ */
+export function partName(
+  sourceName: string,
+  { part, extension }: Pick<FileToolOutput, "part" | "extension">,
+  word: "parte" | "página",
+): string {
+  const name = outputName(sourceName, extension);
+  if (part === undefined) return name;
+  const dot = name.lastIndexOf(".");
+  const number = String(part.number).padStart(String(part.total).length, "0");
+  return `${name.slice(0, dot)} - ${word} ${number}${name.slice(dot)}`;
 }
 
 /** El nombre que escribió el usuario, sin lo que Windows no admite. */
@@ -284,7 +383,7 @@ export function resultCopy(outputs: number, failures: number, action: ConvertAct
     title:
       outputs === 1
         ? ACTION_COPY[action].result.one
-        : `Los ${outputs} ${ACTION_COPY[action].result.many}`,
+        : ACTION_COPY[action].result.many.replace("#", String(outputs)),
     detail:
       failures === 0
         ? null
@@ -330,12 +429,23 @@ export function unreadCopy(outputs: readonly FileToolOutput[]): string | null {
     : `Falta el texto de estas páginas, porque no se pudo leer: ${listPages(pages)}.`;
 }
 
+/** Al separar por peso, la página que sola ya pasa el máximo (ADR-258 §5). */
+export function overLimitCopy(outputs: readonly FileToolOutput[]): string | null {
+  const over = outputs.filter((output) => output.overLimit).length;
+  if (over === 0) return null;
+  return over === 1
+    ? "Hay una página que sola ya pesa más que el máximo. Salió en su propio archivo."
+    : `Hay ${over} páginas que solas ya pesan más que el máximo. Cada una salió en su propio archivo.`;
+}
+
 const MIME: Readonly<Record<FileToolOutput["extension"], string>> = {
   pdf: "application/pdf",
   docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
   xlsx: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
   md: "text/markdown",
   txt: "text/plain",
+  png: "image/png",
+  jpg: "image/jpeg",
 };
 
 /** El tipo del archivo que se guarda, por la extensión de su nombre. */
@@ -354,6 +464,8 @@ export function failureMessage(error: SerializedEngineError, fileName: string): 
       if (error.details.reason === "open") return "No se pudo leer este PDF. Puede estar dañado.";
       if (error.details.reason === "no-tables") return "No encontramos tablas en este PDF.";
       if (error.details.reason === "no-text") return "Este PDF no tiene texto para pasar.";
+      if (error.details.reason === "font")
+        return "La marca tiene letras que no se pueden escribir.";
       return "No se pudo armar el archivo nuevo.";
     case EngineErrorCode.OCR_PAGE_FAILED:
     case EngineErrorCode.OCR_TIMEOUT:

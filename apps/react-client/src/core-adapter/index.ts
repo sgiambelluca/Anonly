@@ -344,6 +344,7 @@ const JOB_TYPE_KEYS = [
   "pdf-tool",
   "pdf-layout",
   "layout-to-file",
+  "recode-image",
 ] as const satisfies ReadonlyArray<WorkerJobType>;
 const POOL_KEYS = ["pdf", "ocr", "ner", "render"] as const satisfies ReadonlyArray<
   keyof EngineConfig["workerPool"]["maxQueuePerPool"]

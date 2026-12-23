@@ -8,37 +8,49 @@ import {
   ChevronRightIcon,
   CircleCheckIcon,
   CombineIcon,
+  CropIcon,
   DownloadIcon,
+  DropletIcon,
   FileCodeIcon,
   FileIcon,
   FileSpreadsheetIcon,
   FileTextIcon,
+  HashIcon,
+  ImageIcon,
+  LayoutGridIcon,
   LetterTextIcon,
+  LockIcon,
+  LockOpenIcon,
+  ScissorsIcon,
   TriangleAlertIcon,
   type LucideIcon,
 } from "lucide-react";
 import type { ReactNode } from "react";
 
-import { cancelRun, chooseAction, clearFiles, runAction } from "../../core-adapter/fileTools.js";
+import {
+  cancelRun,
+  chooseAction,
+  clearFiles,
+  requestFor,
+  runAction,
+} from "../../core-adapter/fileTools.js";
 import { useConvertStore } from "../../store/convert.store.js";
-import { Checkbox } from "../common/Checkbox.js";
 import { IconButton } from "../common/IconButton.js";
 import { showToast } from "../common/toast.js";
 
+import { ActionOptions, SECONDARY } from "./ActionOptions.js";
 import {
   ACTION_COPY,
   actionNotes,
   actionsFor,
   currentAction,
-  EXCEL_SHEETS,
   KIND_COLOR,
   menuFor,
   mergedName as toFileName,
-  officeOptionsFor,
-  outputName,
+  overLimitCopy,
+  partName,
   resultCopy,
   unreadCopy,
-  WORD_ADVICE,
   type ActionGroup,
   type ConvertActionId,
 } from "./convertModel.js";
@@ -53,9 +65,20 @@ const ACTION_ICON: Readonly<
   "pdf-to-excel": { Icon: FileSpreadsheetIcon, color: KIND_COLOR.excel },
   "pdf-to-text": { Icon: LetterTextIcon },
   "pdf-to-markdown": { Icon: FileCodeIcon },
+  "pdf-to-images": { Icon: ImageIcon, color: KIND_COLOR.image },
+  "arrange-pages": { Icon: LayoutGridIcon },
+  "split-pdf": { Icon: ScissorsIcon },
+  "crop-pages": { Icon: CropIcon },
+  "number-pages": { Icon: HashIcon },
+  "watermark-pdf": { Icon: DropletIcon },
+  "protect-pdf": { Icon: LockIcon },
+  "unprotect-pdf": { Icon: LockOpenIcon },
 };
-const SECONDARY =
-  "inline-flex min-h-10 w-full items-center justify-center rounded-lg border border-border bg-bg-primary px-4 text-sm font-semibold text-text-primary transition-colors hover:bg-bg-tertiary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent";
+const GROUP_LAYOUT: Readonly<Record<ActionGroup["layout"], string>> = {
+  tiles: "grid grid-cols-2 gap-2 sm:grid-cols-3",
+  pairs: "grid gap-px overflow-hidden rounded-[10px] border border-border bg-border sm:grid-cols-2",
+  rows: "grid gap-px overflow-hidden rounded-[10px] border border-border bg-border",
+};
 const PRIMARY = "anonly-button-primary min-h-10 w-full justify-center px-4";
 
 export function ConvertPanel() {
@@ -118,19 +141,10 @@ function Menu({ groups }: { readonly groups: readonly ActionGroup[] }) {
               {group.title}
             </h3>
           )}
-          <ul
-            className={
-              group.tiles
-                ? "grid grid-cols-2 gap-2 sm:grid-cols-3"
-                : "overflow-hidden rounded-[10px] border border-border bg-bg-primary"
-            }
-          >
+          <ul className={GROUP_LAYOUT[group.layout]}>
             {group.actions.map((action) => (
-              <li
-                key={action}
-                className={group.tiles ? "" : "border-t border-border first:border-t-0"}
-              >
-                <MenuButton action={action} tile={group.tiles} />
+              <li key={action} className={group.layout === "pairs" ? "sm:last:odd:col-span-2" : ""}>
+                <MenuButton action={action} layout={group.layout} />
               </li>
             ))}
           </ul>
@@ -142,27 +156,31 @@ function Menu({ groups }: { readonly groups: readonly ActionGroup[] }) {
 
 function MenuButton({
   action,
-  tile,
+  layout,
 }: {
   readonly action: ConvertActionId;
-  readonly tile: boolean;
+  readonly layout: ActionGroup["layout"];
 }) {
   const { Icon, color } = ACTION_ICON[action];
-  const { title, tile: short } = ACTION_COPY[action];
+  const { title, short = title } = ACTION_COPY[action];
+  const tile = layout === "tiles";
   return (
     <button
       type="button"
-      aria-label={title}
+      // «Word» solo no dice qué hace; en las demás, el nombre es el que se lee.
+      aria-label={tile ? title : undefined}
       onClick={() => chooseAction(action)}
-      className={`flex min-h-11 w-full items-center text-left text-sm text-text-primary transition-colors hover:bg-accent/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
+      className={`flex min-h-11 w-full items-center bg-bg-primary text-left text-sm text-text-primary transition-colors hover:bg-bg-tertiary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
         tile
-          ? "gap-2 rounded-[10px] border border-border bg-bg-primary px-3 font-semibold hover:border-accent"
+          ? "gap-2 rounded-[10px] border border-border px-3 font-semibold hover:border-accent"
           : "gap-3 px-3 font-medium focus-visible:ring-inset"
       }`}
     >
       <Icon className="h-[18px] w-[18px] shrink-0" style={{ color }} aria-hidden />
-      <span className="flex-1 truncate">{tile ? (short ?? title) : title}</span>
-      {tile ? null : <ChevronRightIcon className="h-3.5 w-3.5 text-text-secondary" aria-hidden />}
+      <span className="flex-1 truncate">{layout === "rows" ? title : short}</span>
+      {layout === "rows" ? (
+        <ChevronRightIcon className="h-3.5 w-3.5 text-text-secondary" aria-hidden />
+      ) : null}
     </button>
   );
 }
@@ -174,8 +192,14 @@ function Actions({ children }: { readonly children: ReactNode }) {
 
 function Details({ action }: { readonly action: ConvertActionId }) {
   const files = useConvertStore((state) => state.files);
-  const office = useConvertStore((state) => state.office);
-  const mergedName = useConvertStore((state) => state.mergedName);
+  // Falta escribir o marcar algo, o todavía se está calculando por dónde separar.
+  const blocked = useConvertStore(
+    (state) =>
+      requestFor(action, []) === null ||
+      (action === "split-pdf" &&
+        ((state.pdf.splitBy === "size" && (state.sizeCuts?.length ?? 0) === 0) ||
+          state.pages.length < 2)),
+  );
   const ready = files.flatMap((file) => (file.opened ? [file.opened] : []));
   const { about } = ACTION_COPY[action];
   return (
@@ -187,50 +211,14 @@ function Details({ action }: { readonly action: ConvertActionId }) {
       }}
     >
       {about === undefined ? null : <p className="text-sm text-text-secondary">{about}</p>}
-      {action === "pdf-to-word"
-        ? WORD_ADVICE.map(({ title, detail }) => (
-            <div key={title} className="text-sm">
-              <p className="font-semibold text-text-primary">{title}</p>
-              <p className="mt-0.5 text-text-secondary">{detail}</p>
-            </div>
-          ))
-        : null}
-      {action === "pdf-to-excel" ? <ExcelSheets /> : null}
-      {action === "merge-pdf" ? (
-        <label className="block text-sm font-medium text-text-primary">
-          Nombre del PDF
-          <input
-            type="text"
-            value={mergedName}
-            onChange={(event) => useConvertStore.setState({ mergedName: event.target.value })}
-            className="mt-1.5 h-[38px] w-full rounded-lg border border-border bg-bg-primary px-3 text-sm font-normal text-text-primary focus:outline-none focus:ring-2 focus:ring-accent"
-          />
-        </label>
-      ) : null}
-      {officeOptionsFor(ready).map((option) => (
-        <Checkbox
-          key={option.key}
-          checked={office[option.key]}
-          onCheckedChange={(checked) =>
-            useConvertStore.setState({ office: { ...office, [option.key]: checked } })
-          }
-          label={
-            <span>
-              <span className="block font-medium">{option.label}</span>
-              <span className="block text-[13px] leading-[18px] text-text-secondary">
-                {option.detail}
-              </span>
-            </span>
-          }
-        />
-      ))}
+      <ActionOptions action={action} files={ready} />
       {actionNotes(action, ready).map((note) => (
         <p key={note} className="text-sm text-text-secondary">
           {note}
         </p>
       ))}
       <Actions>
-        <button type="submit" className={PRIMARY}>
+        <button type="submit" className={PRIMARY} disabled={blocked}>
           {ACTION_COPY[action].button}
         </button>
       </Actions>
@@ -238,32 +226,13 @@ function Details({ action }: { readonly action: ConvertActionId }) {
   );
 }
 
-function ExcelSheets() {
-  const sheets = useConvertStore((state) => state.excelSheets);
-  return (
-    <fieldset className="flex flex-col gap-2.5">
-      <legend className="sr-only">Hojas</legend>
-      {EXCEL_SHEETS.map(({ mode, label }) => (
-        <label key={mode} className="flex items-center gap-2.5 text-sm font-medium">
-          <input
-            type="radio"
-            name="excel-sheets"
-            checked={sheets === mode}
-            onChange={() => useConvertStore.setState({ excelSheets: mode })}
-            className="h-4 w-4 accent-accent"
-          />
-          {label}
-        </label>
-      ))}
-    </fieldset>
-  );
-}
-
 function Progress() {
   const reading = useConvertStore((state) => state.reading);
+  const drawn = useConvertStore((state) => state.drawn);
   const total = useConvertStore((state) => state.files.filter((file) => file.opened).length);
   const done = useConvertStore((state) => state.finished.length);
-  const readPages = reading === null ? 0 : reading.done / reading.total;
+  const pages = reading ?? drawn;
+  const readPages = pages === null ? 0 : pages.done / pages.total;
   return (
     <>
       <div role="status">
@@ -276,12 +245,12 @@ function Progress() {
         </p>
         {/* El renglón existe siempre: si aparece un escaneo, la barra no se corre. */}
         <p className="mt-0.5 min-h-5 text-sm text-text-secondary">
-          {reading === null
+          {pages === null
             ? null
-            : `Leyendo el escaneo: página ${Math.min(reading.done + 1, reading.total)} de ${reading.total}`}
+            : `${reading === null ? "Página" : "Leyendo el escaneo: página"} ${Math.min(pages.done + 1, pages.total)} de ${pages.total}`}
         </p>
-        {/* De un solo archivo sin escaneo no hay avance que medir. */}
-        {total > 1 || reading !== null ? (
+        {/* De un solo archivo que sale de una vez no hay avance que medir. */}
+        {total > 1 || pages !== null ? (
           <div className="mt-2.5 h-1.5 overflow-hidden rounded-full bg-border">
             <div
               className="h-full rounded-full bg-accent transition-[width] duration-300"
@@ -300,11 +269,15 @@ function Progress() {
 }
 
 function namedOutputs(action: ConvertActionId): readonly NamedOutput[] {
-  const { files, mergedName, outputs } = useConvertStore.getState();
+  const { files, mergedName, outputs, pdf } = useConvertStore.getState();
+  const word =
+    action === "pdf-to-images" || (action === "split-pdf" && pdf.splitBy === "page")
+      ? "página"
+      : "parte";
   return outputs.map((output) => {
     const source = files.find((file) => file.id === output.fileIds[0])?.name ?? "";
     return {
-      name: action === "merge-pdf" ? toFileName(mergedName) : outputName(source, output.extension),
+      name: action === "merge-pdf" ? toFileName(mergedName) : partName(source, output, word),
       bytes: output.bytes,
     };
   });
@@ -353,7 +326,7 @@ function Result({
   );
   const copy = resultCopy(outputs, failures, action);
   const detail = copy.detail ?? onlyFailure;
-  const unread = unreadCopy(results);
+  const notes = [unreadCopy(results), overLimitCopy(results)].filter((note) => note !== null);
   const Icon = copy.ok ? CircleCheckIcon : TriangleAlertIcon;
   return (
     <>
@@ -365,7 +338,11 @@ function Result({
         <div>
           <p className="font-medium text-text-primary">{copy.title}</p>
           {detail !== null ? <p className="mt-0.5 text-text-secondary">{detail}</p> : null}
-          {unread !== null ? <p className="mt-0.5 text-text-secondary">{unread}</p> : null}
+          {notes.map((note) => (
+            <p key={note} className="mt-0.5 text-text-secondary">
+              {note}
+            </p>
+          ))}
         </div>
       </div>
       <Actions>
@@ -373,7 +350,11 @@ function Result({
           <>
             <button type="button" className={PRIMARY} onClick={() => void save(action)}>
               <DownloadIcon className="h-4 w-4" aria-hidden />
-              {outputs === 1 ? "Guardar" : `Guardar los ${outputs}`}
+              {outputs === 1
+                ? "Guardar"
+                : action === "pdf-to-images"
+                  ? "Guardar las imágenes"
+                  : `Guardar los ${outputs}`}
             </button>
             {several ? (
               <button type="button" className={SECONDARY} onClick={() => chooseAction(null)}>
