@@ -14,8 +14,16 @@ import {
   EventChannel,
   type EngineContext,
   type EngineError,
+  type ImagePdfOptions,
 } from "@anonly/shared";
-import { PDFDict, PDFDocument, PDFName } from "@cantoo/pdf-lib";
+import {
+  decodePDFRawStream,
+  type PDFArray,
+  PDFDict,
+  PDFDocument,
+  PDFName,
+  type PDFRawStream,
+} from "@cantoo/pdf-lib";
 import type * as UtifTypes from "utif2";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -294,6 +302,66 @@ describe("Convert Engine — cómo se guarda cada imagen (§10)", () => {
     resetUtifLog();
     nativeMock.decodeNative.mockImplementation(() => Promise.resolve(decoded(12, 8)));
     nativeMock.probeNative.mockResolvedValue({ width: 12, height: 8 });
+  });
+
+  it("an image goes centered on A4 with its margin", async () => {
+    const ctx = createConvertContext();
+    const engine = new ConvertEngine();
+    await engine.init(ctx);
+    const sheet = async (width: number, height: number, page: ImagePdfOptions) => {
+      nativeMock.probeNative.mockResolvedValue({ width, height });
+      const out = await engine.convertImage(
+        {
+          documentId: "f",
+          buffer: buildJpeg({ width, height, jfifDpi: 100 }),
+          sourceFormat: "jpeg",
+          page,
+        },
+        ctx,
+      );
+      const [result] = await inspectPdf(out.pdf);
+      const loaded = await PDFDocument.load(out.pdf);
+      const contents = loaded.getPage(0).node.Contents() as PDFArray;
+      const content = new TextDecoder().decode(
+        decodePDFRawStream(contents.lookup(0) as PDFRawStream).decode(),
+      );
+      const matrix = (/([\d. ]+) cm/.exec(content)?.[1] ?? "").split(" ").map(Number);
+      return { size: [result?.width, result?.height], matrix };
+    };
+    const expectSheet = (
+      actual: Awaited<ReturnType<typeof sheet>>,
+      size: ReadonlyArray<number>,
+      matrix: ReadonlyArray<number>,
+    ): void => {
+      for (const [i, value] of size.entries()) expect(actual.size[i]).toBeCloseTo(value, 2);
+      for (const [i, value] of matrix.entries()) expect(actual.matrix[i]).toBeCloseTo(value, 2);
+    };
+
+    // A 100 dpi, 200 × 100 píxeles son 144 × 72 pt: entra sin agrandarse.
+    const a4 = { page: "a4", orientation: "auto", margin: 36 } as const;
+    expectSheet(await sheet(200, 100, a4), [841.89, 595.28], [144, 0, 0, 72, 348.945, 261.64]);
+    expectSheet(
+      await sheet(200, 100, { ...a4, orientation: "portrait" }),
+      [595.28, 841.89],
+      [144, 0, 0, 72, 225.64, 384.945],
+    );
+    // 2000 × 1000 píxeles se achican a lo que deja el margen, sin deformarse.
+    const wide = 841.89 - 36;
+    expectSheet(
+      await sheet(2000, 1000, { ...a4, margin: 18 }),
+      [841.89, 595.28],
+      [wide, 0, 0, wide / 2, 18, (595.28 - wide / 2) / 2],
+    );
+    // La hoja de la imagen crece lo que pide el margen.
+    expectSheet(
+      await sheet(200, 100, { page: "image", orientation: "auto", margin: 18 }),
+      [180, 108],
+      [144, 0, 0, 72, 18, 18],
+    );
+    await expect(
+      sheet(10, 10, { page: "a4", orientation: "auto", margin: 5 } as unknown as ImagePdfOptions),
+    ).rejects.toThrow("page no es válido");
+    await engine.dispose();
   });
 
   it("an unrotated JPEG is embedded as is", async () => {
@@ -1082,7 +1150,7 @@ describe("ConvertEngine — «Convertir archivos» (ADR-257)", () => {
   const OPTIONS = {
     wordComments: false,
     wordTrackedChanges: false,
-    excelSheetPerPage: false,
+    excelFit: "none" as const,
     powerPointNotes: false,
   };
 
@@ -1102,7 +1170,6 @@ describe("ConvertEngine — «Convertir archivos» (ADR-257)", () => {
   it("officeToPdf maps each option to its export filter data", async () => {
     const cases = [
       ["writer", "wordComments", "ExportNotes"],
-      ["calc", "excelSheetPerPage", "SinglePageSheets"],
       ["impress", "powerPointNotes", "ExportNotesPages"],
     ] as const;
     for (const [kind, option, property] of cases) {
@@ -1119,6 +1186,20 @@ describe("ConvertEngine — «Convertir archivos» (ADR-257)", () => {
           [property]: value,
         });
       }
+    }
+    // Excel: «una página por hoja» es del filtro; «al ancho», de los estilos de página.
+    for (const excelFit of ["none", "sheet", "width"] as const) {
+      const doc = createFakeDocument();
+      await convertWithLibreOffice(createFakeLibreOffice(doc), FAKE_PATHS, {
+        kind: "calc",
+        faithful: { ...OPTIONS, excelFit },
+      });
+      expect(doc.exportCalls[0]?.filterData).toEqual({
+        UseTaggedPDF: false,
+        ExportNotes: false,
+        SinglePageSheets: excelFit === "sheet",
+      });
+      expect(doc.log.includes("fitSheetsToWidth")).toBe(excelFit === "width");
     }
     expect(faithfulFilterData("writer", { ...OPTIONS, wordComments: true })).toEqual({
       UseTaggedPDF: false,

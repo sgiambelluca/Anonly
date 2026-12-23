@@ -56,7 +56,7 @@ export function faithfulFilterData(
 ): Readonly<Record<string, boolean>> {
   const base = { UseTaggedPDF: false, ExportNotes: false };
   if (kind === "writer") return { ...base, ExportNotes: options.wordComments };
-  if (kind === "calc") return { ...base, SinglePageSheets: options.excelSheetPerPage };
+  if (kind === "calc") return { ...base, SinglePageSheets: options.excelFit === "sheet" };
   return { ...base, ExportNotesPages: options.powerPointNotes };
 }
 
@@ -68,6 +68,8 @@ export interface OfficeDocumentApi {
   hasTrackedChanges(): boolean;
   /** Muestra u oculta los cambios registrados sin aceptarlos ni borrarlos (§6.8). Solo Writer. */
   showTrackedChanges(show: boolean): void;
+  /** Cada estilo de página entra a lo ancho y sigue en las páginas que haga falta (§6.8). Solo Calc. */
+  fitSheetsToWidth(): void;
   /** Las hojas de Calc. */
   sheets(): ReadonlyArray<SheetApi>;
   /** Las diapositivas de Impress. */
@@ -206,6 +208,7 @@ function convertNow(api: LibreOfficeApi, paths: ConversionPaths, options: Conver
     try {
       if (faithful === undefined) preprocess(doc, kind);
       else if (kind === "writer") doc.showTrackedChanges(faithful.wordTrackedChanges);
+      else if (kind === "calc" && faithful.excelFit === "width") doc.fitSheetsToWidth();
     } catch (err: unknown) {
       if (err instanceof OfficeHostFailure) throw err;
       throw new OfficeHostFailure("preprocess", describe(err));

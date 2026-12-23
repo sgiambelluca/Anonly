@@ -50,7 +50,9 @@ import type {
   InspectPdfInput,
   LayoutToFileInput,
   MergePdfsInput,
+  PdfSourceInput,
   OfficeToPdfInput,
+  RecodeFileInput,
   RecodeImageInput,
   SplitPointsInput,
 } from "../convert.types.js";
@@ -264,15 +266,22 @@ startWorkerEntry({
         // Las cuatro operaciones del mismo trabajo (ADR-257 y ADR-258 §9): inspeccionar
         // y unir traen `tool`; las otras dos se distinguen por su forma.
         const toolInput = payload as
-          InspectPdfInput | MergePdfsInput | EditPdfInput | SplitPointsInput;
+          | InspectPdfInput
+          | MergePdfsInput
+          | EditPdfInput
+          | SplitPointsInput
+          | (PdfSourceInput & { readonly tool: "extract" });
         if ("edit" in toolInput) return engine.editPdf(toolInput, engineCtx);
         if ("maxBytes" in toolInput) return engine.splitPoints(toolInput, engineCtx);
+        if (toolInput.tool === "extract") return engine.extractImages(toolInput, engineCtx);
         return toolInput.tool === "merge"
           ? engine.mergePdfs(toolInput, engineCtx)
           : engine.inspectPdf(toolInput, engineCtx);
       }
       case "recode-image":
-        return engine.recodeImage(payload as RecodeImageInput, engineCtx);
+        return "sourceFormat" in (payload as object)
+          ? engine.recodeFile(payload as RecodeFileInput, engineCtx)
+          : engine.recodeImage(payload as RecodeImageInput, engineCtx);
       case "layout-to-file":
         return engine.layoutToFile(payload as LayoutToFileInput, engineCtx);
       default:
@@ -284,6 +293,13 @@ startWorkerEntry({
   transferablesOf(result) {
     const candidate = result as Readonly<Record<string, unknown>> | null;
     const out: ArrayBuffer[] = [];
+    // `recodeFile` devuelve la lista suelta.
+    const images = Array.isArray(result) ? result : candidate?.["images"];
+    if (Array.isArray(images)) {
+      for (const image of images as ReadonlyArray<{ readonly bytes: ArrayBuffer }>) {
+        out.push(image.bytes);
+      }
+    }
     const parts = candidate?.["parts"];
     if (Array.isArray(parts)) {
       for (const part of parts as ReadonlyArray<{ readonly pdf: ArrayBuffer }>) out.push(part.pdf);

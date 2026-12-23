@@ -44,7 +44,7 @@ vi.mock("../decode-native.js", () => ({
   probeNative: vi.fn(),
   thumbnailNative: vi.fn(),
 }));
-vi.mock("../recode-native.js", () => ({ createNativeRecoder: vi.fn() }));
+vi.mock("../recode-native.js", () => ({ createNativeRecoder: vi.fn(), recodeImageBytes: vi.fn() }));
 vi.mock("../office-host-port.js", () => ({ createOfficeHost: vi.fn() }));
 
 interface FakeWorkerSelf {
@@ -407,7 +407,13 @@ describe("ConvertWorker — «Convertir archivos» (ADR-257)", () => {
 
     expect(
       await completed("i", "pdf-tool", { tool: "inspect", documentId: "f", buffer: pdf.slice(0) }),
-    ).toEqual({ pageCount: 1, signed: false, encrypted: false });
+    ).toEqual({
+      pageCount: 1,
+      signed: false,
+      encrypted: false,
+      textlessPages: 0,
+      hiddenTextPages: 0,
+    });
     expect(
       await completed("m", "pdf-tool", {
         tool: "merge",
@@ -423,7 +429,7 @@ describe("ConvertWorker — «Convertir archivos» (ADR-257)", () => {
         options: {
           wordComments: false,
           wordTrackedChanges: false,
-          excelSheetPerPage: false,
+          excelFit: "none" as const,
           powerPointNotes: true,
         },
       }),
@@ -434,5 +440,32 @@ describe("ConvertWorker — «Convertir archivos» (ADR-257)", () => {
       target: { format: "txt" },
     });
     expect(file).toMatchObject({ bytes: expect.any(ArrayBuffer) as ArrayBuffer });
+  });
+
+  it("tells an image of the list apart by sourceFormat and transfers every result", async () => {
+    const fakeSelf = await start();
+    const recoder = await import("../recode-native.js");
+    const image = { bytes: new ArrayBuffer(3), format: "png" as const, widthPx: 2, heightPx: 2 };
+    vi.mocked(recoder.recodeImageBytes).mockResolvedValue(image);
+
+    fakeSelf.emitMessage({
+      type: "RUN",
+      jobId: "r",
+      signalId: "r",
+      jobType: "recode-image" as "pdf-tool",
+      payload: {
+        documentId: "f",
+        buffer: buildPng({ width: 2, height: 2 }),
+        sourceFormat: "png",
+        format: "png",
+      },
+    });
+
+    await vi.waitFor(() => {
+      const message = outbound(fakeSelf).find((m) => m.type === "COMPLETED" && m.jobId === "r");
+      if (message?.type !== "COMPLETED") throw new Error("sin COMPLETED");
+      expect(message.result).toEqual([image]);
+    });
+    expect(fakeSelf.postMessage.mock.calls.at(-1)?.[1]).toEqual({ transfer: [image.bytes] });
   });
 });

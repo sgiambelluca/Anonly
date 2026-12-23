@@ -63,7 +63,7 @@ export interface UnoNamedContainer<T> {
 }
 
 export interface UnoPageStyle {
-  setPropertyValue(name: string, value: boolean): void;
+  setPropertyValue(name: string, value: unknown): void;
 }
 
 export interface UnoUrl {
@@ -234,6 +234,16 @@ export function createUnoLibreOffice(thread: UnoThreadContext): LibreOfficeApi {
         doc.setPropertyValue("RedlineDisplayType", new zetajs.Any(zetajs.type.short, display));
         if (doc.getPropertyValue("ShowChanges") !== show) {
           throw new Error("LibreOffice no aplicó cómo mostrar los cambios");
+        }
+      }),
+    fitSheetsToWidth: () =>
+      guard(() => {
+        // `short`: un número suelto viajaría como `long` y LibreOffice lo ignoraría.
+        const styles = doc.getStyleFamilies().getByName(PAGE_STYLES);
+        for (const name of Array.from(styles.getElementNames())) {
+          const style = styles.getByName(name);
+          style.setPropertyValue("ScaleToPagesX", new zetajs.Any(zetajs.type.short, 1));
+          style.setPropertyValue("ScaleToPagesY", new zetajs.Any(zetajs.type.short, 0));
         }
       }),
     sheets: () => guard(() => atIndex(doc.getSheets()).map((sheet) => sheetApi(doc, sheet))),

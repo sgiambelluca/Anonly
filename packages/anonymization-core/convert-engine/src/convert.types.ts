@@ -2,6 +2,7 @@ import type {
   BoundingBox,
   DrawnImage,
   EncodedPageImage,
+  ImagePdfOptions,
   ExcelSheetsMode,
   LayoutPage,
   OfficePdfOptions,
@@ -24,6 +25,7 @@ export interface ConvertImageInput {
   /** Los bytes de la imagen; se transfiere. */
   readonly buffer: ArrayBuffer;
   readonly sourceFormat: ImageSourceFormat;
+  readonly page?: ImagePdfOptions; // §6.11; ausente es el camino de anonimizar
 }
 
 export interface ConvertOutput {
@@ -114,6 +116,8 @@ export interface InspectPdfOutput {
   readonly pageCount: number;
   readonly signed: boolean;
   readonly encrypted: boolean;
+  readonly textlessPages: number; // §6.12
+  readonly hiddenTextPages: number; // §6.12
 }
 
 export interface MergePdfsInput {
@@ -158,7 +162,8 @@ export type PdfEdit =
   | { readonly tool: "number"; readonly position: "center" | "right"; readonly skipFirst: boolean }
   | { readonly tool: "watermark"; readonly text: string }
   | { readonly tool: "protect"; readonly password: string; readonly restrict: boolean }
-  | { readonly tool: "unprotect" };
+  | { readonly tool: "unprotect" }
+  | { readonly tool: "clean"; readonly removeHiddenText: boolean };
 
 export interface EditPdfInput {
   readonly documentId: string;
@@ -181,6 +186,26 @@ export interface SplitPointsInput {
 
 export interface SplitPointsOutput {
   readonly cuts: ReadonlyArray<number>;
+}
+
+/** El pedido de `pdf-tool` que lee un PDF; en el mensaje lleva `tool: "extract"`. */
+export interface PdfSourceInput {
+  readonly documentId: string;
+  readonly buffer: ArrayBuffer;
+  readonly password?: string;
+}
+
+export interface ExtractImagesOutput {
+  readonly images: ReadonlyArray<EncodedPageImage>; // en orden de aparición, sin repetir
+  readonly complete: boolean; // false: alguna no se puede sacar tal cual (§6.13)
+}
+
+/** Comparte el trabajo `recode-image` y se reconoce por `sourceFormat` (§6.11). */
+export interface RecodeFileInput {
+  readonly documentId: string;
+  readonly buffer: ArrayBuffer;
+  readonly sourceFormat: ImageSourceFormat;
+  readonly format: "png" | "jpeg";
 }
 
 export interface RecodeImageInput {

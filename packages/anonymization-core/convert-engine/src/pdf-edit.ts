@@ -54,6 +54,7 @@ import type {
   SplitPointsInput,
   SplitPointsOutput,
 } from "./convert.types.js";
+import { cleanDocument } from "./pdf-clean-tool.js";
 import { sweepOrphans } from "./pdf-clean.js";
 import { flattenForm, openPdf, permissionsOf } from "./pdf-tools.js";
 
@@ -752,7 +753,9 @@ async function changeInPlace(
   const { doc } = source;
   const pages = doc.getPages();
   let { encryption } = source;
-  if (edit.tool === "crop") {
+  if (edit.tool === "clean") {
+    await cleanDocument(doc, edit.removeHiddenText);
+  } else if (edit.tool === "crop") {
     if (edit.boxes.length !== pages.length) {
       throw new InvalidInputError("Falta una caja por página.", { documentId });
     }

@@ -434,7 +434,7 @@ describe("ConvertEngine — contrato de «Convertir archivos» (ADR-257)", () =>
   const OPTIONS = {
     wordComments: true,
     wordTrackedChanges: true,
-    excelSheetPerPage: false,
+    excelFit: "none" as const,
     powerPointNotes: false,
   };
 
@@ -477,21 +477,37 @@ describe("ConvertEngine — contrato de «Convertir archivos» (ADR-257)", () =>
       );
 
     const plain = await buildPdf({ pages: [{ size: [200, 300] }, { size: [300, 200] }] });
-    expect(await inspect(plain)).toEqual({ pageCount: 2, signed: false, encrypted: false });
+    expect(await inspect(plain)).toEqual({
+      pageCount: 2,
+      signed: false,
+      encrypted: false,
+      textlessPages: 0,
+      hiddenTextPages: 0,
+    });
     expect(await inspect(await buildPdf({ signature: true }))).toEqual({
       pageCount: 1,
       signed: true,
       encrypted: false,
+      textlessPages: 0,
+      hiddenTextPages: 0,
     });
     const restricted = await buildPdf({ encrypt: { userPassword: "", modifying: false } });
     expect(await inspect(restricted, PDF_OWNER_PASSWORD)).toEqual({
       pageCount: 1,
       signed: false,
       encrypted: true,
+      textlessPages: 0,
+      hiddenTextPages: 0,
     });
     // Cifrado que no restringe la edición: se abre sin contraseña.
     const open = await buildPdf({ encrypt: { userPassword: "", modifying: true } });
-    expect(await inspect(open)).toEqual({ pageCount: 1, signed: false, encrypted: true });
+    expect(await inspect(open)).toEqual({
+      pageCount: 1,
+      signed: false,
+      encrypted: true,
+      textlessPages: 0,
+      hiddenTextPages: 0,
+    });
   });
 
   it("mergePdfs keeps the order, size and rotation of every page", async () => {

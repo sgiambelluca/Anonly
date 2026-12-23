@@ -108,7 +108,7 @@ describe("uno-bridge", () => {
     const faithful = {
       wordComments: true,
       wordTrackedChanges: false,
-      excelSheetPerPage: false,
+      excelFit: "none" as const,
       powerPointNotes: false,
     };
 

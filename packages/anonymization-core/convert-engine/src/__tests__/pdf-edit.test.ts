@@ -27,11 +27,13 @@ import { ConvertEngine } from "../convert.engine.js";
 import type { EditPdfInput, PdfEdit } from "../convert.types.js";
 import {
   decodeEditPdfOutput,
+  decodeRecodeFileOutput,
   decodeRecodeImageOutput,
   decodeSplitPointsOutput,
 } from "../decode-output.js";
 import { openPdf } from "../pdf-tools.js";
 
+import { buildPng, buildTiff } from "./fixtures/image-fixtures.js";
 import { PDF_OWNER_PASSWORD, PDF_PASSWORD, buildPdf } from "./fixtures/pdf-tool-fixtures.js";
 import { createConvertContext } from "./fixtures/test-helpers.js";
 
@@ -618,6 +620,113 @@ describe("ConvertEngine: herramientas de páginas", () => {
     ).toEqual(["nombre"]);
     expect((await pageTexts(kept))[0]).toMatch(/1 0 0 1 100 100 cm\s+\/Sello[\w-]* Do/);
     expect(result.catalog.lookup(name("AcroForm"), PDFDict).has(name("SigFlags"))).toBe(false);
+  });
+
+  /** El navegador de juguete: anota lo que se le pide al lienzo. */
+  function stubCanvas(): unknown[] {
+    const calls: unknown[] = [];
+    vi.stubGlobal(
+      "ImageData",
+      class {
+        constructor(
+          readonly data: Uint8ClampedArray,
+          readonly width: number,
+          readonly height: number,
+        ) {}
+      },
+    );
+    vi.stubGlobal("createImageBitmap", (source: Blob | { width: number; height: number }) => {
+      calls.push(source instanceof Blob ? ["bitmap", source.type] : ["bitmap", "raster"]);
+      const size = source instanceof Blob ? { width: 5, height: 5 } : source;
+      return Promise.resolve({ width: size.width, height: size.height, close: () => undefined });
+    });
+    vi.stubGlobal(
+      "OffscreenCanvas",
+      class {
+        getContext() {
+          return {
+            set fillStyle(value: string) {
+              calls.push(["fillStyle", value]);
+            },
+            fillRect: () => calls.push(["fillRect"]),
+            drawImage: () => calls.push(["drawImage"]),
+          };
+        }
+        convertToBlob(options: unknown) {
+          calls.push(["convertToBlob", options]);
+          return Promise.resolve(new Blob([new Uint8Array([1])]));
+        }
+      },
+    );
+    return calls;
+  }
+
+  it("recodeFile keeps transparency in PNG and flattens it in JPEG", async () => {
+    const calls = stubCanvas();
+    const recode = (format: "png" | "jpeg") =>
+      engine.recodeFile(
+        {
+          documentId: "f1",
+          buffer: buildPng({ width: 5, height: 5 }),
+          sourceFormat: "png",
+          format,
+        },
+        ctx,
+      );
+
+    await expect(recode("png")).resolves.toMatchObject([{ format: "png", widthPx: 5 }]);
+    // Sin fondo: el alfa queda.
+    expect(calls).toEqual([
+      ["bitmap", "image/png"],
+      ["drawImage"],
+      ["convertToBlob", { type: "image/png" }],
+    ]);
+    calls.length = 0;
+    await expect(recode("jpeg")).resolves.toMatchObject([{ format: "jpeg" }]);
+    expect(calls).toEqual([
+      ["bitmap", "image/png"],
+      ["fillStyle", "#ffffff"],
+      ["fillRect"],
+      ["drawImage"],
+      ["convertToBlob", { type: "image/jpeg", quality: 0.9 }],
+    ]);
+
+    await expect(
+      engine.recodeFile(
+        { documentId: "f1", buffer: new ArrayBuffer(8), sourceFormat: "png", format: "png" },
+        ctx,
+      ),
+    ).rejects.toMatchObject({ code: EngineErrorCode.IMAGE_DECODE_FAILED });
+    await expect(recode("gif" as "png")).rejects.toThrow(InvalidInputError);
+  });
+
+  it("recodeFile returns one image per TIFF page", async () => {
+    const calls = stubCanvas();
+    const page = (width: number) => ({
+      width,
+      height: 2,
+      samples: 1 as const,
+      pixels: new Uint8Array(width * 2),
+    });
+
+    const images = await engine.recodeFile(
+      {
+        documentId: "f1",
+        buffer: buildTiff([page(3), page(4)]),
+        sourceFormat: "tiff",
+        format: "png",
+      },
+      ctx,
+    );
+
+    expect(images.map((image) => [image.format, image.widthPx, image.heightPx])).toEqual([
+      ["png", 3, 2],
+      ["png", 4, 2],
+    ]);
+    expect(calls.filter((call) => (call as unknown[])[0] === "bitmap")).toHaveLength(2);
+    expect(decodeRecodeFileOutput(images)).toEqual(images);
+    expect(() => decodeRecodeFileOutput([])).toThrow(InvalidInputError);
+    expect(() => decodeRecodeFileOutput(images[0])).toThrow(InvalidInputError);
   });
 
   it("recodeImage returns a JPEG on white", async () => {

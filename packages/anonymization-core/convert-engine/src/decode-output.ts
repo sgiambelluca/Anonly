@@ -14,6 +14,7 @@ import type {
   ConvertOutput,
   DecryptOfficeOutput,
   EditPdfOutput,
+  ExtractImagesOutput,
   InspectPdfOutput,
   LayoutToFileOutput,
   SplitPointsOutput,
@@ -151,13 +152,19 @@ export function decodeInspectPdfOutput(value: unknown): InspectPdfOutput {
     readonly pageCount?: unknown;
     readonly signed?: unknown;
     readonly encrypted?: unknown;
+    readonly textlessPages?: unknown;
+    readonly hiddenTextPages?: unknown;
   };
+  const isCount = (n: unknown): n is number =>
+    typeof n === "number" && Number.isInteger(n) && n >= 0;
   if (
     typeof candidate.pageCount !== "number" ||
     !Number.isInteger(candidate.pageCount) ||
     candidate.pageCount < 0 ||
     typeof candidate.signed !== "boolean" ||
-    typeof candidate.encrypted !== "boolean"
+    typeof candidate.encrypted !== "boolean" ||
+    !isCount(candidate.textlessPages) ||
+    !isCount(candidate.hiddenTextPages)
   ) {
     throw new InvalidInputError("El resultado de pdf-tool (inspect) no tiene la forma esperada.");
   }
@@ -165,6 +172,8 @@ export function decodeInspectPdfOutput(value: unknown): InspectPdfOutput {
     pageCount: candidate.pageCount,
     signed: candidate.signed,
     encrypted: candidate.encrypted,
+    textlessPages: candidate.textlessPages,
+    hiddenTextPages: candidate.hiddenTextPages,
   };
 }
 
@@ -249,4 +258,24 @@ export function decodeRecodeImageOutput(value: unknown): EncodedPageImage {
     throw new InvalidInputError("El resultado de recode-image no es una imagen válida.");
   }
   return { bytes, format, widthPx, heightPx };
+}
+
+/** El resultado de `recode-image` con una imagen de la lista: una por página. */
+export function decodeRecodeFileOutput(value: unknown): ReadonlyArray<EncodedPageImage> {
+  if (!Array.isArray(value) || value.length === 0) {
+    throw new InvalidInputError("El resultado de recode-image no trae imágenes.");
+  }
+  return value.map(decodeRecodeImageOutput);
+}
+
+export function decodeExtractImagesOutput(value: unknown): ExtractImagesOutput {
+  const candidate = value as { readonly images?: unknown; readonly complete?: unknown } | null;
+  const images = candidate?.images;
+  if (!Array.isArray(images) || typeof candidate?.complete !== "boolean") {
+    throw new InvalidInputError("El resultado de pdf-tool (extract) no tiene la forma esperada.");
+  }
+  return {
+    images: (images as ReadonlyArray<unknown>).map(decodeRecodeImageOutput),
+    complete: candidate.complete,
+  };
 }

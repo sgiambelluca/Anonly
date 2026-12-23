@@ -115,8 +115,11 @@ export type PdfTool =
   | "watermark"
   | "protect"
   | "unprotect"
-  | "images";
-export type PdfToolFailureReason = "open" | "pages" | "write" | "no-tables" | "no-text" | "font";
+  | "images"
+  | "clean"
+  | "extract";
+export type PdfToolFailureReason =
+  "open" | "pages" | "write" | "no-tables" | "no-text" | "no-images" | "font";
 
 /**
  * Un PDF no se pudo abrir, pasa `pdf.maxPageCount` o no se pudo armar el archivo

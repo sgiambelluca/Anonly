@@ -26,6 +26,7 @@ import {
   decodeConvertOfficeOutput,
   decodeConvertOutput,
   decodeDecryptOfficeOutput,
+  decodeExtractImagesOutput,
   decodeInspectPdfOutput,
 } from "../decode-output.js";
 import { convertWithLibreOffice } from "../office-conversion.js";
@@ -1151,7 +1152,13 @@ describe("ConvertEngine — casos límite de «Convertir archivos» (ADR-257)", 
   });
 
   it("decodeInspectPdfOutput rejects malformed values", () => {
-    const valid = { pageCount: 1, signed: false, encrypted: false };
+    const valid = {
+      pageCount: 1,
+      signed: false,
+      encrypted: false,
+      textlessPages: 0,
+      hiddenTextPages: 0,
+    };
     expect(decodeInspectPdfOutput(valid)).toEqual(valid);
     for (const value of [
       null,
@@ -1161,6 +1168,8 @@ describe("ConvertEngine — casos límite de «Convertir archivos» (ADR-257)", 
       { ...valid, pageCount: 1.5 },
       { ...valid, signed: undefined },
       { ...valid, encrypted: "no" },
+      { ...valid, textlessPages: undefined },
+      { ...valid, hiddenTextPages: -1 },
       { output: valid },
     ]) {
       expect(() => decodeInspectPdfOutput(value)).toThrow(InvalidInputError);
@@ -1201,5 +1210,23 @@ describe("ConvertEngine — casos límite de «Convertir archivos» (ADR-257)", 
         aborted,
       ),
     ).rejects.toMatchObject({ code: EngineErrorCode.CANCELLED });
+  });
+});
+
+describe("ConvertEngine — salidas nuevas (ADR-258)", () => {
+  it("every new output is decoded", () => {
+    const image = { bytes: new ArrayBuffer(2), format: "png", widthPx: 1, heightPx: 1 };
+    const valid = { images: [image], complete: false };
+    expect(decodeExtractImagesOutput(valid)).toEqual(valid);
+    for (const value of [
+      null,
+      {},
+      { images: [] },
+      { complete: true },
+      { images: [{ ...image, format: "gif" }], complete: true },
+      { output: valid },
+    ]) {
+      expect(() => decodeExtractImagesOutput(value)).toThrow(InvalidInputError);
+    }
   });
 });

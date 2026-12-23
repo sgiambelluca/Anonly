@@ -38,7 +38,7 @@ describe("thread-controller", () => {
       faithful: {
         wordComments: true,
         wordTrackedChanges: false,
-        excelSheetPerPage: false,
+        excelFit: "none" as const,
         powerPointNotes: false,
       },
     });

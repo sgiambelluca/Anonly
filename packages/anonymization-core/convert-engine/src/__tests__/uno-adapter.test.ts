@@ -149,3 +149,14 @@ describe("adaptador UNO — el camino fiel (§6.8)", () => {
     ]);
   });
 });
+
+describe("adaptador UNO — Excel al ancho (§6.8)", () => {
+  it("fits every page style to one page wide and as many tall as needed", () => {
+    const uno = createFakeUno();
+    createUnoLibreOffice(uno.thread).loadHidden("/tmp/input.xlsx")?.fitSheetsToWidth();
+    const writes = uno.log.filter((entry) => entry.startsWith("style:"));
+    expect(writes).toHaveLength(uno.pageStyles.size * 2);
+    expect(writes.some((entry) => entry.includes("ScaleToPagesX"))).toBe(true);
+    expect(writes.some((entry) => entry.includes("ScaleToPagesY"))).toBe(true);
+  });
+});

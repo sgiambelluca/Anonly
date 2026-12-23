@@ -37,6 +37,7 @@ import {
   type EngineContext,
   type EncodedPageImage,
   type IEngine,
+  type ImagePdfOptions,
   type LayoutPage,
   type OfficePdfOptions,
 } from "@anonly/shared";
@@ -62,6 +63,7 @@ import type {
   DecryptOfficeOutput,
   EditPdfInput,
   EditPdfOutput,
+  ExtractImagesOutput,
   ImageSourceFormat,
   InspectPdfInput,
   InspectPdfOutput,
@@ -71,6 +73,8 @@ import type {
   MergePdfsInput,
   OfficeSourceFormat,
   OfficeToPdfInput,
+  PdfSourceInput,
+  RecodeFileInput,
   RecodeImageInput,
   SplitPointsInput,
   SplitPointsOutput,
@@ -87,14 +91,27 @@ import {
 import { OFFICE_KIND_BY_FORMAT, OfficeHostFailure } from "./office-host/protocol.js";
 import { createOfficeHost, type OfficeHost } from "./office-host-port.js";
 import { isOle, readOle } from "./ole.js";
-import { computePageSize, orientedDpi } from "./page-size.js";
+import {
+  computePageSize,
+  orientedDpi,
+  placeImage,
+  type PageSize,
+  type Placement,
+} from "./page-size.js";
 import { appendJpegPage, appendRasterPage, createIntermediatePdf, savePdf } from "./pdf-builder.js";
 import { cleanIntermediatePdf } from "./pdf-clean.js";
+import { countTextPages, type TextPageCounts } from "./pdf-content.js";
 import { runPdfEdit, runSplitPoints, type EditLimits } from "./pdf-edit.js";
+import { extractDocumentImages } from "./pdf-extract.js";
 import { appendPdfPages, countPdfPages } from "./pdf-merge.js";
 import { appendDocument, hasSignature, openPdf } from "./pdf-tools.js";
 import { rgbaToRaster, type Raster } from "./pixels.js";
-import { createNativeRecoder, recodeToJpeg } from "./recode-native.js";
+import {
+  createNativeRecoder,
+  recodeImageBytes,
+  recodeRaster,
+  recodeToJpeg,
+} from "./recode-native.js";
 import { withLightDrawings, withScanPictures } from "./scan-pictures.js";
 import { decodeTiffPage, readTiffIfds, type TiffIfd } from "./tiff.js";
 
@@ -272,12 +289,21 @@ function guardPage<T>(
   });
 }
 
+function isImagePdfOptions(value: ImagePdfOptions): boolean {
+  return (
+    (value.page === "image" || value.page === "a4") &&
+    ["auto", "portrait", "landscape"].includes(value.orientation) &&
+    [0, 18, 36].includes(value.margin)
+  );
+}
+
 interface PageSource {
   readonly buffer: ArrayBuffer;
   readonly format: ImageSourceFormat;
   readonly header: ImageHeader;
   readonly pageIndex: number;
   readonly ifd?: TiffIfd;
+  readonly page?: ImagePdfOptions;
 }
 
 export class ConvertEngine implements IEngine {
@@ -323,6 +349,7 @@ export class ConvertEngine implements IEngine {
         header,
         pageIndex,
         ...(ifd !== undefined ? { ifd } : {}),
+        ...(input.page !== undefined ? { page: input.page } : {}),
       };
       // Una sola página decodificada vive a la vez (§12): se decodifica, se
       // comprime, se agrega al PDF y se sueltan sus píxeles antes de la siguiente.
@@ -471,7 +498,17 @@ export class ConvertEngine implements IEngine {
         if (pageCount > ctx.config.pdf.maxPageCount) {
           throw new PdfToolFailedError("inspect", "pages");
         }
-        return { pageCount, signed, encrypted };
+        let counts: TextPageCounts;
+        try {
+          counts = await countTextPages(doc, async () => {
+            await yieldToEventLoop(this.pendingYields);
+            if (this.disposed || ctx.abortSignal.aborted) throw new CancelledError(documentId);
+          });
+        } catch (err: unknown) {
+          if (err instanceof CancelledError) throw err;
+          throw new PdfToolFailedError("inspect", "open");
+        }
+        return { pageCount, signed, encrypted, ...counts };
       },
       documentId,
       undefined,
@@ -558,6 +595,78 @@ export class ConvertEngine implements IEngine {
     this.assertUsable();
     this.validatePdfSource(input, input?.documentId);
     return this.guardPdfTool(input.documentId, ctx, (limits) => runSplitPoints(input, limits));
+  }
+
+  /** ADR-258 §1 (`Convert_Engine.md` §6.13): cada imagen que dibuja el PDF, una vez. */
+  async extractImages(input: PdfSourceInput, ctx: EngineContext): Promise<ExtractImagesOutput> {
+    this.assertUsable();
+    this.validatePdfSource(input, input?.documentId);
+    return this.guardPdfTool(input.documentId, ctx, async (limits) => {
+      const bytes = new Uint8Array(input.buffer);
+      const { doc } = await openPdf(bytes, input.password, "extract");
+      if (doc.getPageCount() > limits.maxPageCount) {
+        throw new PdfToolFailedError("extract", "pages");
+      }
+      let output: ExtractImagesOutput;
+      try {
+        const max = ctx.config.convert.maxImagePixels;
+        output = await extractDocumentImages(doc, max, limits.checkpoint);
+      } catch (err: unknown) {
+        if (err instanceof EngineError) throw err;
+        throw new PdfToolFailedError("extract", "open");
+      }
+      // Con `complete: false` las saca el façade por otro camino.
+      if (output.complete && output.images.length === 0) {
+        throw new PdfToolFailedError("extract", "no-images");
+      }
+      return output;
+    });
+  }
+
+  /** Una imagen de la lista a PNG o JPEG, una por página (§6.11). */
+  async recodeFile(
+    input: RecodeFileInput,
+    ctx: EngineContext,
+  ): Promise<ReadonlyArray<EncodedPageImage>> {
+    this.assertUsable();
+    this.validateBase({ documentId: input?.documentId, buffer: input?.buffer });
+    const { documentId, buffer, sourceFormat, format } = input;
+    if (!isImageSourceFormat(sourceFormat) || (format !== "png" && format !== "jpeg")) {
+      throw new InvalidInputError("El formato no es válido.", { documentId });
+    }
+    if (ctx.abortSignal.aborted) throw new CancelledError(documentId);
+    // Los mismos topes que `convertImage`, antes de decodificar nada.
+    const headers = this.readHeaders(buffer, sourceFormat, ctx);
+    this.assertWithinCap(headers, ctx);
+    const ifds = sourceFormat === "tiff" ? this.readIfds(buffer, headers) : undefined;
+    const images: EncodedPageImage[] = [];
+    for (const [pageIndex, header] of headers.entries()) {
+      const work = async (): Promise<EncodedPageImage> => {
+        try {
+          if (sourceFormat !== "tiff") {
+            return await recodeImageBytes(buffer, `image/${sourceFormat}`, format);
+          }
+          const ifd = ifds?.[pageIndex];
+          if (ifd === undefined) throw new Error("falta el IFD de la página");
+          return await recodeRaster(decodeTiffPage(buffer, ifd, header.orientation), format);
+        } catch (err: unknown) {
+          if (err instanceof EngineError) throw err;
+          throw new ImageDecodeFailedError(pageIndex, describeFailure(err));
+        }
+      };
+      images.push(
+        await guardPage(
+          work,
+          documentId,
+          pageIndex,
+          ctx.config.workerPool.timeouts["recode-image"],
+          ctx.abortSignal,
+        ),
+      );
+      await yieldToEventLoop(this.pendingYields);
+      if (this.disposed || ctx.abortSignal.aborted) throw new CancelledError(documentId);
+    }
+    return images;
   }
 
   /** Una página de PNG a JPEG (§6.11). */
@@ -710,6 +819,9 @@ export class ConvertEngine implements IEngine {
         documentId: input.documentId,
       });
     }
+    if (input.page !== undefined && !isImagePdfOptions(input.page)) {
+      throw new InvalidInputError("page no es válido.", { documentId: input.documentId });
+    }
   }
 
   private readHeaders(
@@ -768,13 +880,18 @@ export class ConvertEngine implements IEngine {
   private async convertPage(pdf: PDFDocument, source: PageSource): Promise<void> {
     const { buffer, format, header, pageIndex, ifd } = source;
     const { dpiX, dpiY } = orientedDpi(header);
+    const place = (size: PageSize): Placement => placeImage(size, source.page);
     try {
       if (format === "tiff") {
         if (ifd === undefined) throw new Error("falta el IFD de la página");
         // La orientación del TIFF la aplica el motor; sus resoluciones
         // intercambian ejes con una orientación de 90°.
         const raster = decodeTiffPage(buffer, ifd, header.orientation);
-        appendRasterPage(pdf, raster, computePageSize(raster.width, raster.height, dpiX, dpiY));
+        appendRasterPage(
+          pdf,
+          raster,
+          place(computePageSize(raster.width, raster.height, dpiX, dpiY)),
+        );
         return;
       }
       if (format === "jpeg" && (header.orientation ?? 1) === 1) {
@@ -782,11 +899,15 @@ export class ConvertEngine implements IEngine {
         // `embedJpg` acepta y después nadie lee (§13 caso 5).
         const probe = await probeNative(buffer, "jpeg");
         const size = computePageSize(probe.width, probe.height, dpiX, dpiY);
-        await appendJpegPage(pdf, new Uint8Array(buffer), size);
+        await appendJpegPage(pdf, new Uint8Array(buffer), place(size));
         return;
       }
       const raster = await this.decodeToRaster(buffer, format);
-      appendRasterPage(pdf, raster, computePageSize(raster.width, raster.height, dpiX, dpiY));
+      appendRasterPage(
+        pdf,
+        raster,
+        place(computePageSize(raster.width, raster.height, dpiX, dpiY)),
+      );
     } catch (err: unknown) {
       if (err instanceof EngineError) throw err;
       throw new ImageDecodeFailedError(pageIndex, describeFailure(err));

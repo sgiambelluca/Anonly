@@ -119,6 +119,7 @@ export function createFakeDocument(options: FakeDocumentOptions = {}): FakeDocum
     disableChangeTracking: () => void log.push("disableChangeTracking"),
     hasTrackedChanges: () => options.trackedChanges === true,
     showTrackedChanges: (show) => void log.push(`showTrackedChanges:${String(show)}`),
+    fitSheetsToWidth: () => void log.push("fitSheetsToWidth"),
     sheets: () => options.sheets ?? [],
     slides: () => slides,
     exportPdf(path, filterName, filterData) {

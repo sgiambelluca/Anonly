@@ -45,7 +45,7 @@ export interface FakeUno {
   readonly thread: UnoThreadContext;
   readonly log: string[];
   readonly stores: Array<{ readonly url: string; readonly args: readonly unknown[] }>;
-  readonly pageStyles: Map<string, boolean>;
+  readonly pageStyles: Map<string, unknown>;
   readonly properties: Map<string, unknown>;
   readonly comments: { readonly sheets: UnoComment[][]; slides: number[] };
 }
@@ -74,7 +74,7 @@ export function createFakeUno(options: FakeUnoOptions = {}): FakeUno {
   const log: string[] = [];
   const stores: FakeUno["stores"] = [];
   const properties = new Map<string, unknown>();
-  const pageStyles = new Map<string, boolean>([
+  const pageStyles = new Map<string, unknown>([
     ["Default", true],
     ["Report", true],
   ]);
