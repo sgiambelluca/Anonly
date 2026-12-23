@@ -412,6 +412,29 @@ describe("PdfEngine.readLayout", () => {
     expect(page.fills).toEqual([]);
   });
 
+  it("a signature stamp keeps its lines", async () => {
+    const pdf = new LayoutPdf();
+    // Un sello al costado, de abajo hacia arriba y con dos renglones.
+    const seal = pdf.stream(
+      "/Type /XObject /Subtype /Form /BBox [0 0 40 200] /Resources << /Font << /F1 3 0 R >> >>",
+      "BT /F1 8 Tf 0 1 -1 0 10 5 Tm (Firmado por alguien) Tj 0 -10 Td (Lugar) Tj ET",
+    );
+    const page = await firstPage(
+      pdf.build([
+        {
+          content: textAt(110, 110, "cuerpo"),
+          annots: [
+            `/Subtype /Widget /FT /Sig /T (firma) /Rect [10 300 50 500] /AP << /N ${seal} >>`,
+          ],
+        },
+      ]),
+    );
+    expect(textsOf(page)).toEqual(["cuerpo", "Firmado por alguien", "Lugar"]);
+    expect(page.runs.slice(1).map((run) => run.angle)).toEqual([270, 270]);
+    const [first, second] = page.runs.slice(1);
+    expect((second?.bbox.x ?? 0) - (first?.bbox.x ?? 0)).toBeCloseTo(10, 1);
+  });
+
   it("readLayout asks for the password", async () => {
     // Cifrado estándar con una clave que no es la vacía: alcanza para que pdf.js la pida.
     const hex = "<" + "ab".repeat(32) + ">";

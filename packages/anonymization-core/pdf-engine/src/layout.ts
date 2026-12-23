@@ -115,6 +115,7 @@ type Styles = Readonly<Record<string, { ascent?: number; descent?: number; fontF
 interface AnnotationLike {
   readonly id: string;
   readonly subtype: string;
+  readonly fieldType?: string | null;
   readonly rect: ReadonlyArray<number>;
   readonly annotationFlags?: number;
   readonly url?: string;
@@ -1135,7 +1136,8 @@ export async function readPageLayout(
   for (const field of drawn) {
     const flow = walk.annotationGlyphs.get(field.id);
     if (flow === undefined) continue;
-    if (field.subtype !== "Widget") {
+    // El sello de una firma digital es un campo, pero no tiene un valor: son renglones.
+    if (field.subtype !== "Widget" || field.fieldType === "Sig") {
       runs.push(...annotationRuns(flow, seen, styles, readFont));
       continue;
     }
