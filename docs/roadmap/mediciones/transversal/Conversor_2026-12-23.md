@@ -75,6 +75,10 @@ la última: **ningún documento pasó de 1,8 GB**, contando todos los procesos d
 - **Leer toda la hoja dos veces, con cortes por zona**: recupera lo mismo que la segunda lectura chica y cuesta de 30 a
   60 % más.
 - **Buscar texto de costado en toda la hoja**: los sellos se pegan con el texto de al lado y se pierden.
+- **Dibujar las hojas sin la placa de video**: baja el pico entre 50 y 150 MB, pero mueve algunos píxeles del borde de las
+  letras y con eso cambia lo que se lee al anonimizar (ADR-261 §3).
+- **Leer la forma de las páginas mientras se lee el texto**: ahorraría cerca de un 4 % en el perfil Bajo, con las dos cosas
+  pidiendo memoria a la vez. No lo vale.
 
 ## Qué falta
 
