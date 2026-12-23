@@ -290,11 +290,15 @@ export function subscribe(
        * Al usuario le parecía que cancelar no había hecho nada.
        */
       // React_Client.md §2.2 regla 2: cancelar un reanálisis deja el documento
-      // en `Ready` (Orchestrator §13.22); solo la importación termina en
-      // `Cancelled`. `groupCount`/`conflictCount` se conservan.
-      const stage = stores.pipeline.getState().reanalyzeInFlight
+      // en `Ready` (Orchestrator §13.22), y cancelar un export lo devuelve a la
+      // etapa que tenía, que ya llegó por `PIPELINE_STAGE_CHANGED` (caso 9).
+      // Solo la importación termina en `Cancelled`.
+      const { reanalyzeInFlight, exportingVersion, stage: current } = stores.pipeline.getState();
+      const stage = reanalyzeInFlight
         ? PipelineStage.Ready
-        : PipelineStage.Cancelled;
+        : exportingVersion !== null
+          ? current
+          : PipelineStage.Cancelled;
       stores.pipeline.setState({
         stage,
         modelLoading: null,

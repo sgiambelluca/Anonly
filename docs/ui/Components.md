@@ -143,7 +143,7 @@ secciones de la lista), `documents/closeRequest.ts` (qué confirma cada ×) y
 ### 2.4 `CancelButton`
 
 - **Visible**: cuando `stage ∉ {Idle, **Ready**, Done, Failed, Cancelled}` (ADR-087 §7 agrega `Ready`). Sigue visible durante el **escaneo en segundo plano** posterior al pase temprano (`UX_Guidelines.md` §7.2), que es cuando de verdad sirve.
-- **Acción**: abre `ConfirmDialog` → `actions.cancel()`.
+- **Acción**: durante un análisis, la misma pregunta que la × de la pestaña. Durante una exportación, `actions.cancel()` sin preguntar: no se pierde nada, el documento vuelve a quedar listo (Orchestrator §13, caso 9).
 - **Atajo**: `Cmd/Ctrl+.`.
 
 ### 2.5 `ExportButton`
@@ -1070,7 +1070,7 @@ hay nada que sincronizar: se retira junto con `SideBySideViewer` y `scrollSyncCo
 
 ### 8.2b `ConfirmDialog` (ADR-036 §7)
 
-- Confirmación genérica sobre `Dialog`; referenciado por `CancelButton` (§2.4). (También lo usaba `RuleItem`, retirado por ADR-087 §3, y `GroupContextMenu` para "Eliminar entidad", que desde ADR-215 tiene su diálogo: §3.5b.)
+- Confirmación genérica sobre `Dialog`. (También lo usaba `RuleItem`, retirado por ADR-087 §3, y `GroupContextMenu` para "Eliminar entidad", que desde ADR-215 tiene su diálogo: §3.5b.)
 - Props: `open`, `title`, `message`, `confirmLabel`, `cancelLabel`, `variant?: "danger"`, `onConfirm`, `onCancel`.
 - Usos MVP: cancelar pipeline (`UX_Guidelines.md` §7.3), deshabilitar grupo, borrar regla, reanalizar por cambio de settings (§2.6).
 

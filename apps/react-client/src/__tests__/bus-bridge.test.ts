@@ -426,6 +426,34 @@ describe("bus-bridge", () => {
     unsubscribe();
   });
 
+  it("PIPELINE_CANCELLED of an export keeps the stage the document went back to", () => {
+    const bus = createEventBus({ logger: createTestLogger() });
+    const unsubscribe = subscribe(bus, stores);
+    bus.emit(EventChannel.Pipeline, EngineEvents.DOCUMENT_IMPORTED, {
+      documentId: "doc-1",
+      name: "a.pdf",
+      sizeBytes: 1,
+    });
+    for (const stage of [PipelineStage.Ready, PipelineStage.Done]) {
+      for (const step of [PipelineStage.Exporting, stage]) {
+        bus.emit(EventChannel.Pipeline, EngineEvents.PIPELINE_STAGE_CHANGED, {
+          documentId: "doc-1",
+          stage: step,
+          progress: 1,
+        });
+      }
+      usePipelineStore.getState().setState({ exportProgress: null, exportingVersion: 1 });
+      bus.emit(EventChannel.Pipeline, EngineEvents.PIPELINE_CANCELLED, {
+        documentId: "doc-1",
+        reason: "user requested",
+      });
+      expect(usePipelineStore.getState().stage).toBe(stage);
+      expect(usePipelineStore.getState().exportingVersion).toBeNull();
+    }
+
+    unsubscribe();
+  });
+
   it("PIPELINE_CANCELLED of a reanalysis of a Ready document returns to Ready and keeps the counts", () => {
     const bus = createEventBus({ logger: createTestLogger() });
     const unsubscribe = subscribe(bus, stores);

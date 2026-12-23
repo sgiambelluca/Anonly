@@ -845,8 +845,8 @@ documento quieto con la lupa apoyada y la frase sin fundido, que siguen diciendo
   cancelar, y el botón aparecía con peso de secundario junto al CTA primario mientras su diálogo
   advertía que *"los cambios no guardados se perderán"* — una amenaza imposible.
 - Sigue visible **durante el escaneo en segundo plano** de §7.2, que es cuando de verdad sirve.
-- Click → modal de confirmación → `CANCEL_REQUESTED`.
-- Tras cancelar, el documento queda en el último estado estable.
+- Durante un análisis pide confirmación. Durante una exportación no: el documento vuelve a quedar listo, con la
+  revisión como estaba, y se puede exportar de nuevo.
 
 ### 7.5 Error
 
