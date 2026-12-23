@@ -69,6 +69,7 @@ import {
 
 import { LruCache } from "./cache.js";
 import {
+  contentBoxes,
   isPageTool,
   marginBoxes,
   runPageTool,
@@ -746,19 +747,16 @@ export class FileTools implements IFileTools {
     crop: PdfCrop,
     signal: AbortSignal,
   ): Promise<ReadonlyArray<BoundingBox>> {
-    // TODO(spec): `Orchestrator.md` §6.1 pide las fotos y los dibujos de `readLayout` sin
-    // imágenes, y `PDF_Engine.md` §6.1 dice que así salen vacíos. Recortar «al contenido»
-    // con esa lectura cortaría las fotos: queda sin conectar `contentBoxes` hasta decidirlo.
-    if (crop.mode !== "margin") {
-      throw new InvalidInputError("Recortar al contenido todavía no está disponible.");
-    }
-    if (!Number.isFinite(crop.points) || crop.points < 0) {
+    const margin = crop.mode === "margin" ? crop.points : undefined;
+    if (margin !== undefined && (!Number.isFinite(margin) || margin < 0)) {
       throw new InvalidInputError("El margen no es válido.", { fileId: entry.fileId });
     }
-    const key = `margin:${crop.points}`;
+    const key = `${crop.mode}:${margin ?? ""}`;
     let boxes = entry.cropCache.get(key);
     if (boxes === undefined) {
-      boxes = marginBoxes(await this.readLayouts(entry, false, signal), crop.points);
+      // Sin `images` no vienen las cajas de las fotos, y el recorte las cortaría.
+      const layouts = await this.readLayouts(entry, margin === undefined, signal);
+      boxes = margin === undefined ? contentBoxes(layouts) : marginBoxes(layouts, margin);
       entry.cropCache.set(key, boxes);
     }
     return boxes;

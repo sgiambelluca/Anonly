@@ -292,17 +292,31 @@ describe("files, las páginas de un PDF (Orchestrator.md §6.1)", () => {
         layout(1, { fills: [at(200, 400)] }),
         layout(2),
         layout(3, { width: 300, fills: [at(5, 5)] }),
+        // La foto de una hoja escaneada: ni se recorta ni agranda a las demás.
+        layout(4, {
+          images: [
+            { bbox: { x: 0, y: 0, width: 600, height: 800 }, image: createEncodedPageImage() },
+          ],
+        }),
       ]),
     ).toEqual([
       { x: 86, y: 86, width: 178, height: 348 },
       { x: 86, y: 86, width: 178, height: 348 },
       { x: 0, y: 0, width: 600, height: 800 },
       { x: 0, y: 0, width: 69, height: 39 },
+      { x: 0, y: 0, width: 600, height: 800 },
     ]);
 
     const { files, edit, layouts, open } = await setup();
-    layouts.mockResolvedValue([layout(0), layout(1), layout(2, { width: 100 })]);
     await open("a", buildPdf(["a1", "a2", "a3"]));
+
+    layouts.mockResolvedValue([layout(0, { fills: [at(100, 100)] })]);
+    await expect(files.cropBoxes("a", { mode: "content" })).resolves.toEqual([
+      { x: 86, y: 86, width: 78, height: 48 },
+    ]);
+    expect(layouts.mock.calls[0]?.[0].images).toBe(true);
+
+    layouts.mockResolvedValue([layout(0), layout(1), layout(2, { width: 100 })]);
 
     const boxes = await files.cropBoxes("a", { mode: "margin", points: 30 });
 

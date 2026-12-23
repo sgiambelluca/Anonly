@@ -35,6 +35,8 @@ import {
 const IMAGE_SCALE = 200 / 72;
 /** El aire que queda alrededor del contenido al recortar. */
 const CONTENT_PADDING = 14;
+/** Una foto que tapa esto de la página es la hoja escaneada: no dice dónde está el contenido. */
+const SHEET_SHARE = 0.9;
 /** Lo que tiene que quedar de cada lado para que un margen se aplique. */
 const MIN_KEPT_SHARE = 0.2;
 
@@ -146,6 +148,12 @@ function boxesOf(layout: PageLayout): ReadonlyArray<BoundingBox> {
   ];
 }
 
+/** La página es la foto de una hoja: qué parte tiene contenido no se sabe. */
+const isSheet = ({ width, height, images }: PageLayout): boolean =>
+  images.some(
+    ({ bbox }) => bbox.width >= width * SHEET_SHARE && bbox.height >= height * SHEET_SHARE,
+  );
+
 interface Edges {
   left: number;
   top: number;
@@ -155,14 +163,15 @@ interface Edges {
 
 /**
  * Lo que queda a la vista según el contenido: las páginas del mismo tamaño
- * comparten la unión de todas, más 14 pt de aire. Una página sin nada queda
- * entera.
+ * comparten la unión de todas, más 14 pt de aire. Una página sin nada, o que es
+ * la foto de una hoja entera, queda como está.
  */
 export function contentBoxes(layouts: ReadonlyArray<PageLayout>): ReadonlyArray<BoundingBox> {
   const sizeKey = ({ width, height }: PageLayout): string =>
     `${Math.round(width)}x${Math.round(height)}`;
   const unions = new Map<string, Edges>();
   for (const layout of layouts) {
+    if (isSheet(layout)) continue;
     for (const box of boxesOf(layout)) {
       const union = unions.get(sizeKey(layout));
       unions.set(sizeKey(layout), {
@@ -175,7 +184,8 @@ export function contentBoxes(layouts: ReadonlyArray<PageLayout>): ReadonlyArray<
   }
   return layouts.map((layout) => {
     const { width, height } = layout;
-    const union = boxesOf(layout).length > 0 ? unions.get(sizeKey(layout)) : undefined;
+    const union =
+      boxesOf(layout).length > 0 && !isSheet(layout) ? unions.get(sizeKey(layout)) : undefined;
     if (union === undefined) return { x: 0, y: 0, width, height };
     const x = Math.max(0, union.left - CONTENT_PADDING);
     const y = Math.max(0, union.top - CONTENT_PADDING);
