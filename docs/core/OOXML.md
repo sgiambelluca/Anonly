@@ -443,9 +443,9 @@ Los tipos de entrada están en `Contracts.md` §3.6.1. El código va en `src/lay
 Por página, en este orden:
 
 1. **Páginas con OCR** (`ocrWords` presente): los textos son las palabras del OCR, en Arial, con el tamaño que da el
-   alto mediano de su renglón, redondeado a medio punto. Se descartan `runs` y la imagen que cubre el 60 % de la
-   página o más: es la foto de la hoja, y su texto ya está. Si el OCR trae menos de 3 palabras, la página queda como
-   estaba, con su imagen.
+   alto mediano de su renglón, redondeado a medio punto. Se descartan `runs` y la imagen o el dibujo que cubre el 60 %
+   de la página o más: es la foto de la hoja, y su texto ya está. Si el OCR trae menos de 3 palabras, la página queda como
+   estaba, con su imagen, y en Markdown y texto esas palabras salen en un párrafo.
 2. **Página acostada**: si más de la mitad de los caracteres tienen el mismo ángulo recto, se gira todo el marco para
    leerla derecha.
 3. **Renglones**: los textos horizontales con la misma línea de base (hasta 0,35 del cuerpo más chico). Entre dos
@@ -509,7 +509,12 @@ Por página, en este orden:
 #### 6.9.5 Reglas
 
 - **No se pierde texto.** Todo texto de `runs` u `ocrWords` termina en un párrafo, una celda, un encabezado, un pie o
-  un cuadro. La única excepción es el Excel, que lleva solo las tablas. Si un paso duda, queda como párrafo.
+  un cuadro. Si un paso duda, queda como párrafo. Hay tres excepciones: el Excel lleva solo las tablas; los `runs` de
+  una página leída con OCR no van, porque el OCR ya los leyó; y en el Word, las 1 o 2 palabras de una página que quedó
+  como imagen se ven en la imagen.
+- **Un encabezado o pie con un número que cambia y no sigue al de la página** («Total 7», «Total 3») queda en el
+  cuerpo. Si la portada no lleva número, se numera desde 0; con otro desfase, el pie queda en el cuerpo.
+- **Un solo encabezado y un solo pie** por documento. Si la primera hoja no los tiene, Word la deja sin ellos.
 - **XML válido con cualquier entrada**: se quitan los caracteres que XML no admite.
 - **Determinismo**: las mismas entradas dan los mismos bytes.
 - **Tiempo**: lineal en la cantidad de textos de una página, o con un orden. Buscar trazos que se tocan no puede ser
@@ -752,7 +757,7 @@ Cobertura ≥ 85 % de líneas del paquete (R-13), con su glob en
   `writeCleanDocx` (§6.2 y §6.7, casos 23 a 26).
 - [x] 10. `CLAUDE.md` y `ai/Code_Standards.md` §12 nombran el paquete como
   importable por los motores.
-- [ ] 11. (1.3, ADR-258 §9, paso 2) `src/layout/` con el modelo y los cuatro
+- [x] 11. (1.3, ADR-258 §9, paso 2) `src/layout/` con el modelo y los cuatro
   escritores (§6.9), y los tests de su tabla.
 
 ---

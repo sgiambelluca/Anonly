@@ -296,7 +296,9 @@ ADR-257 §5. Lee lo que hace falta para rearmar el documento en otro formato. Lo
    - fuera de la página o del recorte vigente;
    - del mismo color que su fondo: el último relleno liso que lo contiene, o blanco si no hay ninguno. «Del mismo
      color» es un contraste menor a 1,1. Sobre una imagen no se decide: el texto queda;
-   - tapado por una imagen opaca o un relleno opaco dibujado después, que cubre toda su caja.
+   - tapado por imágenes o rellenos opacos dibujados después. Se decide por carácter: está tapado si lo está su
+     centro, aunque sobresalga un borde y aunque lo cubran varios rectángulos entre todos. Un trazo recto opaco de
+     2,5 pt o más también tapa, como la raya de un marcador. Un dato tachado a mano no puede volver a aparecer.
 2. **Tipografía**: el nombre real de la fuente, que está en `commonObjs`. De ahí salen `bold`, `italic` y la familia,
    y si el nombre no lo dice, de las marcas de la fuente. Un glifo de viñeta de Symbol o Wingdings pasa a su signo
    Unicode (`•`, `▪`, `✓`).
@@ -307,7 +309,13 @@ ADR-257 §5. Lee lo que hace falta para rearmar el documento en otro formato. Lo
    al rectángulo de recorte vigente. Hasta 220 ppp en el tamaño en que se ven. PNG si tienen transparencia o pocos
    colores (256 o menos); si no, JPEG de calidad 0,9. Una imagen de menos de 6 pt de lado no entra. La máscara de un
    color (`paintImageMaskXObject`) es una imagen con transparencia. La codificación va detrás de un puerto interno,
-   para poder probarla en Node.
+   para poder probarla en Node. **Lo opaco dibujado encima de una imagen** se conserva, si tapa más de 1 pt² de ella:
+   - rellenos rectangulares o redondeados, marcos y trazos rectos se pintan sobre la imagen al extraerla, redondeados
+     hacia afuera al píxel entero;
+   - con cualquier otra cosa encima (una forma irregular, una curva, un degradé, otra imagen), la caja de la imagen
+     va a `drawings` y el façade la dibuja como se ve.
+
+   Tapada del todo, no entra. Un texto encima no cuenta.
 6. **Dibujos** (`drawings`): zonas que no se pueden rearmar como texto y se conservan como imagen. El motor solo da la
    caja; la imagen la hace el façade con el Render Engine. Son:
    - un grupo de trazos con curvas, o de más de 12 segmentos que no forman una grilla, de más de 12 pt de lado: un
@@ -315,10 +323,14 @@ ADR-257 §5. Lee lo que hace falta para rearmar el documento en otro formato. Lo
    - un texto con una tipografía de código de barras o QR, o cuyos caracteres son en su mayoría de uso privado.
 
    El texto que cae entero en un dibujo queda en la imagen y sale de `runs`. Si el dibujo contiene más de 20
-   palabras, o corta un renglón que sigue afuera, no es un dibujo: es un fondo, y el texto manda.
+   palabras, o corta un renglón que sigue afuera, no es un dibujo: es un fondo, y el texto manda. Un recuadro con
+   puntas redondeadas y texto adentro (un botón, una etiqueta: 2 trazados o menos) tampoco es un dibujo: su relleno va
+   a `fills` y su borde a `rules`, con la forma de su caja. Si el dibujo es una imagen tapada con más de 20 palabras
+   encima, sigue siendo un dibujo y el texto queda además en `runs`: repetir texto es mejor que destapar la imagen.
 7. **Vínculos** (`links`): las anotaciones `Link` con una dirección `http`, `https` o `mailto`. Las demás se ignoran.
 8. **Campos de formulario y anotaciones**: el valor que se ve de un campo entra como un texto más, con la caja del
-   campo. Las notas no pasan.
+   campo; su fondo y su borde, como relleno y trazos. Pasa también lo que dibujan `FreeText` y `Stamp`, que se ve en la
+   página. Una anotación que tapa cuenta como lo que tapa. Las notas (`Text`, `Popup`) no pasan.
 9. **`needsOcr`**: `true` si la página no tiene ningún texto visible y dibuja algo, o si una imagen cubre el 60 % de la
    página o más y tiene menos de 200 caracteres visibles. Una página en blanco da `false`. La capa invisible de un
    escaneo no cuenta como texto: es el criterio de ADR-245.
@@ -338,6 +350,13 @@ ADR-257 §5. Lee lo que hace falta para rearmar el documento en otro formato. Lo
 | `text that is not visible never reaches the layout` | `layout.test.ts` | unit |
 | `white text over a dark fill is kept` | `layout.test.ts` | unit |
 | `text covered later by an opaque box is dropped` | `layout.test.ts` | unit |
+| `a box short by a few points or split in parts still hides the text` | `layout.test.ts` | edge |
+| `an image keeps what was painted over it` | `layout.test.ts` | contract |
+| `an image under an odd shape becomes a drawing` | `layout.test.ts` | contract |
+| `a thick stroke hides the text under it` | `layout.test.ts` | edge |
+| `a rounded label keeps its text editable` | `layout.test.ts` | unit |
+| `free text and stamps pass and notes do not` | `layout.test.ts` | unit |
+| `readLayout asks for the password` | `layout.test.ts` | edge |
 | `rules come from lines, thin rectangles and borders` | `layout.test.ts` | unit |
 | `fills skip white on white` | `layout.test.ts` | unit |
 | `images are clipped, upright and capped in resolution` | `layout.test.ts` | unit |
@@ -844,7 +863,7 @@ PdfEngineOutput {
 - [x] 39. (1.2, frente 1 — **ADR-238 §3**) `PdfEngineInput.sourceFormat`, copiado a `Document.sourceFormat` y a `DocumentParsed.sourceFormat`; sin `pdfVersion` cuando no es `"pdf"`. Sus filas de §14.
 - [x] 40. (1.2, frente 4 — **ADR-243 §9**) `pageIndexOffset`, `pageOrigin` y `drawnImages` (§6 y §10), con la miniatura leída antes del `cleanup()` de ADR-230. Sus filas de §14.
 - [x] 42. (1.3 — **ADR-259**) En el recorrido de `parsePage`: `Tm` avanza con cada `showText`, `paintFormXObjectBegin` aplica la matriz del Form, y `beginAnnotation` compone la suya. Casos 85 a 87.
-- [ ] 41. (1.3 — **ADR-258 §9, paso 2**) `readLayout` y `decodePageLayouts` (§6.1), en un archivo propio, y el trabajo `pdf-layout` en el entry-point del PdfWorker. Tests de la tabla de §6.1.
+- [x] 41. (1.3 — **ADR-258 §9, paso 2**) `readLayout` y `decodePageLayouts` (§6.1), en un archivo propio, y el trabajo `pdf-layout` en el entry-point del PdfWorker. Tests de la tabla de §6.1.
 
 ---
 
