@@ -81,6 +81,13 @@ const MIN_IMAGE_SIDE = 6;
 const MIN_DRAWING_SIDE = 12;
 const MAX_GRID_SEGMENTS = 12;
 const MAX_DRAWING_WORDS = 20;
+/** Un plano: curvas en buena parte de la hoja, y rótulos de pocas palabras. */
+const MIN_PLAN_CURVES = 10;
+const MIN_PLAN_COVERAGE = 0.15;
+const MAX_LABEL_WORDS = 3.5;
+/** Un código QR o de barras: muchos recuadros en poco lugar. */
+const MIN_CODE_PIECES = 20;
+const MAX_CODE_PIECE_AREA = 60;
 const DRAWING_TOLERANCE = 2;
 const OCR_IMAGE_COVERAGE = 0.6;
 const OCR_MAX_CHARS = 200;
@@ -153,6 +160,15 @@ function glyphCenter({ glyph, dirX, dirY, size }: FlowGlyph): Vector2 {
   };
 }
 
+/** El color que se ve: el escrito, mezclado con el fondo según su opacidad. */
+function blend(color: Rgb, alpha: number, background: Rgb | null): Rgb {
+  if (alpha >= 1) return color;
+  const [r, g, b] = background ?? WHITE;
+  const mix = (over: number, under: number): number =>
+    Math.round(over * alpha + under * (1 - alpha));
+  return [mix(color[0], r), mix(color[1], g), mix(color[2], b)];
+}
+
 function seenGlyph(flow: FlowGlyph, index: AreaIndex, pageRect: BoundingBox): Seen {
   const { style } = flow;
   const color = style.color ?? BLACK;
@@ -165,7 +181,8 @@ function seenGlyph(flow: FlowGlyph, index: AreaIndex, pageRect: BoundingBox): Se
     const extra = style.extraColor;
     if (extra === undefined || (extra !== null && sameColor(extra, background))) return hidden;
   }
-  return index.coveredAt(x, y, style.order) ? hidden : { visible: true, color };
+  if (index.coveredAt(x, y, style.order)) return hidden;
+  return { visible: true, color: blend(color, style.alpha, background) };
 }
 
 /** El ángulo en el sentido del reloj, en [0, 360). */
@@ -424,7 +441,20 @@ function textRuns(items: ReadonlyArray<TextItemLike>, context: TextContext): Run
   return runs;
 }
 
-/** El valor que se ve de un campo de formulario: un texto con la caja del campo. */
+/** La parte de la caja de un campo que ocupa su texto, si es un renglón derecho. */
+function fieldBox(flow: ReadonlyArray<FlowGlyph>, box: BoundingBox): BoundingBox {
+  const ink = flow.filter((f) => !isBlankGlyph(f.glyph));
+  const [head, tail] = [ink[0], ink.at(-1)];
+  if (head === undefined || tail === undefined) return box;
+  const inLine = ink.every(
+    (f) => f.dirX > 0.999 && Math.abs(f.glyph.y - head.glyph.y) <= head.size * 0.5,
+  );
+  const x = Math.max(box.x, head.glyph.x);
+  const right = Math.min(box.x + box.width, tail.glyph.x + tail.glyph.advance);
+  return inLine && right > x ? { ...box, x, width: right - x } : box;
+}
+
+/** El valor que se ve de un campo de formulario. */
 function fieldRun(
   flow: ReadonlyArray<FlowGlyph>,
   box: BoundingBox,
@@ -458,7 +488,7 @@ function fieldRun(
   return {
     run: {
       text: clean,
-      bbox: box,
+      bbox: fieldBox(flow, box),
       baseline: angle === 0 ? first.flow.glyph.y : box.y + box.height / 2,
       angle,
       fontSize: Math.round(first.flow.size * 100) / 100,
@@ -657,7 +687,11 @@ function visibleRule(
   const box = horizontal
     ? { x: start, y: at - width / 2, width: end - start, height: width }
     : { x: at - width / 2, y: start, width, height: end - start };
-  if (index.covered(box, order)) return undefined;
+  if (index.covered(box, order)) {
+    // Un trazo repetido encima, del mismo color, no lo oculta.
+    const top = index.backgroundAt(mx, my, Number.POSITIVE_INFINITY);
+    if (top === null || !sameColor(color, top)) return undefined;
+  }
   return horizontal
     ? { x1: start, y1: at, x2: end, y2: at, width, color: toHex(color) }
     : { x1: at, y1: start, x2: at, y2: end, width, color: toHex(color) };
@@ -1028,6 +1062,43 @@ function coverFinder(
     });
 }
 
+/**
+ * Un plano o un esquema: curvas que ocupan buena parte de la hoja, con rótulos
+ * sueltos. Un adorno con un texto corrido encima tiene frases, no rótulos.
+ */
+function isPlan(group: Mark, runs: ReadonlyArray<Run>, pageRect: BoundingBox): boolean {
+  const { rect, curves, grid } = group;
+  if (grid || curves < MIN_PLAN_CURVES) return false;
+  if (rect.width * rect.height < MIN_PLAN_COVERAGE * pageRect.width * pageRect.height) return false;
+  const inside = runs
+    .map(({ run }) => run)
+    .filter((run) => contains(rect, run.bbox, DRAWING_TOLERANCE))
+    .sort((a, b) => a.baseline - b.baseline || a.bbox.x - b.bbox.x);
+  let phrases = 0;
+  let words = 0;
+  let last: LayoutRun | undefined;
+  for (const run of inside) {
+    const follows =
+      last !== undefined &&
+      Math.abs(run.baseline - last.baseline) < run.fontSize * 0.3 &&
+      Math.abs(run.bbox.x - last.bbox.x - last.bbox.width) < run.fontSize;
+    if (!follows) phrases += 1;
+    words += run.text.trim().split(/\s+/).length;
+    last = run;
+  }
+  return words <= phrases * MAX_LABEL_WORDS;
+}
+
+/** Un código hecho con recuadros: sus piezas son mucho más chicas que las celdas de una tabla. */
+function isCode(group: Mark, runs: ReadonlyArray<Run>): boolean {
+  const pieces = group.segments / 4;
+  return (
+    pieces >= MIN_CODE_PIECES &&
+    group.rect.width * group.rect.height <= pieces * MAX_CODE_PIECE_AREA &&
+    !runs.some(({ run }) => contains(group.rect, run.bbox, DRAWING_TOLERANCE))
+  );
+}
+
 function drawingsOf(
   marks: ReadonlyArray<Mark>,
   runs: ReadonlyArray<Run>,
@@ -1044,11 +1115,11 @@ function drawingsOf(
   const vector = groupMarks(loose, pageRect)
     .filter(
       (g) =>
-        (g.curves > 0 || (g.segments > MAX_GRID_SEGMENTS && !g.grid)) &&
+        (g.curves > 0 || (g.segments > MAX_GRID_SEGMENTS && !g.grid) || isCode(g, text)) &&
         g.rect.width > MIN_DRAWING_SIDE &&
         g.rect.height > MIN_DRAWING_SIDE &&
         !isLabel(g, text) &&
-        !textRulesOut(g.rect, text),
+        (isPlan(g, text, pageRect) || !textRulesOut(g.rect, text)),
     )
     .map((g) => g.rect);
   const pictorial = runs

@@ -160,6 +160,32 @@ describe("PdfEngine.readLayout", () => {
     expect(last[2]!.bbox.x).toBeGreaterThan(last[1]!.bbox.x);
   });
 
+  it("faded text takes the color that is seen", async () => {
+    const pdf = new LayoutPdf();
+    const half = pdf.add("<< /Type /ExtGState /ca 0.5 >>");
+    const group = pdf.stream(
+      "/Type /XObject /Subtype /Form /BBox [0 0 90 20] /Group << /S /Transparency >> " +
+        "/Resources << /Font << /F1 3 0 R >> >>",
+      "BT /F1 12 Tf 2 5 Td (grupo) Tj ET",
+    );
+    const content = [
+      `q /H gs ${textAt(50, 700, "marca")} Q`,
+      `q 1 0 0 rg 40 650 200 20 re f 0 g /H gs ${textAt(50, 655, "sobre rojo")} Q`,
+      "q /H gs 1 0 0 1 50 600 cm /Fm Do Q",
+      textAt(50, 560, "pleno"),
+    ].join("\n");
+    const resources = `/ExtGState << /H ${half} >> /XObject << /Fm ${group} >>`;
+
+    const page = await firstPage(pdf.build([{ content, resources }]));
+
+    expect(page.runs.map((r) => [r.text, r.color])).toEqual([
+      ["marca", "#808080"],
+      ["sobre rojo", "#800000"],
+      ["grupo", "#808080"],
+      ["pleno", "#000000"],
+    ]);
+  });
+
   it("text that is not visible never reaches the layout", async () => {
     const pdf = new LayoutPdf();
     const transparent = pdf.add("<< /Type /ExtGState /ca 0 /CA 0 >>");
@@ -497,6 +523,59 @@ describe("PdfEngine.readLayout", () => {
     expect(page.rules[2]).toMatchObject({ color: "#0000ff", width: 1 });
   });
 
+  it("a rule drawn twice is kept once", async () => {
+    const page = await firstPage(
+      onePage(
+        [
+          "50 700 200 0.75 re f 50 700 200 0.75 re f",
+          // Tapado por otro color, no se ve.
+          "50 600 200 0.75 re f 1 0 0 rg 40 590 300 20 re f 0 g",
+        ].join("\n"),
+      ),
+    );
+    expect(page.rules).toHaveLength(1);
+    expect(page.rules[0]).toMatchObject({ x1: 50, x2: 250 });
+  });
+
+  it("a plan with many labels is a drawing", async () => {
+    // Doce esquinas redondeadas y un marco: las calles de un croquis.
+    const streets = Array.from({ length: 12 }, (_, i) => {
+      const [x, y] = [100 + (i % 4) * 90, 300 + Math.floor(i / 4) * 120];
+      return `${x} ${y} m ${x + 40} ${y} ${x + 60} ${y + 20} ${x + 60} ${y + 60} c S`;
+    }).join("\n");
+    const crossing = "80 280 420 400 re S 80 480 m 500 480 l S 290 280 m 290 680 l S";
+    const joined = Array.from({ length: 4 }, (_, i) => {
+      const x = 100 + i * 90;
+      return `${x} 280 m ${x} 680 l S ${x + 60} 280 m ${x + 60} 680 l S`;
+    }).join("\n");
+    const labels = Array.from(
+      { length: 30 },
+      (_, i) =>
+        `BT /F1 6 Tf ${110 + (i % 5) * 75} ${300 + Math.floor(i / 5) * 60} Td (calle ${i}) Tj ET`,
+    ).join("\n");
+    const page = await firstPage(onePage([streets, crossing, joined, labels].join("\n")));
+    expect(page.drawings).toHaveLength(1);
+    expect(page.runs).toEqual([]);
+    expect(page.rules).toEqual([]);
+  });
+
+  it("a code made of small boxes is a drawing and a table is not", async () => {
+    const code = Array.from({ length: 12 }, (_, row) =>
+      Array.from({ length: 12 }, (_, column) =>
+        (row * 7 + column * 5) % 3 === 0 ? "" : `${50 + column * 2} ${700 + row * 2} 2 2 re f`,
+      ).join(" "),
+    ).join("\n");
+    const bars = Array.from({ length: 30 }, (_, i) => `${200 + i * 3} 700 1 20 re f`).join(" ");
+    const table = Array.from({ length: 8 }, (_, row) =>
+      Array.from({ length: 6 }, (_, i) => `${50 + i * 60} ${400 + row * 14} 60 14 re S`).join(" "),
+    ).join("\n");
+    const page = await firstPage(onePage([code, bars, table].join("\n")));
+
+    expect(page.drawings).toHaveLength(2);
+    expect(page.rules.length).toBeGreaterThan(0);
+    expect(page.rules.filter((rule) => rule.y1 < 200)).toEqual([]);
+  });
+
   it("fills skip white on white", async () => {
     const page = await firstPage(
       onePage(
@@ -820,6 +899,22 @@ describe("PdfEngine.readLayout", () => {
     expect(page.runs[1]!.bbox).toEqual({ x: 100, y: 460, width: 200, height: 40 });
     expect(page.runs[1]!.fontSize).toBe(10);
     expect(page.fills.map((f) => f.color)).toEqual(["#e6e6e6"]);
+  });
+
+  it("a one line field value takes the width of its text", async () => {
+    const pdf = new LayoutPdf();
+    const appearance = pdf.stream(
+      "/Type /XObject /Subtype /Form /BBox [0 0 400 20] /Resources << /Font << /F1 3 0 R >> >>",
+      "BT /F1 10 Tf 2 6 Td (hoja uno) Tj ET",
+    );
+    const annots = [
+      `/Subtype /Widget /FT /Tx /T (a) /Rect [100 300 500 320] /V (hoja uno) /AP << /N ${appearance} >>`,
+    ];
+    const page = await firstPage(pdf.build([{ content: textAt(50, 700, "Nombre:"), annots }]));
+    const { bbox } = page.runs[1]!;
+    expect(bbox).toMatchObject({ x: 102, y: 480, height: 20 });
+    expect(bbox.width).toBeGreaterThan(30);
+    expect(bbox.width).toBeLessThan(50);
   });
 
   it("with images false no image is decoded", async () => {

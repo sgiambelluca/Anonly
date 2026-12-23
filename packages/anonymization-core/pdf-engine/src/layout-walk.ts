@@ -45,6 +45,8 @@ interface GraphicsState {
   readonly exactClip: boolean;
   /** Dentro de un grupo transparente con opacidad 0. */
   readonly groupHidden: boolean;
+  /** La opacidad de los grupos transparentes que lo contienen. */
+  readonly groupAlpha: number;
   readonly fontId: string;
 }
 
@@ -54,6 +56,7 @@ export interface GlyphStyle {
   readonly color: Rgb | null;
   /** El color del trazo, con los modos que rellenan y trazan (2 y 6). */
   readonly extraColor?: Rgb | null;
+  readonly alpha: number;
   readonly writtenVisible: boolean;
   readonly clip: BoundingBox;
   readonly fontId: string;
@@ -190,6 +193,7 @@ function styleOf(state: GraphicsState, order: number, hidden: boolean): GlyphSty
     order,
     color: fillSeen ? state.fill : state.stroke,
     ...(fillSeen && strokeSeen ? { extraColor: state.stroke } : {}),
+    alpha: state.groupAlpha * Math.min(1, fillSeen ? state.fillAlpha : state.strokeAlpha),
     writtenVisible: !hidden && !state.groupHidden && (fillSeen || strokeSeen),
     clip: state.clip,
     fontId: state.fontId,
@@ -345,6 +349,7 @@ export function walkOperatorList(list: OperatorList, options: WalkOptions): Walk
     clip,
     exactClip: true,
     groupHidden: false,
+    groupAlpha: 1,
     fontId: "",
   });
 
@@ -429,6 +434,7 @@ export function walkOperatorList(list: OperatorList, options: WalkOptions): Walk
       state = {
         ...state,
         groupHidden: state.groupHidden || state.fillAlpha <= 0,
+        groupAlpha: state.groupAlpha * Math.min(1, state.fillAlpha),
         plain: state.plain && state.fillAlpha >= 1,
         fillAlpha: 1,
         strokeAlpha: 1,
