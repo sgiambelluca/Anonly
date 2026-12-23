@@ -86,6 +86,10 @@ export interface FileToolProgress {
 export interface FileToolOutput {
   readonly fileIds: ReadonlyArray<string>; // de qué archivos sale; el nombre lo arma la UI
   readonly extension: "pdf" | "docx" | "xlsx" | "md" | "txt";
+  /** Desde 0. Páginas que salieron como imagen porque no se pudo leer su texto. */
+  readonly imagePages?: ReadonlyArray<number>;
+  /** Desde 0. Páginas cuyo texto falta en el archivo. */
+  readonly unreadPages?: ReadonlyArray<number>;
   readonly bytes: ArrayBuffer;
 }
 
@@ -156,5 +160,6 @@ export interface LayoutLink {
 export interface LayoutPage {
   readonly layout: PageLayout;
   readonly ocrWords?: ReadonlyArray<Word>; // con needsOcr
+  readonly unread?: true; // con needsOcr y sin ocrWords: el OCR no la pudo leer
   readonly drawingImages: ReadonlyArray<EncodedPageImage>; // una por layout.drawings, en orden
 }
