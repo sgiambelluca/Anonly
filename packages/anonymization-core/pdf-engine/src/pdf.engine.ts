@@ -1666,10 +1666,12 @@ function thumbnailOf(image: unknown): Uint8Array | undefined {
     rgba = image.data;
   } else if (typeof OffscreenCanvas !== "undefined" && image.bitmap !== undefined) {
     const canvas = new OffscreenCanvas(width, height);
-    const context = canvas.getContext("2d");
+    const context = canvas.getContext("2d", { willReadFrequently: true });
     if (context === null) return undefined;
     context.drawImage(image.bitmap as ImageBitmap, 0, 0);
     rgba = context.getImageData(0, 0, width, height).data;
+    canvas.width = 0;
+    canvas.height = 0;
   }
   if (rgba === undefined || rgba.length < width * height * channels) return undefined;
   const out = new Uint8Array(THUMB_SIDE * THUMB_SIDE * 4);

@@ -40,10 +40,17 @@ export interface LayoutImageCodec {
   readPixels(bitmap: unknown, width: number, height: number): PixelImage | undefined;
 }
 
+// Los píxeles van y vuelven enteros: en la placa de video serían una copia más.
 function context2d(canvas: OffscreenCanvas): OffscreenCanvasRenderingContext2D {
-  const context = canvas.getContext("2d");
+  const context = canvas.getContext("2d", { willReadFrequently: true });
   if (context === null) throw new Error("OffscreenCanvas sin contexto 2d.");
   return context;
+}
+
+/** Suelta los píxeles ya, sin esperar al recolector (ADR-261 §3). */
+function release(canvas: OffscreenCanvas): void {
+  canvas.width = 0;
+  canvas.height = 0;
 }
 
 export const offscreenImageCodec: LayoutImageCodec = {
@@ -60,18 +67,23 @@ export const offscreenImageCodec: LayoutImageCodec = {
     }
     context.setTransform(...matrix);
     context.drawImage(input, 0, 0);
+    release(input);
     context.setTransform(1, 0, 0, 1, 0, 0);
     for (const { rect, color } of covers) {
       context.fillStyle = color;
       context.fillRect(rect.x, rect.y, rect.width, rect.height);
     }
     const blob = await output.convertToBlob({ type: `image/${format}`, quality });
+    release(output);
     return { bytes: await blob.arrayBuffer(), format, widthPx: width, heightPx: height };
   },
   readPixels(bitmap, width, height) {
-    const context = context2d(new OffscreenCanvas(width, height));
+    const canvas = new OffscreenCanvas(width, height);
+    const context = context2d(canvas);
     context.drawImage(bitmap as ImageBitmap, 0, 0);
-    return { data: context.getImageData(0, 0, width, height).data, width, height };
+    const { data } = context.getImageData(0, 0, width, height);
+    release(canvas);
+    return { data, width, height };
   },
 };
 
