@@ -6,7 +6,9 @@ import type {
   ExcelSheetsMode,
   LayoutPage,
   OfficePdfOptions,
+  PdfCompression,
   PdfSplit,
+  TextLayerWord,
   Word,
 } from "@anonly/shared";
 
@@ -163,7 +165,19 @@ export type PdfEdit =
   | { readonly tool: "watermark"; readonly text: string }
   | { readonly tool: "protect"; readonly password: string; readonly restrict: boolean }
   | { readonly tool: "unprotect" }
-  | { readonly tool: "clean"; readonly removeHiddenText: boolean };
+  | { readonly tool: "clean"; readonly removeHiddenText: boolean } // §6.13
+  | { readonly tool: "text-layer"; readonly pages: ReadonlyArray<PdfTextLayer> } // §6.15
+  | { readonly tool: "compress"; readonly level: PdfCompression } // §6.16
+  | {
+      readonly tool: "pdfa"; // §6.17
+      readonly images: ReadonlyArray<PdfTextLayer & { readonly image: EncodedPageImage }>;
+    };
+
+export interface PdfTextLayer {
+  readonly pageIndex: number;
+  /** En el marco de la página como se ve. */
+  readonly words: ReadonlyArray<TextLayerWord>;
+}
 
 export interface EditPdfInput {
   readonly documentId: string;
@@ -173,8 +187,12 @@ export interface EditPdfInput {
 }
 
 export interface EditPdfOutput {
-  // Una sola, salvo split.
-  readonly parts: ReadonlyArray<{ readonly pdf: ArrayBuffer; readonly overLimit?: true }>;
+  // Una sola, salvo split; unchanged, solo compress.
+  readonly parts: ReadonlyArray<{
+    readonly pdf: ArrayBuffer;
+    readonly overLimit?: true;
+    readonly unchanged?: true;
+  }>;
 }
 
 export interface SplitPointsInput {
@@ -198,6 +216,15 @@ export interface PdfSourceInput {
 export interface ExtractImagesOutput {
   readonly images: ReadonlyArray<EncodedPageImage>; // en orden de aparición, sin repetir
   readonly complete: boolean; // false: alguna no se puede sacar tal cual (§6.13)
+}
+
+export interface RepairPdfOutput {
+  readonly pdf: ArrayBuffer;
+  readonly pages: number;
+}
+
+export interface PdfaCheckOutput {
+  readonly imagePages: ReadonlyArray<number>; // las que tienen que pasar a imagen (§6.17)
 }
 
 /** Comparte el trabajo `recode-image` y se reconoce por `sourceFormat` (§6.11). */

@@ -81,6 +81,42 @@ export function createNativeRecoder(): ImageRecoder {
   };
 }
 
+/** Una imagen de un PDF, como viene: un JPEG o sus píxeles. */
+export type ShrinkSource =
+  | { readonly jpeg: Uint8Array }
+  | {
+      readonly rgba: Uint8ClampedArray<ArrayBuffer>;
+      readonly width: number;
+      readonly height: number;
+    };
+
+/** `compress` (§6.16): la imagen en JPEG, al tamaño pedido y sobre blanco. */
+export async function shrinkToJpeg(
+  source: ShrinkSource,
+  width: number,
+  height: number,
+  quality: number,
+): Promise<Uint8Array> {
+  const bitmap = await createImageBitmap(
+    "jpeg" in source
+      ? new Blob([source.jpeg as BlobPart], { type: "image/jpeg" })
+      : new ImageData(source.rgba, source.width, source.height),
+  );
+  try {
+    const canvas = new OffscreenCanvas(width, height);
+    const context = canvas.getContext("2d");
+    if (context === null) throw new Error("OffscreenCanvas sin contexto 2d.");
+    context.fillStyle = "#ffffff";
+    context.fillRect(0, 0, width, height);
+    context.imageSmoothingQuality = "high";
+    context.drawImage(bitmap, 0, 0, width, height);
+    const blob = await canvas.convertToBlob({ type: "image/jpeg", quality });
+    return new Uint8Array(await blob.arrayBuffer());
+  } finally {
+    bitmap.close();
+  }
+}
+
 /** La calidad de una página pasada a imagen (`Convert_Engine.md` §6.11). */
 const PAGE_QUALITY = 0.9;
 

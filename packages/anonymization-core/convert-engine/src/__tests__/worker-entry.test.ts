@@ -422,6 +422,16 @@ describe("ConvertWorker — «Convertir archivos» (ADR-257)", () => {
       }),
     ).toMatchObject({ pageCount: 2 });
     expect(
+      await completed("rp", "pdf-tool", { tool: "repair", documentId: "f", buffer: pdf.slice(0) }),
+    ).toMatchObject({ pages: 1 });
+    expect(
+      await completed("pc", "pdf-tool", {
+        tool: "pdfa-check",
+        documentId: "f",
+        buffer: pdf.slice(0),
+      }),
+    ).toEqual({ imagePages: [] });
+    expect(
       await completed("o", "office-to-pdf", {
         documentId: "f",
         buffer: new Uint8Array([1]).buffer,

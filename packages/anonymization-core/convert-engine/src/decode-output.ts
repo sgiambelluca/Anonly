@@ -17,7 +17,9 @@ import type {
   ExtractImagesOutput,
   InspectPdfOutput,
   LayoutToFileOutput,
+  PdfaCheckOutput,
   RecodedImage,
+  RepairPdfOutput,
   SplitPointsOutput,
 } from "./convert.types.js";
 
@@ -210,20 +212,56 @@ export function decodeEditPdfOutput(value: unknown): EditPdfOutput {
   }
   return {
     parts: parts.map((part: unknown) => {
-      const candidate = (part ?? {}) as { readonly pdf?: unknown; readonly overLimit?: unknown };
+      const candidate = (part ?? {}) as {
+        readonly pdf?: unknown;
+        readonly overLimit?: unknown;
+        readonly unchanged?: unknown;
+      };
       if (
         !isArrayBuffer(candidate.pdf) ||
         candidate.pdf.byteLength === 0 ||
-        (candidate.overLimit !== undefined && candidate.overLimit !== true)
+        (candidate.overLimit !== undefined && candidate.overLimit !== true) ||
+        (candidate.unchanged !== undefined && candidate.unchanged !== true)
       ) {
         throw new InvalidInputError("El resultado de pdf-tool (edit) trae una parte no válida.");
       }
       return {
         pdf: candidate.pdf,
         ...(candidate.overLimit === true ? { overLimit: true as const } : {}),
+        ...(candidate.unchanged === true ? { unchanged: true as const } : {}),
       };
     }),
   };
+}
+
+/** El resultado de `pdf-tool` con `repair`. */
+export function decodeRepairPdfOutput(value: unknown): RepairPdfOutput {
+  const candidate = (value ?? {}) as { readonly pdf?: unknown; readonly pages?: unknown };
+  const { pdf, pages } = candidate;
+  if (
+    !isArrayBuffer(pdf) ||
+    pdf.byteLength === 0 ||
+    typeof pages !== "number" ||
+    !Number.isInteger(pages) ||
+    pages < 1
+  ) {
+    throw new InvalidInputError("El resultado de pdf-tool (repair) no es válido.");
+  }
+  return { pdf, pages };
+}
+
+/** El resultado de `pdf-tool` con `pdfa-check`. */
+export function decodePdfaCheckOutput(value: unknown): PdfaCheckOutput {
+  const imagePages = (value as { readonly imagePages?: unknown } | null | undefined)?.imagePages;
+  if (
+    !Array.isArray(imagePages) ||
+    !imagePages.every(
+      (page: unknown) => typeof page === "number" && Number.isInteger(page) && page >= 0,
+    )
+  ) {
+    throw new InvalidInputError("El resultado de pdf-tool (pdfa-check) no es válido.");
+  }
+  return { imagePages: imagePages as ReadonlyArray<number> };
 }
 
 /** El resultado de `pdf-tool` con `splitPoints`. */

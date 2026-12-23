@@ -48,7 +48,7 @@ function textOf(value: PDFObject | undefined): string | undefined {
 /** ¿Este `OC` (un grupo o una pertenencia) está apagado en la configuración por defecto? */
 type HiddenTest = (content: PDFObject | undefined) => boolean;
 
-function layerTest(doc: PDFDocument): HiddenTest | undefined {
+export function layerTest(doc: PDFDocument): HiddenTest | undefined {
   const properties = dictAt(doc.catalog, "OCProperties");
   if (properties === undefined) return undefined;
   const config = dictAt(properties, "D");
@@ -532,7 +532,7 @@ function cleanCatalog(doc: PDFDocument): void {
  * El JPEG sin `APP1` (EXIF y XMP), `APP13` (IPTC) ni comentarios, y sin lo que
  * venga después del final. `APP14` queda: dice cómo leer el color.
  */
-function stripJpeg(jpeg: Uint8Array): Uint8Array {
+export function stripJpeg(jpeg: Uint8Array): Uint8Array {
   if (jpeg[0] !== 0xff || jpeg[1] !== 0xd8) throw failed();
   const keep: Array<readonly [number, number]> = [[0, 2]];
   let at = 2;

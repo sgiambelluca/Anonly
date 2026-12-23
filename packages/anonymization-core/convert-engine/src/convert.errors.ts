@@ -117,7 +117,11 @@ export type PdfTool =
   | "unprotect"
   | "images"
   | "clean"
-  | "extract";
+  | "extract"
+  | "searchable"
+  | "compress"
+  | "pdfa"
+  | "repair";
 export type PdfToolFailureReason =
   "open" | "pages" | "write" | "no-tables" | "no-text" | "no-images" | "font";
 

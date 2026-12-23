@@ -14,12 +14,17 @@
  * - `copyPages` arrastra cualquier página a la que apunte una anotación.
  */
 
-import { EngineError, InvalidInputError, type BoundingBox, type PdfSplit } from "@anonly/shared";
+import { addTextLayer, GlyphlessFont } from "@anonly/pdf-text";
 import {
-  concatTransformationMatrix,
+  EngineError,
+  InvalidInputError,
+  type BoundingBox,
+  type PdfCompression,
+  type PdfSplit,
+} from "@anonly/shared";
+import {
   decodePDFRawStream,
   degrees,
-  drawObject,
   grayscale,
   PDFArray,
   PDFCatalog,
@@ -37,8 +42,6 @@ import {
   PDFRef,
   PDFStream,
   PDFString,
-  popGraphicsState,
-  pushGraphicsState,
   StandardFonts,
   type PDFFont,
   type PDFObject,
@@ -51,15 +54,31 @@ import type {
   EditPdfInput,
   EditPdfOutput,
   PdfEdit,
+  PdfTextLayer,
   SplitPointsInput,
   SplitPointsOutput,
 } from "./convert.types.js";
+import { preparePdfa } from "./pdf-a.js";
 import { cleanDocument } from "./pdf-clean-tool.js";
 import { sweepOrphans } from "./pdf-clean.js";
-import { flattenForm, openPdf, permissionsOf } from "./pdf-tools.js";
+import { compressDocument, type CompressPreset } from "./pdf-compress.js";
+import { hasText } from "./pdf-content.js";
+import {
+  arrayAt,
+  dictAt,
+  flattenForm,
+  frameOf,
+  openPdf,
+  permissionsOf,
+  seenSize,
+  stampAppearance,
+  type Frame,
+} from "./pdf-tools.js";
 
 export interface EditLimits {
   readonly maxPageCount: number;
+  /** El tope de píxeles de una imagen que se decodifica al comprimir. */
+  readonly maxImagePixels: number;
   /** Cede el turno y corta si se canceló; se llama entre archivos, páginas y partes. */
   readonly checkpoint: () => Promise<void>;
 }
@@ -82,16 +101,6 @@ interface Source {
 }
 
 const key = (name: string): PDFName => PDFName.of(name);
-
-function dictAt(dict: PDFDict, name: string): PDFDict | undefined {
-  const value = dict.lookup(key(name));
-  return value instanceof PDFDict ? value : undefined;
-}
-
-function arrayAt(dict: PDFDict, name: string): PDFArray | undefined {
-  const value = dict.lookup(key(name));
-  return value instanceof PDFArray ? value : undefined;
-}
 
 // ─── Abrir ───
 
@@ -123,15 +132,21 @@ async function opensWithoutPassword(bytes: Uint8Array): Promise<boolean> {
   }
 }
 
-async function openSource(
-  source: { readonly buffer: ArrayBuffer; readonly password?: string },
-  tool: PdfTool,
-  limits: EditLimits,
-): Promise<Source> {
+type SourceBytes = { readonly buffer: ArrayBuffer; readonly password?: string };
+
+async function openSource(source: SourceBytes, tool: PdfTool, limits: EditLimits): Promise<Source> {
+  const opened = await openForRewrite(source, tool);
+  if (opened.doc.getPageCount() > limits.maxPageCount) {
+    throw new PdfToolFailedError(tool, "pages");
+  }
+  removeSignatures(opened.doc);
+  return opened;
+}
+
+/** Abre y anota con qué se vuelve a cifrar, sin mirar todavía las páginas. */
+export async function openForRewrite(source: SourceBytes, tool: PdfTool): Promise<Source> {
   const bytes = new Uint8Array(source.buffer);
   const { doc, raw } = await openPdf(bytes, source.password, tool);
-  if (doc.getPageCount() > limits.maxPageCount) throw new PdfToolFailedError(tool, "pages");
-  removeSignatures(doc);
   if (raw === undefined) return { doc, encryption: undefined };
 
   const info = raw.context.trailerInfo.Info;
@@ -171,69 +186,6 @@ function isSignature(field: PDFDict): boolean {
   return inherited(field, "FT") === key("Sig") && inherited(field, "V") !== undefined;
 }
 
-function numbersOf(array: PDFArray | undefined, fallback: ReadonlyArray<number>): number[] {
-  if (array === undefined) return [...fallback];
-  return array.asArray().map((_, i) => {
-    const value = array.lookup(i);
-    return value instanceof PDFNumber ? value.asNumber() : 0;
-  });
-}
-
-/** Dibuja la apariencia del widget como contenido de la página: queda el sello que se ve. */
-function stampAppearance(page: PDFPage, widget: PDFDict): void {
-  const flags = widget.lookup(key("F"));
-  // Oculto (bit 2) o que no se ve en pantalla (bit 6).
-  if (flags instanceof PDFNumber && (flags.asNumber() & (2 | 32)) !== 0) return;
-  const appearances = dictAt(widget, "AP");
-  if (appearances === undefined) return;
-  let ref = appearances.get(key("N"));
-  const normal = appearances.lookup(key("N"));
-  if (normal instanceof PDFDict) {
-    const state = widget.lookup(key("AS"));
-    ref = state instanceof PDFName ? normal.get(state) : undefined;
-  }
-  if (!(ref instanceof PDFRef)) return;
-  const stream = page.doc.context.lookup(ref);
-  if (!(stream instanceof PDFStream)) return;
-
-  const [a = 1, b = 0, c = 0, d = 1, e = 0, f = 0] = numbersOf(
-    arrayAt(stream.dict, "Matrix"),
-    [1, 0, 0, 1, 0, 0],
-  );
-  const [bx0 = 0, by0 = 0, bx1 = 0, by1 = 0] = numbersOf(arrayAt(stream.dict, "BBox"), []);
-  const corners = [
-    [bx0, by0],
-    [bx1, by0],
-    [bx0, by1],
-    [bx1, by1],
-  ].map(([x = 0, y = 0]) => [a * x + c * y + e, b * x + d * y + f] as const);
-  const xs = corners.map(([x]) => x);
-  const ys = corners.map(([, y]) => y);
-  const width = Math.max(...xs) - Math.min(...xs);
-  const height = Math.max(...ys) - Math.min(...ys);
-  const [rx0 = 0, ry0 = 0, rx1 = 0, ry1 = 0] = numbersOf(arrayAt(widget, "Rect"), []);
-  if (width <= 0 || height <= 0 || rx0 === rx1 || ry0 === ry1) return;
-  const scaleX = Math.abs(rx1 - rx0) / width;
-  const scaleY = Math.abs(ry1 - ry0) / height;
-
-  stream.dict.set(key("Type"), key("XObject"));
-  stream.dict.set(key("Subtype"), key("Form"));
-  const name = page.node.newXObject("Sello", ref);
-  page.pushOperators(
-    pushGraphicsState(),
-    concatTransformationMatrix(
-      scaleX,
-      0,
-      0,
-      scaleY,
-      Math.min(rx0, rx1) - Math.min(...xs) * scaleX,
-      Math.min(ry0, ry1) - Math.min(...ys) * scaleY,
-    ),
-    drawObject(name),
-    popGraphicsState(),
-  );
-}
-
 /** Saca de una lista de campos los firmados, en cualquier nivel. */
 function dropSignedFields(doc: PDFDocument, fields: PDFArray, seen: Set<PDFDict>): void {
   for (let i = fields.size() - 1; i >= 0; i -= 1) {
@@ -253,7 +205,7 @@ function dropSignedFields(doc: PDFDocument, fields: PDFArray, seen: Set<PDFDict>
  * Saca la firma digital (ADR-258 §9, `Contracts.md` §3.6): el sello queda como
  * contenido de la página, y se quitan el campo, `Perms` y `SigFlags`.
  */
-function removeSignatures(doc: PDFDocument): void {
+export function removeSignatures(doc: PDFDocument): void {
   for (const page of doc.getPages()) {
     const annots = page.node.Annots();
     if (annots === undefined) continue;
@@ -312,7 +264,10 @@ function hoistStrings(doc: PDFDocument): void {
   }
 }
 
-async function writeDocument(doc: PDFDocument, encryption: Encryption): Promise<ArrayBuffer> {
+export async function writeDocument(
+  doc: PDFDocument,
+  encryption: Encryption,
+): Promise<ArrayBuffer> {
   // Lo que quedó sin referencia (lo borrado, la firma, el `Encrypt` viejo) no se guarda.
   await doc.flush();
   sweepOrphans(doc);
@@ -640,34 +595,6 @@ async function arrange(
 
 // ─── Sobre la página como se ve ───
 
-interface Frame {
-  readonly x: number;
-  readonly y: number;
-  readonly width: number;
-  readonly height: number;
-  readonly angle: number;
-}
-
-/** La caja que se ve (`CropBox` dentro de `MediaBox`) y el giro. */
-function frameOf(page: PDFPage): Frame {
-  const media = page.getMediaBox();
-  const crop = page.getCropBox();
-  const x = Math.max(media.x, crop.x);
-  const y = Math.max(media.y, crop.y);
-  return {
-    x,
-    y,
-    width: Math.min(media.x + media.width, crop.x + crop.width) - x,
-    height: Math.min(media.y + media.height, crop.y + crop.height) - y,
-    angle: ((page.getRotation().angle % 360) + 360) % 360,
-  };
-}
-
-/** El tamaño de la página como se ve. */
-function seenSize({ width, height, angle }: Frame): { width: number; height: number } {
-  return angle === 90 || angle === 270 ? { width: height, height: width } : { width, height };
-}
-
 /** Un punto de la página vista (origen arriba a la izquierda) en el espacio del PDF. */
 function toPdfPoint(frame: Frame, vx: number, vy: number): { x: number; y: number } {
   const { x, y, width, height, angle } = frame;
@@ -746,14 +673,21 @@ function watermarkPage(page: PDFPage, font: PDFFont, text: string): void {
 /** Los cambios que van sobre el mismo documento y conservan todo lo demás. */
 async function changeInPlace(
   source: Source,
-  edit: Exclude<PdfEdit, { readonly tool: "arrange" | "split" }>,
+  edit: Exclude<PdfEdit, { readonly tool: "arrange" | "split" | "compress" }>,
   documentId: string,
   limits: EditLimits,
 ): Promise<ArrayBuffer> {
   const { doc } = source;
   const pages = doc.getPages();
   let { encryption } = source;
-  if (edit.tool === "clean") {
+  if (edit.tool === "text-layer") {
+    await searchable(doc, edit.pages, documentId, limits);
+  } else if (edit.tool === "pdfa") {
+    assertPages(edit.images, pages.length, documentId);
+    await preparePdfa(doc, edit.images, limits.checkpoint);
+    // PDF/A no admite contraseña.
+    encryption = undefined;
+  } else if (edit.tool === "clean") {
     await cleanDocument(doc, edit.removeHiddenText);
   } else if (edit.tool === "crop") {
     if (edit.boxes.length !== pages.length) {
@@ -806,8 +740,104 @@ async function changeInPlace(
   return writeDocument(doc, encryption);
 }
 
+// ─── Buscable y comprimir ───
+
+function assertPages(layers: ReadonlyArray<PdfTextLayer>, count: number, documentId: string): void {
+  const valid = (index: number): boolean => Number.isInteger(index) && index >= 0 && index < count;
+  if (!layers.every((layer) => valid(layer.pageIndex))) {
+    throw new InvalidInputError("Una página pedida no es válida.", { documentId });
+  }
+}
+
+/** §6.15: texto invisible solo donde no hay ningún texto. */
+async function searchable(
+  doc: PDFDocument,
+  layers: ReadonlyArray<PdfTextLayer>,
+  documentId: string,
+  limits: EditLimits,
+): Promise<void> {
+  const pages = doc.getPages();
+  assertPages(layers, pages.length, documentId);
+  const font = new GlyphlessFont(doc.context);
+  for (const { pageIndex, words } of layers) {
+    await limits.checkpoint();
+    const page = pages[pageIndex] as PDFPage;
+    if (!hasText(doc, page)) addTextLayer(page, words, font);
+  }
+  if (font.characterCount > 0) font.finalize();
+}
+
+const PRESETS: Readonly<Record<"balanced" | "smallest", CompressPreset>> = {
+  balanced: { dpi: 150, quality: 0.75 },
+  smallest: { dpi: 96, quality: 0.55 },
+};
+const TARGET_PRESETS: ReadonlyArray<CompressPreset> = [
+  { dpi: 200, quality: 0.85 },
+  PRESETS.balanced,
+  { dpi: 120, quality: 0.65 },
+  PRESETS.smallest,
+  { dpi: 72, quality: 0.45 },
+];
+/** Con menos ganancia que esto, sale el original. */
+const MIN_GAIN = 0.02;
+
+/** §6.16. Cada prueba parte de los bytes originales. */
+async function compress(
+  input: SourceBytes,
+  level: PdfCompression,
+  documentId: string,
+  limits: EditLimits,
+): Promise<EditPdfOutput> {
+  let maxBytes = Infinity;
+  let presets: ReadonlyArray<CompressPreset>;
+  if (level?.mode === "target") {
+    assertMaxBytes(level.maxBytes, documentId);
+    maxBytes = level.maxBytes;
+    presets = TARGET_PRESETS;
+  } else if (level?.mode === "balanced" || level?.mode === "smallest") {
+    presets = [PRESETS[level.mode]];
+  } else throw new InvalidInputError("level no es válido.", { documentId });
+
+  let best: ArrayBuffer | undefined;
+  for (const preset of presets) {
+    await limits.checkpoint();
+    const { doc, encryption } = await openSource(input, "compress", limits);
+    await compressDocument(doc, preset, limits);
+    const pdf = await writeDocument(doc, encryption);
+    if (best === undefined || pdf.byteLength < best.byteLength) best = pdf;
+    if (pdf.byteLength <= maxBytes) break;
+  }
+  const original = input.buffer;
+  const unchanged = best === undefined || best.byteLength > original.byteLength * (1 - MIN_GAIN);
+  const pdf = unchanged ? original : (best as ArrayBuffer);
+  return {
+    parts: [
+      {
+        pdf,
+        ...(unchanged ? { unchanged: true as const } : {}),
+        ...(pdf.byteLength > maxBytes ? { overLimit: true as const } : {}),
+      },
+    ],
+  };
+}
+
+/** El nombre con el que cada edición falla. */
+const TOOL_OF: Readonly<Record<PdfEdit["tool"], PdfTool>> = {
+  arrange: "arrange",
+  split: "split",
+  crop: "crop",
+  number: "number",
+  watermark: "watermark",
+  protect: "protect",
+  unprotect: "unprotect",
+  clean: "clean",
+  "text-layer": "searchable",
+  compress: "compress",
+  pdfa: "pdfa",
+};
+
 /** Cualquier falla de la librería sale como `write`, sin su causa. */
-async function guarded<T>(tool: PdfTool, work: () => Promise<T>): Promise<T> {
+export async function guarded<T>(tool: PdfTool, work: () => Promise<T>): Promise<T> {
   try {
     return await work();
   } catch (err: unknown) {
@@ -818,8 +848,16 @@ async function guarded<T>(tool: PdfTool, work: () => Promise<T>): Promise<T> {
 
 export async function runPdfEdit(input: EditPdfInput, limits: EditLimits): Promise<EditPdfOutput> {
   const { documentId, edit } = input;
-  const { tool } = edit;
+  const tool = TOOL_OF[edit.tool];
+  if (tool === undefined) throw new InvalidInputError("edit no es válido.", { documentId });
   return guarded(tool, async () => {
+    if (edit.tool === "compress") {
+      const [only, ...rest] = input.sources;
+      if (only === undefined || rest.length > 0) {
+        throw new InvalidInputError("Esa herramienta va con un solo archivo.", { documentId });
+      }
+      return compress(only, edit.level, documentId, limits);
+    }
     const sources: Source[] = [];
     for (const source of input.sources) {
       await limits.checkpoint();

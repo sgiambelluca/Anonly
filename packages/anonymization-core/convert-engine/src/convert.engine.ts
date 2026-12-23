@@ -73,10 +73,12 @@ import type {
   MergePdfsInput,
   OfficeSourceFormat,
   OfficeToPdfInput,
+  PdfaCheckOutput,
   PdfSourceInput,
   RecodedImage,
   RecodeFileInput,
   RecodeImageInput,
+  RepairPdfOutput,
   SplitPointsInput,
   SplitPointsOutput,
 } from "./convert.types.js";
@@ -99,12 +101,14 @@ import {
   type PageSize,
   type Placement,
 } from "./page-size.js";
+import { checkPdfaPages } from "./pdf-a.js";
 import { appendJpegPage, appendRasterPage, createIntermediatePdf, savePdf } from "./pdf-builder.js";
 import { cleanIntermediatePdf } from "./pdf-clean.js";
 import { countTextPages, type TextPageCounts } from "./pdf-content.js";
 import { runPdfEdit, runSplitPoints, type EditLimits } from "./pdf-edit.js";
 import { extractDocumentImages } from "./pdf-extract.js";
 import { appendPdfPages, countPdfPages } from "./pdf-merge.js";
+import { repairDocument } from "./pdf-repair.js";
 import { appendDocument, hasSignature, openPdf } from "./pdf-tools.js";
 import { rgbaToRaster, type Raster } from "./pixels.js";
 import {
@@ -624,6 +628,31 @@ export class ConvertEngine implements IEngine {
     });
   }
 
+  /** ADR-258 (`Convert_Engine.md` §6.14): rearma un PDF dañado. */
+  async repairPdf(input: PdfSourceInput, ctx: EngineContext): Promise<RepairPdfOutput> {
+    this.assertUsable();
+    this.validatePdfSource(input, input?.documentId);
+    return this.guardPdfTool(input.documentId, ctx, (limits) => repairDocument(input, limits));
+  }
+
+  /** Qué páginas no se pueden archivar como están (§6.17). No cambia nada. */
+  async checkPdfa(input: PdfSourceInput, ctx: EngineContext): Promise<PdfaCheckOutput> {
+    this.assertUsable();
+    this.validatePdfSource(input, input?.documentId);
+    return this.guardPdfTool(input.documentId, ctx, async (limits) => {
+      const { doc } = await openPdf(new Uint8Array(input.buffer), input.password, "pdfa");
+      if (doc.getPageCount() > limits.maxPageCount) {
+        throw new PdfToolFailedError("pdfa", "pages");
+      }
+      try {
+        return { imagePages: await checkPdfaPages(doc, limits.checkpoint) };
+      } catch (err: unknown) {
+        if (err instanceof EngineError) throw err;
+        throw new PdfToolFailedError("pdfa", "open");
+      }
+    });
+  }
+
   /** Una imagen de la lista a PNG o JPEG, una por página (§6.11). */
   async recodeFile(
     input: RecodeFileInput,
@@ -699,6 +728,7 @@ export class ConvertEngine implements IEngine {
     if (ctx.abortSignal.aborted) throw new CancelledError(documentId);
     const limits: EditLimits = {
       maxPageCount: ctx.config.pdf.maxPageCount,
+      maxImagePixels: ctx.config.convert.maxImagePixels,
       checkpoint: async () => {
         await yieldToEventLoop(this.pendingYields);
         if (this.disposed || ctx.abortSignal.aborted) throw new CancelledError(documentId);

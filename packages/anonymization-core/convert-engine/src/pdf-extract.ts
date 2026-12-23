@@ -39,7 +39,7 @@ function numberOf(dict: PDFDict, name: string, fallback: number): number {
 }
 
 /** Cuántos canales tiene, si es gris o RGB; `undefined` con cualquier otro espacio. */
-function channelsOf(space: PDFObject | undefined): 1 | 3 | undefined {
+export function channelsOf(space: PDFObject | undefined): 1 | 3 | undefined {
   if (space instanceof PDFName) {
     if (space === key("DeviceGray")) return 1;
     return space === key("DeviceRGB") ? 3 : undefined;
@@ -55,7 +55,7 @@ function channelsOf(space: PDFObject | undefined): 1 | 3 | undefined {
 }
 
 /** `Decode` que no es el normal cambiaría los colores. */
-function hasOwnDecode(dict: PDFDict): boolean {
+export function hasOwnDecode(dict: PDFDict): boolean {
   const decode = dict.lookup(key("Decode"));
   if (!(decode instanceof PDFArray)) return false;
   return decode.asArray().some((_, i) => {
@@ -115,7 +115,7 @@ function unpredict(data: Uint8Array, parms: PDFDict | undefined): Uint8Array | u
 }
 
 /** Las muestras de una imagen sin formato propio, en 8 bits; `undefined` si no se puede. */
-function samplesOf(image: PDFRawStream, channels: number): Uint8Array | undefined {
+export function samplesOf(image: PDFRawStream, channels: number): Uint8Array | undefined {
   const { dict } = image;
   const filters = filtersOf(dict);
   if (!filters.every((filter) => PLAIN_FILTERS.has(filter))) return undefined;

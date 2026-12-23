@@ -263,17 +263,21 @@ startWorkerEntry({
       case "office-to-pdf":
         return engine.officeToPdf(payload as OfficeToPdfInput, engineCtx);
       case "pdf-tool": {
-        // Las cuatro operaciones del mismo trabajo (ADR-257 y ADR-258 §9): inspeccionar
-        // y unir traen `tool`; las otras dos se distinguen por su forma.
+        // Las operaciones del mismo trabajo (ADR-257 y ADR-258 §9): editar y cortar por
+        // peso se distinguen por su forma; las demás traen `tool`.
         const toolInput = payload as
           | InspectPdfInput
           | MergePdfsInput
           | EditPdfInput
           | SplitPointsInput
-          | (PdfSourceInput & { readonly tool: "extract" });
+          | (PdfSourceInput & { readonly tool: "extract" })
+          | (PdfSourceInput & { readonly tool: "repair" })
+          | (PdfSourceInput & { readonly tool: "pdfa-check" });
         if ("edit" in toolInput) return engine.editPdf(toolInput, engineCtx);
         if ("maxBytes" in toolInput) return engine.splitPoints(toolInput, engineCtx);
         if (toolInput.tool === "extract") return engine.extractImages(toolInput, engineCtx);
+        if (toolInput.tool === "repair") return engine.repairPdf(toolInput, engineCtx);
+        if (toolInput.tool === "pdfa-check") return engine.checkPdfa(toolInput, engineCtx);
         return toolInput.tool === "merge"
           ? engine.mergePdfs(toolInput, engineCtx)
           : engine.inspectPdf(toolInput, engineCtx);

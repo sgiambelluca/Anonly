@@ -8,8 +8,10 @@ export {
   decodeExtractImagesOutput,
   decodeInspectPdfOutput,
   decodeLayoutToFileOutput,
+  decodePdfaCheckOutput,
   decodeRecodeFileOutput,
   decodeRecodeImageOutput,
+  decodeRepairPdfOutput,
   decodeSplitPointsOutput,
 } from "./decode-output.js";
 export type {
@@ -34,10 +36,13 @@ export type {
   PdfSourceInput,
   OfficeSourceFormat,
   OfficeToPdfInput,
+  PdfaCheckOutput,
   PdfEdit,
+  PdfTextLayer,
   RecodedImage,
   RecodeFileInput,
   RecodeImageInput,
+  RepairPdfOutput,
   SplitPointsInput,
   SplitPointsOutput,
 } from "./convert.types.js";

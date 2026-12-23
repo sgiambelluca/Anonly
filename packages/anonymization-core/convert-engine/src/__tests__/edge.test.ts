@@ -26,7 +26,10 @@ import {
   decodeConvertOfficeOutput,
   decodeConvertOutput,
   decodeDecryptOfficeOutput,
+  decodeEditPdfOutput,
   decodeExtractImagesOutput,
+  decodePdfaCheckOutput,
+  decodeRepairPdfOutput,
   decodeInspectPdfOutput,
 } from "../decode-output.js";
 import { convertWithLibreOffice } from "../office-conversion.js";
@@ -1227,6 +1230,21 @@ describe("ConvertEngine — salidas nuevas (ADR-258)", () => {
       { output: valid },
     ]) {
       expect(() => decodeExtractImagesOutput(value)).toThrow(InvalidInputError);
+    }
+
+    const pdf = new ArrayBuffer(3);
+    const edited = { parts: [{ pdf, unchanged: true as const, overLimit: true as const }] };
+    expect(decodeEditPdfOutput(edited)).toEqual(edited);
+    expect(decodeRepairPdfOutput({ pdf, pages: 2 })).toEqual({ pdf, pages: 2 });
+    expect(decodePdfaCheckOutput({ imagePages: [0, 3] })).toEqual({ imagePages: [0, 3] });
+    for (const value of [null, {}, { parts: [] }, { parts: [{ pdf, unchanged: false }] }]) {
+      expect(() => decodeEditPdfOutput(value)).toThrow(InvalidInputError);
+    }
+    for (const value of [null, {}, { pdf, pages: 0 }, { pdf: new ArrayBuffer(0), pages: 1 }]) {
+      expect(() => decodeRepairPdfOutput(value)).toThrow(InvalidInputError);
+    }
+    for (const value of [null, {}, { imagePages: [-1] }, { imagePages: ["0"] }]) {
+      expect(() => decodePdfaCheckOutput(value)).toThrow(InvalidInputError);
     }
   });
 });

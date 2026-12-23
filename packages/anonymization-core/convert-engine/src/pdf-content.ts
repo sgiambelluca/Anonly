@@ -349,7 +349,7 @@ export function decodeStream(stream: PDFObject | undefined): Uint8Array {
 }
 
 /** Los flujos de una página son uno solo: un `q` de uno se cierra en otro. */
-function pageBytes(page: PDFPage): Uint8Array {
+export function pageBytes(page: PDFPage): Uint8Array {
   const contents = page.node.Contents();
   if (contents === undefined) return new Uint8Array(0);
   const streams =
@@ -472,6 +472,24 @@ export function walkPage(
 }
 
 export const SHOW_OPERATORS: ReadonlySet<string> = new Set(["Tj", "TJ", "'", '"']);
+
+/** ¿Dibuja algún texto, aunque sea invisible? Un contenido ilegible no lo dice. */
+export function hasText(doc: PDFDocument, page: PDFPage): boolean {
+  let found = false;
+  walkPage(
+    doc,
+    page,
+    {
+      content: (ops) => {
+        found ||= ops.some(({ op }) => SHOW_OPERATORS.has(op.name));
+        return [];
+      },
+      unreadable: () => undefined,
+    },
+    new Set(),
+  );
+  return found;
+}
 
 export interface TextPageCounts {
   readonly textlessPages: number;
