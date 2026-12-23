@@ -315,7 +315,6 @@ test("ordena, borra e inserta páginas, y separa donde se marca", async ({
   ]);
 
   await button(page, "Volver a las opciones").click();
-  await button(page, "Volver a las opciones").click();
   await button(page, "Separar en partes").click();
   await expect(button(page, "Separar")).toBeDisabled();
   await sheets.getByRole("button", { name: "Cortar después de la página 3" }).click();
