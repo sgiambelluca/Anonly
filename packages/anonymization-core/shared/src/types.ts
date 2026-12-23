@@ -616,6 +616,9 @@ export interface OcrPagePayload {
   // decodificada antes de reconocer. Default 1; rango 1 ≤ upscale ≤ 300/dpi.
   // Las coordenadas se convierten con dpi × upscale (el bbox sigue en puntos).
   readonly upscale?: number;
+  // ADR-264: con las palabras que ya se leyeron, el job lee solo la tinta que
+  // quedó afuera y devuelve las mismas palabras más las nuevas.
+  readonly known?: ReadonlyArray<Word>;
 }
 
 export type OcrOrientation = 0 | 90 | 180 | 270;

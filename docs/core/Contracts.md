@@ -2029,6 +2029,12 @@ export interface OcrPagePayload {
   // rango → InvalidInputError.
   // Las coordenadas se convierten con dpi × upscale (el bbox sigue en puntos).
   readonly upscale?: number;
+  // ADR-264: con las palabras que ya se leyeron, el job no repite la pasada
+  // principal: lee solo la tinta que quedó afuera (el texto muy claro y el que
+  // va de costado) y devuelve las mismas palabras más las nuevas. Una palabra
+  // con confianza menor a 0.6 se va si una nueva cae encima. La confianza del
+  // resultado no se usa. No se combina con upscale.
+  readonly known?: ReadonlyArray<Word>;
 }
 ```
 
