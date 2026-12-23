@@ -1,5 +1,10 @@
 /** ADR-252. El turno de análisis y la pestaña que se revisa son independientes. */
-import { EngineEvents, EventChannel, PipelineStage } from "@anonly/anonymization-core";
+import {
+  EngineEvents,
+  EventChannel,
+  PipelineStage,
+  type WaitingWord,
+} from "@anonly/anonymization-core";
 
 import { dismissToast } from "../components/common/toast.js";
 import { useDegradedStore } from "../store/degraded.store.js";
@@ -308,6 +313,27 @@ async function finishCancellation(tab: DocumentTab): Promise<void> {
   detachTab(tab);
 }
 
+const isWord = (file: File): boolean => /\.docx$/i.test(file.name);
+
+/** Los Word que esperan, en el orden de la cola. El Core decide cuáles entran al lote. */
+function waitingWordsNow(): WaitingWord[] {
+  return useDocumentTabs
+    .getState()
+    .pending.filter(({ file }) => isWord(file))
+    .map(({ tab, file }) => ({
+      documentId: tab.id,
+      sizeBytes: file.size,
+      read: () => file.arrayBuffer(),
+    }));
+}
+
+/** ADR-260 §5. Un Word en espera puede estar ya convertido: el Core lo suelta. */
+function releasePrepared(tab: DocumentTab): void {
+  void getCoreWhenReady()
+    .then((core) => core.orchestrator.closeDocument(tab.id))
+    .catch(() => undefined);
+}
+
 function startNext(): void {
   const { running, pending, paused } = useDocumentTabs.getState();
   const next = pending[0];
@@ -323,11 +349,14 @@ function startNext(): void {
     if (useDocumentTabs.getState().running !== tab) return;
     const deferPreview = useDocumentTabs.getState().selected !== null;
     if (deferPreview) deferred.add(tab);
+    // ADR-260: sin nada para revisar, el primero sale solo y cuanto antes.
+    const waitingWords = deferPreview && isWord(file) ? waitingWordsNow() : [];
     await core.orchestrator.importDocument({
       documentId: tab.id,
       name: tab.name,
       buffer,
       deferPreview,
+      ...(waitingWords.length > 0 ? { waitingWords } : {}),
     });
   });
 }
@@ -414,6 +443,7 @@ function detachTab(tab: DocumentTab): void {
     if (next) activate(next);
   }
   const waiting = pending.filter((item) => item.tab !== tab);
+  if (pending.some((item) => item.tab === tab && isWord(item.file))) releasePrepared(tab);
   // La primera pestaña puede haber empezado en el editor individual.
   if (tab.scope === null) {
     useHistoryStore.forTab(null).getState().clear();

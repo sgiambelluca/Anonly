@@ -35,6 +35,11 @@ Durante la cancelación en el motor, `useDocumentTabs` mantiene `running` y
 Los controles de una pestaña en segundo plano deben pasar esa pestaña
 explícitamente. `actions.cancel()` sigue dirigido al documento visible.
 
+**Los Word que esperan (ADR-260).** Cuando ya hay un documento para revisar y el
+turno es de un `.docx`, `importDocument` lleva `waitingWords` con los demás `.docx`
+de `pending`, en orden. Cada uno se lee recién cuando el Core llama a su `read()`.
+Quitar un Word en espera llama a `closeDocument`, que suelta lo ya convertido.
+
 **Interfaz de la cola, [ADR-256](../adr/ADR-256-La-Interfaz-De-Varios-Documentos.md).** `pauseWork(paused)` une
 `pauseQueue` y `pauseAnalysis`, y sirve también para el documento único. Si se
 pausa durante la lectura del archivo, el turno espera antes de entrar al Core.

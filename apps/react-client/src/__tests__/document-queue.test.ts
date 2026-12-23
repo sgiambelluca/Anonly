@@ -476,6 +476,39 @@ describe("cola de documentos", () => {
     await vi.waitFor(() => expect(useDocumentTabs.getState().running).toBeNull());
   });
 
+  it("con uno para revisar, un Word lleva la lista de los que esperan (ADR-260)", async () => {
+    const second = gate();
+    mocks.importDocument
+      .mockImplementation(complete)
+      .mockImplementationOnce(complete)
+      .mockImplementationOnce(async (input) => {
+        await second.promise;
+        await complete(input);
+      });
+    const names = ["a.docx", "b.docx", "c.pdf", "D.DOCX", "e.docx"];
+    enqueueDocuments(names.map((name) => new File([name], name)));
+    const [, , , d, e] = useDocumentTabs.getState().tabs;
+    await vi.waitFor(() => expect(mocks.importDocument).toHaveBeenCalledTimes(2));
+
+    const [first, batch] = mocks.importDocument.mock.calls.map(([input]) => input);
+    // Sin nada para revisar, el primero va solo.
+    expect(first).not.toHaveProperty("waitingWords");
+    expect(batch?.waitingWords?.map((word) => word.documentId)).toEqual([d!.id, e!.id]);
+    expect(batch?.waitingWords?.[0]?.sizeBytes).toBe(6);
+    const bytes = await batch!.waitingWords![0]!.read();
+    expect(new TextDecoder().decode(bytes)).toBe("D.DOCX");
+
+    // Quitar uno que espera suelta lo que el Core tenga preparado.
+    removePendingDocument(e!);
+    await vi.waitFor(() => expect(mocks.closeDocument).toHaveBeenCalledWith(e!.id));
+
+    second.release();
+    await vi.waitFor(() => expect(mocks.importDocument).toHaveBeenCalledTimes(4));
+    const [, , pdf, last] = mocks.importDocument.mock.calls.map(([input]) => input);
+    expect(pdf).not.toHaveProperty("waitingWords");
+    expect(last).not.toHaveProperty("waitingWords");
+  });
+
   it("anota qué pestaña espera la contraseña y cuáles ya se abrieron", async () => {
     mocks.importDocument
       .mockImplementation(complete)
