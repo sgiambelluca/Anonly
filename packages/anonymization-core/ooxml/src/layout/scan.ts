@@ -4,7 +4,7 @@ import type { BoundingBox, Word } from "@anonly/shared";
 
 import { naturalWidth } from "./fonts.js";
 import type { TextStyle } from "./model.js";
-import type { Item, Segment } from "./page-input.js";
+import type { Item, ItemSource, Segment } from "./page-input.js";
 import { cleanText, median } from "./util.js";
 
 const MAX_SLOPE = 0.06; // unos 3,5 grados
@@ -45,6 +45,7 @@ interface Placed {
   readonly bottom: number;
   readonly baseline: number;
   readonly size: number;
+  readonly source: ItemSource;
 }
 
 /** Cuánto baja la hoja por cada punto hacia la derecha: la que más junta los pies de las palabras. */
@@ -99,8 +100,16 @@ function place(word: Word, slope: number): Placed {
     bottom,
     baseline: bottom - below * size,
     size,
+    source: sourceOf(word),
   };
 }
+
+const sourceOf = ({ bbox, confidence }: Word): ItemSource => ({
+  pageIndex: 0,
+  bbox,
+  angle: bbox.rotation ?? 0,
+  confidence,
+});
 
 /** Las palabras que apoyan en la misma línea. */
 function linesOf(words: ReadonlyArray<Placed>, usual: number): Placed[][] {
@@ -149,6 +158,7 @@ function item(word: Placed, size: number, baseline: number): Item {
     angle: 0,
     style: { ...STYLE, size: Math.max(1, Math.round(size * 2) / 2) },
     measured: true,
+    source: word.source,
   };
 }
 
@@ -163,6 +173,7 @@ function turnedItem(word: Word): Item {
     bottom: y + height,
     baseline: y + height,
     size: thickness,
+    source: sourceOf(word),
   };
   return { ...item(placed, thickness, y + height), angle: rotation };
 }

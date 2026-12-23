@@ -10,6 +10,14 @@ import type { PlacedImage, Span, TextStyle } from "./model.js";
 import { readScan } from "./scan.js";
 import { cleanText, hexColor } from "./util.js";
 
+/** Dónde está en la página como se ve: enderezar o girar la hoja no lo cambia. */
+export interface ItemSource {
+  readonly pageIndex: number;
+  readonly bbox: BoundingBox;
+  readonly angle: number;
+  readonly confidence?: number; // solo con OCR
+}
+
 export interface Item {
   readonly text: string;
   readonly x0: number;
@@ -21,6 +29,7 @@ export interface Item {
   readonly style: TextStyle;
   readonly url?: string;
   readonly measured?: true; // leído con OCR: su lugar es aproximado
+  readonly source?: ItemSource;
 }
 
 export interface Segment {
@@ -49,6 +58,7 @@ export interface PageInput {
   readonly fills: ReadonlyArray<Fill>;
   readonly images: ReadonlyArray<PlacedImage>;
   readonly inImage?: Span;
+  readonly inImageSource?: ReadonlyArray<Item>;
   readonly scanned: boolean; // el texto es el del OCR
 }
 
@@ -71,6 +81,7 @@ function itemFromRun(run: LayoutRun): Item {
     bottom: y + height,
     baseline: run.baseline,
     angle: normalizeAngle(run.angle),
+    source: { pageIndex: 0, bbox: run.bbox, angle: normalizeAngle(run.angle) },
     style: {
       fontName: cleanText(run.fontName),
       fontFamily: run.fontFamily,
@@ -149,12 +160,24 @@ function withLinks(items: ReadonlyArray<Item>, links: LayoutPage["layout"]["link
 }
 
 /** Las pocas palabras del OCR que no reemplazan a la imagen, sin las que ya están en `runs`. */
-function wordsInImage(words: ReadonlyArray<Word>, page: LayoutPage["layout"]): Span | null {
+function wordsInImage(
+  words: ReadonlyArray<Word>,
+  page: LayoutPage["layout"],
+): { readonly span: Span; readonly items: ReadonlyArray<Item> } | null {
   const known = page.runs.map((run) => cleanText(run.text)).join(" ");
-  const items = readScan(words, page).items.filter((item) => !known.includes(item.text.trim()));
+  const items = onPage(readScan(words, page).items, page.pageIndex).filter(
+    (item) => !known.includes(item.text.trim()),
+  );
   const [first] = items;
   if (first === undefined) return null;
-  return { text: items.map((item) => item.text.trim()).join(" "), style: first.style };
+  const text = items.map((item) => item.text.trim()).join(" ");
+  return { span: { text, style: first.style }, items };
+}
+
+function onPage(items: ReadonlyArray<Item>, pageIndex: number): Item[] {
+  return items.map((item) =>
+    item.source ? { ...item, source: { ...item.source, pageIndex } } : item,
+  );
 }
 
 export function readPageInput(page: LayoutPage): PageInput {
@@ -162,7 +185,7 @@ export function readPageInput(page: LayoutPage): PageInput {
   const words = page.ocrWords?.filter((w) => cleanText(w.text).trim().length > 0);
   const useOcr = words !== undefined && words.length >= MIN_OCR_WORDS;
   const scan = useOcr ? readScan(words, layout) : undefined;
-  const raw = scan?.items ?? layout.runs.map(itemFromRun);
+  const raw = onPage(scan?.items ?? layout.runs.map(itemFromRun), layout.pageIndex);
   const inImage = useOcr || !words ? null : wordsInImage(words, layout);
   const area = layout.width * layout.height;
   /** La foto de una hoja que ya se leyó con OCR. */
@@ -189,7 +212,7 @@ export function readPageInput(page: LayoutPage): PageInput {
     })),
     images,
     scanned: useOcr,
-    ...(inImage === null ? {} : { inImage }),
+    ...(inImage === null ? {} : { inImage: inImage.span, inImageSource: inImage.items }),
   };
   const turn = sidewaysAngle(input);
   return turn === 0 ? input : turnPage(input, turn);

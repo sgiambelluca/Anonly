@@ -39,8 +39,9 @@ export function fillLeaders(items: ReadonlyArray<Item>): Item[] {
     const push = (prefix: string, from: number, to: number): void => {
       const count = Math.max(0, Math.floor((to - from) / dotWidth));
       const shown = prefix + (text.at(-1) ?? ".").repeat(count);
+      const x0 = parts.length === 0 ? leader.x0 : from;
       if (shown.length > 0)
-        parts.push({ ...leader, text: shown, x0: parts.length === 0 ? leader.x0 : from, x1: to });
+        parts.push({ ...leader, ...narrowed(leader, x0, to), text: shown, x0, x1: to });
     };
     let at = leader.x1 - dots * dotWidth;
     push(label, at, first.x0);
@@ -53,6 +54,13 @@ export function fillLeaders(items: ReadonlyArray<Item>): Item[] {
     out.set(leader, parts);
   }
   return [...out.values()].flat();
+}
+
+/** El pedazo de la línea de puntos que queda, también en su caja de la página. */
+function narrowed({ source }: Item, x0: number, x1: number): Pick<Item, "source"> {
+  if (!source || source.angle !== 0) return {};
+  const width = Math.max(0, x1 - x0);
+  return { source: { ...source, bbox: { ...source.bbox, x: x0, width } } };
 }
 
 /** Lo que ocupa cada punto; `undefined` si el dato tapa el rótulo y no los puntos. */

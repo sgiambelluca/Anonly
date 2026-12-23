@@ -204,6 +204,8 @@ export function makeParagraph(lines: ReadonlyArray<Line>, zone: Zone): Paragraph
     top: (first?.baseline ?? 0) - pitch * 0.8,
     bottom: (last?.baseline ?? 0) + pitch * 0.2,
     ...(list ? { list } : {}),
+    ...(lines.length > 1 ? { lines: lines.map((line) => lineSpans(line).spans) } : {}),
+    source: lines,
   };
 }
 

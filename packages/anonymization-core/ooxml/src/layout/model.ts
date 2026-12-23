@@ -1,9 +1,12 @@
 /**
- * El modelo interno de `core/OOXML.md` §6.9.1: lo que leen los cuatro
+ * El modelo interno de `core/OOXML.md` §6.9.1: lo que leen los cinco
  * escritores. Las medidas van en puntos, con el origen arriba a la izquierda.
  */
 
 import type { EncodedPageImage } from "@anonly/shared";
+
+import type { Line } from "./lines.js";
+import type { Item } from "./page-input.js";
 
 export type FontFamily = "sans" | "serif" | "mono";
 
@@ -43,6 +46,10 @@ export interface Paragraph {
   readonly bottom: number;
   readonly list?: "bullet" | "number";
   readonly heading?: 1 | 2 | 3;
+  /** Sus renglones, como en la página; ausente si es uno solo (vale `spans`). */
+  readonly lines?: ReadonlyArray<ReadonlyArray<Span>>;
+  /** Los renglones de la página de los que salió: ahí están las cajas de sus palabras. */
+  readonly source?: ReadonlyArray<Line>;
 }
 
 export interface CellBorders {
@@ -73,6 +80,8 @@ export interface Table {
   readonly rows: ReadonlyArray<Row>;
   readonly top: number;
   readonly bottom: number;
+  /** Tiene líneas (paso 5); sin ellas, sus columnas salieron de los huecos (paso 6). */
+  readonly ruled?: true;
 }
 
 export interface TextColumn {
@@ -107,6 +116,15 @@ export interface PlacedText {
   readonly thickness: number;
   readonly angle: number; // 0 es horizontal
   readonly spans: ReadonlyArray<Span>;
+  readonly source?: ReadonlyArray<Line>;
+}
+
+export interface PlacedFill {
+  readonly x: number;
+  readonly y: number;
+  readonly width: number;
+  readonly height: number;
+  readonly color: string;
 }
 
 /** Un trazo que no es de una tabla ni un subrayado: va dibujado. */
@@ -126,9 +144,12 @@ export interface PageModel {
   readonly images: ReadonlyArray<PlacedImage>;
   readonly texts: ReadonlyArray<PlacedText>;
   readonly rules: ReadonlyArray<PlacedRule>;
+  readonly tableRules: ReadonlyArray<PlacedRule>; // los de las tablas sin líneas: el Word los pone como bordes
+  readonly fills: ReadonlyArray<PlacedFill>; // los que no son el fondo de una celda con líneas
   readonly hasRunningText: boolean; // la página tenía su encabezado o pie
   // Las 1 o 2 palabras de una página que quedó como imagen: el Word ya las muestra ahí.
   readonly inImage?: Span;
+  readonly inImageSource?: ReadonlyArray<Item>;
 }
 
 export interface DocumentModel {

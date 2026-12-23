@@ -6,8 +6,16 @@ import { findColumns } from "./columns.js";
 import { toRows } from "./corridors.js";
 import { fitWidths } from "./fonts.js";
 import { markHeadings } from "./headings.js";
-import { buildLines, lineSpans, linesBounds, segmentsOf, type Line } from "./lines.js";
-import type { Block, DocumentModel, PageModel, PlacedRule, PlacedText, Table } from "./model.js";
+import { buildLines, lineSpans, linesBounds, makeLine, segmentsOf, type Line } from "./lines.js";
+import type {
+  Block,
+  DocumentModel,
+  PageModel,
+  PlacedFill,
+  PlacedRule,
+  PlacedText,
+  Table,
+} from "./model.js";
 import { readPageInput, type Item, type PageInput, type Segment } from "./page-input.js";
 import { buildParagraphs } from "./paragraphs.js";
 import { findRuledTables, underline } from "./ruled-tables.js";
@@ -31,12 +39,25 @@ function prepare(input: PageInput): Prepared {
   const marked = underline(ruled.rest, ruled.loose);
   return {
     input,
-    tables: ruled.tables,
+    tables: ruled.tables.map((table) => ({ ...table, ruled: true as const })),
     loose: marked.rest,
     drawn: ruled.drawn,
     lines: buildLines(marked.items),
     rotated,
   };
+}
+
+/** Los rellenos que no son el fondo de una celda de una tabla con líneas. */
+function placedFills(fills: PageInput["fills"], tables: ReadonlyArray<Table>): PlacedFill[] {
+  return fills
+    .filter(({ x0, x1, y0, y1 }) => {
+      const [x, y] = [(x0 + x1) / 2, (y0 + y1) / 2];
+      return !tables.some(
+        ({ top, bottom, edges }) =>
+          y > top && y < bottom && x > (edges[0] ?? 0) && x < (edges[edges.length - 1] ?? 0),
+      );
+    })
+    .map(({ x0, x1, y0, y1, color }) => ({ x: x0, y: y0, width: x1 - x0, height: y1 - y0, color }));
 }
 
 const MAX_RULES = 400; // más trazos sueltos son un dibujo
@@ -57,15 +78,18 @@ function placedRules(
         rule.to > (edges[0] ?? 0),
     );
   const out = [...loose.filter((rule) => !inTable(rule)), ...drawn];
-  if (out.length > MAX_RULES) return [];
-  return out.map(({ pos, from, to, horizontal, width, color }) => ({
+  return out.length > MAX_RULES ? [] : out.map(placedRule);
+}
+
+function placedRule({ pos, from, to, horizontal, width, color }: Segment): PlacedRule {
+  return {
     x: horizontal ? from : pos,
     y: horizontal ? pos : from,
     length: to - from,
     horizontal,
     width,
     color,
-  }));
+  };
 }
 
 /** Desde qué alto de la hoja, y con cuánto blanco arriba (en cuerpos), un renglón es del borde. */
@@ -103,6 +127,7 @@ function placedLine(line: Line): PlacedText {
     thickness,
     angle: 0,
     spans: lineSpans(line).spans,
+    source: [line],
   };
 }
 
@@ -118,6 +143,7 @@ function rotatedText(item: Item): PlacedText {
     thickness: item.style.size * 1.4,
     angle: item.angle,
     spans: [{ text: item.text, style: item.style, ...(item.url ? { url: item.url } : {}) }],
+    source: [makeLine([item])],
   };
 }
 
@@ -166,6 +192,9 @@ function assemble(page: Prepared, removed: ReadonlySet<Item>): PageModel {
       input.width,
     ),
   };
+  const rules = placedRules(page.loose, page.drawn, unruled.tables);
+  const all = placedRules(page.loose, page.drawn, []);
+  const free = new Set(rules.map((r) => `${r.x}|${r.y}|${r.length}|${r.horizontal}`));
   return {
     width: input.width,
     height: input.height,
@@ -179,9 +208,12 @@ function assemble(page: Prepared, removed: ReadonlySet<Item>): PageModel {
       ...page.rotated.map(rotatedText),
       ...[...placed].flatMap((line) => segmentsOf(line).map(placedLine)),
     ],
-    rules: placedRules(page.loose, page.drawn, unruled.tables),
+    rules,
+    tableRules: all.filter((r) => !free.has(`${r.x}|${r.y}|${r.length}|${r.horizontal}`)),
+    fills: placedFills(input.fills, page.tables),
     hasRunningText: removed.size > 0,
     ...(input.inImage === undefined ? {} : { inImage: input.inImage }),
+    ...(input.inImageSource === undefined ? {} : { inImageSource: input.inImageSource }),
   };
 }
 
