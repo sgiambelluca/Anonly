@@ -5,8 +5,11 @@
 > Ejecuta OCR sobre las páginas sin texto del PDF. Solo corre si `PdfEngineOutput.textlessPages.length > 0`. Devuelve `Word[]` con `BoundingBox` y `confidence` que el PDF Engine fusiona.
 
 **EngineId**: `ocr`
-**Versión del spec**: 1.18.0
-**Última actualización**: 2026-10-10
+**Versión del spec**: 1.19.0
+**Última actualización**: 2026-12-23
+
+> **Nota (v1.19.0, enmienda de ADR-190 del 2026-12-23):** una primera lectura
+> segura no prueba otros ángulos (caso 52). Dos pruebas de §14 e item 40 de §15.
 
 > **Nota (v1.18.0, enmienda RC de ADR-190, aceptada el 2026-10-10;
 > código y pruebas focalizadas implementados; validación integral pendiente):** una página entera sin veredicto OSD, cuya
@@ -621,7 +624,7 @@ OcrPageOutput {
 44. **Ángulo del OSD distinto de 0, y lectura débil (ADR-190 §2)**: si la página tiene tinta (caso 46) y el OSD da un ángulo distinto de 0, **siempre** se reconoce también a 0° y se entrega la mejor de las dos lecturas: más palabras con confianza ≥ 60, y ante empate la de mayor confianza media. Esto corre aunque la primera lectura parezca fiable, porque un ángulo equivocado puede devolver basura con confianza ≥ 60. Se considera fiable una lectura con al menos una palabra de confianza ≥ 60 (`ROTATED_MIN_CONFIDENCE`); el criterio es provisional hasta la medición de ADR-190 §7. Si ninguna de las dos lecturas es fiable y la página tiene tinta, se prueban los ángulos restantes de {0, 90, 180, 270}. Se conserva el conjunto de ángulos intentados, incluido el del OSD, aunque cambie la mejor lectura o falle un intento: cada ángulo se intenta una sola vez antes del upscale. El caso de OSD **sin veredicto** y primera lectura confiable se trata en el caso 48.
 45. **Lectura débil por debajo de 300 dpi (ADR-190 §2 paso 4)**: si después del caso 44 no hay lectura fiable, la página tiene tinta y su `dpi` efectivo es menor que 300, se reconoce una vez más en el mejor ángulo con `upscale = 300 / dpi`. El kernel agranda la imagen decodificada y convierte las coordenadas con `dpi × upscale`: el `bbox` sigue en puntos de página (ADR-064). Las regiones no pasan por este paso.
 46. **Tinta presente y página ilegible (ADR-190 §3, §4)**: el kernel del OSD devuelve `inkRatio` (fracción de píxeles presentes con el predicado de ADR-162) sobre la misma imagen reducida. Con `inkRatio < INK_PRESENT_RATIO = 0.002` no hay reintentos de los casos 44–45 ni `unreadableInk`; el caso 48 puede verificar una primera lectura aparentemente confiable aun debajo de ese umbral y, desde RC, una lectura vacía con tinta positiva (caso 49). Si una **página entera** con tinta termina la cadena sin lectura fiable, `OCR_PAGE_FINISHED` lleva `unreadableInk: true`, se entregan las palabras de la mejor lectura (pueden ser cero) y no se emite `OCR_PAGE_FAILED`. Las regiones nunca llevan `unreadableInk`.
-47. **Costo y fallos de la cadena (ADR-190 §2)**: una página con veredicto OSD 0° y primera lectura fiable no hace despachos extra. Una página con tinta que el OSD da como girada hace siempre un reconocimiento más (a 0°). En el peor caso la cadena suma cuatro reconocimientos adicionales; el caso 48 suma como máximo tres. Cada paso es un despacho normal, con timeout, cancelación y reserva de imagen. Un `CancelledError` corta la cadena y se propaga. Cualquier otro error en un paso posterior al primero, incluido un modelo ausente, no hace fallar la página: se entrega la mejor lectura obtenida hasta ahí. El fallo del primer paso conserva su tratamiento actual.
+47. **Costo y fallos de la cadena (ADR-190 §2)**: una página con veredicto OSD 0° y primera lectura fiable no hace despachos extra. Una página con tinta que el OSD da como girada hace siempre un reconocimiento más (a 0°). En el peor caso la cadena suma cuatro reconocimientos adicionales; el caso 48 suma como máximo tres; una lectura segura (caso 52), ninguno. Cada paso es un despacho normal, con timeout, cancelación y reserva de imagen. Un `CancelledError` corta la cadena y se propaga. Cualquier otro error en un paso posterior al primero, incluido un modelo ausente, no hace fallar la página: se entrega la mejor lectura obtenida hasta ahí. El fallo del primer paso conserva su tratamiento actual.
 48. **OSD sin veredicto con primera lectura confiable, tinta presente o lectura vacía con tinta positiva (enmiendas ADR-190 del 2026-09-28 y RC del 2026-10-10)**: `OcrOrientationResult.osdHadVerdict` es `true` solo para un ángulo válido detectado con confianza ≥ 1 y `false` para el fallback 0°; el host valida el booleano. Si es `false`, se trata de una página entera y la primera lectura tiene al menos una palabra con confianza ≥ 0,60 **o** `inkRatio ≥ 0.002` **o** (`words.length === 0` **y** `inkRatio > 0`), reconocer también a 90°, 180° y 270° con la misma imagen y DPI. Entre las lecturas que tienen alguna palabra confiable, comparar primero la confianza de página devuelta por el kernel y después la cantidad de palabras confiables; si ninguna es confiable conservar la primera y ante empate exacto conservar la primera. No recalcular la confianza de página con palabras de las pasadas de margen. No hacer upscale en este camino y no ejecutar después la cadena general para la misma página. Una lectura vacía con tinta cero, una no vacía sin palabra confiable debajo del umbral y los recortes de región siguen sus reglas anteriores. La excepción de error/cancelación del caso 47 rige para cada intento. La cadena y el ranking general del caso 44 no cambian cuando `osdHadVerdict` es `true`. Los controles de figuras con tinta deben terminar con `unreadableInk`, sin aceptar el falso `>` del upscale viejo; confirmar esto en el pipeline real.
 
 49. **RC recupera una página casi vacía**: página entera, sin veredicto,
@@ -644,6 +647,12 @@ OcrPageOutput {
     ángulos faltantes según el caso 47. Tras éxito, cache contiene las palabras
     recuperadas antes de un único `OCR_PAGE_FINISHED`, sin `OCR_PAGE_FAILED`.
     La reserva de imagen cubre toda la cadena y se libera al asentarse.
+52. **Lectura segura (ADR-190, enmienda del 2026-12-23)**: si la primera
+    lectura de una **página entera** tiene confianza de página ≥
+    `SURE_PAGE_CONFIDENCE = 0.8` y al menos `SURE_MIN_WORDS = 20` palabras de
+    confianza ≥ 0,60, es la que se entrega: no corren los casos 44 y 48. Vale
+    con veredicto del OSD o sin él. Una página con menos palabras, o con menos
+    confianza, sigue la regla que le tocaba.
 
 
 ## 14. Casos de prueba
@@ -781,6 +790,8 @@ OcrPageOutput {
 | `RC preserves retries for valid verdicts regions and nonempty weak readings` | `edge.test.ts` | edge | caso 50: parametrizado sobre las tres exclusiones y frontera inkRatio=0.002 ya cubierta por el camino anterior |
 | `RC cancellation aborts before the next recovery dispatch` | `edge.test.ts` | edge | caso 51: abort después de primera lectura vacía; sin trabajo/evento de éxito posterior |
 | `RC retry failures keep the best recovered reading` | `edge.test.ts` | edge | caso 51: recuperar lectura, fallo posterior y mejor lectura retenida, sin perder la página |
+| `a sure first reading skips the other angles` | `edge.test.ts` | edge | caso 52: sin veredicto y con veredicto de 90°, un solo reconocimiento |
+| `a confident reading with few words or a long one with low confidence still tries every angle` | `edge.test.ts` | edge | caso 52: 19 palabras con 0,95, y 20 con 0,79; cuatro reconocimientos |
 | `RC deposits its recovered words before emitting one page-finished event` | `contract.test.ts` | contract | caso 51: frontera host, cache→evento y cardinalidad; misma firma pública |
 
 **Fixtures y mocks (ADR-021 §5)**: los tests **unit / contract / edge** (Hito 3) mockean la frontera `tesseract.js` — deterministas, sin wasm ni descargas; el cast de frontera va en un helper único de `__tests__/fixtures/` (Code_Standards §10, precedente `mockGetDocumentResult` del pdf-engine). Los tests **stress / cancel / integration** son Hito 11 y usan `tests/fixtures/scanned-10p.pdf` (rasterizado a `ImageData` por el host), imagen blanca e imagen con texto pequeño.
@@ -914,6 +925,8 @@ OcrPageOutput {
   el humano lo difirió el 2026-10-10 hasta disponer de más documentos/
   escaneos, aceptando el riesgo residual para esta actualización.
   [Evidencia y retoma](../roadmap/ocr/Orientacion_SV_CP_Retoma_2026-10-10.md).
+
+- [x] 40. (ADR-190, enmienda del 2026-12-23) Lectura segura (caso 52), con sus dos pruebas de §14.
 
 ---
 

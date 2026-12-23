@@ -2,7 +2,7 @@
 
 # ADR-190 — Una página con tinta no sale vacía en silencio
 
-- **Estado**: Aceptado e implementado hasta la enmienda de recuperación OSD del 2026-09-28. Enmienda RC aceptada por el humano el 2026-10-10, código, E2E, calidad, costo y caracterización M-O1 700/700 confirmados; revisión integral pendiente. Campaña de §7 ejecutada; cap nativo de ADR-163 conservado y costo residual aceptados por decisión humana. Riesgo residual de basura confiable con veredicto OSD: aceptado para esta actualización el 2026-10-10; SV/CP pendiente de desarrollo hasta disponer de más documentos/escaneos (Consecuencias).
+- **Estado**: Aceptado e implementado hasta la enmienda de recuperación OSD del 2026-09-28. Enmienda RC aceptada por el humano el 2026-10-10, código, E2E, calidad, costo y caracterización M-O1 700/700 confirmados; revisión integral pendiente. Campaña de §7 ejecutada; cap nativo de ADR-163 conservado y costo residual aceptados por decisión humana. Riesgo residual de basura confiable con veredicto OSD: aceptado para esta actualización el 2026-10-10; SV/CP pendiente de desarrollo hasta disponer de más documentos/escaneos (Consecuencias). Enmienda de lectura segura del 2026-12-23, en §2.
 - **Fecha**: 2026-09-27.
 - **Decidido por**: el humano, a propuesta del planificador.
 - **Origen**: revisión de las rondas A y B (`Revision_Por_Bloques_Hardening.md`).
@@ -199,6 +199,24 @@ lectura fiable:**
 > confirma recuperación, no regresión y costo con la implementación real;
 > se repite sobre el commit como exige el plan conjunto. No se commitea
 > antes de cerrar el lote y de la aprobación del revisor.
+
+> **Enmienda del 2026-12-23: una lectura segura no se vuelve a girar.** Una hoja
+> bien leída pagaba hasta tres reconocimientos más solo porque el OSD no había
+> dado veredicto, y uno más si la había dado como girada. Es lo que más demora
+> un escaneo, y en esas hojas el resultado nunca cambia.
+>
+> Es **segura** una primera lectura de página entera con confianza de página
+> ≥ 0,80 **y** al menos 20 palabras de confianza ≥ 0,60. No hace los intentos de
+> la rama sin veredicto ni la comparación con 0° del paso 2.
+>
+> Las dos condiciones hacen falta juntas. Medido con las hojas giradas a
+> propósito: con 20 palabras o más, una hoja mal girada no pasa de 0,73 de
+> confianza. Con una o dos palabras sí puede llegar a 0,95, y por eso una página
+> con poco texto sigue probando los cuatro ángulos, como en las dos enmiendas de
+> arriba. De las hojas derechas, casi nueve de cada diez son seguras.
+>
+> Los recortes de región no cambian. Tampoco cambian los contratos ni los
+> comparadores.
 
 Detalles:
 
