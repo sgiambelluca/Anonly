@@ -118,7 +118,7 @@ export type FileToolRequest =
   | {
       readonly kind: "convert-images";
       readonly fileIds: ReadonlyArray<string>;
-      readonly format: "png" | "jpeg";
+      readonly format: "png" | "jpeg" | "webp";
     };
 
 // Una página del PDF nuevo. La que no está en la lista, se borró.
@@ -180,7 +180,7 @@ export interface FileToolProgress {
 
 export interface FileToolOutput {
   readonly fileIds: ReadonlyArray<string>; // de qué archivos sale; el nombre lo arma la UI
-  readonly extension: "pdf" | "docx" | "xlsx" | "md" | "txt" | "png" | "jpg";
+  readonly extension: "pdf" | "docx" | "xlsx" | "md" | "txt" | "png" | "jpg" | "webp";
   // Al separar, pasar a imágenes o extraerlas: cuál es de las que salen de ese archivo, desde 1.
   readonly part?: { readonly number: number; readonly total: number };
   readonly overLimit?: true; // al separar por peso: una sola página ya pasa el máximo

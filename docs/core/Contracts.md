@@ -647,7 +647,7 @@ export type FileToolRequest =
   // ADR-258 §2. removeHiddenText saca también el texto invisible de un escaneo buscable.
   | { readonly kind: "clean-pdf"; readonly fileIds: ReadonlyArray<string>; readonly removeHiddenText: boolean }
   | { readonly kind: "extract-images"; readonly fileIds: ReadonlyArray<string> }
-  | { readonly kind: "convert-images"; readonly fileIds: ReadonlyArray<string>; readonly format: "png" | "jpeg" } // solo imágenes
+  | { readonly kind: "convert-images"; readonly fileIds: ReadonlyArray<string>; readonly format: "png" | "jpeg" | "webp" } // solo imágenes
   // ADR-258 §9, paso 4.
   | { readonly kind: "make-searchable"; readonly fileIds: ReadonlyArray<string> }
   | { readonly kind: "compress-pdf"; readonly fileIds: ReadonlyArray<string>; readonly level: PdfCompression }
@@ -767,7 +767,7 @@ export interface FileToolProgress {
 
 export interface FileToolOutput {
   readonly fileIds: ReadonlyArray<string>; // de qué archivos sale; el nombre lo arma la UI
-  readonly extension: "pdf" | "docx" | "xlsx" | "pptx" | "md" | "txt" | "png" | "jpg";
+  readonly extension: "pdf" | "docx" | "xlsx" | "pptx" | "md" | "txt" | "png" | "jpg" | "webp";
   // Al separar, pasar a imágenes o extraerlas: cuál es de las que salen de ese archivo, desde 1.
   readonly part?: { readonly number: number; readonly total: number };
   readonly overLimit?: true; // al separar por peso, una sola página ya pasa el máximo; al comprimir con target, no llegó

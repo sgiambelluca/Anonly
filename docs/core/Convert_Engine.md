@@ -296,7 +296,14 @@ export interface RecodeFileInput {
   readonly documentId: string;
   readonly buffer: ArrayBuffer;
   readonly sourceFormat: ImageSourceFormat;
-  readonly format: "png" | "jpeg";
+  readonly format: "png" | "jpeg" | "webp";
+}
+
+export interface RecodedImage {
+  readonly bytes: ArrayBuffer;
+  readonly format: RecodeFileInput["format"];
+  readonly widthPx: number;
+  readonly heightPx: number;
 }
 
 // Las cuatro que siguen llevan en el mensaje `tool: "extract" | "repair" | "pdfa-check" | "fields"`.
@@ -346,7 +353,7 @@ export class ConvertEngine implements IEngine {
   editPdf(input: EditPdfInput, ctx: EngineContext): Promise<EditPdfOutput>;                // §6.11
   splitPoints(input: SplitPointsInput, ctx: EngineContext): Promise<SplitPointsOutput>;    // §6.11
   recodeImage(input: RecodeImageInput, ctx: EngineContext): Promise<EncodedPageImage>;     // §6.11, a JPEG
-  recodeFile(input: RecodeFileInput, ctx: EngineContext): Promise<ReadonlyArray<EncodedPageImage>>; // §6.11, una por página
+  recodeFile(input: RecodeFileInput, ctx: EngineContext): Promise<ReadonlyArray<RecodedImage>>; // §6.11, una por página
   extractImages(input: PdfSourceInput, ctx: EngineContext): Promise<ExtractImagesOutput>;  // §6.13
   repairPdf(input: PdfSourceInput, ctx: EngineContext): Promise<RepairPdfOutput>;          // §6.14
   checkPdfa(input: PdfSourceInput, ctx: EngineContext): Promise<PdfaCheckOutput>;          // §6.17
@@ -686,7 +693,7 @@ cada página, sin contar dos veces los compartidos, y comprueba guardando la par
 lo que se dibuja antes es lo que sale.
 
 **`recodeFile`**: decodifica una imagen como `convertImage` (§6.1: los mismos topes, la misma orientación del EXIF y un TIFF
-página por página) y la guarda en el formato pedido. A PNG conserva la transparencia; a JPEG va con calidad 0,9 sobre
+página por página) y la guarda en el formato pedido. A PNG y a WebP conserva la transparencia, salvo la de un TIFF, que va sobre blanco; WebP y JPEG van con calidad 0,9, y JPEG sobre
 blanco. Un GIF animado da su primer cuadro. No copia los datos de la foto, como el lugar o la fecha.
 
 **`recodeImage`**: de PNG a JPEG con calidad 0,9 y fondo blanco, con `recode-native.ts`. Plazo:
@@ -1211,9 +1218,9 @@ Cobertura ≥ 85 % de líneas del paquete (R-13), con su glob en
   `tools/lowa/` (ADR-240 §1 y §6), y su aviso de licencias.
 - [x] 16. `officeToPdf`, `inspectPdf` y `mergePdfs` (§6.8 y §6.9, ADR-257, paso 1).
 - [x] 17. `layoutToFile` (§6.10, ADR-258 §9, paso 2) y su trabajo en el worker.
-- [ ] 18. `editPdf`, `splitPoints` y `recodeImage` (§6.11, ADR-258 §9, paso 3) y sus trabajos.
-- [ ] 19. La hoja y el margen de una imagen (§6.11), `excelFit` (§6.8) y `pdf-content.ts` (§6.12).
-- [ ] 20. `clean` y `extractImages` (§6.13).
+- [x] 18. `editPdf`, `splitPoints` y `recodeImage` (§6.11, ADR-258 §9, paso 3) y sus trabajos.
+- [x] 19. La hoja y el margen de una imagen (§6.11), `excelFit` (§6.8) y `pdf-content.ts` (§6.12).
+- [x] 20. `clean` y `extractImages` (§6.13).
 - [ ] 21. `repairPdf` (§6.14), `text-layer` (§6.15), `compress` (§6.16) y PDF/A (§6.17).
 - [ ] 22. `readFormFields` y `fill` (§6.18).
 - [ ] 23. `compareFiles` (§6.19), con su trabajo.
