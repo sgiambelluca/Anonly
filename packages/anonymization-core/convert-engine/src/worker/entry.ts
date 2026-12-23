@@ -309,11 +309,11 @@ startWorkerEntry({
   transferablesOf(result) {
     const candidate = result as Readonly<Record<string, unknown>> | null;
     const out: ArrayBuffer[] = [];
-    // `recodeFile` devuelve la lista suelta.
+    // `recodeFile` devuelve las imágenes sueltas; `compareFiles`, diferencias, sin `bytes`.
     const images = Array.isArray(result) ? result : candidate?.["images"];
     if (Array.isArray(images)) {
-      for (const image of images as ReadonlyArray<{ readonly bytes: ArrayBuffer }>) {
-        out.push(image.bytes);
+      for (const { bytes } of images as ReadonlyArray<{ readonly bytes?: ArrayBuffer }>) {
+        if (bytes !== undefined) out.push(bytes);
       }
     }
     const parts = candidate?.["parts"];

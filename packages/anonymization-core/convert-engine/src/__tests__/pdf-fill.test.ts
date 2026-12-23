@@ -474,7 +474,7 @@ describe("convert-engine: completar y firmar", () => {
     const out = result.getPages()[0] as PDFPage;
     const password = shownAt(out, "*".repeat("Valor viejo secreto".length));
     expect(password.x).toBeGreaterThan(20);
-    expect(password.size).toBeLessThanOrEqual(19);
+    expect(password.size).toBe(12);
     expect(shownAt(out, "Sin tocar").dir).toEqual([0, 1]);
 
     // Una lista con más opciones de las que entran se ve desde la elegida.

@@ -410,8 +410,8 @@ function writableBy(font: PDFFont): (text: string) => boolean {
 // ─── Dibujar un casillero ───
 
 const MIN_SIZE = 4;
-/** El tope del tamaño automático cuando hay varios renglones, como en los lectores. */
-const MAX_AUTO_LINES_SIZE = 12;
+/** El tope del tamaño automático: el que muestra la pantalla de completar. */
+const MAX_AUTO_SIZE = 12;
 const LINE_HEIGHT = 1.15;
 const SELECTED = rgb(0.6, 0.76, 0.85);
 
@@ -520,7 +520,7 @@ function layoutText(
     const size = Math.max(
       MIN_SIZE,
       Math.min(
-        declared || MAX_AUTO_LINES_SIZE,
+        declared || MAX_AUTO_SIZE,
         innerHeight / (needed * LINE_HEIGHT),
         ...field.options.map((option) => inner / widthOf(option || " ", 1)),
       ),
@@ -549,7 +549,7 @@ function layoutText(
     const size = Math.max(
       MIN_SIZE,
       Math.min(
-        declared || Infinity,
+        declared || MAX_AUTO_SIZE,
         innerHeight / font.heightAtSize(1),
         ...chars.map((char) => cell / widthOf(char, 1)),
       ),
@@ -569,7 +569,7 @@ function layoutText(
   }
 
   if (field.kind === "text" && has(field.flags, FLAG.multiline)) {
-    let size = declared || MAX_AUTO_LINES_SIZE;
+    let size = declared || MAX_AUTO_SIZE;
     let lines = wrap(value, font, size, inner);
     while (
       size > MIN_SIZE &&
@@ -593,7 +593,7 @@ function layoutText(
   const size = Math.max(
     MIN_SIZE,
     Math.min(
-      declared || Infinity,
+      declared || MAX_AUTO_SIZE,
       innerHeight / font.heightAtSize(1),
       inner / widthOf(text || " ", 1),
     ),

@@ -457,6 +457,14 @@ describe("ConvertWorker — «Convertir archivos» (ADR-257)", () => {
         modified: [textLayoutPage()],
       }),
     ).toEqual([]);
+    const differences = await completed("cmp2", "compare-files", {
+      documentId: "f",
+      original: [],
+      modified: [textLayoutPage()],
+    });
+    expect(differences).toMatchObject([{ kind: "added", what: "text" }]);
+    // Las diferencias no llevan nada para transferir.
+    expect(fakeSelf.postMessage.mock.lastCall).toHaveLength(1);
   });
 
   it("tells an image of the list apart by sourceFormat and transfers every result", async () => {
