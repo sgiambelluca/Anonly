@@ -565,10 +565,10 @@ export class FileTools implements IFileTools {
     return decodeConvertOutput(raw).pdf;
   }
 
-  /** Una imagen a PNG o JPEG; un TIFF de varias páginas da una por página. */
+  /** Una imagen a otro formato; un TIFF de varias páginas da una por página. */
   private async recode(
     entry: FileEntry,
-    format: "png" | "jpeg",
+    format: RecodeFileInput["format"],
     signal: AbortSignal,
   ): Promise<ReadonlyArray<FileToolOutput>> {
     const { fileId } = entry;
@@ -589,7 +589,7 @@ export class FileTools implements IFileTools {
     const images = decodeRecodeFileOutput(raw);
     return images.map(({ bytes }, i) => ({
       fileIds: [fileId],
-      extension: format === "jpeg" ? ("jpg" as const) : ("png" as const),
+      extension: format === "jpeg" ? ("jpg" as const) : format,
       ...(images.length > 1 ? { part: { number: i + 1, total: images.length } } : {}),
       bytes,
     }));
