@@ -1,0 +1,71 @@
+/** Imágenes y cuadros de texto anclados a la página, detrás del texto. */
+
+import type { PlacedImage, RotatedText } from "../model.js";
+
+import { emu } from "./xml.js";
+
+interface Box {
+  readonly x: number;
+  readonly y: number;
+  readonly width: number;
+  readonly height: number;
+}
+
+function anchor(id: number, box: Box, data: string, uri: string): string {
+  const cx = Math.max(1, emu(box.width));
+  const cy = Math.max(1, emu(box.height));
+  return (
+    `<w:r><w:drawing><wp:anchor distT="0" distB="0" distL="0" distR="0" simplePos="0" relativeHeight="${id}" behindDoc="1" locked="0" layoutInCell="1" allowOverlap="1">` +
+    '<wp:simplePos x="0" y="0"/>' +
+    `<wp:positionH relativeFrom="page"><wp:posOffset>${emu(box.x)}</wp:posOffset></wp:positionH>` +
+    `<wp:positionV relativeFrom="page"><wp:posOffset>${emu(box.y)}</wp:posOffset></wp:positionV>` +
+    `<wp:extent cx="${cx}" cy="${cy}"/><wp:wrapNone/><wp:docPr id="${id}" name="Objeto ${id}"/>` +
+    `<a:graphic><a:graphicData uri="${uri}">${data}</a:graphicData></a:graphic>` +
+    "</wp:anchor></w:drawing></w:r>"
+  );
+}
+
+function transform(box: Box, rotation: number): string {
+  const rot = rotation ? ` rot="${Math.round(rotation * 60000)}"` : "";
+  return (
+    `<a:xfrm${rot}><a:off x="0" y="0"/><a:ext cx="${Math.max(1, emu(box.width))}" cy="${Math.max(1, emu(box.height))}"/></a:xfrm>` +
+    '<a:prstGeom prst="rect"><a:avLst/></a:prstGeom>'
+  );
+}
+
+export function pictureXml(id: number, image: PlacedImage, relationId: string): string {
+  // Con un cuarto de vuelta, la caja sin girar tiene los lados al revés.
+  const turned = image.rotation % 180 !== 0;
+  const width = turned ? image.height : image.width;
+  const height = turned ? image.width : image.height;
+  const box: Box = {
+    x: image.x + (image.width - width) / 2,
+    y: image.y + (image.height - height) / 2,
+    width,
+    height,
+  };
+  const picture =
+    `<pic:pic><pic:nvPicPr><pic:cNvPr id="${id}" name="Objeto ${id}"/><pic:cNvPicPr/></pic:nvPicPr>` +
+    `<pic:blipFill><a:blip r:embed="${relationId}"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill>` +
+    `<pic:spPr>${transform(box, image.rotation)}</pic:spPr></pic:pic>`;
+  return anchor(id, box, picture, "http://schemas.openxmlformats.org/drawingml/2006/picture");
+}
+
+export function textBoxXml(id: number, text: RotatedText, content: string): string {
+  const box: Box = {
+    x: text.centerX - text.length / 2,
+    y: text.centerY - text.thickness / 2,
+    width: text.length,
+    height: text.thickness,
+  };
+  const shape =
+    `<wps:wsp><wps:cNvSpPr txBox="1"/><wps:spPr>${transform(box, text.angle)}<a:noFill/></wps:spPr>` +
+    `<wps:txbx><w:txbxContent><w:p>${content}</w:p></w:txbxContent></wps:txbx>` +
+    '<wps:bodyPr wrap="none" lIns="0" tIns="0" rIns="0" bIns="0"/></wps:wsp>';
+  return anchor(
+    id,
+    box,
+    shape,
+    "http://schemas.microsoft.com/office/word/2010/wordprocessingShape",
+  );
+}

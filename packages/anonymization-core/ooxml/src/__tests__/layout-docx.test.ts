@@ -1,0 +1,146 @@
+import { describe, expect, it } from "vitest";
+
+import { buildDocxFromPages } from "../layout/docx/build.js";
+
+import {
+  elements,
+  hLine,
+  page,
+  part,
+  parts,
+  PNG,
+  tablePage,
+  textRun,
+  wordText,
+} from "./fixtures/layout-fixtures.js";
+
+const attr = (node: { attrs: string[] } | undefined, name: string): string | undefined =>
+  node?.attrs[node.attrs.indexOf(name) + 1];
+
+describe("OOXML — unit: el Word de las páginas", () => {
+  it("each page size gets its own section and page break", async () => {
+    const landscape = { width: 800, height: 600 };
+    const docx = await buildDocxFromPages([
+      page([textRun("uno", 100, 100)]),
+      page([textRun("dos", 100, 100)]),
+      page([textRun("tres", 100, 100)], landscape),
+    ]);
+    const document = await part(docx, "word/document.xml");
+    expect(elements(document, "w:sectPr")).toHaveLength(2);
+    expect(elements(document, "w:pgSz").map((n) => attr(n, "w:w"))).toEqual(["12000", "16000"]);
+    expect(elements(document, "w:br").filter((n) => attr(n, "w:type") === "page")).toHaveLength(1);
+    expect(wordText(document)).toBe("uno\ndos\ntres");
+  });
+
+  it("images, drawings and rotated text keep their place", async () => {
+    const docx = await buildDocxFromPages([
+      page(
+        [textRun("cuerpo", 100, 100), textRun("margen", 570, 300, { angle: 270, width: 10 })],
+        {
+          images: [{ bbox: { x: 100, y: 200, width: 50, height: 40 }, image: PNG }],
+          drawings: [{ x: 300, y: 400, width: 20, height: 30 }],
+        },
+        { drawingImages: [{ ...PNG, format: "jpeg" }] },
+      ),
+    ]);
+    const document = await part(docx, "word/document.xml");
+    const offsets = elements(document, "wp:posOffset").map((n) => Number(n.kids[0]));
+    expect(offsets.slice(0, 4)).toEqual([100, 200, 300, 400].map((v) => v * 12700));
+    expect(elements(document, "wp:anchor").every((n) => attr(n, "behindDoc") === "1")).toBe(true);
+    expect(attr(elements(document, "a:xfrm")[2], "rot")).toBe(String(270 * 60000));
+    expect(wordText(document)).toContain("margen");
+    const names = [...(await parts(docx)).keys()];
+    expect(names).toContain("word/media/image1.png");
+    expect(names).toContain("word/media/image2.jpeg");
+  });
+
+  it("the Word carries no author, date or file name", async () => {
+    const all = await parts(await buildDocxFromPages([page([textRun("x", 100, 100)])]));
+    expect(all.has("docProps/core.xml")).toBe(false);
+    expect(all.get("docProps/app.xml")).toMatch(
+      /<Application>Anonly<\/Application><\/Properties>$/,
+    );
+    for (const xml of all.values()) {
+      expect(xml).not.toMatch(/creator|lastModifiedBy|dcterms|w:author|w:date|Template/);
+    }
+  });
+
+  it("links become hyperlinks", async () => {
+    const docx = await buildDocxFromPages([
+      page([textRun("ver", 100, 100), textRun("el sitio", 120, 100), textRun("hoy", 170, 100)], {
+        links: [
+          { bbox: { x: 118, y: 90, width: 46, height: 14 }, url: "https://example.org/?a=1&b=2" },
+        ],
+      }),
+    ]);
+    const document = await part(docx, "word/document.xml");
+    const link = elements(document, "w:hyperlink")[0];
+    const rels = await part(docx, "word/_rels/document.xml.rels");
+    const relation = elements(rels, "Relationship").find(
+      (r) => attr(r, "Id") === attr(link, "r:id"),
+    );
+    expect(attr(relation, "Target")).toBe("https://example.org/?a=1&b=2");
+    expect(attr(relation, "TargetMode")).toBe("External");
+    expect(elements(document, "w:hyperlink")).toHaveLength(1);
+  });
+
+  it("header, footer, headings, columns and fonts are written", async () => {
+    const pages = [0, 1, 2].map((i) =>
+      page(
+        [
+          ...(i === 0 ? [] : [textRun("Informe", 60, 40)]),
+          ...(i === 0 ? [] : [textRun(`${i + 1}`, 300, 780)]),
+          ...(i === 0
+            ? [textRun("Portada", 60, 100, { fontSize: 22, fontName: "TimesNewRomanPSMT" })]
+            : []),
+          ...Array.from({ length: 9 }, (_, n) => [
+            textRun(`uno ${n} dos tres cuatro`, 60, 200 + n * 12, { width: 220, fontName: "Rara" }),
+            textRun(`cinco ${n} seis siete ocho`, 320, 200 + n * 12, {
+              width: 220,
+              fontFamily: "mono",
+              fontName: "Otra",
+            }),
+          ]).flat(),
+        ],
+        { pageIndex: i },
+      ),
+    );
+    const more = [
+      ...pages,
+      ...[3, 4].map((i) =>
+        page([textRun("Informe", 60, 40), textRun(`${i + 1}`, 300, 780)], { pageIndex: i }),
+      ),
+    ];
+    const docx = await buildDocxFromPages(more);
+    const document = await part(docx, "word/document.xml");
+    expect(await part(docx, "word/header1.xml")).toContain("Informe");
+    expect(await part(docx, "word/footer1.xml")).toContain('w:instr=" PAGE "');
+    expect(elements(document, "w:titlePg")).toHaveLength(1);
+    expect(elements(document, "w:pStyle").map((n) => attr(n, "w:val"))).toContain("Heading1");
+    expect(elements(document, "w:cols").filter((n) => attr(n, "w:num") === "2")).toHaveLength(3);
+    const fonts = new Set(elements(document, "w:rFonts").map((n) => attr(n, "w:ascii")));
+    expect([...fonts].sort()).toEqual(["Arial", "Courier New", "Times New Roman"]);
+  });
+
+  it("tables are written with fixed width, merges and borders only on rules", async () => {
+    const base = tablePage([
+      ["a", "b"],
+      ["c", "d"],
+    ]);
+    const docx = await buildDocxFromPages([
+      {
+        ...base,
+        layout: {
+          ...base.layout,
+          rules: [...base.layout.rules, hLine(300, 10, 20)],
+          fills: [{ bbox: { x: 50, y: 100, width: 150, height: 20 }, color: "#00ff00" }],
+        },
+      },
+    ]);
+    const document = await part(docx, "word/document.xml");
+    expect(elements(document, "w:tblLayout").map((n) => attr(n, "w:type"))).toEqual(["fixed"]);
+    expect(elements(document, "w:gridCol")).toHaveLength(2);
+    expect(attr(elements(document, "w:shd")[0], "w:fill")).toBe("00ff00");
+    expect(wordText(document)).toBe("a\nb\nc\nd");
+  });
+});

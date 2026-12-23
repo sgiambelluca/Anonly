@@ -1,0 +1,126 @@
+/**
+ * El modelo interno de `core/OOXML.md` §6.9.1: lo que leen los cuatro
+ * escritores. Las medidas van en puntos, con el origen arriba a la izquierda.
+ */
+
+import type { EncodedPageImage } from "@anonly/shared";
+
+export type FontFamily = "sans" | "serif" | "mono";
+
+export interface TextStyle {
+  readonly fontName: string;
+  readonly fontFamily: FontFamily;
+  readonly size: number;
+  readonly bold: boolean;
+  readonly italic: boolean;
+  readonly underline: boolean;
+  readonly color: string; // "rrggbb"
+}
+
+export interface Span {
+  readonly text: string; // puede traer "\t"
+  readonly style: TextStyle;
+  readonly url?: string;
+  readonly pageNumber?: true; // el número de página de un encabezado o pie
+}
+
+export type Align = "left" | "center" | "right" | "both";
+
+export interface Paragraph {
+  readonly kind: "paragraph";
+  readonly spans: ReadonlyArray<Span>;
+  readonly align: Align;
+  readonly zoneLeft: number; // la caja en la que se alinea: página, columna o celda
+  readonly zoneRight: number;
+  readonly indent: number; // sangría respecto de zoneLeft
+  readonly firstLine: number; // negativa: sangría francesa
+  readonly tabs: ReadonlyArray<number>; // posiciones absolutas
+  readonly lineHeight: number;
+  readonly lineCount: number;
+  readonly size: number;
+  readonly top: number;
+  readonly bottom: number;
+  readonly list?: "bullet" | "number";
+  readonly heading?: 1 | 2 | 3;
+}
+
+export interface CellBorders {
+  readonly top?: string;
+  readonly left?: string;
+  readonly bottom?: string;
+  readonly right?: string;
+}
+
+export interface Cell {
+  readonly column: number;
+  readonly colSpan: number;
+  readonly merge: "none" | "start" | "continue"; // unión vertical
+  readonly rowSpan: number;
+  readonly paragraphs: ReadonlyArray<Paragraph>;
+  readonly fill?: string;
+  readonly borders: CellBorders;
+}
+
+export interface Row {
+  readonly height: number;
+  readonly cells: ReadonlyArray<Cell>;
+}
+
+export interface Table {
+  readonly kind: "table";
+  readonly edges: ReadonlyArray<number>; // los bordes de las columnas
+  readonly rows: ReadonlyArray<Row>;
+  readonly top: number;
+  readonly bottom: number;
+}
+
+export interface TextColumn {
+  readonly left: number;
+  readonly right: number;
+  readonly paragraphs: ReadonlyArray<Paragraph>;
+}
+
+export interface Columns {
+  readonly kind: "columns";
+  readonly columns: ReadonlyArray<TextColumn>;
+  readonly top: number;
+  readonly bottom: number;
+}
+
+export type Block = Paragraph | Table | Columns;
+
+export interface PlacedImage {
+  readonly x: number; // la caja que ocupa en la página
+  readonly y: number;
+  readonly width: number;
+  readonly height: number;
+  readonly rotation: number; // giro que hay que darle a los píxeles, en grados
+  readonly image: EncodedPageImage;
+}
+
+export interface RotatedText {
+  readonly centerX: number;
+  readonly centerY: number;
+  readonly length: number; // el ancho sin girar
+  readonly thickness: number;
+  readonly angle: number;
+  readonly span: Span;
+}
+
+export interface PageModel {
+  readonly width: number;
+  readonly height: number;
+  readonly blocks: ReadonlyArray<Block>;
+  readonly images: ReadonlyArray<PlacedImage>;
+  readonly rotated: ReadonlyArray<RotatedText>;
+  readonly hasRunningText: boolean; // la página tenía su encabezado o pie
+  // Las 1 o 2 palabras de una página que quedó como imagen: el Word ya las muestra ahí.
+  readonly inImage?: Span;
+}
+
+export interface DocumentModel {
+  readonly pages: ReadonlyArray<PageModel>;
+  readonly header: ReadonlyArray<Paragraph>;
+  readonly footer: ReadonlyArray<Paragraph>;
+  readonly firstPageNumber?: number; // el número que muestra la primera hoja
+}
