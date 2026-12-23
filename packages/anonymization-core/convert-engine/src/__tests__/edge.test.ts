@@ -13,13 +13,14 @@ import {
   EngineNotInitializedError,
   InvalidInputError,
   type EngineContext,
+  type LayoutPage,
 } from "@anonly/shared";
 import { createMockLogger } from "@anonly/test-utils";
 import type * as UtifTypes from "utif2";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ConvertEngine } from "../convert.engine.js";
-import type { ConvertImageInput } from "../convert.types.js";
+import type { ConvertImageInput, LayoutTarget } from "../convert.types.js";
 import {
   decodeAlignDocxOutput,
   decodeConvertOfficeOutput,
@@ -38,6 +39,7 @@ import {
   buildTiff,
   solidPixels,
 } from "./fixtures/image-fixtures.js";
+import { blankLayoutPage, textLayoutPage } from "./fixtures/layout-page.js";
 import {
   OFFICE_PASSWORD,
   encryptedFixture,
@@ -1072,6 +1074,54 @@ describe("ConvertEngine — casos límite de «Convertir archivos» (ADR-257)", 
       code: EngineErrorCode.PDF_TOOL_FAILED,
       details: { tool: "merge", reason: "open" },
     });
+  });
+
+  it("layoutToFile fails without tables or without text", async () => {
+    const ctx = createConvertContext();
+    const engine = await engineWith(ctx);
+    const write = (page: LayoutPage, target: LayoutTarget) =>
+      engine.layoutToFile({ documentId: "f", pages: [page], target }, ctx);
+
+    const cases = [
+      [textLayoutPage(), { format: "xlsx", sheets: "per-table" }, "excel", "no-tables"],
+      [blankLayoutPage(), { format: "md" }, "markdown", "no-text"],
+      [blankLayoutPage(), { format: "txt" }, "text", "no-text"],
+    ] as const;
+    for (const [page, target, tool, reason] of cases) {
+      await expect(write(page, target)).rejects.toMatchObject({
+        code: EngineErrorCode.PDF_TOOL_FAILED,
+        details: { tool, reason },
+      });
+    }
+    // Un Word sin texto sale.
+    const word = await write(blankLayoutPage(), { format: "docx" });
+    expect(word.bytes.byteLength).toBeGreaterThan(0);
+    // Cualquier otra falla del escritor.
+    const broken = JSON.parse('{"drawingImages":[]}') as LayoutPage;
+    await expect(write(broken, { format: "docx" })).rejects.toMatchObject({
+      details: { tool: "word", reason: "write" },
+    });
+  });
+
+  it("layoutToFile over its timeout throws CONVERT_TIMEOUT", async () => {
+    const ctx = createConvertContext(
+      undefined,
+      createConvertConfig({ timeouts: { "layout-to-file": 500 } }),
+    );
+    const engine = await engineWith(ctx);
+    // Reloj controlado: cada lectura avanza 1000 ms.
+    let clock = 0;
+    const now = vi.spyOn(Date, "now").mockImplementation(() => (clock += 1000));
+    try {
+      await expect(
+        engine.layoutToFile(
+          { documentId: "f", pages: [textLayoutPage()], target: { format: "md" } },
+          ctx,
+        ),
+      ).rejects.toMatchObject({ code: EngineErrorCode.CONVERT_TIMEOUT, details: {} });
+    } finally {
+      now.mockRestore();
+    }
   });
 
   it("a PDF over maxPageCount throws PDF_TOOL_FAILED with reason pages", async () => {

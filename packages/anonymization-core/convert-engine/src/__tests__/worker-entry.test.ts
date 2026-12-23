@@ -33,6 +33,7 @@ import {
 import type * as ConvertWorkerEntryModule from "../worker/entry.js";
 
 import { buildGif, buildPng, buildTiff, solidPixels } from "./fixtures/image-fixtures.js";
+import { textLayoutPage } from "./fixtures/layout-page.js";
 import { OFFICE_PASSWORD, encryptedFixture, pdfWithExtras } from "./fixtures/office-fixtures.js";
 import { installFakeHost } from "./fixtures/office-test-helpers.js";
 import { buildPdf } from "./fixtures/pdf-tool-fixtures.js";
@@ -379,7 +380,7 @@ describe("ConvertWorker — «Convertir archivos» (ADR-257)", () => {
     return fakeSelf;
   }
 
-  it("answers pdf-tool (inspect and merge) and office-to-pdf", async () => {
+  it("answers pdf-tool (inspect and merge), office-to-pdf and layout-to-file", async () => {
     const pdf = await buildPdf();
     const rendered = await buildPdf();
     const fakeSelf = await start();
@@ -427,5 +428,11 @@ describe("ConvertWorker — «Convertir archivos» (ADR-257)", () => {
         },
       }),
     ).toMatchObject({ pageCount: 1 });
+    const file = await completed("l", "layout-to-file", {
+      documentId: "f",
+      pages: [textLayoutPage()],
+      target: { format: "txt" },
+    });
+    expect(file).toMatchObject({ bytes: expect.any(ArrayBuffer) as ArrayBuffer });
   });
 });

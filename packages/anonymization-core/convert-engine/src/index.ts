@@ -5,6 +5,7 @@ export {
   decodeConvertOutput,
   decodeDecryptOfficeOutput,
   decodeInspectPdfOutput,
+  decodeLayoutToFileOutput,
 } from "./decode-output.js";
 export type {
   AlignDocxInput,
@@ -18,6 +19,9 @@ export type {
   ImageSourceFormat,
   InspectPdfInput,
   InspectPdfOutput,
+  LayoutTarget,
+  LayoutToFileInput,
+  LayoutToFileOutput,
   MergePdfsInput,
   OfficeSourceFormat,
   OfficeToPdfInput,

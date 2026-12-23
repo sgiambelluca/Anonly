@@ -11,6 +11,7 @@ import {
   EngineErrorCode,
   EngineEvents,
   EventChannel,
+  InvalidInputError,
   type EngineContext,
   type EngineError,
 } from "@anonly/shared";
@@ -18,7 +19,12 @@ import { PDFDocument } from "@cantoo/pdf-lib";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ConvertEngine } from "../convert.engine.js";
-import { decodeConvertOutput, decodeInspectPdfOutput } from "../decode-output.js";
+import type { LayoutTarget } from "../convert.types.js";
+import {
+  decodeConvertOutput,
+  decodeInspectPdfOutput,
+  decodeLayoutToFileOutput,
+} from "../decode-output.js";
 import type { OfficeHostConversion } from "../office-host-port.js";
 import { createNativeRecoder } from "../recode-native.js";
 
@@ -33,6 +39,7 @@ import {
   buildWebp,
   solidPixels,
 } from "./fixtures/image-fixtures.js";
+import { tableLayoutPage } from "./fixtures/layout-page.js";
 import {
   ENCRYPTED_FIXTURES,
   OFFICE_PASSWORD,
@@ -509,5 +516,34 @@ describe("ConvertEngine — contrato de «Convertir archivos» (ADR-257)", () =>
       [400, 100, 0],
       [120, 130, 270],
     ]);
+  });
+
+  it("layoutToFile writes each format without opening LibreOffice", async () => {
+    const ctx = createConvertContext();
+    const engine = await createEngine(ctx);
+    const write = async (target: LayoutTarget) => {
+      const out = await engine.layoutToFile(
+        { documentId: "f", pages: [tableLayoutPage()], target },
+        ctx,
+      );
+      return new Uint8Array(decodeLayoutToFileOutput(out).bytes);
+    };
+
+    for (const target of [{ format: "docx" }, { format: "xlsx", sheets: "single" }] as const) {
+      expect([...(await write(target)).subarray(0, 2)]).toEqual([0x50, 0x4b]); // un ZIP
+    }
+    const md = await write({ format: "md" });
+    expect(md[0]).not.toBe(0xef);
+    expect(new TextDecoder().decode(md)).toContain("| Nombre | Monto |");
+    const txt = await write({ format: "txt" });
+    expect([...txt.subarray(0, 3)]).toEqual([0xef, 0xbb, 0xbf]);
+    expect(new TextDecoder().decode(txt)).toContain("Nombre");
+    expect(hostMock.create).not.toHaveBeenCalled();
+    expect(() => decodeLayoutToFileOutput({ bytes: new ArrayBuffer(0) })).toThrow(
+      InvalidInputError,
+    );
+    await expect(
+      engine.layoutToFile({ documentId: "f", pages: [], target: { format: "odt" as "md" } }, ctx),
+    ).rejects.toThrow(InvalidInputError);
   });
 });

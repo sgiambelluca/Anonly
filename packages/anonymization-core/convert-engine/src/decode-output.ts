@@ -14,6 +14,7 @@ import type {
   ConvertOutput,
   DecryptOfficeOutput,
   InspectPdfOutput,
+  LayoutToFileOutput,
 } from "./convert.types.js";
 
 export function isArrayBuffer(value: unknown): value is ArrayBuffer {
@@ -163,4 +164,16 @@ export function decodeInspectPdfOutput(value: unknown): InspectPdfOutput {
     signed: candidate.signed,
     encrypted: candidate.encrypted,
   };
+}
+
+/** El resultado de `layout-to-file` (`Convert_Engine.md` §6.10). */
+export function decodeLayoutToFileOutput(value: unknown): LayoutToFileOutput {
+  if (typeof value !== "object" || value === null) {
+    throw new InvalidInputError("El resultado de layout-to-file no es un objeto.");
+  }
+  const candidate = value as { readonly bytes?: unknown };
+  if (!isArrayBuffer(candidate.bytes) || candidate.bytes.byteLength === 0) {
+    throw new InvalidInputError("El resultado de layout-to-file no trae `bytes` válidos.");
+  }
+  return { bytes: candidate.bytes };
 }

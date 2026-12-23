@@ -3,8 +3,8 @@
  * `decryptOffice`, `convertOffice`, y los de «Convertir archivos») dentro de un Web Worker de SO real
  * (ADR-239 §1, ADR-240 §2, ADR-242 §1, `05_Worker_Architecture.md` §1.1). Un
  * solo worker acepta `convert-image`, `decrypt-office`, `convert-office`,
- * `align-docx`, `office-to-pdf` y `pdf-tool` (`extraJobTypes`); `ctx.jobType` dice
- * cuál llegó.
+ * `align-docx`, `office-to-pdf`, `pdf-tool` y `layout-to-file` (`extraJobTypes`);
+ * `ctx.jobType` dice cuál llegó.
  * Es pura mensajería: envuelve el motor real sin tocar su lógica (patrón de
  * ADR-036 §3 y de `pdf-engine`).
  *
@@ -47,6 +47,7 @@ import type {
   ConvertOfficeInput,
   DecryptOfficeInput,
   InspectPdfInput,
+  LayoutToFileInput,
   MergePdfsInput,
   OfficeToPdfInput,
 } from "../convert.types.js";
@@ -220,7 +221,14 @@ let engineInitialized: Promise<void> = engine.init(buildInitContext(new AbortCon
 startWorkerEntry({
   workerId: "convert",
   jobType: "convert-image",
-  extraJobTypes: ["decrypt-office", "convert-office", "align-docx", "office-to-pdf", "pdf-tool"],
+  extraJobTypes: [
+    "decrypt-office",
+    "convert-office",
+    "align-docx",
+    "office-to-pdf",
+    "pdf-tool",
+    "layout-to-file",
+  ],
   capabilities: WORKER_CAPABILITIES,
   ready: engineInitialized,
 
@@ -253,6 +261,8 @@ startWorkerEntry({
           ? engine.mergePdfs(toolInput, engineCtx)
           : engine.inspectPdf(toolInput, engineCtx);
       }
+      case "layout-to-file":
+        return engine.layoutToFile(payload as LayoutToFileInput, engineCtx);
       default:
         return engine.convertImage(payload as ConvertImageInput, engineCtx);
     }
@@ -262,7 +272,15 @@ startWorkerEntry({
   transferablesOf(result) {
     const candidate = result as Readonly<Record<string, unknown>> | null;
     const out: ArrayBuffer[] = [];
-    for (const key of ["pdf", "package", "cleanPackage", "alignment", "extraPdf", "mergedPdf"]) {
+    for (const key of [
+      "pdf",
+      "package",
+      "cleanPackage",
+      "alignment",
+      "extraPdf",
+      "mergedPdf",
+      "bytes",
+    ]) {
       const value = candidate?.[key];
       if (value instanceof ArrayBuffer) out.push(value);
     }

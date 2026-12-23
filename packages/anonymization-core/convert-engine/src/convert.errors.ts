@@ -43,8 +43,8 @@ export class ImageDecodeFailedError extends EngineError {
  *   `details: { pageIndex }` (ADR-239 §6).
  * - Un Office: `timeouts["convert-office"]`, `["decrypt-office"]` o
  *   `["office-to-pdf"]`, **por documento**, con `details: {}` (ADR-240 §8).
- * - Un PDF de «Convertir archivos»: `timeouts["pdf-tool"]`, por archivo, con
- *   `details: {}` (ADR-257).
+ * - Un PDF de «Convertir archivos»: `timeouts["pdf-tool"]` o
+ *   `["layout-to-file"]`, por archivo, con `details: {}` (ADR-257).
  */
 export class ConvertTimeoutError extends EngineError {
   readonly code = EngineErrorCode.CONVERT_TIMEOUT;
@@ -101,12 +101,13 @@ export class OfficePasswordRequiredError extends EngineError {
 }
 
 /** La herramienta de PDF que falló (`Convert_Engine.md` §6.9). */
-export type PdfTool = "inspect" | "merge";
-export type PdfToolFailureReason = "open" | "pages" | "write";
+export type PdfTool = "inspect" | "merge" | "word" | "excel" | "markdown" | "text";
+export type PdfToolFailureReason = "open" | "pages" | "write" | "no-tables" | "no-text";
 
 /**
- * Un PDF no se pudo abrir, pasa `pdf.maxPageCount` o no se pudo armar el nuevo
- * (ADR-257). El mensaje no lleva la causa de la librería: no lleva contenido.
+ * Un PDF no se pudo abrir, pasa `pdf.maxPageCount` o no se pudo armar el archivo
+ * nuevo (ADR-257), o al pasarlo a otro formato no tiene tablas o texto. El
+ * mensaje no lleva la causa de la librería: no lleva contenido.
  */
 export class PdfToolFailedError extends EngineError {
   readonly code = EngineErrorCode.PDF_TOOL_FAILED;

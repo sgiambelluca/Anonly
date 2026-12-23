@@ -1,4 +1,10 @@
-import type { DrawnImage, OfficePdfOptions, Word } from "@anonly/shared";
+import type {
+  DrawnImage,
+  ExcelSheetsMode,
+  LayoutPage,
+  OfficePdfOptions,
+  Word,
+} from "@anonly/shared";
 
 /**
  * Tipos públicos del Convert Engine (`core/Convert_Engine.md` §6).
@@ -110,4 +116,20 @@ export interface MergePdfsInput {
   /** El primero de la lista. */
   readonly documentId: string;
   readonly sources: ReadonlyArray<{ readonly buffer: ArrayBuffer; readonly password?: string }>;
+}
+
+/** ADR-258 §9, paso 2 (`Convert_Engine.md` §6.10). */
+export type LayoutTarget =
+  | { readonly format: "docx" | "md" | "txt" }
+  | { readonly format: "xlsx"; readonly sheets: ExcelSheetsMode };
+
+export interface LayoutToFileInput {
+  readonly documentId: string;
+  /** `Contracts.md` §3.6.1; las imágenes se transfieren. */
+  readonly pages: ReadonlyArray<LayoutPage>;
+  readonly target: LayoutTarget;
+}
+
+export interface LayoutToFileOutput {
+  readonly bytes: ArrayBuffer;
 }

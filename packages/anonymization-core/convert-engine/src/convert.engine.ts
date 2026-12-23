@@ -14,7 +14,11 @@
 
 import {
   alignDocx as alignCleanPackage,
+  buildDocxFromPages,
+  buildMarkdownFromPages,
+  buildTextFromPages,
   buildUnseenDocx,
+  buildXlsxFromPages,
   cleanDocx,
   encodeAlignment,
   listMediaParts,
@@ -43,6 +47,7 @@ import {
   OfficeConvertFailedError,
   OfficePasswordRequiredError,
   PdfToolFailedError,
+  type PdfToolFailureReason,
 } from "./convert.errors.js";
 import type {
   AlignDocxInput,
@@ -56,6 +61,9 @@ import type {
   ImageSourceFormat,
   InspectPdfInput,
   InspectPdfOutput,
+  LayoutTarget,
+  LayoutToFileInput,
+  LayoutToFileOutput,
   MergePdfsInput,
   OfficeSourceFormat,
   OfficeToPdfInput,
@@ -99,6 +107,38 @@ const OFFICE_FORMATS: ReadonlySet<string> = new Set<OfficeSourceFormat>(["docx",
 
 function isOfficeSourceFormat(value: unknown): value is OfficeSourceFormat {
   return typeof value === "string" && OFFICE_FORMATS.has(value);
+}
+
+/** El `details.tool` de `PDF_TOOL_FAILED` de cada formato de `layoutToFile` (§6.10). */
+const LAYOUT_TOOLS = { docx: "word", xlsx: "excel", md: "markdown", txt: "text" } as const;
+
+/** Llama al escritor de `@anonly/ooxml` que corresponde (`Convert_Engine.md` §6.10). */
+async function writeLayout({ pages, target }: LayoutToFileInput): Promise<LayoutToFileOutput> {
+  const failed = (reason: PdfToolFailureReason): PdfToolFailedError =>
+    new PdfToolFailedError(LAYOUT_TOOLS[target.format], reason);
+  try {
+    return { bytes: await writeTarget(pages, target, failed) };
+  } catch (err: unknown) {
+    if (err instanceof PdfToolFailedError) throw err;
+    throw failed("write");
+  }
+}
+
+async function writeTarget(
+  pages: LayoutToFileInput["pages"],
+  target: LayoutTarget,
+  failed: (reason: PdfToolFailureReason) => PdfToolFailedError,
+): Promise<ArrayBuffer> {
+  if (target.format === "docx") return buildDocxFromPages(pages);
+  if (target.format === "xlsx") {
+    const { bytes, tableCount } = await buildXlsxFromPages(pages, target.sheets);
+    if (tableCount === 0) throw failed("no-tables");
+    return bytes;
+  }
+  const text = target.format === "md" ? buildMarkdownFromPages(pages) : buildTextFromPages(pages);
+  if (text.length === 0) throw failed("no-text");
+  // El `.txt` lleva BOM: sin él, el Bloc de notas y Excel pueden leer mal las tildes.
+  return toArrayBuffer(new TextEncoder().encode(target.format === "txt" ? `\uFEFF${text}` : text));
 }
 
 /** Prefijo de los archivos de LibreOffice cuando el host no inyecta `officeAssetsBase` (Contracts.md §6). */
@@ -446,6 +486,24 @@ export class ConvertEngine implements IEngine {
     });
   }
 
+  /**
+   * ADR-257 §5 y §6 (`Convert_Engine.md` §6.10): las páginas que leyó el PDF
+   * Engine, pasadas a Word, Excel, Markdown o texto. No abre LibreOffice.
+   */
+  async layoutToFile(input: LayoutToFileInput, ctx: EngineContext): Promise<LayoutToFileOutput> {
+    this.assertUsable();
+    this.validateLayoutInput(input);
+    const { documentId } = input;
+    if (ctx.abortSignal.aborted) throw new CancelledError(documentId);
+    return guardPage(
+      () => writeLayout(input),
+      documentId,
+      undefined,
+      ctx.config.workerPool.timeouts["layout-to-file"],
+      ctx.abortSignal,
+    );
+  }
+
   dispose(): Promise<void> {
     this.closeOfficeHost();
     this.disposed = true;
@@ -494,6 +552,20 @@ export class ConvertEngine implements IEngine {
     this.validateBase({ documentId, buffer: source.buffer });
     if (source.password !== undefined && typeof source.password !== "string") {
       throw new InvalidInputError("password no es un texto.", { documentId });
+    }
+  }
+
+  private validateLayoutInput(input: LayoutToFileInput): void {
+    if (input == null) {
+      throw new InvalidInputError("Input es null o undefined.", { engineId: EngineId.Convert });
+    }
+    if (typeof input.documentId !== "string" || input.documentId.length === 0) {
+      throw new InvalidInputError("documentId vacío.", { engineId: EngineId.Convert });
+    }
+    if (!Array.isArray(input.pages) || !Object.hasOwn(LAYOUT_TOOLS, input.target?.format ?? "")) {
+      throw new InvalidInputError("pages o target no son válidos.", {
+        documentId: input.documentId,
+      });
     }
   }
 
