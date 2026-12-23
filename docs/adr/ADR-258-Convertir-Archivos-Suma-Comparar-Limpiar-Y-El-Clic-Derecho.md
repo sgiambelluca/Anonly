@@ -135,6 +135,9 @@ Reglas:
   ofrece un rectángulo que parezca una tachadura.
 - **Un PDF firmado digitalmente** pierde esa firma, con el aviso de ADR-257 §4.
 
+> **Precisión (2026-12-23)**: `files.formFields` devuelve también el tamaño en puntos de cada página, y `files.compare`, el
+> de las páginas de los dos archivos. Sin él, la pantalla no puede ubicar los casilleros ni las diferencias sobre el dibujo.
+
 Crear casilleros nuevos para que los llene otra persona queda afuera.
 
 ### 9. Orden de implementación

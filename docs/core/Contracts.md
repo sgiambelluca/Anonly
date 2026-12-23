@@ -591,8 +591,8 @@ export interface IFileTools {
   cropBoxes(fileId: string, crop: PdfCrop): Promise<ReadonlyArray<PageCrop>>;
   // Dónde corta «Por peso», con la forma de PdfSplit.cuts. Solo con un PDF.
   splitPoints(fileId: string, maxBytes: number): Promise<ReadonlyArray<number>>;
-  // Los casilleros de un PDF, para dibujarlos sobre la página. Solo con un PDF.
-  formFields(fileId: string): Promise<ReadonlyArray<PdfFormField>>;
+  // Los casilleros de un PDF y el tamaño de sus páginas, para dibujarlos encima. Solo con un PDF.
+  formFields(fileId: string): Promise<PdfForm>;
   // Las diferencias entre dos PDF abiertos. No genera un archivo. Cuenta como un
   // run: de a uno por vez, y se cancela igual.
   compare(input: CompareInput, options?: FileToolRunOptions): Promise<FileComparison>;
@@ -661,6 +661,17 @@ export type PdfCompression =
   | { readonly mode: "balanced" | "smallest" }
   | { readonly mode: "target"; readonly maxBytes: number };
 
+// En puntos, como se ve la página.
+export interface PdfPageSize {
+  readonly width: number;
+  readonly height: number;
+}
+
+export interface PdfForm {
+  readonly pages: ReadonlyArray<PdfPageSize>;
+  readonly fields: ReadonlyArray<PdfFormField>;
+}
+
 // Un casillero que el PDF ya trae. Las cajas, como se ve la página.
 export interface PdfFormField {
   readonly name: string;                 // el nombre completo del campo, único en el PDF
@@ -705,6 +716,7 @@ export interface FileDifference {
 
 export interface FileComparison {
   readonly differences: ReadonlyArray<FileDifference>; // en orden de lectura
+  readonly pages: { readonly original: ReadonlyArray<PdfPageSize>; readonly modified: ReadonlyArray<PdfPageSize> };
   readonly scanned: boolean;             // alguno pasó por el OCR: puede haber errores de lectura
   // Páginas que no se pudieron leer, en cada uno: ahí no se comparó el texto.
   readonly unreadPages: { readonly original: ReadonlyArray<number>; readonly modified: ReadonlyArray<number> };

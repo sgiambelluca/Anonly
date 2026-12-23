@@ -357,7 +357,7 @@ export class ConvertEngine implements IEngine {
   extractImages(input: PdfSourceInput, ctx: EngineContext): Promise<ExtractImagesOutput>;  // §6.13
   repairPdf(input: PdfSourceInput, ctx: EngineContext): Promise<RepairPdfOutput>;          // §6.14
   checkPdfa(input: PdfSourceInput, ctx: EngineContext): Promise<PdfaCheckOutput>;          // §6.17
-  readFormFields(input: PdfSourceInput, ctx: EngineContext): Promise<ReadonlyArray<PdfFormField>>; // §6.18
+  readFormFields(input: PdfSourceInput, ctx: EngineContext): Promise<PdfForm>; // §6.18
   compareFiles(input: CompareFilesInput, ctx: EngineContext): Promise<ReadonlyArray<FileDifference>>; // §6.19
   updateOffice(input: UpdateOfficeInput, ctx: EngineContext): Promise<LayoutToFileOutput>; // §6.20
   dispose(): Promise<void>;       // termina también el conversor anidado (§6.4)
@@ -378,7 +378,7 @@ export function decodeRecodeImageOutput(value: unknown): EncodedPageImage;
 export function decodeExtractImagesOutput(value: unknown): ExtractImagesOutput;
 export function decodeRepairPdfOutput(value: unknown): RepairPdfOutput;
 export function decodePdfaCheckOutput(value: unknown): PdfaCheckOutput;
-export function decodeFormFieldsOutput(value: unknown): ReadonlyArray<PdfFormField>;
+export function decodeFormFieldsOutput(value: unknown): PdfForm;
 export function decodeCompareFilesOutput(value: unknown): ReadonlyArray<FileDifference>;
 ```
 
@@ -802,12 +802,13 @@ no entra a la aplicación.
 
 ### 6.18 `readFormFields` y `fill`
 
-- **`readFormFields`**: texto, casillas, opciones y listas, con sus widgets en la página como se ve. No informa botones ni
+- **`readFormFields`**: el tamaño de cada página, como se ve, y los casilleros: texto, casillas, opciones y listas, con sus widgets en la página como se ve. No informa botones ni
   firmas. Un formulario que es solo XFA da una lista vacía: el usuario puede escribir encima.
 - **`fill`**, en orden: borra `XFA`; pone los valores; **aplana**; dibuja `stamps`, y barre los objetos sin referencia. Un nombre que no
   existe o uno de solo lectura es `InvalidInputError`.
 - **Letra**: Helvetica. Un texto con una letra fuera de WinAnsi es `reason: "font"`, antes de escribir nada.
-- **`text`**: sale en negro, desde el borde de arriba de su caja, con los renglones del usuario. No se corta ni se achica.
+- **`text`**: sale en negro, desde el borde de arriba de su caja, con los renglones del usuario: la primera línea de
+  base a 0,95 del tamaño y las demás cada 1,2. No se corta ni se achica.
 - **`check` y `cross`**: trazos, no una letra. **`image`**: entera y sin deformar en su caja, con su transparencia.
 - La página girada se tiene en cuenta: lo agregado sale derecho para quien lee.
 
