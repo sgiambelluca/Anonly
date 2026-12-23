@@ -107,7 +107,10 @@ export function paragraphXml(
 ): string {
   const { align } = paragraph;
   const left = paragraph.zoneLeft - margins.left + paragraph.indent;
-  const right = align === "left" ? 0 : Math.max(0, margins.right - paragraph.zoneRight);
+  // Un renglón suelto a la izquierda, o con tabulaciones, no necesita borde: si la letra
+  // es más ancha, que no salte.
+  const alone = align === "left" && (paragraph.lineCount === 1 || paragraph.tabs.length > 0);
+  const right = alone ? 0 : Math.max(0, margins.right - paragraph.zoneRight);
   const tabs = paragraph.tabs
     .map((x) => `<w:tab w:val="left" w:pos="${twips(x - margins.left)}"/>`)
     .join("");

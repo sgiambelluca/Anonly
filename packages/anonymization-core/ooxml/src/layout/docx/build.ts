@@ -7,7 +7,7 @@ import type { Block, Columns, DocumentModel, PageModel } from "../model.js";
 import { readBlocks } from "../read-blocks.js";
 import { maxOf, minOf } from "../util.js";
 
-import { pictureXml, textBoxXml } from "./drawing.js";
+import { pictureXml, ruleXml, textBoxXml } from "./drawing.js";
 import {
   appProperties,
   CONTENT_TYPE,
@@ -30,6 +30,9 @@ import {
 
 const PAGE_BREAK = '<w:r><w:br w:type="page"/></w:r>';
 const COLUMN_BREAK = '<w:r><w:br w:type="column"/></w:r>';
+
+const SLACK = 10; // lo que puede crecer una hoja sin pasar a otra
+const KEPT_GAP = 6; // un espacio no se achica más que esto
 
 interface PageMargins extends Margins {
   readonly top: number;
@@ -87,7 +90,7 @@ function contentBox(pages: ReadonlyArray<PageModel>): PageMargins {
     // Un poco de aire: la tipografía puede ser otra y ocupar más.
     right: Math.min(width, maxOf(rights, width - 36) + 2),
     top,
-    bottom: Math.max(0, Math.min(bottom, 14)),
+    bottom: Math.max(0, Math.min(bottom - SLACK, 14)),
   };
 }
 
@@ -123,21 +126,49 @@ function drawings(page: PageModel, context: Context): string {
     context.media.push({ name: `word/${name}`, data: new Uint8Array(image.image.bytes) });
     return pictureXml(id, image, context.rels.add("image", name));
   });
-  const boxes = page.rotated.map((text) =>
-    textBoxXml(context.nextId++, text, runs([text.span], context.rels)),
+  const boxes = page.texts.map((text) =>
+    textBoxXml(context.nextId++, text, runs(text.spans, context.rels)),
   );
-  return [...pictures, ...boxes].join("");
+  const rules = page.rules.map((rule) => ruleXml(context.nextId++, rule));
+  return [...pictures, ...rules, ...boxes].join("");
+}
+
+/**
+ * El espacio que va antes de cada bloque. Dos cosas a la misma altura van una
+ * debajo de la otra: ese corrimiento sale del espacio que sigue y, si no alcanza,
+ * de los más grandes de la hoja, para que lo último no pase a otra.
+ */
+function gapsBefore(blocks: ReadonlyArray<Block>, start: number, limit: number): number[] {
+  let cursor = start;
+  const gaps = blocks.map((block, i) => {
+    // Sin un párrafo en el medio, Word funde dos tablas en una.
+    const least = block.kind === "table" && (i === 0 || blocks[i - 1]?.kind === "table") ? 1 : 0;
+    const gap = Math.max(least, block.top - cursor);
+    cursor += gap + block.bottom - block.top;
+    return gap;
+  });
+  const over = cursor - limit;
+  const room = gaps.reduce((sum, gap) => sum + Math.max(0, gap - KEPT_GAP), 0);
+  if (over <= 0 || room <= 0) return gaps;
+  const share = Math.min(1, over / room);
+  return gaps.map((gap) => gap - Math.max(0, gap - KEPT_GAP) * share);
 }
 
 /** Los bloques de una página, en la sección abierta y en las que abran sus columnas. */
-function writePage(page: PageModel, sections: Section[], context: Context): void {
+function writePage(
+  page: PageModel,
+  sections: Section[],
+  context: Context,
+  box: { readonly start: number; readonly end: number },
+): void {
   let section = sections[sections.length - 1];
   if (!section) return;
   const anchored = drawings(page, context);
   if (anchored) section.body.push(spacer(1, anchored));
-  let cursor = section.margins.top;
+  const gaps = gapsBefore(page.blocks, box.start + (anchored ? 1 : 0), box.end);
   let previous: Block | undefined;
-  for (const block of page.blocks) {
+  for (const [i, block] of page.blocks.entries()) {
+    const gap = gaps[i] ?? 0;
     if (block.kind === "columns") {
       const columns = columnsSection(block, section);
       columns.body.push(...columnsBody(block, context));
@@ -145,15 +176,11 @@ function writePage(page: PageModel, sections: Section[], context: Context): void
       sections.push(columns, after);
       section = after;
     } else if (block.kind === "table") {
-      // Sin un párrafo en el medio, Word funde dos tablas en una.
-      const gap = block.top - cursor;
-      section.body.push(spacer(previous?.kind === "table" ? Math.max(1, gap) : gap));
+      if (gap > 0) section.body.push(spacer(gap));
       section.body.push(tableXml(block, section.margins, context.rels));
     } else {
-      section.body.push(paragraphXml(block, section.margins, block.top - cursor, context.rels));
+      section.body.push(paragraphXml(block, section.margins, gap, context.rels));
     }
-    // Dos cosas a la misma altura van una debajo de la otra: lo que sigue descuenta ese corrimiento.
-    cursor = Math.max(cursor, block.top) + (block.bottom - block.top);
     previous = block;
   }
   if (previous?.kind === "table") section.body.push(spacer());
@@ -179,10 +206,13 @@ function buildSections(model: DocumentModel, context: Context): Section[] {
     // Word empieza el cuerpo debajo del encabezado: el espacio de arriba se mide desde ahí.
     const headerEnd = model.header[model.header.length - 1]?.bottom ?? 0;
     const margins = { ...box, top: Math.max(box.top, headerEnd) };
+    // El cuerpo termina donde empieza el pie.
+    const footerStart = model.footer[0]?.top ?? height;
+    const end = Math.min(height - margins.bottom - SLACK / 2, footerStart);
     sections.push({ width, height, margins, continuous: false, columns: [], body: [] });
     group.forEach((page, i) => {
       if (i > 0) sections[sections.length - 1]?.body.push(spacer(1, PAGE_BREAK));
-      writePage(page, sections, context);
+      writePage(page, sections, context, { start: margins.top + (i > 0 ? 1 : 0), end });
     });
   }
   return sections;

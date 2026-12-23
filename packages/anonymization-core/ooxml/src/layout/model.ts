@@ -99,13 +99,24 @@ export interface PlacedImage {
   readonly image: EncodedPageImage;
 }
 
-export interface RotatedText {
+/** Un texto con lugar propio: girado, o pegado al borde de abajo de la hoja. */
+export interface PlacedText {
   readonly centerX: number;
   readonly centerY: number;
   readonly length: number; // el ancho sin girar
   readonly thickness: number;
-  readonly angle: number;
-  readonly span: Span;
+  readonly angle: number; // 0 es horizontal
+  readonly spans: ReadonlyArray<Span>;
+}
+
+/** Un trazo que no es de una tabla ni un subrayado: va dibujado. */
+export interface PlacedRule {
+  readonly x: number;
+  readonly y: number;
+  readonly length: number;
+  readonly horizontal: boolean;
+  readonly width: number;
+  readonly color: string;
 }
 
 export interface PageModel {
@@ -113,7 +124,8 @@ export interface PageModel {
   readonly height: number;
   readonly blocks: ReadonlyArray<Block>;
   readonly images: ReadonlyArray<PlacedImage>;
-  readonly rotated: ReadonlyArray<RotatedText>;
+  readonly texts: ReadonlyArray<PlacedText>;
+  readonly rules: ReadonlyArray<PlacedRule>;
   readonly hasRunningText: boolean; // la página tenía su encabezado o pie
   // Las 1 o 2 palabras de una página que quedó como imagen: el Word ya las muestra ahí.
   readonly inImage?: Span;

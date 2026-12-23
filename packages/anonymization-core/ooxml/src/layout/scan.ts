@@ -4,7 +4,7 @@ import type { BoundingBox, Word } from "@anonly/shared";
 
 import { naturalWidth } from "./fonts.js";
 import type { TextStyle } from "./model.js";
-import type { Item } from "./page-input.js";
+import type { Item, Segment } from "./page-input.js";
 import { cleanText, median } from "./util.js";
 
 const MAX_SLOPE = 0.06; // unos 3,5 grados
@@ -171,6 +171,7 @@ export interface Scan {
   readonly items: ReadonlyArray<Item>;
   /** Lleva una imagen de la hoja al lugar que ocupa con la hoja derecha. */
   readonly straighten: (box: BoundingBox) => BoundingBox;
+  readonly straightenRule: (rule: Segment) => Segment;
 }
 
 export function readScan(
@@ -211,5 +212,16 @@ export function readScan(
       x: box.x + slope * (box.y + box.height / 2),
       y: box.y - slope * (box.x + box.width / 2),
     }),
+    straightenRule: (rule) => {
+      const middle = (rule.from + rule.to) / 2;
+      const sign = rule.horizontal ? -1 : 1;
+      const along = -sign * slope * rule.pos;
+      return {
+        ...rule,
+        pos: rule.pos + sign * slope * middle,
+        from: rule.from + along,
+        to: rule.to + along,
+      };
+    },
   };
 }

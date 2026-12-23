@@ -23,20 +23,21 @@ function flat(block: Block): ReadonlyArray<TextBlock> {
   return block.kind === "columns" ? block.columns.flatMap((c) => c.paragraphs) : [block];
 }
 
-/** Un texto girado o dentro de una imagen, como un párrafo aparte al final de su página. */
-function loose(span: Span): Paragraph {
+/** Un texto con lugar propio o dentro de una imagen, como un párrafo aparte al final de su página. */
+function loose(spans: ReadonlyArray<Span>): Paragraph {
+  const size = spans[0]?.style.size ?? 10;
   return {
     kind: "paragraph",
-    spans: [span],
+    spans,
     align: "left",
     zoneLeft: 0,
     zoneRight: 0,
     indent: 0,
     firstLine: 0,
     tabs: [],
-    lineHeight: span.style.size,
+    lineHeight: size,
     lineCount: 1,
-    size: span.style.size,
+    size,
     top: 0,
     bottom: 0,
   };
@@ -47,8 +48,8 @@ export function textBlocks(model: DocumentModel): TextBlock[] {
     ...runningParagraphs(model.header),
     ...model.pages.flatMap((page) => [
       ...page.blocks.flatMap(flat),
-      ...page.rotated.map((r) => loose(r.span)),
-      ...(page.inImage === undefined ? [] : [loose(page.inImage)]),
+      ...page.texts.map((text) => loose(text.spans)),
+      ...(page.inImage === undefined ? [] : [loose([page.inImage])]),
     ]),
     ...runningParagraphs(model.footer),
   ];

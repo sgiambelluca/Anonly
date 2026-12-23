@@ -1,10 +1,10 @@
 /** Tablas sin líneas (§6.9.1, paso 6). */
 
 import { gapsOf, narrow, zoneOf, type Corridor, type Row } from "./corridors.js";
-import { lineText, linesBounds, makeLine, type Line } from "./lines.js";
+import { lineText, linesBounds, makeLine, WIDE_GAP, type Line } from "./lines.js";
 import type { Cell, CellBorders, Table } from "./model.js";
 import type { Segment } from "./page-input.js";
-import { makeParagraph } from "./paragraphs.js";
+import { buildParagraphs, makeParagraph } from "./paragraphs.js";
 import { BULLET, lowerBound, NUMBERED } from "./util.js";
 
 const MIN_ROWS = 3;
@@ -44,9 +44,10 @@ function toTable(
   rows: ReadonlyArray<Row>,
   corridors: ReadonlyArray<Corridor>,
   rules: ReadonlyArray<Segment>,
+  right: number,
 ): Table {
   const bounds = linesBounds(rows.map((r) => r.line));
-  const edges = [bounds.left, ...corridors.map((c) => (c.from + c.to) / 2), bounds.right];
+  const edges = [bounds.left, ...corridors.map((c) => (c.from + c.to) / 2), right];
   const height = (row: Row): number => row.line.size * 1.17;
   const tableRows = rows.map((row, r) => {
     const next = rows[r + 1];
@@ -91,6 +92,121 @@ function toTable(
   };
 }
 
+const CLOSE_PITCH = 1.4; // en cuerpos
+const OVERLAPPED = 0.8; // más cerca que esto, dos renglones no van uno debajo del otro
+
+/** Los huecos que ningún tramo pisa, entre el primero y el último. */
+function gapsBetween(parts: ReadonlyArray<Line>, minimum: number): Corridor[] {
+  const out: Corridor[] = [];
+  let right = Number.POSITIVE_INFINITY;
+  for (const { x0, x1 } of [...parts].sort((p, q) => p.x0 - q.x0)) {
+    if (x0 - right >= minimum) out.push({ from: right, to: x0 });
+    right = right === Number.POSITIVE_INFINITY ? x1 : Math.max(right, x1);
+  }
+  return out;
+}
+
+/** Los renglones que siguen pegados a uno: los de una misma fila con celdas de varios renglones. */
+function entryAt(rows: ReadonlyArray<Row>, start: number) {
+  const parts: Line[] = [...(rows[start]?.parts ?? [])];
+  let corridors: ReadonlyArray<Corridor> = gapsBetween(parts, 0);
+  let end = start + 1;
+  let overlapped = false;
+  for (; end < rows.length; end += 1) {
+    const [row, previous] = [rows[end], rows[end - 1]];
+    if (!row || !previous) break;
+    const pitch = row.line.baseline - previous.line.baseline;
+    const size = Math.min(row.line.size, previous.line.size);
+    if (pitch > CLOSE_PITCH * size) break;
+    const next = gapsBetween([...parts, ...row.parts], WIDE_GAP * row.line.size);
+    if (next.length === 0) break;
+    corridors = next;
+    parts.push(...row.parts);
+    overlapped ||= pitch < OVERLAPPED * size;
+  }
+  return { corridors, end, overlapped };
+}
+
+/**
+ * Filas con los renglones de una celda intercalados con los de otra, como una
+ * fecha en dos renglones al lado de un texto a otra altura. Uno debajo del otro
+ * no entrarían.
+ */
+function overlappedTable(
+  rows: ReadonlyArray<Row>,
+  start: number,
+  rules: ReadonlyArray<Segment>,
+  right: number,
+): { readonly table: Table; readonly end: number } | undefined {
+  const entries: Array<readonly [from: number, to: number]> = [];
+  let corridors: ReadonlyArray<Corridor> = [];
+  let accepted = 0;
+  let acceptedCorridors = corridors;
+  for (let at = start; at < rows.length;) {
+    const entry = entryAt(rows, at);
+    if (entry.corridors.length === 0) break;
+    const size = rows[at]?.line.size ?? 10;
+    const gap = (rows[at]?.line.baseline ?? 0) - (rows[at - 1]?.line.baseline ?? 0);
+    if (entries.length > 0 && gap > MAX_PITCH * size) break;
+    const next =
+      entries.length === 0
+        ? entry.corridors
+        : rows.slice(at, entry.end).reduce<ReadonlyArray<Corridor>>(narrow, corridors);
+    if (next.length === 0) break;
+    corridors = next;
+    entries.push([at, entry.end]);
+    if (entry.overlapped) [accepted, acceptedCorridors] = [entries.length, next];
+    at = entry.end;
+  }
+  const end = entries[accepted - 1]?.[1];
+  if (end === undefined) return undefined;
+  const own = entries.slice(0, accepted);
+  const bounds = linesBounds(rows.slice(start, end).map((r) => r.line));
+  const middles = acceptedCorridors.map((c) => (c.from + c.to) / 2);
+  const columns = [bounds.left, ...middles, right];
+  const lineAt = (i: number): Line | undefined => rows[i]?.line;
+  const top = (from: number): number =>
+    (lineAt(from)?.baseline ?? 0) - (lineAt(from)?.size ?? 0) * 0.95;
+  const bottom = (to: number): number =>
+    (lineAt(to - 1)?.baseline ?? 0) + (lineAt(to - 1)?.size ?? 0) * 0.25;
+  const tableRows = own.map(([from, to], i) => {
+    const above = rulesBetween(rules, top(from) - 8, top(from) + 2)[0];
+    const below = rulesBetween(rules, bottom(to) - 1, bottom(to) + 10)[0];
+    const borders: CellBorders = {
+      ...(above ? { top: above.color } : {}),
+      ...(below ? { bottom: below.color } : {}),
+    };
+    const lines: Line[][] = middles.map(() => []);
+    lines.push([]);
+    for (const row of rows.slice(from, to)) {
+      const parts: Line["items"][number][][] = lines.map(() => []);
+      for (const part of row.parts) parts[zoneOf(acceptedCorridors, part)]?.push(...part.items);
+      parts.forEach((items, c) => {
+        if (items.length > 0) lines[c]?.push(makeLine(items));
+      });
+    }
+    const next = own[i + 1];
+    return {
+      height: (next ? top(next[0]) : bottom(to)) - top(from),
+      cells: lines.map((cell, column): Cell => {
+        const zone = { left: columns[column] ?? 0, right: columns[column + 1] ?? 0 };
+        const paragraphs = buildParagraphs(cell, zone);
+        return { column, colSpan: 1, rowSpan: 1, merge: "none", borders, paragraphs };
+      }),
+    };
+  });
+  return {
+    table: {
+      kind: "table",
+      edges: columns,
+      rows: tableRows,
+      top: top(start),
+      bottom: bottom(end),
+    },
+    end,
+  };
+}
+
 function isList(rows: ReadonlyArray<Row>): boolean {
   return rows.every((row) => {
     const text = row.parts[0] ? lineText(row.parts[0]) : "";
@@ -103,9 +219,17 @@ export function findUnruledTables(
   loose: ReadonlyArray<Segment>,
 ): { tables: Table[]; rest: Row[] } {
   const rules = [...loose].sort((a, b) => a.pos - b.pos);
+  // La última columna llega hasta el borde del texto de la hoja: así no parte sus renglones.
+  const { right } = linesBounds(rows.map((row) => row.line));
   const tables: Table[] = [];
   const rest: Row[] = [];
   for (let i = 0; i < rows.length;) {
+    const overlapped = overlappedTable(rows, i, rules, right);
+    if (overlapped) {
+      tables.push(overlapped.table);
+      i = overlapped.end;
+      continue;
+    }
     const { corridors, end } = extend(rows, i);
     const block = rows.slice(i, end);
     const first = block[0];
@@ -121,7 +245,7 @@ export function findUnruledTables(
     }
     if (corridors.length > 0 && block.length >= needed) {
       if (isList(block)) rest.push(...block);
-      else tables.push(toTable(block, corridors, rules));
+      else tables.push(toTable(block, corridors, rules, right));
       i = end;
     } else {
       if (first) rest.push(first);

@@ -5,6 +5,7 @@
 
 import type { BoundingBox, EncodedPageImage, LayoutPage, LayoutRun, Word } from "@anonly/shared";
 
+import { fillLeaders } from "./leaders.js";
 import type { PlacedImage, Span, TextStyle } from "./model.js";
 import { readScan } from "./scan.js";
 import { cleanText, hexColor } from "./util.js";
@@ -29,6 +30,7 @@ export interface Segment {
   readonly horizontal: boolean;
   readonly color: string;
   readonly real: boolean; // false: es el borde de un relleno, no un trazo
+  readonly width: number;
 }
 
 export interface Fill {
@@ -97,6 +99,7 @@ function ruleSegments(page: LayoutPage): Segment[] {
       horizontal,
       color: hexColor(rule.color),
       real: true,
+      width: rule.width,
     };
   });
   const { width, height } = page.layout;
@@ -110,6 +113,7 @@ function ruleSegments(page: LayoutPage): Segment[] {
       horizontal,
       color: hexColor(color),
       real: false,
+      width: 0,
     });
     const right = bbox.x + bbox.width;
     const bottom = bbox.y + bbox.height;
@@ -174,11 +178,8 @@ export function readPageInput(page: LayoutPage): PageInput {
   const input: PageInput = {
     width: layout.width,
     height: layout.height,
-    items: withLinks(
-      raw.filter((item) => item.text.trim().length > 0),
-      layout.links,
-    ),
-    segments: ruleSegments(page),
+    items: withLinks(fillLeaders(raw.filter((item) => item.text.trim().length > 0)), layout.links),
+    segments: ruleSegments(page).map((s) => scan?.straightenRule(s) ?? s),
     fills: layout.fills.map(({ bbox, color }) => ({
       x0: bbox.x,
       x1: bbox.x + bbox.width,

@@ -1,6 +1,6 @@
 /** Imágenes y cuadros de texto anclados a la página, detrás del texto. */
 
-import type { PlacedImage, RotatedText } from "../model.js";
+import type { PlacedImage, PlacedRule, PlacedText } from "../model.js";
 
 import { emu } from "./xml.js";
 
@@ -51,7 +51,21 @@ export function pictureXml(id: number, image: PlacedImage, relationId: string): 
   return anchor(id, box, picture, "http://schemas.openxmlformats.org/drawingml/2006/picture");
 }
 
-export function textBoxXml(id: number, text: RotatedText, content: string): string {
+const SHAPE = "http://schemas.microsoft.com/office/word/2010/wordprocessingShape";
+
+export function ruleXml(id: number, rule: PlacedRule): string {
+  const { x, y, length, horizontal, width, color } = rule;
+  const [cx, cy] = horizontal ? [length, 0] : [0, length];
+  const shape =
+    "<wps:wsp><wps:cNvCnPr/><wps:spPr>" +
+    `<a:xfrm><a:off x="0" y="0"/><a:ext cx="${emu(cx)}" cy="${emu(cy)}"/></a:xfrm>` +
+    '<a:prstGeom prst="line"><a:avLst/></a:prstGeom>' +
+    `<a:ln w="${emu(Math.max(0.25, width))}"><a:solidFill><a:srgbClr val="${color}"/></a:solidFill></a:ln>` +
+    "</wps:spPr><wps:bodyPr/></wps:wsp>";
+  return anchor(id, { x, y, width: cx, height: cy }, shape, SHAPE);
+}
+
+export function textBoxXml(id: number, text: PlacedText, content: string): string {
   // Un cuarto de vuelta va como texto vertical: LibreOffice no gira el de un cuadro girado.
   const vertical = [90, 270].find((angle) => Math.abs(text.angle - angle) < 3);
   const [width, height] = vertical ? [text.thickness, text.length] : [text.length, text.thickness];
@@ -61,10 +75,5 @@ export function textBoxXml(id: number, text: RotatedText, content: string): stri
     `<wps:wsp><wps:cNvSpPr txBox="1"/><wps:spPr>${transform(box, vertical === undefined ? text.angle : 0)}<a:noFill/></wps:spPr>` +
     `<wps:txbx><w:txbxContent><w:p>${content}</w:p></w:txbxContent></wps:txbx>` +
     `<wps:bodyPr${direction} wrap="none" lIns="0" tIns="0" rIns="0" bIns="0"/></wps:wsp>`;
-  return anchor(
-    id,
-    box,
-    shape,
-    "http://schemas.microsoft.com/office/word/2010/wordprocessingShape",
-  );
+  return anchor(id, box, shape, SHAPE);
 }

@@ -6,8 +6,8 @@ import { findColumns } from "./columns.js";
 import { toRows } from "./corridors.js";
 import { fitWidths } from "./fonts.js";
 import { markHeadings } from "./headings.js";
-import { buildLines, linesBounds, type Line } from "./lines.js";
-import type { Block, DocumentModel, PageModel, RotatedText, Table } from "./model.js";
+import { buildLines, lineSpans, linesBounds, segmentsOf, type Line } from "./lines.js";
+import type { Block, DocumentModel, PageModel, PlacedRule, PlacedText, Table } from "./model.js";
 import { readPageInput, type Item, type PageInput, type Segment } from "./page-input.js";
 import { buildParagraphs } from "./paragraphs.js";
 import { findRuledTables, underline } from "./ruled-tables.js";
@@ -19,6 +19,7 @@ interface Prepared {
   readonly input: PageInput;
   readonly tables: ReadonlyArray<Table>;
   readonly loose: ReadonlyArray<Segment>;
+  readonly drawn: ReadonlyArray<Segment>;
   readonly lines: ReadonlyArray<Line>;
   readonly rotated: ReadonlyArray<Item>;
 }
@@ -27,11 +28,85 @@ function prepare(input: PageInput): Prepared {
   const flat = input.items.filter((i) => i.angle === 0);
   const rotated = input.items.filter((i) => i.angle !== 0);
   const ruled = findRuledTables(input, flat);
-  const items = underline(ruled.rest, ruled.loose);
-  return { input, tables: ruled.tables, loose: ruled.loose, lines: buildLines(items), rotated };
+  const marked = underline(ruled.rest, ruled.loose);
+  return {
+    input,
+    tables: ruled.tables,
+    loose: marked.rest,
+    drawn: ruled.drawn,
+    lines: buildLines(marked.items),
+    rotated,
+  };
 }
 
-function rotatedText(item: Item): RotatedText {
+const MAX_RULES = 400; // más trazos sueltos son un dibujo
+const NEAR_TABLE = 14;
+
+/** Los trazos que ningún paso usó. Los que están en una tabla sin líneas ya son sus bordes. */
+function placedRules(
+  loose: ReadonlyArray<Segment>,
+  drawn: ReadonlyArray<Segment>,
+  tables: ReadonlyArray<Table>,
+): PlacedRule[] {
+  const inTable = (rule: Segment): boolean =>
+    tables.some(
+      ({ top, bottom, edges }) =>
+        rule.pos > top - NEAR_TABLE &&
+        rule.pos < bottom + NEAR_TABLE &&
+        rule.from < (edges[edges.length - 1] ?? 0) &&
+        rule.to > (edges[0] ?? 0),
+    );
+  const out = [...loose.filter((rule) => !inTable(rule)), ...drawn];
+  if (out.length > MAX_RULES) return [];
+  return out.map(({ pos, from, to, horizontal, width, color }) => ({
+    x: horizontal ? from : pos,
+    y: horizontal ? pos : from,
+    length: to - from,
+    horizontal,
+    width,
+    color,
+  }));
+}
+
+/** Desde qué alto de la hoja, y con cuánto blanco arriba (en cuerpos), un renglón es del borde. */
+const BOTTOM_ZONES = [
+  { from: 0.93, apart: 1.8 },
+  { from: 0.88, apart: 3.5 },
+] as const;
+
+/**
+ * Los renglones pegados al borde de abajo, separados del texto: el sello de una
+ * impresión o un pie. En el cuerpo, el más mínimo corrimiento los manda a otra hoja.
+ */
+function bottomLines(lines: ReadonlyArray<Line>, height: number): ReadonlySet<Line> {
+  const edge = BOTTOM_ZONES[0].from * height;
+  // Si nada llega al borde, no hay riesgo: lo último de la hoja es texto común.
+  if ((lines[lines.length - 1]?.baseline ?? 0) < edge) return new Set();
+  const at = lines.findIndex((line, i) => {
+    const above = lines[i - 1];
+    if (!above) return line.baseline >= edge;
+    const gap = line.baseline - above.baseline;
+    return BOTTOM_ZONES.some(
+      ({ from, apart }) => line.baseline >= from * height && gap > apart * line.size,
+    );
+  });
+  return new Set(at < 0 ? [] : lines.slice(at));
+}
+
+function placedLine(line: Line): PlacedText {
+  const length = line.x1 - line.x0 + line.size;
+  const thickness = line.size * 1.4;
+  return {
+    centerX: line.x0 + length / 2,
+    centerY: line.baseline - line.size * 0.9 + thickness / 2,
+    length,
+    thickness,
+    angle: 0,
+    spans: lineSpans(line).spans,
+  };
+}
+
+function rotatedText(item: Item): PlacedText {
   const quarter = Math.abs((item.angle % 180) - 90) < 3;
   const length = quarter
     ? item.bottom - item.top
@@ -42,7 +117,7 @@ function rotatedText(item: Item): RotatedText {
     length: length + item.style.size,
     thickness: item.style.size * 1.4,
     angle: item.angle,
-    span: { text: item.text, style: item.style, ...(item.url ? { url: item.url } : {}) },
+    spans: [{ text: item.text, style: item.style, ...(item.url ? { url: item.url } : {}) }],
   };
 }
 
@@ -74,7 +149,9 @@ function flow(
 
 function assemble(page: Prepared, removed: ReadonlySet<Item>): PageModel {
   const { input } = page;
-  const lines = page.lines.filter((l) => !l.items.some((i) => removed.has(i)));
+  const own = page.lines.filter((l) => !l.items.some((i) => removed.has(i)));
+  const placed = bottomLines(own, input.height);
+  const lines = own.filter((line) => !placed.has(line));
   const columns = findColumns(toRows(lines), input.width);
   const unruled = findUnruledTables(columns.rest, page.loose);
   const tables = [...page.tables, ...unruled.tables];
@@ -98,7 +175,11 @@ function assemble(page: Prepared, removed: ReadonlySet<Item>): PageModel {
       zone,
     ),
     images: input.images,
-    rotated: page.rotated.map(rotatedText),
+    texts: [
+      ...page.rotated.map(rotatedText),
+      ...[...placed].flatMap((line) => segmentsOf(line).map(placedLine)),
+    ],
+    rules: placedRules(page.loose, page.drawn, unruled.tables),
     hasRunningText: removed.size > 0,
     ...(input.inImage === undefined ? {} : { inImage: input.inImage }),
   };

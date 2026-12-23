@@ -159,11 +159,18 @@ function measureWords(
   return words;
 }
 
+/** Lo que ocupa un renglón en el Word; 0 si no se puede medir. */
+export function widthOf(spans: ReadonlyArray<Span>): number {
+  const words = measureWords(spans, 1) ?? [];
+  return words.reduce((sum, { width, space }) => sum + width + space, 0);
+}
+
 const TIGHTNESS = [1, 0.98, 0.96, 0.94, 0.92, 0.9, 0.88] as const;
 
 /**
  * Cuánto hay que apretar un párrafo para que no lleve más renglones que en la
- * página. 1 si ya entra, si no se puede medir o si apretarlo no alcanza.
+ * página: hasta un 12 %, o un 40 % si es un renglón solo. 1 si ya entra, si no se
+ * puede medir o si apretarlo no alcanza.
  */
 export function tightnessFor(
   spans: ReadonlyArray<Span>,
@@ -182,9 +189,14 @@ export function tightnessFor(
         lines += 1;
         left = width;
       }
+      // Una palabra más ancha que su renglón se partiría en dos.
+      if (word.width > left) lines += 1;
       left -= word.width + word.space;
     }
     return lines <= lineCount;
   });
-  return fits ?? 1;
+  if (fits !== undefined) return fits;
+  // Un renglón solo, como el de una celda angosta, se aprieta lo que haga falta.
+  const needed = lineCount === 1 ? firstWidth / Math.max(1, widthOf(spans)) : 0;
+  return needed >= MIN_STRETCH ? needed : 1;
 }

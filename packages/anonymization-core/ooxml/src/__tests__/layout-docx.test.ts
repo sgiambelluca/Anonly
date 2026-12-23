@@ -11,6 +11,7 @@ import {
   PNG,
   tablePage,
   textRun,
+  vLine,
   wordText,
 } from "./fixtures/layout-fixtures.js";
 
@@ -108,6 +109,50 @@ describe("OOXML — unit: el Word de las páginas", () => {
     expect(Number(await widths(`${line}o y`))).toBeLessThan(normal);
   });
 
+  it("the text of a cell does not make its row taller", async () => {
+    const heights = [100, 112, 124];
+    const cells = [110, 122].flatMap((y) => [textRun("uno", 54, y), textRun("dos", 114, y)]);
+    const rules = [
+      ...heights.map((y) => hLine(y, 50, 170)),
+      ...[50, 110, 170].map((x) => vLine(x, 100, 124)),
+    ];
+    const document = await part(
+      await buildDocxFromPages([page(cells, { rules })]),
+      "word/document.xml",
+    );
+    const rows = document.split("<w:tr>").slice(1);
+    expect(rows).toHaveLength(2);
+    for (const row of rows) {
+      const height = Number(/<w:trHeight w:val="(\d+)"/.exec(row)?.[1]);
+      const [, before, line] =
+        /<w:spacing w:before="(\d+)" w:after="0" w:line="(\d+)"/.exec(row) ?? [];
+      // 12 puntos menos la línea del borde, en veinteavos de punto.
+      expect(height).toBe(230);
+      expect(Number(before) + Number(line)).toBeLessThanOrEqual(height - 9);
+    }
+  });
+
+  it("a word wider than its cell is tightened and does not split", async () => {
+    const cells = [textRun("EXPEDIENTES-2", 52, 113, { width: 56 }), textRun("b", 114, 113)];
+    const rest = ["c", "d"].map((t, i) => textRun(t, 54 + i * 60, 133));
+    const rules = [
+      ...[100, 120, 140].map((y) => hLine(y, 50, 170)),
+      ...[50, 110, 170].map((x) => vLine(x, 100, 140)),
+    ];
+    // El resto del documento usa letras de ancho normal: la palabra es la que va apretada.
+    const body = [300, 320, 340].map((y) =>
+      textRun("palabras de un texto comun", 100, y, { width: 119 }),
+    );
+    const document = await part(
+      await buildDocxFromPages([page([...cells, ...rest, ...body], { rules })]),
+      "word/document.xml",
+    );
+    const run = /<w:rPr>((?:(?!<w:rPr>).)*)<w:t [^>]*>EXPEDIENTES-2/.exec(document)?.[1] ?? "";
+    const width = Number(/<w:w w:val="(\d+)"/.exec(run)?.[1] ?? 100);
+    expect(width).toBeLessThan(88);
+    expect(width).toBeGreaterThanOrEqual(60);
+  });
+
   it("links become hyperlinks", async () => {
     const docx = await buildDocxFromPages([
       page([textRun("ver", 100, 100), textRun("el sitio", 120, 100), textRun("hoy", 170, 100)], {
@@ -137,10 +182,15 @@ describe("OOXML — unit: el Word de las páginas", () => {
       await buildDocxFromPages([page([...letterhead, textRun("cuerpo", 60, 200)])]),
       "word/document.xml",
     );
-    const spacing = [...xml.matchAll(/<w:spacing ([^>]*)\/>/g)].map((m) => m[1] ?? "");
+    // Los intercalados son las celdas de una fila: ocupan el alto de la fila.
+    const rows = [...xml.matchAll(/<w:trHeight w:val="(\d+)"/g)].map((m) => Number(m[1]));
+    expect(rows).toHaveLength(1);
+    const flow = xml.replace(/<w:tbl>.*<\/w:tbl>/s, "");
+    const spacing = [...flow.matchAll(/<w:spacing ([^>]*)\/>/g)].map((m) => m[1] ?? "");
     const value = (text: string, name: string) =>
       Number(new RegExp(`w:${name}="(\\d+)"`).exec(text)?.[1] ?? 0);
-    const used = spacing.reduce((sum, s) => sum + value(s, "before") + value(s, "line"), 0) / 20;
+    const used =
+      spacing.reduce((sum, s) => sum + value(s, "before") + value(s, "line"), rows[0] ?? 0) / 20;
     // Del primer renglón (52) al último (202).
     expect(used).toBeGreaterThan(140);
     expect(used).toBeLessThan(155);
@@ -223,5 +273,27 @@ describe("OOXML — unit: el Word de las páginas", () => {
     expect(elements(document, "w:gridCol")).toHaveLength(2);
     expect(attr(elements(document, "w:shd")[0], "w:fill")).toBe("00ff00");
     expect(wordText(document)).toBe("a\nb\nc\nd");
+  });
+
+  it("a text close to the bottom of the page does not open another page", async () => {
+    // El último renglón termina a 20 pt del borde de abajo.
+    const lines = Array.from({ length: 50 }, (_, i) => textRun(`renglon ${i}`, 60, 60 + i * 14.6));
+    const document = await part(await buildDocxFromPages([page(lines)]), "word/document.xml");
+    const sum = (name: string): number =>
+      [...document.matchAll(new RegExp(`w:${name}="(\\d+)"`, "g"))].reduce(
+        (total, m) => total + Number(m[1]),
+        0,
+      );
+    const margins = elements(document, "w:pgMar")[0];
+    const room = 800 * 20 - Number(attr(margins, "w:top")) - Number(attr(margins, "w:bottom"));
+    expect(sum("before") + sum("line")).toBeLessThanOrEqual(room);
+  });
+
+  it("the lines that are not part of a table are drawn", async () => {
+    const docx = await buildDocxFromPages([
+      page([textRun("cuerpo", 100, 100)], { rules: [hLine(150, 100, 500), vLine(90, 80, 300)] }),
+    ]);
+    const document = await part(docx, "word/document.xml");
+    expect(elements(document, "a:prstGeom").map((n) => attr(n, "prst"))).toEqual(["line", "line"]);
   });
 });

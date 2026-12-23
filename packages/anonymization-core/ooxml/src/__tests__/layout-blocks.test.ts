@@ -225,7 +225,7 @@ describe("OOXML — unit: el modelo de las páginas", () => {
     ]);
     const sheet = model.pages[0];
     expect([sheet?.width, sheet?.height]).toEqual([800, 600]);
-    expect(sheet?.rotated).toHaveLength(0);
+    expect(sheet?.texts).toHaveLength(0);
     expect(paragraphs(sheet?.blocks ?? []).map(textOfParagraph)).toEqual([
       "primer renglón",
       "segundo renglón",
@@ -235,7 +235,7 @@ describe("OOXML — unit: el modelo de las páginas", () => {
       page([textRun("Carátula", 250, 100), vertical("Firmado digitalmente por alguien", 20)]),
     ]).pages[0];
     expect([cover?.width, cover?.height]).toEqual([600, 800]);
-    expect(cover?.rotated).toHaveLength(1);
+    expect(cover?.texts).toHaveLength(1);
     for (const angle of [180, 270]) {
       const turned = readBlocks([
         page([{ ...textRun("al revés o de abajo arriba", 100, 100), angle }], {
@@ -243,7 +243,7 @@ describe("OOXML — unit: el modelo de las páginas", () => {
           images: [{ bbox: { x: 10, y: 20, width: 30, height: 40 }, image: PNG }],
         }),
       ]).pages[0];
-      expect(turned?.rotated).toHaveLength(0);
+      expect(turned?.texts).toHaveLength(0);
       expect(turned?.images[0]?.rotation).toBe((360 - angle) % 360);
     }
   });
@@ -397,5 +397,210 @@ describe("OOXML — unit: el modelo de las páginas", () => {
     ]).pages[0]?.blocks;
     expect(tables(blocks ?? [])).toHaveLength(0);
     expect(paragraphs(blocks ?? []).map((p) => p.spans[0]?.style.underline)).toEqual([true, false]);
+  });
+
+  it("cells with lines at different heights are rows of a table", () => {
+    // La fecha va en dos renglones; el detalle, en otros dos, a otra altura.
+    const small = { fontSize: 7 };
+    const rows = [0, 1, 2].flatMap((i) => {
+      const y = 100 + i * 36;
+      return [
+        textRun("01/02/2030", 50, y, small),
+        textRun("10:11:12", 50, y + 8.6, small),
+        textRun(`AVISO ${i}`, 130, y, small),
+        textRun("PUESTO 9", 360, y, small),
+        textRun("Un detalle que pasa por debajo del puesto", 130, y + 13.4, {
+          ...small,
+          width: 280,
+        }),
+      ];
+    });
+    const lines = [0, 1, 2].map((i) => hLine(92 + i * 36, 48, 550));
+    const [table] = tables(readBlocks([page(rows, { rules: lines })]).pages[0]?.blocks ?? []);
+    expect(table?.rows).toHaveLength(3);
+    expect(table?.rows[0]?.height).toBeCloseTo(36);
+    expect(table?.rows[0]?.cells.map((c) => c.paragraphs.map(textOfParagraph))).toEqual([
+      ["01/02/2030 10:11:12"],
+      ["AVISO 0\tPUESTO 9", "Un detalle que pasa por debajo del puesto"],
+    ]);
+    expect(table?.rows[1]?.cells[0]?.borders.top).toBe("000000");
+  });
+
+  it("text wider than its cell takes the empty one beside it", () => {
+    const xs = [50, 80, 120, 200];
+    const fill = (x: number, width: number) => ({
+      bbox: { x, y: 100, width, height: 20 },
+      color: "#dddddd",
+    });
+    const rules = [hLine(100, 50, 200), hLine(120, 50, 200), hLine(140, 50, 200)];
+    const sides = xs.map((x) => vLine(x, 120, 140));
+    const cells = [
+      textRun("RECURSO", 52, 113, { width: 40 }),
+      textRun("TIPO", 122, 113),
+      ...["a", "b", "c"].map((t, i) => textRun(t, (xs[i] ?? 0) + 4, 133)),
+    ];
+    const [table] = tables(
+      readBlocks([
+        page(cells, {
+          rules: [...rules, ...sides],
+          fills: [fill(50, 30), fill(80, 40), fill(120, 80)],
+        }),
+      ]).pages[0]?.blocks ?? [],
+    );
+    expect(table?.rows.map((r) => r.cells.map((c) => c.colSpan))).toEqual([
+      [2, 1],
+      [1, 1, 1],
+    ]);
+    expect(cellTexts(table as Table)[0]).toEqual(["RECURSO", "TIPO"]);
+  });
+
+  it("a wide line below does not change how the text above is aligned", () => {
+    const body = [100, 124, 148].map((y) => full("uno dos tres cuatro cinco", y, 100, 350));
+    const model = readBlocks([
+      page([
+        textRun("TITULO", 260, 60, { width: 30 }),
+        ...body,
+        textRun("fin.", 100, 172),
+        textRun("un sello mas ancho que el texto", 40, 780, { width: 540, fontSize: 6 }),
+      ]),
+    ]);
+    const [title, text] = paragraphs(model.pages[0]?.blocks ?? []);
+    expect(title?.align).toBe("center");
+    // A doble espacio sigue siendo un solo párrafo.
+    expect(text?.align).toBe("both");
+    expect(text?.lineCount).toBe(4);
+    expect(text?.zoneRight).toBeCloseTo(450);
+  });
+
+  it("the lines of a tilted scan are straightened with it", () => {
+    const slope = 0.02;
+    const words = Array.from({ length: 30 }, (_, i) => {
+      const x = 60 + (i % 5) * 40;
+      return ocrWord("palabra", x, 100 + Math.floor(i / 5) * 20 + slope * x);
+    });
+    const at = (y: number) => y + slope * 300; // la altura en el medio de la línea
+    const rules = [90, 110].map((y) => hLine(at(y), 50, 550));
+    const [first] = readBlocks([page([], { rules }, { ocrWords: words })]).pages;
+    const found = first?.rules.map((r) => r.y) ?? [];
+    // La primera pasa por encima del primer renglón, que quedó en 100.
+    expect(found).toHaveLength(2);
+    expect(found[0]).toBeCloseTo(90, 0);
+  });
+
+  it("a row without vertical rules keeps the columns of the row above", () => {
+    const xs = [50, 150, 250, 350];
+    const rules = [100, 120, 160].map((y) => hLine(y, 50, 350));
+    const cells = [
+      ...["Movil", "Desde", "Hasta"].map((t, i) => textRun(t, (xs[i] ?? 0) + 4, 113)),
+      textRun("A1", 54, 134),
+      ...[154, 254].map((x) => textRun("01/02/2030", x, 134)),
+      textRun("unidad", 54, 144, { fontSize: 7 }),
+      ...[154, 254].map((x) => textRun("10:11", x, 147)),
+    ];
+    const sides = [50, 350].map((x) => vLine(x, 100, 160));
+    const inner = [150, 250].map((x) => vLine(x, 100, 120));
+    const model = readBlocks([page(cells, { rules: [...rules, ...sides, ...inner] })]);
+    const [table] = tables(model.pages[0]?.blocks ?? []);
+    expect(cellTexts(table as Table)).toEqual([
+      ["Movil", "Desde", "Hasta"],
+      ["A1 unidad", "01/02/2030 10:11", "01/02/2030 10:11"],
+    ]);
+    expect(table?.rows[1]?.cells[0]?.borders.right).toBeUndefined();
+  });
+
+  it("a list of short labels is not a paragraph", () => {
+    const labels = ["Alarma:", "Comentario: x", "Seguimiento No", "Etiqueta: AMB", "VG: No"];
+    const model = readBlocks([
+      page([
+        full("un renglon ancho arriba", 60),
+        ...labels.map((text, i) => textRun(text, 100, 120 + i * 14)),
+      ]),
+    ]);
+    const found = paragraphs(model.pages[0]?.blocks ?? []).map(textOfParagraph);
+    expect(found.slice(1)).toEqual(labels);
+  });
+
+  it("a line at the very bottom of the page is placed apart from the body", () => {
+    const model = readBlocks([
+      page([full("cuerpo del texto", 100), textRun("Impreso por uno", 60, 790)]),
+    ]);
+    expect(paragraphs(model.pages[0]?.blocks ?? []).map(textOfParagraph)).toEqual([
+      "cuerpo del texto",
+    ]);
+    const [text] = model.pages[0]?.texts ?? [];
+    expect(text?.angle).toBe(0);
+    expect(text?.spans.map((s) => s.text)).toEqual(["Impreso por uno"]);
+    expect((text?.centerX ?? 0) - (text?.length ?? 0) / 2).toBeCloseTo(60);
+
+    // Si el texto llega seguido hasta abajo, es el cuerpo.
+    const running = readBlocks([
+      page(Array.from({ length: 5 }, (_, i) => full(`renglon numero ${i}`, 730 + i * 13))),
+    ]);
+    expect(running.pages[0]?.texts).toEqual([]);
+  });
+
+  it("a value written over a dotted line takes the place of its dots", () => {
+    const label = "Nombre: ";
+    const model = readBlocks([
+      page([
+        textRun(label + ".".repeat(80), 50, 200, { width: 260 }),
+        textRun("Un Dato", 120, 195.5),
+        textRun("otro renglon", 50, 230),
+      ]),
+    ]);
+    const found = paragraphs(model.pages[0]?.blocks ?? []).map(textOfParagraph);
+    expect(found).toHaveLength(2);
+    expect(found[0]).toMatch(/^Nombre: \.+ ?Un Dato ?\.+$/);
+    expect(found[0]?.length).toBeLessThan(label.length + 80);
+    // Cada línea de puntos es su propio párrafo.
+    const form = [200, 214, 228].map((y) => textRun(label + ".".repeat(80), 50, y, { width: 260 }));
+    const lines = readBlocks([page(form)]).pages[0]?.blocks ?? [];
+    expect(paragraphs(lines)).toHaveLength(3);
+    // Un dato sobre el rótulo no toca los puntos.
+    const over = readBlocks([
+      page([textRun(label + ".".repeat(80), 50, 200, { width: 260 }), textRun("x", 55, 195)]),
+    ]);
+    expect(paragraphs(over.pages[0]?.blocks ?? [])).toHaveLength(2);
+  });
+
+  it("a one column frame with interleaved lines finds its columns", () => {
+    const rowsAt = [110, 150];
+    const runs = rowsAt.flatMap((y) => [
+      textRun("01/02/2030", 54, y),
+      textRun("INICIO", 150, y),
+      textRun("puesto 1", 300, y),
+      textRun("10:11:12", 54, y + 11),
+      textRun("un detalle largo", 150, y + 15),
+    ]);
+    const rules = [
+      ...[95, 135, 175].map((y) => hLine(y, 50, 450)),
+      ...[50, 450].map((x) => vLine(x, 95, 175)),
+    ];
+    const [table] = tables(readBlocks([page(runs, { rules })]).pages[0]?.blocks ?? []);
+    expect(cellTexts(table as Table)).toEqual([
+      ["01/02/2030 10:11:12", "INICIO un detalle largo", "puesto 1"],
+      ["01/02/2030 10:11:12", "INICIO un detalle largo", "puesto 1"],
+    ]);
+  });
+
+  it("close lines of a scan are one border", () => {
+    // La segunda línea de arriba y la segunda del medio son la misma, leída dos veces.
+    const rules = [
+      ...[100, 106, 130, 160].map((y) => hLine(y, 50, 350)),
+      ...[50, 200, 206, 350].map((x) => vLine(x, 100, 160)),
+    ];
+    const texts = ["uno", "dos", "tres", "cuatro"];
+    const at = (i: number) => [60 + (i % 2) * 160, 122 + Math.floor(i / 2) * 30] as const;
+    const scan = page([], { rules }, { ocrWords: texts.map((t, i) => ocrWord(t, ...at(i))) });
+    const digital = page(
+      texts.map((t, i) => textRun(t, ...at(i))),
+      { rules },
+    );
+    const size = (input: typeof scan) => {
+      const table = tables(readBlocks([input]).pages[0]?.blocks ?? [])[0] as Table;
+      return [table.rows.length, table.edges.length - 1];
+    };
+    expect(size(scan)).toEqual([2, 2]);
+    expect(size(digital)).toEqual([3, 3]);
   });
 });
