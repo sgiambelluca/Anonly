@@ -2155,6 +2155,10 @@ apps/react-client/src/components/
     ├── PageSheet.tsx           // una hoja, con lo que va a cambiar dibujado encima, y el lugar de corte
     ├── ConvertPanel.tsx        // menú, detalle, avance y resultado
     ├── ActionOptions.tsx       // las opciones de cada acción
+    ├── FillPages.tsx · FillOptions.tsx       // completar y firmar: las páginas y su panel
+    ├── fillTools.ts            // lo que se pone en la página (puro)
+    ├── ComparePages.tsx · CompareOptions.tsx // comparar: los dos PDF y la lista
+    ├── usePageImage.ts         // la imagen de una página, solo mientras está cerca
     ├── pageTools.ts            // orden, cortes y medidas (puro)
     ├── AddFilesButton.tsx · FileKindIcon.tsx
     ├── convertModel.ts         // qué se ofrece y todos los textos (puro)
@@ -2167,7 +2171,7 @@ apps/react-client/src/components/
   Con varios, cada uno se abre en su fila y el panel espera a que termine el último.
 - **Medidas** (ADR-258 §10): la pantalla llega a 1440 px de ancho y el panel mide 456 px en todas las fases.
 - **El menú** sale de `menuFor`, en grupos: «Juntos», con varios PDF; «Pasar a», con un botón por formato;
-  «Páginas» y «Completar y proteger», de a dos por fila. Con varios PDF, las que se aplican a cada uno van en
+  «Páginas», «Completar y proteger» y «Archivo», de a dos por fila. Con varios PDF, las que se aplican a cada uno van en
   «Cada archivo». Sin PDF, o con tipos mezclados, es una sola lista sin título.
 - **`AddFilesButton`**: debajo de la lista es una zona punteada como la de carga, que siempre queda a la vista;
   la que se desplaza es la lista. En el encabezado de un PDF es un botón. Soltar vale en toda la pantalla.
@@ -2188,6 +2192,24 @@ apps/react-client/src/components/
   casilla es el texto invisible de un escaneo, porque sacarlo quita la búsqueda, y se ve solo si hay alguno.
 - **Sacar las fotos** es una opción de «Pasar a imágenes», no otra acción del menú.
 - **Cambiar el formato** se ofrece solo si toda la lista son imágenes.
+- **Hacerlo buscable** se ofrece solo si a todos los PDF les falta el texto de alguna página. El encabezado de un escaneo
+  dice «6 páginas escaneadas».
+- **Comprimir**: el resultado dice cuánto pesaba y cuánto pesa (`weightCopy`). Si ya no se podía achicar, o no llegó al
+  máximo pedido, también.
+- **Pasar a PDF/A**: si una página tuvo que quedar como imagen, el resultado dice cuál.
+- **Un PDF dañado** no vuelve a la zona de carga: su fila dice «Está dañado y no se puede abrir». Si es el único, el panel
+  ofrece «Intentar repararlo» y sigue hasta el resultado; con otros, el botón va en la fila. Mientras el archivo reparado
+  siga abierto, «Guardar reparado» está en el menú.
+- **Actualizar el formato** se ofrece si toda la lista es de formatos viejos. El detalle nombra los que van a salir.
+- **Completar y firmar**: en lugar de la grilla, las páginas a tamaño de lectura con los casilleros encima. Texto, fecha, tilde,
+  cruz y firma se eligen en el panel y se ponen con un clic en la página; se arrastran, se estiran desde la esquina y se sacan con
+  «Deshacer». Con el teclado, flechas y Suprimir. Volver a entrar conserva lo escrito, y la firma dura mientras la pantalla está
+  abierta. De una foto queda solo el trazo.
+- **Comparar**: con un PDF, el botón es «Elegir el otro PDF»; con dos, se ve cuál es el original y se pueden intercambiar.
+  El resultado son los dos lado a lado con cada diferencia marcada; tocar una en la lista lleva a los dos hasta ella.
+- **«Convertir con Anonly»**, el clic derecho de Windows, abre la pantalla con los archivos elegidos, o los suma a los que haya.
+  Con un documento abierto no abre nada: un aviso cuenta cuántos esperan y dice «Se abren cuando vuelvas a Inicio.». El que no se
+  pudo leer se nombra.
 - **Tipos mezclados**: al pasar a PDF, las opciones de «Excel» y de «Imágenes» llevan su título.
 - **Contraseña nueva**: se escribe a la vista, porque un error de tipeo no tiene arreglo.
 - **Guardar**: uno solo, como el export. Varios, en una carpeta que se elige una vez; si el nombre existe,
@@ -2197,6 +2219,9 @@ apps/react-client/src/components/
 |---|---|
 | Abrir, quitar, miniaturas y convertir | `IAnonymizationCore.files` (`Contracts.md` §3.6), por `core-adapter/fileTools.ts` |
 | Recorte y cortes por peso, antes de convertir | `files.cropBoxes` y `files.splitPoints` |
+| Casilleros y tamaño de las páginas | `files.formFields`, por `core-adapter/formFill.ts` |
+| Diferencias | `files.compare` |
+| Archivos del clic derecho | `window.anonlyShell`, por `core-adapter/convertRequests.ts` |
 | Motivo de una falla | `EngineError.code` y `details`, con los textos de §13c.1 y los de `failureMessage` |
 
 ---

@@ -613,7 +613,7 @@ OCR y las imágenes de los dibujos ya puestas por el façade, y llama al escrito
 - **Sin tablas** o **sin texto**: `PDF_TOOL_FAILED` con `reason: "no-tables"` (solo
   `xlsx`) o `"no-text"` (solo `md` y `txt`). Cualquier otra falla del escritor,
   `reason: "write"`. `tool` es `"word"`, `"excel"`, `"markdown"` o `"text"`.
-- **Lo que no es texto en una hoja escaneada** (solo `docx`): el escudo, el sello, la firma o el código de barras. El
+- **Lo que no es texto en una hoja escaneada** (solo `docx` y `pptx`): el escudo, el sello, la firma o el código de barras. El
   OCR los lee como letras sueltas o no los ve, y la foto de la hoja se descarta. Se buscan en esa foto:
   1. Se borran las palabras que el OCR leyó bien: 3 letras o más con una confianza de 0,6 o más, y las que siguen en su
      renglón.
@@ -640,7 +640,7 @@ OCR y las imágenes de los dibujos ya puestas por el façade, y llama al escrito
   palabras leídas bien, y más del 25 % de su superficie es más oscura que el papel.
 - **Una hoja con `unread`** queda entera como imagen en el Word y el PowerPoint, y va en `imagePages`; en los demás no aporta
   nada y va en `unreadPages`.
-- **Una hoja que no se pudo leer bien** queda entera como imagen en el Word: la confianza media, pesada por letra, es
+- **Una hoja que no se pudo leer bien** queda entera como imagen en el Word y el PowerPoint: la confianza media, pesada por letra, es
   menor a 0,8. Con 50 líneas o más, que es una planilla, menor a 0,88: rearmada sale en pedazos y ocupa el doble de
   hojas. Es preferible la foto a un texto equivocado, y va también en `imagePages`. Una hoja que es una foto
   sin texto, no. A los demás formatos, que no llevan imágenes, va lo que se leyó.
@@ -1226,9 +1226,9 @@ Cobertura ≥ 85 % de líneas del paquete (R-13), con su glob en
 - [x] 19. La hoja y el margen de una imagen (§6.11), `excelFit` (§6.8) y `pdf-content.ts` (§6.12).
 - [x] 20. `clean` y `extractImages` (§6.13).
 - [x] 21. `repairPdf` (§6.14), `text-layer` (§6.15), `compress` (§6.16) y PDF/A (§6.17).
-- [ ] 22. `readFormFields` y `fill` (§6.18).
-- [ ] 23. `compareFiles` (§6.19), con su trabajo.
-- [ ] 24. Los formatos viejos (§6.20).
+- [x] 22. `readFormFields` y `fill` (§6.18).
+- [x] 23. `compareFiles` (§6.19), con su trabajo.
+- [x] 24. Los formatos viejos (§6.20).
 - [x] 25. El plazo que se renueva (ADR-263) y los lienzos que se sueltan (ADR-261).
 
 ---

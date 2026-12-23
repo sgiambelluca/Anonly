@@ -158,10 +158,10 @@ tanda por vez; las pantallas van en paralelo, en la sesión principal:
 | B | Limpiar, extraer imágenes, hoja y margen de una imagen, ancho de Excel | §6.11 a §6.13 | Hecha |
 | C | `@anonly/pdf-text`, buscable, comprimir, PDF/A, reparar | `PDF_Text.md`, §6.14 a §6.17 | Hecha |
 | D | Formatos viejos | §6.20 | En marcha |
-| E | Completar y firmar | §6.18 | Lista para empezar |
+| E | Completar y firmar | §6.18 | En marcha |
 | F | Comparar | §6.19, `OOXML.md` §6.9 | Lista para empezar |
 | G | PDF a PowerPoint | `OOXML.md` §6.9.5 | Lista para empezar |
-| H | Clic derecho en Windows | ADR-258 §12 | Lista para empezar |
+| H | Clic derecho en Windows | ADR-258 §12 | Hecha; falta verla en un Windows con el instalador puesto |
 
 Falta comprobar en la aplicación que nuestro LibreOffice escriba `.docx`, `.xlsx` y `.pptx` (tanda D) y validar el PDF/A
 con veraPDF (tanda C).
