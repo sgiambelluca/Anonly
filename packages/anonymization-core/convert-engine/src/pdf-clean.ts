@@ -52,13 +52,14 @@ function childrenOf(object: PDFObject | undefined): ReadonlyArray<PDFObject> {
   return [];
 }
 
-/** Borra del contexto todo objeto indirecto que no se alcanza desde la raíz. */
-function sweepOrphans(doc: PDFDocument): void {
+/** Borra del contexto todo objeto indirecto que no se alcanza desde la raíz ni desde `Info`. */
+export function sweepOrphans(doc: PDFDocument): void {
   const { context } = doc;
   const reachable = new Set<PDFRef>();
   const stack: PDFObject[] = [];
-  const rootRef = context.trailerInfo.Root;
-  if (rootRef !== undefined) stack.push(rootRef);
+  const { Root, Info } = context.trailerInfo;
+  if (Root !== undefined) stack.push(Root);
+  if (Info !== undefined) stack.push(Info);
   while (stack.length > 0) {
     const current = stack.pop();
     if (current === undefined) continue;

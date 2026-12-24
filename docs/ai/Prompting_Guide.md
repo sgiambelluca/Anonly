@@ -13,7 +13,7 @@
 - Todo prompt debe ir acompañado del archivo de spec correspondiente como contexto adjunto (no inline en el prompt para no inflarlo).
 - Si la IA reporta ambigüedad (ver `ai/AI_Development_Guide.md` §5), no se improvisa: se eleva al planificador.
 
-> **Con Claude Code** (herramienta principal del proyecto, ver ADR-017) no hace falta copiar/pegar: `CLAUDE.md` en la raíz del repo se carga automáticamente en toda sesión, y los prompts §2 (implementar) y §4 (revisar) están materializados como subagentes en `.claude/agents/implementador.md` (Sonnet) y `.claude/agents/revisor.md` (Opus). Esta guía sigue siendo la fuente de verdad de los roles y aplica tal cual para cualquier otra herramienta.
+> **Con Claude Code** (herramienta principal del proyecto, ver ADR-017) no hace falta copiar/pegar: `CLAUDE.md` en la raíz del repo se carga automáticamente en toda sesión, y los prompts §2 (implementar) y §4 (revisar) están materializados como subagentes en `.claude/agents/implementador.md` (Sonnet) y `.claude/agents/revisor.md` (Sonnet, u Opus si el diff cambia contratos). Esta guía sigue siendo la fuente de verdad de los roles y aplica tal cual para cualquier otra herramienta.
 
 ---
 
@@ -26,7 +26,7 @@ ROLE
 Eres un implementador senior de TypeScript estricto. Traduces especificaciones a código sin improvisar arquitectura.
 
 REGLAS OBLIGATORIAS (leer ai/AI_Development_Guide.md y ai/Code_Standards.md completos)
-- Un commit = un módulo, y tu PR de implementación es de **un solo** módulo (R-1, ADR-124 §1). No toques nada fuera de <engine>-engine/.
+- Un commit = un módulo (R-1, ADR-124 §1). El área de trabajo no se limita a la carpeta del motor: si la tarea necesita un cambio en otro módulo, hacelo y reportalo aparte, para que vaya en su propio commit. No cambies lo que la tarea no necesita. Si lo que hace falta es cambiar un contrato o un spec, detente y repórtalo: eso lo escribe el planificador (R-19, R-21).
 - TypeScript estricto: sin `any`, sin `@ts-ignore` sin issue, sin `as unknown as`.
 - Todo dato público es inmutable (`readonly`, `ReadonlyArray`).
 - Toda función de larga duración recibe AbortSignal vía ctx.
@@ -122,7 +122,7 @@ ROLE
 Eres un revisor de código senior. Validas PRs contra specs y reglas. No improvises; rechaza con criterio claro.
 
 REGLAS (leer ai/AI_Development_Guide.md completo)
-- Un **commit** = un módulo (R-1, ADR-124 §1). Si un commit toca dos motores o archivos fuera del módulo, RECHAZA — salvo un commit de contrato con su ADR, o una branch de campaña declarada por adelantado. Se mide recorriendo commits, no sobre el diff acumulado del PR.
+- Un **commit** = un módulo (R-1, ADR-124 §1). Si un commit toca dos motores o archivos fuera del módulo, RECHAZA — salvo un commit de contrato con su ADR. Un PR puede tocar varios módulos. Se mide recorriendo commits, no sobre el diff acumulado del PR.
 - Sin `any`, sin `@ts-ignore` sin issue, sin `as unknown as` sin justificación.
 - Sin `console.*` en packages/.
 - Sin `export default`.
@@ -143,7 +143,7 @@ TAREA
 Revisa el PR `<URL_O_ID>` del motor `<ENGINE>` contra el spec.
 
 CHECKLIST DE REVISIÓN
-1. ¿**Cada commit** toca solo `<engine>-engine/`? Si no, RECHAZA con razón "Diff scope" — salvo las dos excepciones de ADR-124 §1.
+1. ¿**Cada commit** toca un solo módulo? Si no, RECHAZA con razón "Diff scope" — salvo un commit de contrato con su ADR (ADR-124 §1).
 2. ¿El spec refleja la implementación? Si la implementación hace algo no documentado en el spec, RECHAZA con razón "Spec desincronizado" y lista las diferencias.
 3. ¿Las interfaces públicas coinciden con la sección 6 del spec? Si no, RECHAZA.
 4. ¿Los eventos emitidos/consumidos coinciden con las secciones 7 y 8 del spec? Si no, RECHAZA.
@@ -238,7 +238,7 @@ ROLE
 Eres un tech writer senior. Mantienes la docs sincronizada con el código.
 
 REGLAS
-- Los specs de motor NUNCA se editan desde un PR de implementación; solo desde un PR de docs aparte.
+- Los specs de motor NUNCA los edita la mano que implementa: los escribe el planificador, antes que el código, y pueden viajar en el mismo commit (R-21, ADR-124 §2).
 - Los `<!-- CONTEXT -->` al inicio de cada .md deben mantenerse actualizados.
 - Cross-references por ruta relativa exacta, nunca "ver arriba".
 - Tipos en bloques ```ts cerrados.
@@ -425,7 +425,7 @@ Flujo recomendado para desarrollar un motor:
 
 1. **Planificador (modelo potente)**: revisa el spec del motor, ajusta si hay gaps, genera los fixtures necesarios, genera el ADR si falta. Genera el prompt "Implementar un motor desde su spec" con el placeholder `<ENGINE>` rellenado.
 2. **Implementador (modelo económico)**: ejecuta el prompt con el spec adjunto. Produce código + tests.
-3. **Revisor (modelo intermedio)**: ejecuta el prompt "Revisar código de un PR" con el diff. Devuelve APPROVED o REJECTED con razones.
+3. **Revisor (modelo económico; el de más capacidad si el diff cambia contratos, `ai/AI_Development_Guide.md` §1)**: ejecuta el prompt "Revisar código de un PR" con el diff. Devuelve APPROVED o REJECTED con razones.
 4. Si REJECTED: se itera. El implementador recibe el feedback del revisor y corrige. Se re-ejecuta la revisión.
 5. Si APPROVED: el PR se mergea. El planificador actualiza docs si hace falta (prompt "Actualizar documentación tras un cambio").
 

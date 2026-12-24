@@ -37,6 +37,8 @@ import {
   type Page,
 } from "@playwright/test";
 
+import { closeVisibleDocument } from "../e2e/support/closeDocument.js";
+
 import { peakSumBytes, startMemorySampling, type MemorySample } from "./support/memorySampler.js";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
@@ -194,13 +196,7 @@ async function measureImport(
 
 /** El mismo flujo de cierre que `memoryProfile.closeDocument` — botón + confirmación, sin hooks. */
 async function closeDocument(page: Page): Promise<void> {
-  const closeButton = page.getByRole("button", { name: "Cerrar documento" });
-  const confirmDialog = page.getByRole("dialog", { name: "Cerrar documento" });
-  await closeButton.waitFor({ state: "visible", timeout: 30_000 });
-  await closeButton.click();
-  await confirmDialog.waitFor({ state: "visible" });
-  await confirmDialog.getByRole("button", { name: "Cerrar documento" }).click();
-  await confirmDialog.waitFor({ state: "hidden" });
+  await closeVisibleDocument(page);
 }
 
 test("externo — tiempo y memoria sobre un documento real", async () => {

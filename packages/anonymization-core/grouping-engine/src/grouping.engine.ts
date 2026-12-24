@@ -177,6 +177,7 @@ import {
   EntityType,
   EventChannel,
   InvalidInputError,
+  HIDDEN_LAYER_FUSION_MAX_AREA_RATIO,
   HIDDEN_LAYER_FUSION_MIN_OVERLAP,
   MAX_EDIT_CHECKPOINTS,
   ReplacementMode,
@@ -3769,7 +3770,9 @@ export class GroupingEngine implements IEngine {
           rec.fromHiddenLayer !== true &&
           rec.pageIndex === occurrence.pageIndex &&
           rec.entityType === occurrence.entityType &&
-          bboxIntersectionRatio(rec.bbox, occurrence.bbox) >= HIDDEN_LAYER_FUSION_MIN_OVERLAP,
+          bboxIntersectionRatio(rec.bbox, occurrence.bbox) >= HIDDEN_LAYER_FUSION_MIN_OVERLAP &&
+          occurrence.bbox.width * occurrence.bbox.height <=
+            rec.bbox.width * rec.bbox.height * HIDDEN_LAYER_FUSION_MAX_AREA_RATIO,
       );
 
     const staleLayerRecordIds = new Set<string>();

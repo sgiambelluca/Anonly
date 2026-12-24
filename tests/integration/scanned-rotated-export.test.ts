@@ -3,10 +3,8 @@
  * el fixture de hoja escaneada rotada y verificar el export. Si ese test
  * sale rojo, el guard se ensancha a toda página rotada."
  *
- * `PdfEngine` rechaza (`PdfPageRotatedError`) una página con `/Rotate` que
- * produce texto NATIVO (`page-rotation-guard.test.ts`, ya cubierto) — pero
- * una página ESCANEADA (sin texto nativo, `/Rotate 90`) no pasa por ese
- * guard: va entera por OCR. ADR-140 §3 afirma que ese camino es consistente
+ * Una página ESCANEADA con `/Rotate 90` va entera por OCR. ADR-140 §3 afirma
+ * que ese camino es consistente
  * porque `rasterizePage`/`RenderEngine` también usan `getViewport({ scale })`
  * (que YA aplicó la rotación), así que el ráster que ve Tesseract, las
  * palabras que produce la fusión y el render `mode: "full"` (el que
@@ -253,6 +251,12 @@ describe("integración B-5 (ADR-140 §2) — hoja escaneada con /Rotate 90, de l
               "convert-office": 120000,
               "decrypt-office": 60000,
               "align-docx": 60000,
+              "office-to-pdf": 120000,
+              "pdf-tool": 120000,
+              "pdf-layout": 30000,
+              "layout-to-file": 120000,
+              "recode-image": 30000,
+              "compare-files": 120000,
             },
             maxRetries: {
               "pdf-parse": 1,
@@ -265,6 +269,12 @@ describe("integración B-5 (ADR-140 §2) — hoja escaneada con /Rotate 90, de l
               "convert-office": 0,
               "decrypt-office": 0,
               "align-docx": 0,
+              "office-to-pdf": 0,
+              "pdf-tool": 0,
+              "pdf-layout": 0,
+              "layout-to-file": 0,
+              "recode-image": 0,
+              "compare-files": 0,
             },
             baseRetryDelayMs: 250,
             maxRetryDelayMs: 2000,

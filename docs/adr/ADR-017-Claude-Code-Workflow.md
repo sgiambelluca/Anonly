@@ -21,6 +21,15 @@ El desarrollo real ocurre con **Claude Code**, que tiene mecanismos nativos que 
 2. **Subagentes en `.claude/agents/`**: `implementador` (model: sonnet) derivado del prompt §2 de la Prompting Guide, y `revisor` (model: opus) derivado del prompt §4. Los prompts de la guía siguen siendo la fuente de verdad del contenido; los agentes son su materialización para Claude Code.
 3. **La `Prompting_Guide.md` se mantiene** para herramientas distintas de Claude Code y como fuente de verdad de los roles. Se le agrega una nota de mapeo prompt→agente.
 
+> **Enmienda del 2026-12-22, decisión del mantenedor.** Cambia el mapeo de rol a modelo:
+>
+> - **El revisor ya no es siempre Opus.** Corre con Sonnet si el diff no cambia contratos y con Opus si los cambia. El archivo `revisor.md` conserva `model: opus` como valor por defecto, y el modelo se pasa explícito en cada lanzamiento.
+> - **La UI no pasa por el implementador.** La sesión principal (Opus) arma un prototipo en un artifact y, cuando el mantenedor lo aprueba, lo implementa ella misma.
+> - **Nunca hay más de un subagente a la vez**, por el uso que consumen. La única excepción son los investigadores: agentes con Haiku que solo buscan en internet o en documentación.
+> - **El implementador ya no está encerrado en la carpeta de su motor.** Ese límite venía de trabajar con otros modelos, que cambiaban cosas no pedidas. Sigue en pie un commit por módulo (ADR-124).
+>
+> El detalle vigente está en `ai/AI_Development_Guide.md` §1 y en `CLAUDE.md`, «Roles y agentes».
+
 ## Alternativas consideradas
 
 | Alternativa | Por qué no |

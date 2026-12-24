@@ -13,8 +13,7 @@ import { getAttr, parseXml, type XEl } from "./xml.js";
 import { readZip, type ZipEntry } from "./zip.js";
 
 export type DocxVerifyResult =
-  | { readonly ok: true }
-  | { readonly ok: false; readonly check: "value" | "part" | "structure" };
+  { readonly ok: true } | { readonly ok: false; readonly check: "value" | "part" | "structure" };
 
 const ALLOWED_KINDS = new Set([
   "officeDocument",

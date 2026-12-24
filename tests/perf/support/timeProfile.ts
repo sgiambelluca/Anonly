@@ -6,6 +6,7 @@ import { resolve } from "node:path";
 import type { Word } from "@anonly/shared";
 import type { Page } from "@playwright/test";
 
+import { closeVisibleDocument } from "../../e2e/support/closeDocument.js";
 import type { E2eFilePayload } from "../../e2e/support/fixtures.js";
 
 import { qualityFingerprint } from "./t5Instrumentation.js";
@@ -364,12 +365,7 @@ export async function runTimedImport(
 }
 
 export async function closeTimedDocument(page: Page): Promise<void> {
-  const button = page.getByRole("button", { name: "Cerrar documento" });
-  const dialog = page.getByRole("dialog", { name: "Cerrar documento" });
-  await button.click();
-  await dialog.waitFor({ state: "visible" });
-  await dialog.getByRole("button", { name: "Cerrar documento" }).click();
-  await dialog.waitFor({ state: "hidden" });
+  await closeVisibleDocument(page);
 }
 
 export async function writeTimeReport(report: TimeReport, outputPath: string): Promise<void> {

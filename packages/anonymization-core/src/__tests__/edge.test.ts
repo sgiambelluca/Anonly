@@ -7,6 +7,7 @@ import {
   OfficeConvertFailedError,
   OfficePasswordRequiredError,
 } from "@anonly/convert-engine";
+import { ExportFailedError } from "@anonly/export-engine";
 import { PdfInvalidError, PdfPasswordRequiredError } from "@anonly/pdf-engine";
 import {
   CancelledError,
@@ -544,6 +545,7 @@ describe("Orchestrator — edge cases", () => {
     expect(await detectSourceFormat(buildOle(["WordDocument"], 4000))).toEqual({
       kind: "unsupported",
       reason: "office-legacy",
+      legacy: "doc",
     });
   });
 
@@ -799,6 +801,236 @@ describe("Orchestrator — edge cases", () => {
         total: 1,
       }),
     );
+  });
+
+  // ─── Caso 9: cancelar un export ───
+
+  it("cancelling an export returns the document to its stage and it can export again", async () => {
+    const { bus, engines, orchestrator } = makeOrchestrator();
+    await orchestrator.importDocument(createImportInput());
+    const stages: PipelineStage[] = [];
+    const cancelled = vi.fn();
+    const failed = vi.fn();
+    bus.on(EventChannel.Pipeline, EngineEvents.PIPELINE_STAGE_CHANGED, ({ stage }) => {
+      stages.push(stage);
+    });
+    bus.on(EventChannel.Pipeline, EngineEvents.PIPELINE_CANCELLED, cancelled);
+    bus.on(EventChannel.Pipeline, EngineEvents.PIPELINE_FAILED, failed);
+
+    vi.mocked(engines.export.export).mockImplementation(
+      (_input: unknown, ctx: { abortSignal: AbortSignal }) =>
+        new Promise<never>((_resolve, reject) => {
+          ctx.abortSignal.addEventListener("abort", () => reject(new CancelledError("doc-1")));
+        }),
+    );
+    const options = {
+      imageFormat: "jpeg" as const,
+      jpegQuality: 0.85,
+      dpi: 150,
+      includeOriginalMetadata: false as const,
+      includeMarkerLegend: false,
+      filename: "out.pdf",
+      output: "pdf-image" as const,
+      pdfA: false,
+    };
+    const request = (): void => {
+      bus.emit(EventChannel.UI, EngineEvents.EXPORT_REQUESTED, { documentId: "doc-1", options });
+    };
+    request();
+    request(); // Espera detrás del primero: se descarta con él.
+    await vi.waitFor(() => expect(engines.export.export).toHaveBeenCalledTimes(1));
+    expect(orchestrator.getState("doc-1").stage).toBe(PipelineStage.Exporting);
+
+    bus.emit(EventChannel.Pipeline, EngineEvents.CANCEL_REQUESTED, { documentId: "doc-1" });
+
+    await vi.waitFor(() => expect(cancelled).toHaveBeenCalledTimes(1));
+    expect(orchestrator.getState("doc-1").stage).toBe(PipelineStage.Ready);
+    expect(stages).toEqual([PipelineStage.Exporting, PipelineStage.Ready]);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(engines.export.export).toHaveBeenCalledTimes(1);
+
+    // La señal es nueva: el segundo export no nace cancelado.
+    request();
+    await vi.waitFor(() => expect(engines.export.export).toHaveBeenCalledTimes(2));
+    const [, second] = vi.mocked(engines.export.export).mock.calls[1]!;
+    expect((second as { abortSignal: AbortSignal }).abortSignal.aborted).toBe(false);
+    expect(orchestrator.getState("doc-1").stage).toBe(PipelineStage.Exporting);
+    expect(failed).not.toHaveBeenCalled();
+  });
+
+  it("reanalyze is rejected while an export waits for a cancelled one", async () => {
+    const { bus, engines, orchestrator } = makeOrchestrator();
+    await orchestrator.importDocument(createImportInput());
+    const first = createDeferred<void>();
+    vi.mocked(engines.export.export).mockImplementationOnce(async () => {
+      await first.promise;
+      throw new CancelledError("doc-1");
+    });
+    const request = (): void => {
+      bus.emit(EventChannel.UI, EngineEvents.EXPORT_REQUESTED, {
+        documentId: "doc-1",
+        options: {
+          imageFormat: "jpeg",
+          jpegQuality: 0.85,
+          dpi: 150,
+          includeOriginalMetadata: false,
+          includeMarkerLegend: false,
+          filename: "out.pdf",
+          output: "pdf-image",
+          pdfA: false,
+        },
+      });
+    };
+    request();
+    await vi.waitFor(() => expect(engines.export.export).toHaveBeenCalledTimes(1));
+    bus.emit(EventChannel.Pipeline, EngineEvents.CANCEL_REQUESTED, { documentId: "doc-1" });
+    request();
+    expect(orchestrator.getState("doc-1").stage).toBe(PipelineStage.Ready);
+    await expect(
+      orchestrator.reanalyze("doc-1", { ocr: { languages: ["eng"] } }),
+    ).rejects.toBeInstanceOf(InvalidInputError);
+    expect(orchestrator.getState("doc-1").stage).toBe(PipelineStage.Ready);
+
+    first.resolve();
+    await vi.waitFor(() => expect(engines.export.export).toHaveBeenCalledTimes(2));
+  });
+
+  it("an export that finishes after being cancelled leaves no result", async () => {
+    for (const ending of ["finished", "failed"] as const) {
+      const { bus, engines, orchestrator } = makeOrchestrator();
+      await orchestrator.importDocument(createImportInput());
+      const revoke = vi.spyOn(URL, "revokeObjectURL");
+      const failed = vi.fn();
+      bus.on(EventChannel.Pipeline, EngineEvents.PIPELINE_FAILED, failed);
+
+      const finish = (blobUrl: string): void =>
+        bus.emit(EventChannel.Export, EngineEvents.EXPORT_FINISHED, {
+          documentId: "doc-1",
+          blobUrl,
+          sizeBytes: 1,
+          durationMs: 1,
+          output: "pdf-image",
+          pdfA: false,
+        });
+      const output = {
+        documentId: "doc-1",
+        buffer: new ArrayBuffer(1),
+        sizeBytes: 1,
+        durationMs: 1,
+      };
+      // El motor no mira la señal: termina cuando el test lo deja.
+      const first = createDeferred<void>();
+      const second = createDeferred<void>();
+      vi.mocked(engines.export.export)
+        .mockImplementationOnce(async () => {
+          await first.promise;
+          if (ending === "finished") {
+            finish("blob:cancelado");
+            return output;
+          }
+          const error = new ExportFailedError("doc-1", "tarde");
+          bus.emit(EventChannel.Export, EngineEvents.EXPORT_FAILED, {
+            documentId: "doc-1",
+            error: error.serialize(),
+          });
+          throw error;
+        })
+        .mockImplementationOnce(async () => {
+          await second.promise;
+          finish("blob:bueno");
+          return output;
+        });
+      const options = {
+        imageFormat: "jpeg" as const,
+        jpegQuality: 0.85,
+        dpi: 150,
+        includeOriginalMetadata: false as const,
+        includeMarkerLegend: false,
+        filename: "out.pdf",
+        output: "pdf-image" as const,
+        pdfA: false,
+      };
+      const request = (): void => {
+        bus.emit(EventChannel.UI, EngineEvents.EXPORT_REQUESTED, { documentId: "doc-1", options });
+      };
+      request();
+      await vi.waitFor(() => expect(engines.export.export).toHaveBeenCalledTimes(1));
+      bus.emit(EventChannel.Pipeline, EngineEvents.CANCEL_REQUESTED, { documentId: "doc-1" });
+      request();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      // El siguiente espera a que se cierre la llamada cancelada.
+      expect(engines.export.export).toHaveBeenCalledTimes(1);
+
+      first.resolve();
+      await vi.waitFor(() => expect(engines.export.export).toHaveBeenCalledTimes(2));
+      expect(failed).not.toHaveBeenCalled();
+      expect(orchestrator.getState("doc-1").stage).toBe(PipelineStage.Exporting);
+      if (ending === "finished") expect(revoke).toHaveBeenCalledWith("blob:cancelado");
+
+      second.resolve();
+      await vi.waitFor(() => expect(orchestrator.getState("doc-1").stage).toBe(PipelineStage.Done));
+      expect(revoke).not.toHaveBeenCalledWith("blob:bueno");
+      revoke.mockRestore();
+      await orchestrator.dispose();
+    }
+  });
+
+  it("pausing holds the import between jobs and cancelling releases it (ADR-255)", async () => {
+    const { engines, orchestrator } = makeOrchestrator();
+    const process = vi.mocked(engines.pdf.process);
+    const extract = process.getMockImplementation()!;
+    process.mockImplementationOnce(async (input, ctx) => {
+      // Se pausa con el trabajo ya despachado: termina, y no sigue el próximo.
+      orchestrator.setAnalysisPaused("doc-1", true);
+      return extract(input, ctx);
+    });
+    const settle = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 20));
+
+    const importing = orchestrator.importDocument(createImportInput());
+    expect(orchestrator.setAnalysisPaused("otro", true)).toBe(false);
+    expect(orchestrator.setAnalysisPaused("doc-1", true)).toBe(true);
+    await settle();
+    expect(process).not.toHaveBeenCalled();
+
+    orchestrator.setAnalysisPaused("doc-1", false);
+    await vi.waitFor(() => expect(process).toHaveBeenCalledTimes(1));
+    await settle();
+    expect(engines.regex.process).not.toHaveBeenCalled();
+
+    await orchestrator.cancel("doc-1");
+    await importing;
+    expect(engines.regex.process).not.toHaveBeenCalled();
+    expect(orchestrator.getState("doc-1").stage).toBe(PipelineStage.Cancelled);
+    expect(orchestrator.setAnalysisPaused("doc-1", false)).toBe(false);
+  });
+
+  it("suspending or closing during a restore leaves nothing loaded (ADR-253)", async () => {
+    for (const interrupt of ["suspendPreview", "closeDocument"] as const) {
+      const { engines, orchestrator } = makeOrchestrator();
+      const load = vi.mocked(engines.render.loadDocument);
+      const unload = vi.mocked(engines.render.unloadDocument);
+      await orchestrator.importDocument({ ...createImportInput(), deferPreview: true });
+      load.mockClear();
+      unload.mockClear();
+      const loading = createDeferred<void>();
+      let loaded = false;
+      load.mockImplementationOnce(async () => {
+        await loading.promise;
+        loaded = true;
+      });
+      unload.mockImplementation(async () => {
+        loaded = false;
+      });
+
+      const resuming = orchestrator.resumePreview("doc-1");
+      await vi.waitFor(() => expect(load).toHaveBeenCalledTimes(1));
+      await orchestrator[interrupt]("doc-1");
+      loading.resolve();
+      await resuming;
+
+      expect(loaded).toBe(false);
+      await orchestrator.dispose();
+    }
   });
 
   // ─── Caso 10: doble export se encola ───
@@ -1344,6 +1576,43 @@ describe("Orchestrator — edge cases", () => {
   });
 
   // ─── Caso 12: segundo importDocument mientras hay uno activo ───
+
+  it("suspends and restores previews without analyzing again", async () => {
+    const { orchestrator, engines } = await makeOrchestratorWithRealDetection();
+    const prepare = vi.spyOn(engines.render, "preparePreviewInput");
+    const load = vi.spyOn(engines.render, "loadDocument");
+    const unload = vi.spyOn(engines.render, "unloadDocument");
+    const input = createImportInput({ documentId: "doc-1" });
+    await orchestrator.importDocument({ ...input, deferPreview: true });
+    const snapshot = engines.grouping.getSnapshot(input.documentId);
+    expect(prepare).not.toHaveBeenCalled();
+    await orchestrator.suspendPreview(input.documentId);
+    await orchestrator.resumePreview(input.documentId);
+    expect(prepare).toHaveBeenCalled();
+    expect(load).toHaveBeenCalledTimes(1);
+    await orchestrator.suspendPreview(input.documentId);
+    expect(unload).toHaveBeenCalledWith(input.documentId);
+    await orchestrator.resumePreview(input.documentId);
+    expect(load).toHaveBeenCalledTimes(2);
+    expect(engines.pdf.process).toHaveBeenCalledTimes(1);
+    expect(engines.grouping.getSnapshot(input.documentId)).toEqual(snapshot);
+    await orchestrator.closeDocument(input.documentId);
+  });
+
+  it("ready documents stay open across sequential imports", async () => {
+    const { orchestrator, engines } = await makeOrchestratorWithRealDetection();
+    await orchestrator.importDocument(createImportInput({ documentId: "doc-1" }));
+    vi.mocked(engines.pdf.process).mockResolvedValueOnce(
+      createPdfEngineOutput({ document: createDocument({ id: "doc-2" }) }),
+    );
+    await orchestrator.importDocument(createImportInput({ documentId: "doc-2" }));
+    expect(orchestrator.getState("doc-1").stage).toBe(PipelineStage.Ready);
+    expect(orchestrator.getState("doc-2").stage).toBe(PipelineStage.Ready);
+    await orchestrator.closeDocument("doc-1");
+    expect(() => orchestrator.getState("doc-1")).toThrow(InvalidInputError);
+    expect(orchestrator.getState("doc-2").stage).toBe(PipelineStage.Ready);
+    await orchestrator.closeDocument("doc-2");
+  });
 
   it("second importDocument while active rejects", async () => {
     const { engines, orchestrator } = makeOrchestrator();

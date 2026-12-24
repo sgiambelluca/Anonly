@@ -31,9 +31,20 @@ export interface AddMenuProps {
   readonly size?: "md" | "sm";
   /** Menú de 340 px en vez de 280: las líneas de «Formatos de detección» son más largas. */
   readonly wide?: boolean;
+  /** Suave donde el botón principal de la vista es otro (F-4). */
+  readonly soft?: boolean;
 }
 
-export function AddMenu({ options, menuLabel, size = "md", wide = false }: AddMenuProps) {
+const SOFT =
+  "inline-flex items-center rounded-lg bg-accent/10 text-sm font-semibold text-accent transition-colors hover:bg-accent/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent";
+
+export function AddMenu({
+  options,
+  menuLabel,
+  size = "md",
+  wide = false,
+  soft = false,
+}: AddMenuProps) {
   const [open, setOpen] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
 
@@ -60,7 +71,7 @@ export function AddMenu({ options, menuLabel, size = "md", wide = false }: AddMe
         type="button"
         aria-expanded={open}
         onClick={() => setOpen(!open)}
-        className={`anonly-button-primary gap-1.5 pl-3 pr-2.5 ${size === "md" ? "h-9" : "h-8"}`}
+        className={`${soft ? SOFT : "anonly-button-primary"} gap-1.5 pl-3 pr-2.5 ${size === "md" ? "h-9" : "h-8"}`}
       >
         <PlusIcon className="h-4 w-4" aria-hidden />
         Agregar

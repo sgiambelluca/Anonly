@@ -17,10 +17,9 @@ import type { BoundingBox } from "@anonly/shared";
 import { describe, it, expect } from "vitest";
 
 import {
-  cropImageData,
-  projectWordBoxToStrip,
   rotateImageData,
   unrotateBbox,
+  wordBoxInUpright,
   type Rotation,
 } from "../worker/kernel.js";
 
@@ -42,49 +41,6 @@ function redChannel(image: ImageData): number[] {
   for (let i = 0; i < image.width * image.height; i++) out.push(image.data[i * 4] ?? -1);
   return out;
 }
-
-describe("OcrKernel — recorte de franjas (ADR-121)", () => {
-  it("crops a strip of full height, keeping the right columns", () => {
-    // 4 x 2 con un valor distinto por columna en el canal R: asi se puede
-    // afirmar QUE columnas quedaron, no solo cuantas.
-    const data = new Uint8ClampedArray(4 * 2 * 4);
-    for (let y = 0; y < 2; y++) {
-      for (let x = 0; x < 4; x++) data[(y * 4 + x) * 4] = x + 1;
-    }
-    const source: ImageData = { data, width: 4, height: 2, colorSpace: "srgb" };
-
-    const cropped = cropImageData(source, 2, 2);
-
-    expect(cropped.width).toBe(2);
-    expect(cropped.height).toBe(2);
-    expect([cropped.data[0], cropped.data[4], cropped.data[8], cropped.data[12]]).toEqual([
-      3, 4, 3, 4,
-    ]);
-  });
-
-  it("does not throw on a raster whose width is not an integer", () => {
-    /*
-     * `viewport.width` de pdf.js es un float. Un `ImageData` de navegador trae
-     * siempre dimensiones enteras, pero nada en el tipo lo garantiza, y con 4,5
-     * de ancho el `set()` de la ultima fila se pasaba del buffer por medio
-     * pixel: `RangeError: offset is out of bounds`. Como el recorte corria
-     * FUERA del guard de la pasada rotada, eso no costaba la franja sino LA
-     * PAGINA ENTERA — reproducido en `tests/integration/ocr-pdf-fusion.test.ts`,
-     * donde el doble de canvas copia el ancho del viewport tal cual.
-     */
-    const source: ImageData = {
-      data: new Uint8ClampedArray(Math.floor(4.5) * 2 * 4),
-      width: 4.5,
-      height: 2,
-      colorSpace: "srgb",
-    };
-
-    const cropped = cropImageData(source, 3, 2);
-
-    expect(Number.isInteger(cropped.width)).toBe(true);
-    expect(cropped.data.length).toBe(cropped.width * cropped.height * 4);
-  });
-});
 
 describe("OcrKernel — geometría de orientación (ADR-090 §3/§4)", () => {
   it("rotating by 0 returns the very same object", () => {
@@ -160,31 +116,16 @@ describe("OcrKernel — geometría de orientación (ADR-090 §3/§4)", () => {
 });
 
 /*
- * Verificación propia (no una fila de §14): `projectWordBoxToStrip` va en el
- * sentido CONTRARIO al de `toWords` —de original a enderezado, con el ángulo
- * COMPLEMENTARIO— y es exactamente la clase de mapeo donde v1.16.1 tuvo un
- * error de producto por pasar las dimensiones del espacio equivocado. Cada
- * caso arma `rawUprightBox` (lo que Tesseract "leyó" en el raster
- * ENDEREZADO), lo lleva a puntos con la MISMA función que usa `toWords`
- * (`unrotateBbox` + el factor de ADR-064), y comprueba que `projectWordBoxToStrip`
- * lo recupera intacto (salvo la dilatación de 1 px y el `x0` de la franja) —
- * si las dimensiones fueran las del espacio equivocado, en 90/270 saldría
- * una caja con el ancho y el alto de la página cambiados entre sí.
+ * `wordBoxInUpright` va en el sentido contrario al de `toWords`: de la hoja
+ * original a la enderezada. Es la clase de mapeo donde la v1.16.1 tuvo un
+ * error de producto por pasar las dimensiones del espacio equivocado: cada
+ * caso lleva una caja a puntos como `toWords` y comprueba que vuelva intacta.
  */
-describe("OcrKernel — proyección de una caja explicada (ADR-165 §2, handoff §1.1)", () => {
+describe("OcrKernel — una caja ya leída, en la hoja enderezada (ADR-264 §2)", () => {
   const ORIGINAL_WIDTH = 100;
   const ORIGINAL_HEIGHT = 40;
   const DPI = 300;
   const POINTS_PER_PIXEL = 72 / DPI;
-
-  function dilate(box: BoundingBox, amount: number): BoundingBox {
-    return {
-      x: box.x - amount,
-      y: box.y - amount,
-      width: box.width + amount * 2,
-      height: box.height + amount * 2,
-    };
-  }
 
   function toPoints(box: BoundingBox): BoundingBox {
     return {
@@ -195,28 +136,18 @@ describe("OcrKernel — proyección de una caja explicada (ADR-165 §2, handoff 
     };
   }
 
-  function expectCloseBox(actual: BoundingBox | null, expected: BoundingBox): void {
-    expect(actual).not.toBeNull();
-    expect(actual?.x).toBeCloseTo(expected.x, 6);
-    expect(actual?.y).toBeCloseTo(expected.y, 6);
-    expect(actual?.width).toBeCloseTo(expected.width, 6);
-    expect(actual?.height).toBeCloseTo(expected.height, 6);
-  }
-
   const casos: ReadonlyArray<{
     readonly degrees: Rotation;
     readonly uprightWidth: number;
     readonly uprightHeight: number;
     readonly rawUprightBox: BoundingBox;
-    readonly stripX0: number;
   }> = [
-    // 0°: enderezado === original, sin swap. Ejercita también el `x0` de franja.
+    // 0°: enderezado === original, sin swap.
     {
       degrees: 0,
       uprightWidth: ORIGINAL_WIDTH,
       uprightHeight: ORIGINAL_HEIGHT,
       rawUprightBox: { x: 10, y: 5, width: 20, height: 40 },
-      stripX0: 10,
     },
     // 90°/270°: enderezado 40×100, dimensiones INTERCAMBIADAS respecto del
     // original — la pareja donde v1.16.1 tuvo el error en sentido contrario.
@@ -225,14 +156,12 @@ describe("OcrKernel — proyección de una caja explicada (ADR-165 §2, handoff 
       uprightWidth: 40,
       uprightHeight: 100,
       rawUprightBox: { x: 1, y: 5, width: 4, height: 90 },
-      stripX0: 0,
     },
     {
       degrees: 270,
       uprightWidth: 40,
       uprightHeight: 100,
       rawUprightBox: { x: 1, y: 5, width: 4, height: 90 },
-      stripX0: 0,
     },
     // 180°: no intercambia dimensiones (control, como en la errata v1.16.1).
     {
@@ -240,12 +169,11 @@ describe("OcrKernel — proyección de una caja explicada (ADR-165 §2, handoff 
       uprightWidth: ORIGINAL_WIDTH,
       uprightHeight: ORIGINAL_HEIGHT,
       rawUprightBox: { x: 10, y: 5, width: 10, height: 10 },
-      stripX0: 0,
     },
   ];
 
-  for (const { degrees, uprightWidth, uprightHeight, rawUprightBox, stripX0 } of casos) {
-    it(`recovers the upright box at ${degrees}°, offset by the strip's x0`, () => {
+  for (const { degrees, uprightWidth, uprightHeight, rawUprightBox } of casos) {
+    it(`recovers the upright box at ${degrees}°`, () => {
       // Mismo camino que `toWords`: enderezado → original (unrotateBbox con
       // el ángulo de la PÁGINA) → puntos.
       const originalPixelBox = unrotateBbox(
@@ -256,17 +184,11 @@ describe("OcrKernel — proyección de una caja explicada (ADR-165 §2, handoff 
       );
       const wordBboxPoints = toPoints(originalPixelBox);
 
-      const projected = projectWordBoxToStrip(
-        wordBboxPoints,
-        DPI,
-        degrees,
-        uprightWidth,
-        uprightHeight,
-        stripX0,
-      );
+      const box = wordBoxInUpright(wordBboxPoints, DPI, degrees, uprightWidth, uprightHeight);
 
-      const expected = dilate({ ...rawUprightBox, x: rawUprightBox.x - stripX0 }, 1);
-      expectCloseBox(projected, expected);
+      for (const side of ["x", "y", "width", "height"] as const) {
+        expect(box[side], side).toBeCloseTo(rawUprightBox[side], 6);
+      }
     });
   }
 });

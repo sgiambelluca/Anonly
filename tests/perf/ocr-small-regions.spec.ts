@@ -5,6 +5,7 @@ import { join, resolve } from "node:path";
 
 import { chromium, type ElectronApplication, type Page } from "@playwright/test";
 
+import { closeVisibleDocument } from "../e2e/support/closeDocument.js";
 import { captureDownload, expect, openApp, test } from "../e2e/support/electronApp.js";
 import {
   assertMixedFixtureTextLayer,
@@ -123,13 +124,7 @@ function pagePresentedRect(item: SmallRegionCase): SmallRegionCase["imageRect"] 
 }
 
 async function closeMeasuredDocument(page: Page): Promise<void> {
-  const closeButton = page.locator('button[aria-label="Cerrar documento"]:visible');
-  const dialog = page.getByRole("dialog", { name: "Cerrar documento" });
-  await closeButton.waitFor({ state: "visible", timeout: 30_000 });
-  await closeButton.click();
-  await dialog.waitFor({ state: "visible" });
-  await dialog.getByRole("button", { name: "Cerrar documento" }).click();
-  await dialog.waitFor({ state: "hidden" });
+  await closeVisibleDocument(page);
 }
 
 function rssInEpochWindow(
@@ -1090,31 +1085,29 @@ test.describe("OCR small regions: product baseline and isolated OCR experiment",
       const product = await observeProductDocument(page, documentId);
       const extractedText = await extractPdfTextLayer(page, corpus.bytes);
       const independentAudit = await auditPdfWithIndependentOcr(page, corpus.bytes, []);
-      const cases = corpus.cases.map(
-        (item): SmallRegionCase => ({
-          id: item.id,
-          pageIndex: item.pageIndex,
-          widthPt: item.imageRect.width,
-          heightPt: item.imageRect.height,
-          pageWidthPt: 595,
-          pageHeightPt: 842,
-          sourceDpi: item.sourceDpi,
-          orientation: item.orientation,
-          content: "sensitive",
-          expectedTextTokens: ["DNI", "34567891"],
-          fontSizePx: null,
-          fontFace:
-            "PDF Helvetica; identical text draw operation for image source and invisible layer",
-          textMaxWidthPx: null,
-          truth: ["34567891"],
-          imageRect: item.imageRect,
-          imagePixels: item.imagePixels,
-          sourceImageSha256: item.sourceImageSha256,
-          pdfImageRotationDegrees: 0,
-          nativeLayerExplainsImage: true,
-          isFilterBoundary: false,
-        }),
-      );
+      const cases = corpus.cases.map((item): SmallRegionCase => ({
+        id: item.id,
+        pageIndex: item.pageIndex,
+        widthPt: item.imageRect.width,
+        heightPt: item.imageRect.height,
+        pageWidthPt: 595,
+        pageHeightPt: 842,
+        sourceDpi: item.sourceDpi,
+        orientation: item.orientation,
+        content: "sensitive",
+        expectedTextTokens: ["DNI", "34567891"],
+        fontSizePx: null,
+        fontFace:
+          "PDF Helvetica; identical text draw operation for image source and invisible layer",
+        textMaxWidthPx: null,
+        truth: ["34567891"],
+        imageRect: item.imageRect,
+        imagePixels: item.imagePixels,
+        sourceImageSha256: item.sourceImageSha256,
+        pdfImageRotationDegrees: 0,
+        nativeLayerExplainsImage: true,
+        isFilterBoundary: false,
+      }));
       const forced = await forceOcrExcludedRegions(
         page,
         documentId,
@@ -1386,11 +1379,9 @@ test.describe("OCR small regions: product baseline and isolated OCR experiment",
         let forcedCold: Awaited<ReturnType<typeof forceOcrExcludedRegions>> | undefined;
         let forcedHot: Awaited<ReturnType<typeof forceOcrExcludedRegions>> | undefined;
         let forcedColdWindow:
-          | { readonly startEpochMs: number; readonly endEpochMs: number }
-          | undefined;
+          { readonly startEpochMs: number; readonly endEpochMs: number } | undefined;
         let forcedHotWindow:
-          | { readonly startEpochMs: number; readonly endEpochMs: number }
-          | undefined;
+          { readonly startEpochMs: number; readonly endEpochMs: number } | undefined;
         try {
           const coldStartEpochMs = Date.now();
           forcedCold = await forceOcrExcludedRegions(

@@ -184,6 +184,11 @@ export default defineConfig({
         find: "@anonly/ooxml",
         replacement: resolve(rootDir, "packages/anonymization-core/ooxml/src/index.ts"),
       },
+      // El paquete puro `@anonly/pdf-text` (ADR-258), que usan los mismos dos motores.
+      {
+        find: "@anonly/pdf-text",
+        replacement: resolve(rootDir, "packages/anonymization-core/pdf-text/src/index.ts"),
+      },
       // El Convert Engine (1.2, ADR-239) tiene el mismo subpath "./worker" que
       // export-engine y render-engine: RegExp anclado, por el mismo motivo.
       {
@@ -354,6 +359,12 @@ export default defineConfig({
           functions: 80,
         },
         "packages/anonymization-core/ooxml/src/**": {
+          lines: 85,
+          statements: 85,
+          branches: 80,
+          functions: 80,
+        },
+        "packages/anonymization-core/pdf-text/src/**": {
           lines: 85,
           statements: 85,
           branches: 80,

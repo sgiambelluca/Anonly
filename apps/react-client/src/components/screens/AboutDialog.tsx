@@ -31,9 +31,9 @@ import {
   ArrowUpRightIcon,
   BugIcon,
   CheckIcon,
+  CodeXmlIcon,
   CopyIcon,
   DatabaseIcon,
-  GithubIcon,
   MailIcon,
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
@@ -209,7 +209,7 @@ export function AboutDialog({ open, onClose }: AboutDialogProps) {
             className="flex items-center gap-3.5 rounded-xl border border-border bg-bg-secondary px-4 py-3.5 text-text-primary hover:bg-bg-tertiary"
           >
             <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-text-primary text-bg-primary">
-              <GithubIcon className="h-5 w-5" aria-hidden />
+              <CodeXmlIcon className="h-5 w-5" aria-hidden />
             </span>
             <span className="flex min-w-0 flex-1 flex-col gap-0.5">
               <span className="text-sm font-semibold">{REPOSITORY_LABEL}</span>

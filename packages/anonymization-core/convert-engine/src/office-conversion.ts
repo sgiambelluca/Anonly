@@ -12,11 +12,18 @@
  * Su preproceso es solo un control (`Convert_Engine.md` §6.6, paso 3). Excel y
  * PowerPoint siguen vaciando sus comentarios por la API (ADR-240 §5), para que
  * el PDF no muestre notas.
+ *
+ * Con `faithful` (la pantalla «Convertir archivos», §6.8) no se preprocesa nada:
+ * solo se muestran u ocultan los cambios registrados de un Word y se exporta con
+ * las opciones del usuario.
  */
+
+import type { OfficePdfOptions } from "@anonly/shared";
 
 import {
   OfficeHostFailure,
   type OfficeDocumentKind,
+  type OfficeExportAs,
   type OfficeHostPhase,
 } from "./office-host/protocol.js";
 
@@ -25,6 +32,13 @@ export const PDF_EXPORT_FILTER: Readonly<Record<OfficeDocumentKind, string>> = {
   writer: "writer_pdf_Export",
   calc: "calc_pdf_Export",
   impress: "impress_pdf_Export",
+};
+
+/** Los filtros del formato actual de cada aplicación (§6.20). */
+export const OOXML_EXPORT_FILTER: Readonly<Record<OfficeDocumentKind, string>> = {
+  writer: "MS Word 2007 XML",
+  calc: "Calc MS Excel 2007 XML",
+  impress: "Impress MS PowerPoint 2007 XML",
 };
 
 /**
@@ -39,17 +53,38 @@ export const PDF_FILTER_DATA: Readonly<Record<string, boolean>> = {
   ExportNotesInMargin: false,
 };
 
+/**
+ * Los `FilterData` del camino fiel (§6.8, paso 3): sin etiquetas, y la opción de
+ * cada aplicación. `ExportNotesInMargin` no sirve: el LibreOffice de WebAssembly
+ * falla al dibujar la columna de comentarios.
+ */
+export function faithfulFilterData(
+  kind: OfficeDocumentKind,
+  options: OfficePdfOptions,
+): Readonly<Record<string, boolean>> {
+  const base = { UseTaggedPDF: false, ExportNotes: false };
+  if (kind === "writer") return { ...base, ExportNotes: options.wordComments };
+  if (kind === "calc") return { ...base, SinglePageSheets: options.excelFit === "sheet" };
+  return { ...base, ExportNotesPages: options.powerPointNotes };
+}
+
 /** Un documento abierto oculto. Cada método es una llamada a la API de LibreOffice. */
 export interface OfficeDocumentApi {
   /** `RecordChanges` en `false` y `RedlineProtectionKey` vacío (ADR-240 §5, paso 1). Solo Writer. */
   disableChangeTracking(): void;
   /** `getRedlines().hasElements()`: no enumera, enumerar cuesta ~2 ms por cambio. Solo Writer. */
   hasTrackedChanges(): boolean;
+  /** Muestra u oculta los cambios registrados sin aceptarlos ni borrarlos (§6.8). Solo Writer. */
+  showTrackedChanges(show: boolean): void;
+  /** Cada estilo de página entra a lo ancho y sigue en las páginas que haga falta (§6.8). Solo Calc. */
+  fitSheetsToWidth(): void;
   /** Las hojas de Calc. */
   sheets(): ReadonlyArray<SheetApi>;
   /** Las diapositivas de Impress. */
   slides(): ReadonlyArray<SlideApi>;
   exportPdf(path: string, filterName: string, filterData: Readonly<Record<string, boolean>>): void;
+  /** `storeToURL` con un filtro que no es de PDF (§6.20). */
+  saveAs(path: string, filterName: string): void;
   close(): void;
 }
 
@@ -76,9 +111,16 @@ export interface SlideApi {
  * sistema de archivos en memoria: escribirlo y leer el PDF es del host, que es
  * donde vive ese sistema de archivos (`office-host/uno-bridge.ts`).
  */
+export interface LoadOptions {
+  readonly untrusted: true;
+}
+
 export interface LibreOfficeApi {
-  /** `loadComponentFromURL` con `Hidden`; `null` si LibreOffice no abre el archivo. */
-  loadHidden(path: string): OfficeDocumentApi | null;
+  /**
+   * `loadComponentFromURL` con `Hidden`; `null` si LibreOffice no abre el archivo.
+   * Con `untrusted`, además no ejecuta macros ni actualiza vínculos externos.
+   */
+  loadHidden(path: string, options?: LoadOptions): OfficeDocumentApi | null;
 }
 
 export interface ConversionPaths {
@@ -90,6 +132,10 @@ export interface ConversionOptions {
   readonly kind: OfficeDocumentKind;
   /** Avisa la fase en curso: si el WebAssembly se cae, el motor sabe en cuál estaba. */
   readonly onPhase?: (phase: OfficeHostPhase) => void;
+  /** Presente: el camino fiel de §6.8. */
+  readonly faithful?: OfficePdfOptions;
+  /** `"ooxml"`: el formato actual, sin preproceso (§6.20). Ausente es `"pdf"`. */
+  readonly exportAs?: OfficeExportAs;
 }
 
 function describe(err: unknown): string {
@@ -154,12 +200,16 @@ export function convertWithLibreOffice(
 }
 
 function convertNow(api: LibreOfficeApi, paths: ConversionPaths, options: ConversionOptions): void {
-  const { kind } = options;
+  const { kind, faithful } = options;
+  const toOoxml = options.exportAs === "ooxml";
   let doc: OfficeDocumentApi | null = null;
   try {
     options.onPhase?.("load");
     try {
-      doc = api.loadHidden(paths.input);
+      doc =
+        faithful === undefined && !toOoxml
+          ? api.loadHidden(paths.input)
+          : api.loadHidden(paths.input, { untrusted: true });
     } catch (err: unknown) {
       throw new OfficeHostFailure("load", describe(err));
     }
@@ -169,7 +219,11 @@ function convertNow(api: LibreOfficeApi, paths: ConversionPaths, options: Conver
 
     options.onPhase?.("preprocess");
     try {
-      preprocess(doc, kind);
+      if (toOoxml) {
+        // El archivo pasa entero: no se saca ni se muestra nada.
+      } else if (faithful === undefined) preprocess(doc, kind);
+      else if (kind === "writer") doc.showTrackedChanges(faithful.wordTrackedChanges);
+      else if (kind === "calc" && faithful.excelFit === "width") doc.fitSheetsToWidth();
     } catch (err: unknown) {
       if (err instanceof OfficeHostFailure) throw err;
       throw new OfficeHostFailure("preprocess", describe(err));
@@ -177,7 +231,14 @@ function convertNow(api: LibreOfficeApi, paths: ConversionPaths, options: Conver
 
     options.onPhase?.("export");
     try {
-      doc.exportPdf(paths.output, PDF_EXPORT_FILTER[kind], PDF_FILTER_DATA);
+      if (toOoxml) doc.saveAs(paths.output, OOXML_EXPORT_FILTER[kind]);
+      else {
+        doc.exportPdf(
+          paths.output,
+          PDF_EXPORT_FILTER[kind],
+          faithful === undefined ? PDF_FILTER_DATA : faithfulFilterData(kind, faithful),
+        );
+      }
     } catch (err: unknown) {
       throw new OfficeHostFailure("export", describe(err));
     }

@@ -607,6 +607,29 @@ export async function addPdfRotation(
   return { ...fixture, bytes: await pdf.save(), rotations: fixture.pageSizes.map(() => angle) };
 }
 
+/** Las mismas páginas, con el contenido girado y un `/Rotate` que lo endereza: se ven igual. */
+export async function turnedUprightByRotate(
+  fixture: ExportFixture,
+  angle: 90 | 180 | 270,
+): Promise<ExportFixture> {
+  const pdf = await PDFDocument.create();
+  const pages = await pdf.embedPdf(
+    fixture.bytes,
+    fixture.pageSizes.map((_size, index) => index),
+  );
+  for (const embedded of pages) {
+    const { width, height } = embedded;
+    const page = pdf.addPage(angle === 180 ? [width, height] : [height, width]);
+    page.drawPage(embedded, {
+      x: angle === 90 ? height : angle === 180 ? width : 0,
+      y: angle === 90 ? 0 : angle === 180 ? height : width,
+      rotate: degrees(angle),
+    });
+    page.setRotation(degrees(angle));
+  }
+  return { ...fixture, bytes: await pdf.save() };
+}
+
 export function assertFixtureRules(fixture: ExportFixture): void {
   if (fixture.id === "mixed") {
     if (fixture.corpusRevision !== "mixed-eligible-v2-300x125") {

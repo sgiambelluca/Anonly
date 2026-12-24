@@ -17,6 +17,11 @@ updates:
     schedule:
       interval: weekly
     open-pull-requests-limit: 3
+    ignore:
+      # Los tipos de Node siguen a la versión con la que corre el proyecto (la 22),
+      # no a la última: con unos más nuevos se puede usar algo que todavía no existe.
+      - dependency-name: "@types/node"
+        update-types: ["version-update:semver-major"]
     groups:
       npm-security:
         applies-to: security-updates

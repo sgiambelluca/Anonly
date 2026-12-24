@@ -13,8 +13,8 @@
  *   §10.2), con «Qué hacer» y su globo. No lleva «Ir a la página»: el Core no
  *   dice en qué página está.
  *
- * Con un aviso, la ranura lo muestra. Con dos o más, dice «N avisos» con «Ver
- * avisos», que abre un globo con cada uno. Así nunca cambia de tamaño.
+ * La barra muestra un botón corto con cuántos hay (ADR-256 §2), que abre un
+ * globo con el texto entero de cada uno. Así nunca cambia de tamaño.
  *
  * Módulo puro: los tests de `apps/react-client` corren en Node sin jsdom.
  */
@@ -72,12 +72,17 @@ export function buildHeaderNotices(input: BuildHeaderNoticesInput): ReadonlyArra
   return notices;
 }
 
-/** «2 avisos», el resumen de la ranura con más de uno. */
-export function noticesSummary(count: number): string {
-  return `${count} avisos`;
-}
+export const INCOMPLETE_ANALYSIS_LABEL = "Análisis incompleto";
 
-export const VIEW_NOTICES_LABEL = "Ver avisos";
+/**
+ * El botón de la barra (ADR-256 §2): «1 aviso», «2 avisos» o, si falló una
+ * parte de la detección, «Análisis incompleto», que es el que no puede pasar
+ * como uno más.
+ */
+export function noticesSummary(notices: ReadonlyArray<HeaderNotice>): string {
+  if (notices.some((notice) => notice.id === "incomplete")) return INCOMPLETE_ANALYSIS_LABEL;
+  return notices.length === 1 ? "1 aviso" : `${notices.length} avisos`;
+}
 
 /** La etiqueta de la ranura sin avisos, con el documento listo. */
 export const ANALYSIS_COMPLETE_LABEL = "Análisis completo";

@@ -80,7 +80,7 @@ test("Escenario 2: cargar PDF escaneado → ver progreso OCR → ver grupos → 
   // "Leyendo el documento…" (`ScanScreen.tsx#scanStatusLabel`).
   //
   // El `role="status"` que resuelve acá es el de `ScanScreen`: durante esta
-  // fase la `Toolbar` (con su `PipelineStatus`) no se monta (ADR-087 §1).
+  // fase la `DocumentBar` (con su `PipelineStatus`) no se monta (ADR-087 §1).
   const pipelineStatus = page.getByRole("status");
   await expect(pipelineStatus).toContainText(/Leyendo el documento…/, {
     timeout: 60_000,

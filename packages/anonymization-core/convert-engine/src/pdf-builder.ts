@@ -19,39 +19,48 @@ import {
   pushGraphicsState,
 } from "@cantoo/pdf-lib";
 
-import type { PageSize } from "./page-size.js";
+import { placeImage, type PageSize, type Placement } from "./page-size.js";
 import type { Raster } from "./pixels.js";
 
 export async function createIntermediatePdf(): Promise<PDFDocument> {
   return PDFDocument.create();
 }
 
-function addCoveringImagePage(pdf: PDFDocument, size: PageSize, image: PDFRef): void {
-  const page = pdf.addPage([size.width, size.height]);
+function addImagePage(pdf: PDFDocument, at: Placement, image: PDFRef): void {
+  const page = pdf.addPage([at.page.width, at.page.height]);
   const name = page.node.newXObject("Image", image);
   page.pushOperators(
     pushGraphicsState(),
-    concatTransformationMatrix(size.width, 0, 0, size.height, 0, 0),
+    concatTransformationMatrix(at.width, 0, 0, at.height, at.x, at.y),
     drawObject(name),
     popGraphicsState(),
   );
+}
+
+/** Un tamaño solo es la imagen cubriendo la hoja entera. */
+function asPlacement(size: PageSize | Placement): Placement {
+  return "page" in size ? size : placeImage(size, undefined);
 }
 
 /** Un JPEG sin rotar va **tal cual** (`DCTDecode`): no se recodifica ni se pierde nada. */
 export async function appendJpegPage(
   pdf: PDFDocument,
   jpeg: Uint8Array,
-  size: PageSize,
+  size: PageSize | Placement,
 ): Promise<void> {
   const image = await pdf.embedJpg(jpeg);
-  addCoveringImagePage(pdf, size, image.ref);
+  addImagePage(pdf, asPlacement(size), image.ref);
 }
 
 /**
  * Todo lo demás va **sin pérdida**: los píxeles, comprimidos con Flate, en
  * `DeviceGray` si la imagen es gris y en `DeviceRGB` si no.
  */
-export function appendRasterPage(pdf: PDFDocument, raster: Raster, size: PageSize): void {
+export function appendRasterPage(
+  pdf: PDFDocument,
+  raster: Raster,
+  size: PageSize | Placement,
+): void {
   const stream = pdf.context.flateStream(raster.data, {
     Type: PDFName.of("XObject"),
     Subtype: PDFName.of("Image"),
@@ -60,7 +69,7 @@ export function appendRasterPage(pdf: PDFDocument, raster: Raster, size: PageSiz
     ColorSpace: PDFName.of(raster.channels === 1 ? "DeviceGray" : "DeviceRGB"),
     BitsPerComponent: 8,
   });
-  addCoveringImagePage(pdf, size, pdf.context.register(stream));
+  addImagePage(pdf, asPlacement(size), pdf.context.register(stream));
 }
 
 /** Los bytes del PDF como un `ArrayBuffer` propio, listo para transferir. */

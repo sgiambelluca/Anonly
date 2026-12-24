@@ -16,6 +16,7 @@ import type {
 } from "@anonly/shared";
 import type { Page } from "@playwright/test";
 
+import { closeVisibleDocument } from "../e2e/support/closeDocument.js";
 import { expect, openApp, test } from "../e2e/support/electronApp.js";
 import { textTenPagesFile, type E2eFilePayload } from "../e2e/support/fixtures.js";
 import { generateText50p } from "../fixtures/generate.js";
@@ -572,10 +573,7 @@ test("NER carga y panel visibles; secuencia real por brazo", async ({ page, elec
         `${runId} import ${index + 1}: ${validation.reasons.join(", ")}`,
       ).toEqual([]);
       if (index < sequence.length - 1) {
-        const closeButton = pageRef.getByRole("button", { name: "Cerrar documento" });
-        await closeButton.click();
-        const confirmDialog = pageRef.getByRole("dialog", { name: "Cerrar documento" });
-        await confirmDialog.getByRole("button", { name: "Cerrar documento" }).click();
+        await closeVisibleDocument(pageRef);
         await pageRef.getByRole("button", { name: "Elegir archivo" }).waitFor({ state: "visible" });
       }
     }

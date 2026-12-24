@@ -1,4 +1,4 @@
-<!-- CONTEXT: scope=componentes-ui | dependencias=adr/ADR-247-La-Interfaz-De-La-1.2-Carga-Revisa-Y-Exporta-Otros-Formatos.md,ui/React_Client.md,ui/UX_Guidelines.md,adr/ADR-225-Un-Tipo-Del-Documento-Se-Edita-Se-Borra-Y-Se-Guarda.md,adr/ADR-226-El-Formato-Se-Nombra-Solo-Cuando-Es-Del-Usuario.md,adr/ADR-227-Los-Formatos-De-Deteccion-Se-Abren-Desde-Inicio-Y-Se-Guardan-A-Pedido.md,adr/ADR-228-El-Generador-Se-Arma-Con-Piezas-Que-Se-Arrastran.md,adr/ADR-229-La-Pantalla-De-Trabajo-En-La-1.1.md,ADR-001-Framework.md,adr/ADR-036-Auditoria-Pre-Hito10-React-Client-Workers.md,adr/ADR-037-Zoom-Rerender-RenderRequested-Scale.md,adr/ADR-054-Scroll-Independiente-Por-Panel.md,adr/ADR-038-Reanalisis-Parcial-Preservando-Ediciones.md,adr/ADR-056-RenderRequested-Kind-Por-Panel.md,adr/ADR-150-La-Pantalla-De-Escaneo-Dura-Lo-Que-Dura-El-Escaneo.md,adr/ADR-151-La-Primera-Pagina-Ya-Esta-Dibujada-Cuando-Se-Abre-El-Panel.md,adr/ADR-152-La-Pantalla-De-Escaneo-Dice-En-Que-Pagina-Va.md,adr/ADR-069-Lexico-De-Genero-Fuente-Unica-Y-Canal-Del-Usuario.md,adr/ADR-071-El-Genero-Se-Muestra-Solo-Donde-Se-Usa.md,adr/ADR-089-Buscar-No-Es-Agregar.md,adr/ADR-114-La-Seleccion-Del-Mouse-Es-De-Un-Renglon.md,adr/ADR-168-Pantallas-De-Carga-Y-Escaneo-Tras-Pruebas-De-Usuario.md,adr/ADR-169-La-Pantalla-De-Trabajo-Tras-Pruebas-De-Usuario.md,adr/ADR-170-Las-Vistas-Previas-De-Edicion-Las-Calcula-El-Core.md,adr/ADR-171-El-Usuario-Puede-Eliminar-Una-Entidad.md,adr/ADR-172-Deshacer-Y-Rehacer-Exactos.md,adr/ADR-174-Un-Agregado-Manual-Que-Choca-Se-Resuelve-En-El-Momento.md,adr/ADR-175-Un-Choque-Manual-No-Queda-Colgado.md,adr/ADR-176-Un-Choque-Pendiente-Bloquea-El-Export.md,adr/ADR-177-Una-Entidad-Eliminada-No-Ocupa-Lugar.md,adr/ADR-178-Lo-Contenido-Se-Oculta-Solo-Si-Su-Contenedor-Se-Elimina.md,adr/ADR-204-La-Interaccion-Anonimizada-Usa-La-Geometria-Visible.md,adr/ADR-205-El-Resultado-Exportado-Pertenece-A-Una-Revision.md,adr/ADR-206-Una-Busqueda-Omitida-No-Confirma-La-Version.md,adr/ADR-207-Los-Menus-De-Entidades-Se-Mantienen-Dentro-Del-Area-Visible.md | audiencia=IA-implementador-ui | fase=4 (reconciliado en fase 10 por ADR-036: PasswordDialog/SettingsDialog/ConfirmDialog agregados §2.6–2.7/§8.9, zoom §5.2, mapeo §12; §2.6/§5.2/§5.5/§12 reescritos por ADR-037 —zoom con re-render real— y ADR-038 —SettingsDialog dispara reanalyze, no recreación del core—; §2.1/§2.5/§13.9 ajustados 2026-07-22 por el bug #7 del Escenario 1 E2E: gate de visibilidad por stage vs. vida del diálogo hijo abierto; §5.2/§5.4 en fase 11 por ADR-056 —requestRender con kind por panel, canvas que no se borra—; §3.3/§3.4/§7.1/§12 en fase 10.5 por ADR-058 —marca de reemplazo degradado— y ADR-059 —checkbox de leyenda—; §3.3 por ADR-062 —el canal `PREVIEW_UPDATED.degraded` del que sale esa marca, y las tres reglas de su consumo; el checkbox de leyenda entra en el Hito 10.5 y la marca queda para después—; §3.3/§3.4b/§12 en fase 10.6 por ADR-060 —PersonGenderSelect y marca de género sin determinar— y ADR-069 —§3.4b actualizado: el patch usa `PersonGenderChoice`, "sin determinar" viaja como `"neutral"` explícito—; §3.3/§3.4b/§8.3/§12 reescritos en fase 10.6 por ADR-071 —`PersonGenderSelect` pasa a ser `PersonGenderToggle`: visible solo en `placeholder`/`synthetic`, botón cíclico de tres estados con SVG propios, la marca de "sin determinar" fusionada con el estado neutro, y `Select` sin apertura controlada—; §3.4c/§5.4b/§5.4c/§12 en fase 10.7 por ADR-061 —agregado manual, hit-test de selección y buscador—; §1/§2.6 en fase 10.6 por ADR-070 —sección "Acerca de" con la atribución CC-BY dentro del SettingsDialog, y `thirdPartyCredits.ts` como módulo de datos—; post-Hito 10.10: §3.3 por ADR-086 —la marca de degradado se enciende cuando el texto queda más angosto que `DEGRADED_FONT_RATIO` de su ancho natural, criterio y valor nuevos—); §1/§2/§3/§4/§5/§7 reescritos en el rediseño post-10.9 por **ADR-087** —tres momentos en vez de cuatro paneles: `SideBySideViewer`/`ScrollSyncToggle` y los cuatro componentes de `rules/` se retiran, aparecen `LoadScreen`/`ScanScreen`/`ViewerModeToggle`/`DocumentModeSelect`/`TypeModeSelect`, y `ExportDialog` queda con un solo control—; §5.4c en fase 11 por **ADR-089** —la lupa afloja el último sub-token por prefijo y "Agregar como…" no, porque barre el documento entero—; §5.4b en fase 11 por **ADR-114** —la selección del arrastre se recorta a un renglón y el resultado de `addManualEntity` se muestra—; §3.3/§3.4d en fase 11 por **ADR-094** —`NeedsReviewBadge`: el detector sugiere lo que duda, apagado y marcado, y la fila sugerida no se atenúa—; §2.10 en fase 11 por **ADR-150**/**ADR-151**/**ADR-152** — `ScanScreen` pierde el techo y suelta cuando el `stage` es terminal, precalienta y espera la página 1 antes de soltar, y muestra progreso real por etapa incluido el OCR -->
+<!-- CONTEXT: scope=componentes-ui | dependencias=adr/ADR-252-Documentos-En-Pestanas-Y-Analisis-En-Cola.md,adr/ADR-247-La-Interfaz-De-La-1.2-Carga-Revisa-Y-Exporta-Otros-Formatos.md,ui/React_Client.md,ui/UX_Guidelines.md,adr/ADR-225-Un-Tipo-Del-Documento-Se-Edita-Se-Borra-Y-Se-Guarda.md,adr/ADR-226-El-Formato-Se-Nombra-Solo-Cuando-Es-Del-Usuario.md,adr/ADR-227-Los-Formatos-De-Deteccion-Se-Abren-Desde-Inicio-Y-Se-Guardan-A-Pedido.md,adr/ADR-228-El-Generador-Se-Arma-Con-Piezas-Que-Se-Arrastran.md,adr/ADR-229-La-Pantalla-De-Trabajo-En-La-1.1.md,ADR-001-Framework.md,adr/ADR-036-Auditoria-Pre-Hito10-React-Client-Workers.md,adr/ADR-037-Zoom-Rerender-RenderRequested-Scale.md,adr/ADR-054-Scroll-Independiente-Por-Panel.md,adr/ADR-038-Reanalisis-Parcial-Preservando-Ediciones.md,adr/ADR-056-RenderRequested-Kind-Por-Panel.md,adr/ADR-150-La-Pantalla-De-Escaneo-Dura-Lo-Que-Dura-El-Escaneo.md,adr/ADR-151-La-Primera-Pagina-Ya-Esta-Dibujada-Cuando-Se-Abre-El-Panel.md,adr/ADR-152-La-Pantalla-De-Escaneo-Dice-En-Que-Pagina-Va.md,adr/ADR-069-Lexico-De-Genero-Fuente-Unica-Y-Canal-Del-Usuario.md,adr/ADR-071-El-Genero-Se-Muestra-Solo-Donde-Se-Usa.md,adr/ADR-089-Buscar-No-Es-Agregar.md,adr/ADR-114-La-Seleccion-Del-Mouse-Es-De-Un-Renglon.md,adr/ADR-168-Pantallas-De-Carga-Y-Escaneo-Tras-Pruebas-De-Usuario.md,adr/ADR-169-La-Pantalla-De-Trabajo-Tras-Pruebas-De-Usuario.md,adr/ADR-170-Las-Vistas-Previas-De-Edicion-Las-Calcula-El-Core.md,adr/ADR-171-El-Usuario-Puede-Eliminar-Una-Entidad.md,adr/ADR-172-Deshacer-Y-Rehacer-Exactos.md,adr/ADR-174-Un-Agregado-Manual-Que-Choca-Se-Resuelve-En-El-Momento.md,adr/ADR-175-Un-Choque-Manual-No-Queda-Colgado.md,adr/ADR-176-Un-Choque-Pendiente-Bloquea-El-Export.md,adr/ADR-177-Una-Entidad-Eliminada-No-Ocupa-Lugar.md,adr/ADR-178-Lo-Contenido-Se-Oculta-Solo-Si-Su-Contenedor-Se-Elimina.md,adr/ADR-204-La-Interaccion-Anonimizada-Usa-La-Geometria-Visible.md,adr/ADR-205-El-Resultado-Exportado-Pertenece-A-Una-Revision.md,adr/ADR-206-Una-Busqueda-Omitida-No-Confirma-La-Version.md,adr/ADR-207-Los-Menus-De-Entidades-Se-Mantienen-Dentro-Del-Area-Visible.md | audiencia=IA-implementador-ui | fase=4 (reconciliado en fase 10 por ADR-036: PasswordDialog/SettingsDialog/ConfirmDialog agregados §2.6–2.7/§8.9, zoom §5.2, mapeo §12; §2.6/§5.2/§5.5/§12 reescritos por ADR-037 —zoom con re-render real— y ADR-038 —SettingsDialog dispara reanalyze, no recreación del core—; §2.1/§2.5/§13.9 ajustados 2026-07-22 por el bug #7 del Escenario 1 E2E: gate de visibilidad por stage vs. vida del diálogo hijo abierto; §5.2/§5.4 en fase 11 por ADR-056 —requestRender con kind por panel, canvas que no se borra—; §3.3/§3.4/§7.1/§12 en fase 10.5 por ADR-058 —marca de reemplazo degradado— y ADR-059 —checkbox de leyenda—; §3.3 por ADR-062 —el canal `PREVIEW_UPDATED.degraded` del que sale esa marca, y las tres reglas de su consumo; el checkbox de leyenda entra en el Hito 10.5 y la marca queda para después—; §3.3/§3.4b/§12 en fase 10.6 por ADR-060 —PersonGenderSelect y marca de género sin determinar— y ADR-069 —§3.4b actualizado: el patch usa `PersonGenderChoice`, "sin determinar" viaja como `"neutral"` explícito—; §3.3/§3.4b/§8.3/§12 reescritos en fase 10.6 por ADR-071 —`PersonGenderSelect` pasa a ser `PersonGenderToggle`: visible solo en `placeholder`/`synthetic`, botón cíclico de tres estados con SVG propios, la marca de "sin determinar" fusionada con el estado neutro, y `Select` sin apertura controlada—; §3.4c/§5.4b/§5.4c/§12 en fase 10.7 por ADR-061 —agregado manual, hit-test de selección y buscador—; §1/§2.6 en fase 10.6 por ADR-070 —sección "Acerca de" con la atribución CC-BY dentro del SettingsDialog, y `thirdPartyCredits.ts` como módulo de datos—; post-Hito 10.10: §3.3 por ADR-086 —la marca de degradado se enciende cuando el texto queda más angosto que `DEGRADED_FONT_RATIO` de su ancho natural, criterio y valor nuevos—); §1/§2/§3/§4/§5/§7 reescritos en el rediseño post-10.9 por **ADR-087** —tres momentos en vez de cuatro paneles: `SideBySideViewer`/`ScrollSyncToggle` y los cuatro componentes de `rules/` se retiran, aparecen `LoadScreen`/`ScanScreen`/`ViewerModeToggle`/`DocumentModeSelect`/`TypeModeSelect`, y `ExportDialog` queda con un solo control—; §5.4c en fase 11 por **ADR-089** —la lupa afloja el último sub-token por prefijo y "Agregar como…" no, porque barre el documento entero—; §5.4b en fase 11 por **ADR-114** —la selección del arrastre se recorta a un renglón y el resultado de `addManualEntity` se muestra—; §3.3/§3.4d en fase 11 por **ADR-094** —`NeedsReviewBadge`: el detector sugiere lo que duda, apagado y marcado, y la fila sugerida no se atenúa—; §2.10 en fase 11 por **ADR-150**/**ADR-151**/**ADR-152** — `ScanScreen` pierde el techo y suelta cuando el `stage` es terminal, precalienta y espera la página 1 antes de soltar, y muestra progreso real por etapa incluido el OCR -->
 
 # Anonly — Catálogo de Componentes
 
@@ -74,6 +74,30 @@ apps/react-client/src/components/
 
 ## 2. Componentes del Toolbar
 
+**1.3, ADR-252.** La zona de carga admite selección y arrastre múltiples.
+Un error de importación en una tanda queda en la pestaña correspondiente.
+
+**1.3, [ADR-256](../adr/ADR-256-La-Interfaz-De-Varios-Documentos.md).** El encabezado y la barra del documento reemplazan a la
+`Toolbar` (§2.1) y a la barra del visor. Donde el resto de §2 dice `Toolbar`,
+vale esta tabla:
+
+| Componente | Qué hace |
+|---|---|
+| `documents/AppHeader` | Encabezado de 56 px: logo, pestañas, «Agregar documentos», botón de la cola y configuración. Se monta en escanear y revisar |
+| `documents/DocumentTabs` | Una pestaña por documento, con su estado y su × |
+| `documents/DocumentsButton` y `DocumentsPopover` | El resumen de la cola y la lista flotante: pausar, reordenar, adelantar, quitar |
+| `documents/DocumentsDialogs` | La confirmación de cerrar o cancelar cualquier documento |
+| `documents/AddDocumentsButton` y `PauseButton` | El «+» (`Ctrl/Cmd+O`) y la pausa del análisis en curso |
+| `documents/FailedDocument` | El documento que no se pudo abrir, con su motivo |
+| `documents/DropOverlay` | Soltar archivos sobre la pantalla de trabajo |
+| `toolbar/DocumentBar` | Barra de 56 px: nombre, formato, páginas, estado (`PipelineStatus`), buscar, vista, zoom y `ExportButton` |
+
+Las decisiones van en módulos puros con test: `documents/tabStatus.ts` (estado,
+texto y tono de una pestaña), `documents/queueSummary.ts` (texto del botón y
+secciones de la lista), `documents/closeRequest.ts` (qué confirma cada ×) y
+`documents/exportFollowUp.ts` (cuál nombra el aviso después de exportar).
+`CloseDocumentButton` (§2.8) e `ImportButton` (§2.2) salen del repo.
+
 ### 2.1 `Toolbar`
 
 - **Props**: ninguno (lee `pipeline.store`).
@@ -84,7 +108,7 @@ apps/react-client/src/components/
   - `stage ∈ {Importing, Extracting, OCRing, Detecting, Grouping}`: `PipelineStatus` + `CancelButton`.
   - `stage ∈ {Ready, Done}`: `PipelineStatus` + `ExportButton`. **Sin `CancelButton`** (ADR-087 §7: `Ready` pasa a `HIDDEN_STAGES`). `CloseDocumentButton` pasa al menú de settings (§2.8). (`Done` no tenía fila — gap cerrado al resolver el bug #7 del Escenario 1 E2E: tras un export el documento sigue abierto y re-exportable.)
   - `stage === Rendering/Exporting`: `PipelineStatus` + `CancelButton`.
-  - `stage === Failed`: banner de error + "Reintentar" o "Cerrar" (el "Cerrar" del banner, sin confirmación) + `CloseDocumentButton`.
+  - `stage === Failed`: banner de error + "Reintentar" o "Cerrar" (el "Cerrar" del banner confirma si hay algo que perder: ADR-256 §6) + `CloseDocumentButton`.
   - `stage === Cancelled`: `PipelineStatus` + `CloseDocumentButton`.
 
   > **Reconciliación con §2.4 (2026-08-18, revisada por ADR-087 §7)**: la fila `{Ready, Done}` decía "(+ `CancelButton` si hay jobs remanentes)", un matiz inimplementable —no existe ningún campo de "jobs remanentes" en `pipeline.store`— que se resolvió mostrando el botón en `Ready` como en cualquier stage no terminal. **ADR-087 §7 corrige esa resolución en el otro sentido**: en `Ready` el pipeline ya terminó, no hay nada que cancelar, y el botón aparecía con peso de secundario junto al CTA primario mientras su `ConfirmDialog` advertía que *"los cambios no guardados se perderán"* — una amenaza imposible. `Ready` se agrega a `HIDDEN_STAGES` (§2.4). El caso real que el matiz de 2026-08-18 intentaba cubrir —trabajo del pipeline todavía corriendo— **sí existe ahora** y tiene su propio stage: el escaneo en segundo plano de `UX_Guidelines.md` §7.2, donde `stage` sigue siendo `Detecting`/`OCRing` y el botón se muestra por la regla general.
@@ -119,7 +143,7 @@ apps/react-client/src/components/
 ### 2.4 `CancelButton`
 
 - **Visible**: cuando `stage ∉ {Idle, **Ready**, Done, Failed, Cancelled}` (ADR-087 §7 agrega `Ready`). Sigue visible durante el **escaneo en segundo plano** posterior al pase temprano (`UX_Guidelines.md` §7.2), que es cuando de verdad sirve.
-- **Acción**: abre `ConfirmDialog` → `actions.cancel()`.
+- **Acción**: durante un análisis, la misma pregunta que la × de la pestaña. Durante una exportación, `actions.cancel()` sin preguntar: no se pierde nada, el documento vuelve a quedar listo (Orchestrator §13, caso 9).
 - **Atajo**: `Cmd/Ctrl+.`.
 
 ### 2.5 `ExportButton`
@@ -193,7 +217,7 @@ apps/react-client/src/components/
 - **Atajo**: ninguno en MVP (`Cmd/Ctrl+W` lo captura el navegador).
 - **ARIA**: `aria-label="Cerrar documento"`.
 - **Por qué existe** (ADR-051): sin este control, un documento que llega a `Ready` solo se puede cerrar recargando la pestaña, y como `validateImportInput` exige cerrar antes de importar otro (`Orchestrator.md` §13 caso 12), tampoco se podía abrir un segundo PDF. **Ese sigue siendo el único camino para abrir otro PDF** — `ImportButton` solo se monta en `Idle` (§2.1), así que "cerrar" es el paso obligatorio antes de importar. ADR-087 no lo resuelve; queda anotado como deuda de UX. Bloqueaba además el Escenario 7 E2E y el gate `test:leak` de Hito 11.
-- **No confundir con** el "Cerrar documento" del banner de error de `PipelineStatus` (§2.3): ese cierra **sin** confirmación, porque en `Failed` no hay ediciones que perder. Los dos conviven a propósito.
+- **No confundir con** el "Cerrar documento" del banner de error de `PipelineStatus` (§2.3): desde la 1.3 pasa por la misma regla (ADR-256 §6): confirma si el documento llegó a revisarse, y si no, cierra directo.
 
 ---
 
@@ -254,7 +278,7 @@ apps/react-client/src/components/
   botones del pie: **"Anonly {versión}"**, *"Novedades"* en texto secundario y una flecha. A su
   derecha queda, como texto, *"Software libre, licencia MIT"*.
 - **Panel**: flotante, anclado al botón, se abre **hacia arriba** y no desplaza nada (UX-10). Mide
-  400 px de ancho y hasta 452 px de alto, con scroll interno. Si no entra en el área visible, se
+  400 px de ancho y hasta 452 px de alto. El título queda fijo y se desplaza solo el contenido: la barra no pasa la línea del título. Si no entra en el área visible, se
   acota y se desplaza con la regla de `GroupContextMenu` (§3.5, ADR-207).
 - **Render**: encabezado *"Novedades"* con botón de cierre, y las versiones de la más nueva a la más
   vieja, separadas por una línea. Cada versión muestra el número, la fecha en formato largo
@@ -874,9 +898,9 @@ existen. Lo que se retira es la superficie de UI, no el modelo.
 
 > **1.1 (ADR-229 §2):** el selector lista los tipos propios y ofrece «Nuevo tipo» en línea. Ver §13b.7.
 
-> **Ancho de la barra (2026-10-01).** El conmutador de vista se centra recién desde 1536 px de ventana (`2xl`). Por debajo, la lupa toma todo el espacio que sobra, y por debajo de 1160 px el contador de resultados queda solo para lectores de pantalla. Con tres columnas simétricas el campo de texto medía 0 px a 1024 px, el ancho mínimo de la ventana. Lo cubre `tests/e2e/search-box-narrow-window.spec.ts`.
+> **Ancho de la barra (2026-10-01).** El conmutador de vista se centra recién desde 1536 px de ventana (`2xl`). Por debajo, la lupa toma todo el espacio que sobra, y por debajo de 1400 px (ADR-256 §2; antes, 1160) el contador de resultados queda solo para lectores de pantalla. Desde ADR-256 la lupa comparte la barra con el nombre y «Exportar»: por debajo de 1240 px la parte izquierda mide 300 px y el estado terminado se ve como una tilde. Con tres columnas simétricas el campo de texto medía 0 px a 1024 px, el ancho mínimo de la ventana. Lo cubre `tests/e2e/search-box-narrow-window.spec.ts`.
 
-- **Ubicación** (ADR-169 §7): a la izquierda de la barra del visor, **siempre visible y habilitada, en Original y en Anonimizado** — antes aparecía y desaparecía al conmutar. Campo *"Buscar un texto en el documento…"*, un contador en **ranura de ancho fijo** y un botón **"+ Agregar"** aparte, habilitado cuando hay resultados.
+- **Ubicación** (ADR-169 §7): a la izquierda de la barra del visor, **siempre visible y habilitada, en Original y en Anonimizado** — antes aparecía y desaparecía al conmutar. Campo *"Buscar en el documento"*, un contador en **ranura de ancho fijo** (desde 1400 px) y un botón **"+ Agregar"** aparte, habilitado cuando hay resultados.
 - **La consulta vive en `viewer.store.searchQuery`** (ADR-084 §1), no en el estado local del componente: "Ver ocurrencias" del panel de entidades (§3.5) la escribe desde el otro extremo del árbol. **No es por panel** —a diferencia de `currentPageIndex`/`visibleRange` desde ADR-054 §1— porque el buscador existe una sola vez, sobre el `original`. El resto de su estado (matches, `activeIndex`, el tipo del "Agregar como…") **sigue siendo local**: es trabajo interno suyo.
 - **Acción**: `actions.findText(query)` → `TextMatch[]` con bbox por coincidencia (el adaptador resuelve el documento activo por su cuenta, igual que `getPageWords`/`getPageSize`). Consulta **sincrónica** y de solo lectura: buscar no crea grupos ni modifica la sesión (errata de ADR-061 §8).
 - **El debounce es de este componente**: `findText` es sincrónica y recorre todas las palabras del documento en el main thread, así que una llamada por tecla se nota en documentos largos. El Core no amortigua —es una función de consulta, sin estado ni cache (`Regex_Engine.md` §12)—, así que la caja de búsqueda debe hacerlo, mismo criterio que el re-render del zoom (§5.5). Los resultados vienen en orden documental, así que "anterior/siguiente" navega el array tal cual, sin re-ordenar.
@@ -1046,7 +1070,7 @@ hay nada que sincronizar: se retira junto con `SideBySideViewer` y `scrollSyncCo
 
 ### 8.2b `ConfirmDialog` (ADR-036 §7)
 
-- Confirmación genérica sobre `Dialog`; referenciado por `CancelButton` (§2.4). (También lo usaba `RuleItem`, retirado por ADR-087 §3, y `GroupContextMenu` para "Eliminar entidad", que desde ADR-215 tiene su diálogo: §3.5b.)
+- Confirmación genérica sobre `Dialog`. (También lo usaba `RuleItem`, retirado por ADR-087 §3, y `GroupContextMenu` para "Eliminar entidad", que desde ADR-215 tiene su diálogo: §3.5b.)
 - Props: `open`, `title`, `message`, `confirmLabel`, `cancelLabel`, `variant?: "danger"`, `onConfirm`, `onCancel`.
 - Usos MVP: cancelar pipeline (`UX_Guidelines.md` §7.3), deshabilitar grupo, borrar regla, reanalizar por cambio de settings (§2.6).
 
@@ -2106,6 +2130,107 @@ los vio en la app, en claro y en oscuro, y quedan así:
   - el verde usa `--color-success-strong` (§10): el `--color-success` daba 2,5:1 sobre blanco.
 - **Hover (§13d.7)**: el botón rojo usa el hover genérico, y un disparador de globo
   (`data-tip-trigger`) no lleva `filter`.
+
+
+---
+
+## 13e. Convertir archivos (1.3, ADR-257)
+
+> Fuente visual: el lienzo «Anonly — Convertir archivos», en claro y en oscuro, aprobado por el
+> mantenedor el 2026-12-22. Acá están los pasos 1 a 3 de ADR-258 §9: pasar a PDF, unir, pasar un PDF a
+> otro formato, cambiar sus páginas o su contraseña, limpiarlo, sacar sus fotos y cambiar el formato de una
+> imagen. Cada paso suma sus acciones a esta sección.
+
+```
+apps/react-client/src/components/
+├── common/
+│   ├── IconButton.tsx          // botón de 32 px con solo un ícono y su nombre
+│   └── PasswordFormDialog.tsx  // el formulario de contraseña, también de PasswordDialog
+├── screens/HomeHeader.tsx      // la barra de Inicio y de esta pantalla
+└── convert/
+    ├── ConvertEntry.tsx        // la tarjeta de Inicio, debajo de «Qué encuentra»
+    ├── ConvertScreen.tsx       // la pantalla: zona de carga, o archivos y panel
+    ├── ConvertFileList.tsx     // la lista, con el avance y las fallas en cada fila
+    ├── PdfPageGrid.tsx         // las páginas, con un solo PDF
+    ├── PageSheet.tsx           // una hoja, con lo que va a cambiar dibujado encima, y el lugar de corte
+    ├── ConvertPanel.tsx        // menú, detalle, avance y resultado
+    ├── ActionOptions.tsx       // las opciones de cada acción
+    ├── FillPages.tsx · FillOptions.tsx       // completar y firmar: las páginas y su panel
+    ├── fillTools.ts            // lo que se pone en la página (puro)
+    ├── ComparePages.tsx · CompareOptions.tsx // comparar: los dos PDF y la lista
+    ├── usePageImage.ts         // la imagen de una página, solo mientras está cerca
+    ├── pageTools.ts            // orden, cortes y medidas (puro)
+    ├── AddFilesButton.tsx · FileKindIcon.tsx
+    ├── addPages.ts             // sumar páginas de otro PDF, con su aviso
+    ├── convertModel.ts         // qué se ofrece y todos los textos (puro)
+    └── saveOutputs.ts          // guardar uno, o varios en una carpeta
+```
+
+- **`ConvertScreen`** se ve en lugar de `LoadScreen` cuando `convert.store.open`. Reusa la `DropZone`
+  con sus textos (`idle`) y el `DropOverlay` para agregar soltando.
+- **Al abrir**: el primer archivo se abre en la zona de carga. Si es el único y falla, el motivo va ahí.
+  Con varios, cada uno se abre en su fila y el panel espera a que termine el último.
+- **Medidas** (ADR-258 §10): la pantalla llega a 1440 px de ancho y el panel mide 456 px en todas las fases.
+- **El menú** sale de `menuFor`, en grupos: «Juntos», con varios PDF; «Pasar a», con un botón por formato;
+  «Páginas», «Completar y proteger» y «Archivo», de a dos por fila. Con varios PDF, las que se aplican a cada uno van en
+  «Cada archivo». Sin PDF, o con tipos mezclados, es una sola lista sin título.
+- **`AddFilesButton`**: debajo de la lista es una zona punteada como la de carga, que siempre queda a la vista;
+  la que se desplaza es la lista. Soltar vale en toda la pantalla.
+- **Avance de un escaneo**: «Leyendo el escaneo: página 3 de 20», con su barra. El renglón está siempre, vacío
+  si no hay escaneo.
+- **La falla de un solo PDF** se lee en el panel, porque la izquierda muestra sus páginas y no una fila.
+- **`ConvertPanel`**: con una sola acción posible entra directo a su detalle. Agregar o quitar archivos
+  rehace el menú, y conserva la acción elegida si todavía sirve. Los botones quedan siempre abajo.
+- **`ConvertFileList`**: al unir, las filas se ordenan arrastrando o con «Subir» y «Bajar». Una falla queda
+  marcada al volver al detalle, para saber qué quitar.
+- **`PdfPageGrid`**: cada miniatura se pide cuando su lugar entra en pantalla, de a una. Muestra cómo va a
+  quedar el PDF antes de convertir: el orden, los cortes, el recorte, los números o la marca de agua. Nada se corre
+  al elegir una acción.
+- **Ordenar, girar o borrar**: se arrastra, o se mueve con las flechas. Cada cambio se deshace con Ctrl+Z, y borrar o
+  insertar avisa con «Deshacer». Las páginas de otro PDF van al final, con borde azul y una letra («A1»).
+- **Agregar, con un solo PDF** (ADR-258 §13): el encabezado lleva `AddMenu` en su tono suave, con «Páginas de otro PDF» y
+  «Otros archivos». Es la única entrada (F-7). Al agregar páginas, se pasa a «Ordenar, girar o borrar» y la
+  grilla se desplaza hasta la primera página nueva. Si el PDF no se pudo abrir o no se puso la contraseña, nada cambia.
+- **Zoom de la grilla** (ADR-258 §13): «Achicar las páginas» y «Agrandar las páginas», en el encabezado. Los tamaños son 1, 1,5,
+  2, 3 y 4 veces (`SHEET_SCALES`). Lo dibujado encima crece igual, la primera página a la vista sigue a la vista, y la imagen
+  anterior queda hasta que llega la nítida. Vuelve a 1 al entrar a la pantalla o quitar el PDF.
+- **Separar**: el lugar entre dos páginas es un botón. Tocarlo con los cortes «Por peso» a la vista los pasa a mano.
+- **Limpiar datos ocultos**: una lista fija dice qué se saca (`CLEANED`), y no son casillas: siempre sale todo. La única
+  casilla es el texto invisible de un escaneo, porque sacarlo quita la búsqueda, y se ve solo si hay alguno.
+- **Sacar las fotos** es una opción de «Pasar a imágenes», no otra acción del menú.
+- **Cambiar el formato** se ofrece solo si toda la lista son imágenes.
+- **Hacerlo buscable** se ofrece solo si a todos los PDF les falta el texto de alguna página. El encabezado de un escaneo
+  dice «6 páginas escaneadas».
+- **Comprimir**: el resultado dice cuánto pesaba y cuánto pesa (`weightCopy`). Si ya no se podía achicar, o no llegó al
+  máximo pedido, también.
+- **Pasar a PDF/A**: si una página tuvo que quedar como imagen, el resultado dice cuál.
+- **Un PDF dañado** no vuelve a la zona de carga: su fila dice «Está dañado y no se puede abrir». Si es el único, el panel
+  ofrece «Intentar repararlo» y sigue hasta el resultado; con otros, el botón va en la fila. Mientras el archivo reparado
+  siga abierto, «Guardar reparado» está en el menú.
+- **Actualizar el formato** se ofrece si toda la lista es de formatos viejos. El detalle nombra los que van a salir.
+- **Completar y firmar**: en lugar de la grilla, las páginas a tamaño de lectura con los casilleros encima. Texto, fecha, tilde,
+  cruz y firma se eligen en el panel y se ponen con un clic en la página; se arrastran, se estiran desde la esquina y se sacan con
+  «Deshacer». Con el teclado, flechas y Suprimir. Volver a entrar conserva lo escrito, y la firma dura mientras la pantalla está
+  abierta. De una foto queda solo el trazo.
+- **Comparar**: con un PDF, el botón es «Elegir el otro PDF»; con dos, se ve cuál es el original y se pueden intercambiar.
+  El resultado son los dos lado a lado con cada diferencia marcada; tocar una en la lista lleva a los dos hasta ella.
+- **«Convertir con Anonly»**, el clic derecho de Windows, abre la pantalla con los archivos elegidos, o los suma a los que haya.
+  Con un documento abierto no abre nada: un aviso cuenta cuántos esperan y dice «Se abren cuando vuelvas a Inicio.». El que no se
+  pudo leer se nombra. Lo mismo si llegan mientras se convierte o se mira un resultado: esperan, y no se pierde ninguno. Volver a Inicio
+  a mitad de una tanda sí la corta, como con cualquier archivo que se estaba abriendo.
+- **Tipos mezclados**: al pasar a PDF, las opciones de «Excel» y de «Imágenes» llevan su título.
+- **Contraseña nueva**: se escribe a la vista, porque un error de tipeo no tiene arreglo.
+- **Guardar**: uno solo, como el export. Varios, en una carpeta que se elige una vez; si el nombre existe,
+  el nuevo lleva un número («Nota (2).pdf»). Si la escritura falla, no queda un archivo vacío.
+
+| Pieza | Dato |
+|---|---|
+| Abrir, quitar, miniaturas y convertir | `IAnonymizationCore.files` (`Contracts.md` §3.6), por `core-adapter/fileTools.ts` |
+| Recorte y cortes por peso, antes de convertir | `files.cropBoxes` y `files.splitPoints` |
+| Casilleros y tamaño de las páginas | `files.formFields`, por `core-adapter/formFill.ts` |
+| Diferencias | `files.compare` |
+| Archivos del clic derecho | `window.anonlyShell`, por `core-adapter/convertRequests.ts` |
+| Motivo de una falla | `EngineError.code` y `details`, con los textos de §13c.1 y los de `failureMessage` |
 
 ---
 

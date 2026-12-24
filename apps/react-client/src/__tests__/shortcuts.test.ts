@@ -3,9 +3,10 @@
  * ADR-229 §8): lo que lista la ayuda es lo mismo que dispara los atajos. Los
  * textos salen de `Atajos.dc.html`.
  */
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { historyCommandFor } from "../components/screens/historyShortcuts.js";
+import { shortcutHint } from "../components/toolbar/shortcutHint.js";
 import {
   keyLabel,
   matchesShortcut,
@@ -13,9 +14,14 @@ import {
   SHORTCUTS,
   shortcutGroups,
   shortcutsLead,
+  shortcutText,
   type ShortcutId,
   type ShortcutKeyEvent,
 } from "../components/toolbar/shortcuts.js";
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
 
 const NO_KEYS: ShortcutKeyEvent = {
   key: "",
@@ -185,6 +191,22 @@ describe("shortcutGroups (la ayuda)", () => {
       ["⌘", "Y"],
       ["⌘", "⇧", "Z"],
     ]);
+  });
+
+  it("la pista de un aviso va con las teclas de cada sistema", () => {
+    expect(shortcutText("undo", "mac")).toBe("⌘Z");
+    expect(shortcutText("undo", "other")).toBe("Ctrl+Z");
+    expect(shortcutText("cancel", "mac")).toBe("⌘.");
+    expect(shortcutText("cancel", "other")).toBe("Ctrl+.");
+  });
+
+  it.each([
+    ["macos", "⌘Z"],
+    ["windows", "Ctrl+Z"],
+    ["other", "Ctrl+Z"],
+  ])("la pista sale de la plataforma del contenedor: %s", (platform, hint) => {
+    vi.stubGlobal("window", { anonlyDevice: { platform } });
+    expect(shortcutHint("undo")).toBe(hint);
   });
 
   it("la bajada cambia en Mac", () => {

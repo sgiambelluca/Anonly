@@ -39,6 +39,13 @@ export const IMAGE_MAX_PIXELS = 50_000_000;
  */
 export const DOCX_CLOSE_WORKER_CHARS = 0;
 
+/** ADR-260 §3: un Word más pesado no entra al lote y se convierte en su turno. */
+export const WORD_BATCH_MAX_FILE_BYTES = 5 * 1024 * 1024;
+/** ADR-260 §3: cuántos Word se convierten con una sola apertura de LibreOffice. */
+export const WORD_BATCH_MAX_FILES = 20;
+/** ADR-260 §3: lo que pueden pesar los resultados en espera. Al superarlo, el lote se cierra. */
+export const WORD_BATCH_MAX_HELD_BYTES = 64 * 1024 * 1024;
+
 /**
  * ADR-243 §3 y §11 (medido el 2026-12-19): el
  * techo del Word limpio, en caracteres del texto del paquete limpio. Por
@@ -172,10 +179,22 @@ export const HIDDEN_LAYER_COVERING_IMAGE_COVERAGE = 0.5;
 
 /**
  * Fusión de las dos fuentes de un escaneo con capa invisible (ADR-245 §4):
- * fracción del área de la caja más chica en que se pisan. Constante del
- * Grouping Engine.
+ * fracción del área de la caja más chica en que se pisan. La usan el Grouping
+ * Engine y el PDF Engine.
  */
 export const HIDDEN_LAYER_FUSION_MIN_OVERLAP = 0.5;
+
+/**
+ * La misma fusión (ADR-270 §5): cuántas veces más grande que la del OCR puede
+ * ser la caja de la capa. La de una marca en diagonal contiene renglones ajenos.
+ */
+export const HIDDEN_LAYER_FUSION_MAX_AREA_RATIO = 4;
+
+/**
+ * Escaneo con poco texto (ADR-270 §1): con menos caracteres nativos que estos
+ * sobre una imagen de página, son un sello o una marca y no el contenido.
+ */
+export const SPARSE_SCAN_MAX_CHARS = 200;
 
 /**
  * Puntos de restauración del estado de edición (sesión de Grouping + literales

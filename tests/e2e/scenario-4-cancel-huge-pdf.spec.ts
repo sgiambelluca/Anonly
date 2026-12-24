@@ -41,41 +41,31 @@ test("cargar PDF enorme, cancelar a mitad del procesamiento y verificar cese de 
   const file = await manyNeutralPagesFile(PAGE_COUNT);
   await page.locator('input[type="file"]').setInputFiles(file);
 
-  // "a mitad del procesamiento": `CancelButton` aparece apenas el stage sale
-  // de Idle (`CancelButton.tsx`, `HIDDEN_STAGES = {Idle, Done, Failed,
-  // Cancelled}`) — con 500 páginas (Regex + NER reales corriendo) hay
+  // "a mitad del procesamiento": con 500 páginas (Regex y NER reales) hay
   // sobrado margen para cancelar bien antes de `Ready`.
-  const cancelButton = page.getByRole("button", { name: "Cancelar" });
+  const cancelButton = page.getByRole("button", { name: "Cancelar", exact: true });
   await expect(cancelButton).toBeVisible({ timeout: 30_000 });
-
-  const status = page.getByRole("status");
   await cancelButton.click();
-  const confirmDialog = page.getByRole("dialog", { name: "Cancelar procesamiento" });
+  const confirmDialog = page.getByRole("dialog", { name: /^Cancelar el análisis de / });
   await expect(confirmDialog).toBeVisible();
 
   const confirmClickedAt = Date.now();
-  await confirmDialog.getByRole("button", { name: "Cancelar procesamiento" }).click();
+  await confirmDialog.getByRole("button", { name: "Cancelar análisis" }).click();
 
-  // El stage pasa a "Cancelado" (`pipelineStageLabel.ts`) con margen generoso
-  // frente al SLA de 200 ms del Core (ver comentario de cabecera: el margen
-  // absorbe overhead de Playwright/React, no mide el SLA en sí).
-  await expect(status).toHaveText("Cancelado", { timeout: 5_000 });
-  const cancelledAt = Date.now();
+  // Cancelar el único documento vuelve al inicio (ADR-256 §6), con margen
+  // generoso frente al SLA de 200 ms del Core (ver comentario de cabecera: el
+  // margen absorbe overhead de Playwright/React, no mide el SLA en sí).
+  const start = page.getByRole("button", { name: "Elegir archivo" });
+  await expect(start).toBeVisible({ timeout: 5_000 });
   expect(
-    cancelledAt - confirmClickedAt,
-    "tiempo hasta reflejar 'Cancelado' en la UI (incluye overhead de automatización, no es el SLA del Core)",
+    Date.now() - confirmClickedAt,
+    "tiempo hasta volver al inicio (incluye overhead de automatización, no es el SLA del Core)",
   ).toBeLessThan(5_000);
+  await expect(page.getByRole("alert")).toHaveCount(0);
 
-  // Cese de actividad: tras llegar a "Cancelado", ningún progreso tardío. Si
-  // el pipeline siguiera trabajando en segundo plano, `PIPELINE_PROGRESS`
-  // seguiría mutando el texto de `PipelineStatus` — se comprueba tomando dos
-  // snapshots separados por una ventana muy por encima del SLA.
-  const textAfterCancel = await status.textContent();
+  // Cese de actividad: un `PIPELINE_PROGRESS` tardío volvería a montar la
+  // pantalla de análisis. Se comprueba con una ventana muy por encima del SLA.
   await page.waitForTimeout(500);
-  const textAfterWait = await status.textContent();
-  expect(textAfterWait, "no debería haber actividad nueva tras cancelar").toBe(textAfterCancel);
-
-  // `CancelButton` desaparece (`Cancelled ∈ HIDDEN_STAGES`): no queda ningún
-  // job "en vuelo" ofreciendo cancelarse de nuevo.
+  await expect(start).toBeVisible();
   await expect(cancelButton).toHaveCount(0);
 });

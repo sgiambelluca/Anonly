@@ -20,6 +20,7 @@ documentos de trabajo. Los arneses que producen estos números están en
 
 | Motor | Informe | Tema |
 |---|---|---|
+| Transversal | [Memoria de las pestañas de Anonly 1.3](./transversal/Memoria_Pestanas_2026-12-20.md) | Hasta 20 documentos, suspensión de vistas, OCR y cierre |
 | OCR | [`Reconocedores_OCR_Medicion.md`](./ocr/Reconocedores_OCR_Medicion.md) | Reconocedores OCR LSTM, macOS y Windows nativo |
 | OCR | [`Emails_DPI_Nativo_2026-10-07.md`](./ocr/Emails_DPI_Nativo_2026-10-07.md) | Emails en escaneos de 200 y 150 dpi nativos: línea de base (M-E1) |
 | OCR | [`OCR_Entre_Plataformas_Medicion.md`](./ocr/OCR_Entre_Plataformas_Medicion.md) | El OCR de un escaneo cambia con la plataforma |
@@ -57,3 +58,6 @@ documentos de trabajo. Los arneses que producen estos números están en
 | Transversal | [`Banco_Windows_Comparativa_Medicion.md`](./transversal/Banco_Windows_Comparativa_Medicion.md) | El hardening contra la 0.9.2, y Windows contra el M1 |
 | Transversal | [`Validar_Muestra_Costo_Lectura_2026-10-10.md`](./transversal/Validar_Muestra_Costo_Lectura_2026-10-10.md) | M-V1 con RC: 36/36 registrados y auditados; 30 flujos exitosos y seis lecturas parciales de R4; aproximación por reimportación; antecedente histórico, función retirada del roadmap el 2026-10-11 |
 | Transversal | [`Memoria_Final_Confianza_2026-10-11.md`](./transversal/Memoria_Final_Confianza_2026-10-11.md) | Producto final del PR #63: nueve pares válidos, P1 máximo 1606,3 MB y P2 máximo 2820,1 MB; cumplen ADR-192 |
+| Transversal | [`Conversor_2026-12-23.md`](./transversal/Conversor_2026-12-23.md) | Qué se hizo para que pasar un escaneo a Word sea más rápido y use menos memoria, y qué se probó y no quedó |
+| Transversal | [`Conversor_Base_Mac_8GB_2026-12-23.md`](./transversal/Conversor_Base_Mac_8GB_2026-12-23.md) | El punto de partida para optimizar el conversor en una Mac de 8 GB |
+| Transversal | [`Anonimizacion_1.3_Contra_1.2_2026-12-24.md`](./transversal/Anonimizacion_1.3_Contra_1.2_2026-12-24.md) | Anonimizar escaneos con la 1.3 y con la 1.2: datos, tiempo y memoria; escaneos con un sello encima y tablas de costado |

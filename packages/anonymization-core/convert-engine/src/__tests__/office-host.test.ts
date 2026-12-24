@@ -127,7 +127,8 @@ describe("office-host", () => {
     );
 
     scope.send(REQUEST);
-    scope.send({ cmd: "otra-cosa" } as unknown as OfficeHostRequest);
+    const unknownRequest: OfficeHostRequest = JSON.parse('{"cmd":"otra-cosa"}');
+    scope.send(unknownRequest);
     await flush();
 
     const failed = scope.posted

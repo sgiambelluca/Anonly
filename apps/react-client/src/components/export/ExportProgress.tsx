@@ -35,6 +35,7 @@ import type { ReactNode } from "react";
 import { useEffect, useState } from "react";
 
 import { actions } from "../../core-adapter/actions.js";
+import { useDocumentTabs } from "../../store/documentTabs.js";
 import { usePipelineStore } from "../../store/pipeline.store.js";
 import { Banner } from "../common/Banner.js";
 import { Button } from "../common/Button.js";
@@ -62,6 +63,7 @@ export function ExportProgress({ filename, onExportAnother, onClose }: ExportPro
   // `downloaded` es local y efímero: solo decide qué cara del panel se
   // muestra. No sube a `pipeline.store` porque nadie más lo lee, y porque
   // "apreté descargar" no es estado del pipeline.
+  const queued = useDocumentTabs((state) => state.tabs.length > 0);
   const [downloaded, setDownloaded] = useState(false);
 
   useEffect(() => {
@@ -85,7 +87,7 @@ export function ExportProgress({ filename, onExportAnother, onClose }: ExportPro
           />
           <div className="flex flex-wrap items-center justify-end gap-2">
             <Button variant="ghost" className="mr-auto" onClick={() => actions.closeDocument()}>
-              Abrir otro documento
+              {queued ? "Cerrar esta pestaña" : "Abrir otro documento"}
             </Button>
             <a
               href={result.blobUrl}

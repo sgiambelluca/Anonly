@@ -26,9 +26,7 @@
  * métricas reales de Helvetica, calculado en `buildFixture()` — nunca
  * hardcodeado) generada con pdf-lib. Se rasteriza en el browser
  * (`support/scannedPdf.ts#rasterizeToScannedPdf`, igual que el Escenario 2)
- * para producir un PDF de solo imagen sin capa de texto — así el guard
- * `PdfPageRotatedError` (ADR-140 §1) no la rechaza pese al `/Rotate` (el
- * guard solo mira páginas con texto nativo). Recién sobre ESE PDF rasterizado
+ * para producir un PDF de solo imagen sin capa de texto. Recién sobre ESE PDF
  * se aplica `page.setRotation(degrees(90))` con pdf-lib — exactamente el
  * pedido del planificador.
  *
@@ -206,10 +204,7 @@ test("hoja escaneada con /Rotate 90: la censura cae sobre la entidad y el texto 
 
   const { sourceTextPdf, sensitiveRegion, neighborRegion } = await buildFixture();
 
-  // Rasteriza a PDF de solo imagen (sin capa de texto) — el guard de
-  // ADR-140 §1 (`PdfPageRotatedError`) solo rechaza páginas rotadas CON
-  // texto nativo, así que esta página escaneada pasa pese al `/Rotate` que
-  // se le agrega a continuación.
+  // Rasteriza a PDF de solo imagen (sin capa de texto).
   const scanned = await rasterizeToScannedPdf(page, sourceTextPdf);
   const rotatedDoc = await PDFDocument.load(scanned.buffer);
   const rotatedPage = rotatedDoc.getPage(0);

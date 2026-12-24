@@ -1,4 +1,4 @@
-<!-- CONTEXT: scope=orchestrator | dependencias=adr/ADR-225-Un-Tipo-Del-Documento-Se-Edita-Se-Borra-Y-Se-Guarda.md,adr/ADR-219-Un-Tipo-De-Entidad-Puede-Ser-Del-Usuario.md,adr/ADR-220-Un-Formato-Se-Arma-Con-Piezas-Y-Se-Recorre-En-Tiempo-Lineal.md,adr/ADR-223-Los-Formatos-Se-Configuran-Desde-Inicio-Y-Viajan-En-Un-Archivo.md,adr/ADR-191-Lo-Que-Muestra-La-Vista-Previa-Es-Lo-Que-Se-Exporta.md,adr/ADR-189-El-Preview-Se-Redibuja-A-La-Escala-Que-Se-Ve.md,adr/ADR-145-El-Deposito-No-Expulsa-Lo-Que-Acaba-De-Guardar.md,core/Contracts.md,architecture/03_Data_Model.md,architecture/04_Event_System.md,architecture/05_Worker_Architecture.md,architecture/06_Pipeline.md,adr/ADR-074-Una-Entidad-Partida-En-Varias-Lineas.md,adr/ADR-013-PDF-Engine-Hito2-Inline.md,adr/ADR-014-OCR-PDF-Fusion-Orchestrator.md,adr/ADR-015-UI-Channel-Canonical.md,adr/ADR-030-RenderEngine-LoadDocument.md,adr/ADR-031-RenderFailed-ErrorCode-Erratas-Render.md,adr/ADR-032-Export-EncodedPageImage-Requested-Warning.md,adr/ADR-034-Auditoria-Pre-Hito9-Orchestrator.md,adr/ADR-035-Hito9-Pools-InProcess-Retryable.md,adr/ADR-036-Auditoria-Pre-Hito10-React-Client-Workers.md,adr/ADR-038-Reanalisis-Parcial-Preservando-Ediciones.md,adr/ADR-041-FuseOcrPage-Funcion-Pura-Sin-Estado-Retenido.md,adr/ADR-044-Preview-Grupos-Mediacion-Orchestrator.md,adr/ADR-049-Errores-Cruzando-Worker-Discriminacion-Por-Code.md,adr/ADR-065-OCR-Por-Region.md,adr/ADR-143-Las-Imagenes-De-OCR-Se-Producen-Cuando-Hay-Lugar.md,adr/ADR-151-La-Primera-Pagina-Ya-Esta-Dibujada-Cuando-Se-Abre-El-Panel.md,adr/ADR-164-Un-OSD-Compartido-Por-Core.md,adr/ADR-167-El-Modelo-De-NER-Se-Libera-A-Los-15-s-De-Inactividad.md,adr/ADR-171-El-Usuario-Puede-Eliminar-Una-Entidad.md,adr/ADR-172-Deshacer-Y-Rehacer-Exactos.md,adr/ADR-174-Un-Agregado-Manual-Que-Choca-Se-Resuelve-En-El-Momento.md,adr/ADR-175-Un-Choque-Manual-No-Queda-Colgado.md,adr/ADR-176-Un-Choque-Pendiente-Bloquea-El-Export.md,adr/ADR-204-La-Interaccion-Anonimizada-Usa-La-Geometria-Visible.md,adr/ADR-205-El-Resultado-Exportado-Pertenece-A-Una-Revision.md,adr/ADR-233-Una-Variante-Puede-Tener-Nombre.md | audiencia=IA-implementador | fase=10 (Hito 9 cerrado; transporte de workers Hito 10, ADR-036; método `reanalyze` Hito 10, ADR-038; fusión OCR→PDF como función pura host-side, ADR-041; mediación de grupos→Render para el preview, ADR-044; discriminación de errores por `code` a través del boundary de Worker, ADR-049; §2/§13/§15 en fase 10.8: enrutar las dos formas de OCR —textlessPages vs ocrRegions, disjuntos—, progreso de etapa textlessPages.length + ocrRegions.length, retención de ocrRegions por documento y reanalyze sobre la unión, ADR-065, casos 1/5/20/28/29, item 23); fase 10.9: §14/§15 ítem 22c — `selectLineWords` evalúa por fragmento y no por envolvente, ADR-074 §8; fase 11: §2/§13/§15 por ADR-143 — la etapa OCR arma descriptores y produce bajo demanda en vez de rasterizar todo el documento por adelantado; fase 11: §13 caso 32/§14/§15 ítem 26 por ADR-151 — la página 1 se precalienta al llegar a Ready (fase 12.5: `addManualEntity` llama a `grouping.liftRemoval` antes de `reopenSession` y la re-aplicación de literales no —ADR-171 §4, §13 caso 38—; fase 12.5: `createEditCheckpoint`/`restoreEditCheckpoint`/`discardEditCheckpoints` coordinan Grouping y los literales manuales retenidos, y `reanalyze` los descarta —ADR-172, §13 casos 39-40—) -->
+<!-- CONTEXT: scope=orchestrator | dependencias=adr/ADR-252-Documentos-En-Pestanas-Y-Analisis-En-Cola.md,adr/ADR-225-Un-Tipo-Del-Documento-Se-Edita-Se-Borra-Y-Se-Guarda.md,adr/ADR-219-Un-Tipo-De-Entidad-Puede-Ser-Del-Usuario.md,adr/ADR-220-Un-Formato-Se-Arma-Con-Piezas-Y-Se-Recorre-En-Tiempo-Lineal.md,adr/ADR-223-Los-Formatos-Se-Configuran-Desde-Inicio-Y-Viajan-En-Un-Archivo.md,adr/ADR-191-Lo-Que-Muestra-La-Vista-Previa-Es-Lo-Que-Se-Exporta.md,adr/ADR-189-El-Preview-Se-Redibuja-A-La-Escala-Que-Se-Ve.md,adr/ADR-145-El-Deposito-No-Expulsa-Lo-Que-Acaba-De-Guardar.md,core/Contracts.md,architecture/03_Data_Model.md,architecture/04_Event_System.md,architecture/05_Worker_Architecture.md,architecture/06_Pipeline.md,adr/ADR-074-Una-Entidad-Partida-En-Varias-Lineas.md,adr/ADR-013-PDF-Engine-Hito2-Inline.md,adr/ADR-014-OCR-PDF-Fusion-Orchestrator.md,adr/ADR-015-UI-Channel-Canonical.md,adr/ADR-030-RenderEngine-LoadDocument.md,adr/ADR-031-RenderFailed-ErrorCode-Erratas-Render.md,adr/ADR-032-Export-EncodedPageImage-Requested-Warning.md,adr/ADR-034-Auditoria-Pre-Hito9-Orchestrator.md,adr/ADR-035-Hito9-Pools-InProcess-Retryable.md,adr/ADR-036-Auditoria-Pre-Hito10-React-Client-Workers.md,adr/ADR-038-Reanalisis-Parcial-Preservando-Ediciones.md,adr/ADR-041-FuseOcrPage-Funcion-Pura-Sin-Estado-Retenido.md,adr/ADR-044-Preview-Grupos-Mediacion-Orchestrator.md,adr/ADR-049-Errores-Cruzando-Worker-Discriminacion-Por-Code.md,adr/ADR-065-OCR-Por-Region.md,adr/ADR-143-Las-Imagenes-De-OCR-Se-Producen-Cuando-Hay-Lugar.md,adr/ADR-151-La-Primera-Pagina-Ya-Esta-Dibujada-Cuando-Se-Abre-El-Panel.md,adr/ADR-164-Un-OSD-Compartido-Por-Core.md,adr/ADR-167-El-Modelo-De-NER-Se-Libera-A-Los-15-s-De-Inactividad.md,adr/ADR-171-El-Usuario-Puede-Eliminar-Una-Entidad.md,adr/ADR-172-Deshacer-Y-Rehacer-Exactos.md,adr/ADR-174-Un-Agregado-Manual-Que-Choca-Se-Resuelve-En-El-Momento.md,adr/ADR-175-Un-Choque-Manual-No-Queda-Colgado.md,adr/ADR-176-Un-Choque-Pendiente-Bloquea-El-Export.md,adr/ADR-204-La-Interaccion-Anonimizada-Usa-La-Geometria-Visible.md,adr/ADR-205-El-Resultado-Exportado-Pertenece-A-Una-Revision.md,adr/ADR-233-Una-Variante-Puede-Tener-Nombre.md | audiencia=IA-implementador | fase=10 (Hito 9 cerrado; transporte de workers Hito 10, ADR-036; método `reanalyze` Hito 10, ADR-038; fusión OCR→PDF como función pura host-side, ADR-041; mediación de grupos→Render para el preview, ADR-044; discriminación de errores por `code` a través del boundary de Worker, ADR-049; §2/§13/§15 en fase 10.8: enrutar las dos formas de OCR —textlessPages vs ocrRegions, disjuntos—, progreso de etapa textlessPages.length + ocrRegions.length, retención de ocrRegions por documento y reanalyze sobre la unión, ADR-065, casos 1/5/20/28/29, item 23); fase 10.9: §14/§15 ítem 22c — `selectLineWords` evalúa por fragmento y no por envolvente, ADR-074 §8; fase 11: §2/§13/§15 por ADR-143 — la etapa OCR arma descriptores y produce bajo demanda en vez de rasterizar todo el documento por adelantado; fase 11: §13 caso 32/§14/§15 ítem 26 por ADR-151 — la página 1 se precalienta al llegar a Ready (fase 12.5: `addManualEntity` llama a `grouping.liftRemoval` antes de `reopenSession` y la re-aplicación de literales no —ADR-171 §4, §13 caso 38—; fase 12.5: `createEditCheckpoint`/`restoreEditCheckpoint`/`discardEditCheckpoints` coordinan Grouping y los literales manuales retenidos, y `reanalyze` los descarta —ADR-172, §13 casos 39-40—) -->
 
 # Orchestrator — Spec del Componente Host
 
@@ -6,8 +6,10 @@
 
 **Componente**: Orchestrator + façade `@anonly/anonymization-core` (no es un motor: **no tiene `EngineId`** y no implementa `IEngine`; este spec adapta la plantilla de 15 secciones de `ai/Module_Specification_Template.md` a un componente host)
 **Ubicación**: `packages/anonymization-core/src/`
-**Versión del spec**: 1.21.0
-**Última actualización**: 2026-12-17
+**Versión del spec**: 1.21.3
+**Última actualización**: 2026-12-24
+
+> **Nota (v1.21.3, 2026-12-24 — revisión de la 1.3)**: un export cancelado nunca deja resultado (caso 9), y se escriben la pausa (caso 66, ADR-255) y la vista que se suspende mientras se restaura (caso 67, ADR-253).
 
 > **Nota (v1.21.0, ADR-249, 2026-12-17 — el resumen del documento para la interfaz)**: `IPipelineOrchestrator` gana `getDocumentOverview(documentId)`, que devuelve lo que la UI necesita del `Document` retenido sin las palabras. Ver §6, §14 y el ítem 48 de §15.
 
@@ -201,10 +203,15 @@ export interface IAnonymizationCore {
     readonly convert: ConvertEngine; // ADR-239 §2: el octavo motor
   };
   readonly orchestrator: IPipelineOrchestrator;
+  readonly files: IFileTools; // ADR-257 §8: §6.1
   dispose(): Promise<void>;
 }
 
 export interface ImportDocumentInput {
+  /** ADR-253. Difiere el visor hasta resumePreview. OCR sigue disponible. */
+  readonly deferPreview?: boolean;
+  /** ADR-260: los Word que esperan detrás (Contracts.md §3.5, caso 63). */
+  readonly waitingWords?: ReadonlyArray<WaitingWord>;
   readonly documentId: string;        // UUID v4 generado por el caller
   readonly name: string;
   readonly buffer: ArrayBuffer;       // los bytes del archivo; el formato se reconoce por el contenido (ADR-238 §2)
@@ -235,6 +242,9 @@ export interface IPipelineOrchestrator {
   restoreEditCheckpoint(documentId: string, checkpointId: string): Promise<void>;
   discardEditCheckpoints(documentId: string): void;
   cancel(documentId: string, jobId?: string): Promise<void>;
+  /** ADR-253. Conservan el análisis y las exportaciones en RAM. */
+  suspendPreview(documentId: string): Promise<void>;
+  resumePreview(documentId: string): Promise<void>;
   closeDocument(documentId: string): Promise<void>;
   getState(documentId: string): PipelineState;
   dispose(): Promise<void>;
@@ -269,6 +279,132 @@ Notas:
 - **Export y tipos propios** (ADR-219 §6): `ExportEngineInput.userTypes` lleva los tipos guardados y los del documento. `RenderPageProvider.renderLegend` delega en `RenderEngine.renderLegendPages` y devuelve sus imágenes.
 - **`validateFormatsFile(text, country)`** (ADR-223 §6) vive en `src/formats-file.ts`: parsea el JSON y valida `kind`, `version`, la forma, cada tipo con `validateUserEntityType` contra `country` y los demás tipos del archivo, y cada formato con `validateFormat` contra los tipos del archivo. No lanza: devuelve `FormatsFileValidation`.
 - **Tope de las copias de literales** (hallazgo N-4 del revisor, ADR-172 §1): cuando Grouping desaloja el punto más viejo al pasar `MAX_EDIT_CHECKPOINTS`, el Orchestrator descarta también la copia de literales retenidos de ese id. Nunca guarda más copias que puntos vivos tiene Grouping.
+
+
+### 6.1 `files`: convertir archivos (ADR-257)
+
+`IFileTools` (`Contracts.md` §3.6) lo implementa el façade en `src/file-tools.ts`, aparte del Orchestrator:
+no comparten estado, y `createCore` construye los dos.
+
+- **Pool propio**: `file-tools`, un `WorkerPool` de tamaño 1 con la factory `runtime.workers.convert`. `PoolKey` gana
+  la clave y `ManagedPoolKey` la excluye, como la orientación del OCR. Al terminar cada `run`, bien, mal o
+  cancelado, se termina el worker para devolver la memoria de LibreOffice. Si un `open` lo está usando, se
+  termina apenas ese `open` responde. La pantalla no deja convertir mientras se abre un archivo.
+  LibreOffice se abre una sola vez por `run` y no queda abierto para la conversión siguiente.
+- **`open`**: `detectSourceFormat` sobre los bytes, la misma función que `importDocument`. Un Office cifrado se
+  descifra con `decrypt-office` y se retiene el paquete en claro. Un PDF pasa por `pdf-tool` con `tool: "inspect"` y
+  se carga en el Render Engine con el `fileId`. Si algo falla, no queda nada retenido.
+- **`pageThumbnail`**: `render.rasterizePage`, con la escala que da `maxSidePx`. No emite eventos ni usa la caché de
+  vistas previas (ADR-034 §1).
+- **`run`**: un archivo por vez y en orden, con una **copia** del buffer retenido. Una imagen usa `convert-image`; un
+  Office, `office-to-pdf`; un PDF pasa sin tocarse. `merge-pdf` hace lo mismo y une al final. Una falla va a
+  `failures` y sigue el próximo.
+- **De un PDF a otro formato** (ADR-258 §9, paso 2), por archivo:
+  1. `pdf.readLayout` en un trabajo `pdf-layout`, con `images: true` solo para Word y PowerPoint. Corre en otro pool propio, `file-tools-pdf`, de tamaño 1 y con la factory `runtime.workers.pdf`. `PoolKey` gana la clave y `ManagedPoolKey`
+     la excluye. Se termina junto con el otro.
+  2. Las páginas con `needsOcr` van a `ocr.processSession`, con las imágenes de `render.rasterizePage` a
+     **200 ppp**, o a `config.ocr.dpi` si es menos, y los idiomas de `config.ocr.languages`. A 300 ppp una hoja tarda un 45 % más
+     y no se lee mejor. La
+     anonimización sigue a `config.ocr.dpi`. Una hoja tan grande que a esa resolución pasa
+     `config.ocr.maxLiveImageBytes` va con los ppp que entran. Al terminar se llama a `releaseIdleWorkers`. El
+     `ctx` lleva **un bus propio**, que el façade crea para eso: los eventos `OCR_*` no llegan al bus de la
+     aplicación, y cada `OCR_PAGE_FINISHED` da un `onProgress` con `reading`. El `ctx` lleva
+     también `maxRetries["ocr-page"]` en 0: la hoja que agotó el plazo lo agota de nuevo. Con `OCR_TIMEOUT` u
+     `OCR_PAGE_FAILED`, esa página va con `unread` y el archivo sigue: una fotocopia manchada no puede hacer perder las otras
+     cien. Si fallan todas, o con otro error, como `OCR_MODEL_MISSING`, falla el archivo. Lo que no se leyó vuelve en
+     `imagePages` o `unreadPages`, nunca en silencio.
+     Cada pedido lleva `skipPhotoTurns`: una foto no se prueba en los cuatro ángulos (ADR-268). La anonimización no lo manda.
+     **Lo leído se guarda hasta `close`** (ADR-267): otra conversión del mismo archivo manda al OCR solo las hojas que faltan, y el
+     progreso cuenta solo esas. La que no se pudo leer se intenta de nuevo; si vuelve a fallar, el archivo sale con las demás.
+  3. Cada zona de `drawings` se dibuja con `render.rasterizePage` y su `region`, a 220 ppp. Para Excel y Markdown no hay
+     dibujos, pero una página con `needsOcr` va con la hoja entera como dibujo, a 150 ppp: de esa foto salen las líneas
+     de sus tablas (`Convert_Engine.md` §6.10). Una zona que falla se
+     descarta con un aviso al logger, sin contenido.
+  4. `convert.layoutToFile` en un trabajo `layout-to-file`.
+
+  Un archivo que no es un PDF en el pedido es `InvalidInputError` antes de empezar.
+- **Cambiar un PDF** (ADR-258 §9, paso 3): `convert.editPdf` en un trabajo `pdf-tool`, con la contraseña retenida.
+  `arrange-pages` manda primero el PDF que se ordena y después los que prestan páginas, y da un solo `onProgress`, con el primer `fileId` y `done` 1 de 1. Los
+  workers que abren `cropBoxes`, `splitPoints` y `formFields` se terminan con el `run` siguiente, o al cerrar el último archivo.
+- **`cropBoxes`**: con `"margin"`, la página menos esa medida; si no queda al menos un 20 % de cada lado, la página
+  entera. Con `"content"`, `pdf.readLayout` con `images: true` da las cajas de textos, trazos, rellenos, fotos y dibujos: sin eso no las informa, y el recorte cortaría una foto. Las imágenes se sueltan enseguida; quedan solo las cajas. La foto que cubre una hoja escaneada entera no cuenta: esa página queda como está.
+  Las páginas del mismo tamaño comparten la unión de todas, más 14 pt de aire, para que sigan midiendo lo mismo. Una
+  página sin nada queda entera. El resultado se guarda hasta `close`, y `crop-pages` lo reusa.
+- **`splitPoints`**: `convert.splitPoints`.
+- **Pasar a imágenes**: `render.rasterizePage` a 200 ppp, de a una página, con un `onProgress` con `pages` por cada
+  una. Con `"jpeg"`, cada una pasa por `convert.recodeImage`. `rasterizePage` no cambia.
+- **PDF a PowerPoint**: el mismo camino que el Word, con las fotos y los dibujos.
+- **Limpiar, comprimir y completar**: `convert.editPdf`. **Extraer imágenes**: `convert.extractImages`; con `complete: false`,
+  se descartan esas y salen las de `pdf.readLayout` con `images: true`, una vez cada una.
+- **Hacer que se pueda buscar**: `pdf.readLayout` sin imágenes, el OCR del punto 2 sobre las páginas con `needsOcr`, y
+  `editPdf` con `text-layer`. Cada palabra lleva su `rotation`: una hoja acostada se busca y se copia bien. Las que no se leyeron van en `unreadPages`.
+- **PDF/A**: `convert.checkPdfa`. Cada página que devuelve se dibuja con `render.rasterizePage` a 200 ppp, en JPEG, y su texto sale de
+  `pdf.readLayout`, o del OCR si la hoja tiene `needsOcr`. Si el OCR de una hoja falla y la hoja traía texto propio, como un sello, va ese. Después, `editPdf` con `pdfa`. Van en `imagePages`.
+- **Reparar**: `open` con `repair` llama a `convert.repairPdf` y retiene lo que devuelve. Si falla, prueba con el Render
+  Engine: carga el archivo, dibuja a 200 ppp las páginas que pueda y arma el PDF con `convert-image` y `text-layer`.
+  `repair-pdf` entrega el buffer retenido. Un PDF que abre bien ignora `repair`. En ese segundo camino, el texto sale de
+  `pdf.readLayout`, o del OCR si la página no tiene; la hoja puede cambiar de tamaño, sin deformarse, y si el original tenía contraseña se
+  vuelve a poner.
+- **Una página de PDF/A o de un PDF reparado cuyo texto no se pudo leer** queda como imagen, sin texto. No hace fallar el archivo.
+- **Formatos viejos**: `detectSourceFormat` los sigue rechazando, y su resultado gana `legacy?: LegacyOfficeFormat`. Solo
+  `files.open` lo mira; `importDocument` no cambia, y un test lo comprueba. `to-pdf` y `merge-pdf` los aceptan;
+  `update-office` usa `convert.updateOffice`.
+- **`convert-images`**: por archivo, `convert.recodeFile` en un trabajo `recode-image`. Un TIFF de varias páginas da una
+  imagen por página, con `part`. Una sola página va sin `part`.
+- **`formFields`**: `convert.readFormFields`. Se guarda hasta `close`.
+- **`compare`**: lee los dos como para el Word, de a uno, y manda `compareFiles` en un trabajo `compare-files`. Al terminar
+  suelta las fotos: solo quedan las diferencias.
+- **Memoria de una conversión larga**: las fotos y los dibujos de una página se sueltan apenas pasan al worker que arma el
+  archivo. Nunca hay dos copias de las de todo el documento. Antes de leer escaneos se terminan los workers del
+  conversor que estén ociosos: el que arma el archivo se crea de nuevo después (ADR-261 §4).
+- **`cropBoxes`, `splitPoints`, `formFields` y `compare` con un `run` en curso** son `InvalidInputError`, como un segundo `run`.
+- **Los eventos del bus** que emite el motor al convertir una imagen (`CONVERSION_PAGE_FINISHED`) o al descifrar un
+  Office (`OFFICE_PASSWORD_REQUIRED`) llevan el `fileId`. El Orchestrator y la UI ignoran los de un id que no es un
+  documento suyo. `files` no traduce nada a eventos de pipeline.
+- **Si falla la unión misma**, y no un archivo, `run` rechaza con ese error.
+- **`close`** y `dispose` sueltan los buffers y descargan el PDF del Render Engine. Cerrar un archivo con un `run` en
+  curso que lo usa lo cancela.
+
+| Nombre | Archivo |
+|---|---|
+| `files.open recognizes the format by content and reads a PDF` | `file-tools.test.ts` |
+| `files.open rejects a missing or wrong password and retains nothing` | `file-tools.test.ts` |
+| `files.run to-pdf converts each file in order and reports progress` | `file-tools.test.ts` |
+| `files.run keeps going after a file fails` | `file-tools.test.ts` |
+| `files.run merge-pdf returns no output when a file fails` | `file-tools.test.ts` |
+| `files.run rejects a second run while one is active` | `file-tools.test.ts` |
+| `cancelling files.run leaves the files open and ends the worker` | `file-tools.test.ts` |
+| `files.pageThumbnail scales the longest side and rejects a non-PDF` | `file-tools.test.ts` |
+| `files.close and dispose release buffers and rendered documents` | `file-tools.test.ts` |
+| `files emits no pipeline events` | `file-tools.test.ts` |
+| `files.run converts a PDF to each format` | `file-tools-layout.test.ts` |
+| `files.run reads scanned pages with OCR and reports reading` | `file-tools-layout.test.ts` |
+| `files.run keeps OCR events off the application bus` | `file-tools-layout.test.ts` |
+| `files.run keeps going when a scanned page cannot be read` | `file-tools-layout.test.ts` |
+| `files.run fails when no scanned page can be read` | `file-tools-layout.test.ts` |
+| `files.run does not retry a page that timed out` | `file-tools-layout.test.ts` |
+| `files.run reads each scanned page once while the file is open` | `file-tools-layout.test.ts` |
+| `files.run tries an unread page again and keeps the ones already read` | `file-tools-layout.test.ts` |
+| `files.run rasterizes drawings only for Word and for scans` | `file-tools-layout.test.ts` |
+| `files.run rejects a non-PDF in a PDF conversion` | `file-tools-layout.test.ts` |
+| `the PDF workers end before the scanned pages are read` | `file-tools-layout.test.ts` |
+| `cancelling a PDF conversion ends both workers and the OCR` | `file-tools-layout.test.ts` |
+| `files.run edits each PDF with its own password` | `file-tools-edit.test.ts` |
+| `files.run arrange-pages sends the sources in order` | `file-tools-edit.test.ts` |
+| `files.cropBoxes shares one size and run reuses it` | `file-tools-edit.test.ts` |
+| `files.splitPoints returns the cuts that run applies` | `file-tools-edit.test.ts` |
+| `files.run pdf-to-images reports each page` | `file-tools-edit.test.ts` |
+| `files.run rejects unprotecting an open PDF` | `file-tools-edit.test.ts` |
+| `files.run extract-images falls back to the page reader` | `file-tools-edit.test.ts` |
+| `files.run make-searchable reads only pages without text` | `file-tools-final.test.ts` |
+| `files.run pdf-to-pdfa draws only the pages that need it` | `file-tools-final.test.ts` |
+| `a sideways scan keeps the rotation of its words in the text layer` | `file-tools-final.test.ts` |
+| `a scan that cannot be read keeps the text it already had` | `file-tools-final.test.ts` |
+| `files.open repairs a damaged PDF and run returns it` | `file-tools-final.test.ts` |
+| `old Office formats open here and importDocument still rejects them` | `file-tools-final.test.ts` |
+| `files.formFields and fill-pdf round trip` | `file-tools-final.test.ts` |
+| `files.compare reads both files and returns differences` | `file-tools-compare.test.ts` |
+| `cancelling files.compare leaves both files open` | `file-tools-compare.test.ts` |
 
 ---
 
@@ -341,6 +477,17 @@ El Orchestrator define **un solo código propio**, `FORMAT_UNSUPPORTED` (ADR-238
 
 ## 12. Consideraciones de rendimiento
 
+**ADR-253, sesiones en segundo plano.** Con `deferPreview` la importación
+omite la carga inicial de Render para texto nativo, la preparación de vistas y
+el precalentado. OCR sí puede usar Render. El cliente llama a `suspendPreview`
+al final del turno para soltar también esa carga. Solo se suspenden sesiones
+en Ready o Done sin exportación en curso. Se revocan las URL de preview y se
+descartan las llegadas tardías. Los datos de edición y exportación sobreviven.
+Antes de mostrar de nuevo la sesión, el cliente espera la suspensión y luego
+`resumePreview`. El Core vuelve a preparar las sustituciones desde el snapshot
+actual, sin rasterizar el documento entero ni emitir otro PIPELINE_READY.
+
+
 - Corre en **main thread**: solo coordina; nunca ejecuta trabajo pesado (A-9). Todo lo pesado va a pools.
 - Creación perezosa de pools (`05_Worker_Architecture.md` §8); dispose tras 60 s idle.
 - Prioridades de jobs por visibilidad de página (`05_Worker_Architecture.md` §6.2): la priorización por visibilidad la aplica **Render** al despachar a su pool (recibe `RENDER_REQUESTED` con los `pageIndices` visibles); el Orchestrator no se suscribe a `RENDER_REQUESTED` (errata corregida, ADR-034 §7).
@@ -372,10 +519,10 @@ El Orchestrator define **un solo código propio**, `FORMAT_UNSUPPORTED` (ADR-238
 6. **NER desactivado en settings**: la etapa 5 se salta; tras `REGEX_FINISHED` el Orchestrator invoca `grouping.finishSession(documentId)` y Grouping emite `GROUPING_FINISHED` con solo lo de Regex (ADR-034 §2).
 7. **NER falla en una página**: se descartan las ocurrencias NER de esa página; las Regex se conservan.
 8. **Cancelación durante cualquier etapa**: aborto de todos los jobs del `documentId`, `PIPELINE_CANCELLED`, estado `Cancelled`, documento queda cargado en el último estado estable. **`Cancelled` es terminal (ADR-134)**: abortar la señal no detiene los jobs ya despachados, y sus handlers seguían llamando `setStage`/`emitProgress` — el usuario veía "Cancelado" y medio segundo después el pipeline reportando progreso otra vez. Ningún evento tardío pisa el stage ni emite progreso para un documento cancelado. Lo que esto **no** hace es detener el trabajo en vuelo: eso pide que cada kernel mire su `AbortSignal`, y sigue pendiente.
-9. **Cancelación durante export**: el `PDFDocument` parcial se descarta; no se emite `EXPORT_FINISHED`.
+9. **Cancelación durante export**: el `PDFDocument` parcial se descarta; no se emite `EXPORT_FINISHED`. El documento **vuelve a la etapa que tenía** (`Ready` o `Done`), con `PIPELINE_STAGE_CHANGED` y después `PIPELINE_CANCELLED`, y se puede volver a exportar: la revisión no se pierde. Los exports encolados detrás se descartan, y la señal del documento se renueva, como en el caso 22. Vale también si se cancela mientras el export se prepara. Antes quedaba en `Cancelled`, que es terminal, sin poder exportarse (2026-12-22). Un export cancelado **nunca** deja resultado, aunque su motor termine igual: hasta que se cierra su llamada, un `EXPORT_FINISHED` suyo se descarta con su blob revocado, un `EXPORT_FAILED` suyo se ignora, y el export siguiente no empieza (2026-12-24).
 10. **Doble `EXPORT_REQUESTED`**: el segundo se encola y corre al terminar el primero.
 11. **`DOCUMENT_CLOSED` con pipeline corriendo**: equivale a cancelar + liberar todo. **Invariante (v1.5.4, ADR-052 §1)**: tras el cierre no queda vivo **ningún** blob URL de ese documento — ni los vigentes al momento del barrido, ni los que lleguen después en un `PREVIEW_UPDATED`/`EXPORT_FINISHED` tardío (esos los revoca el guard de los handlers, §8). El cierre **no** espera a los renders en vuelo: los aborta y sigue (`DOCUMENT_CLOSED` tiene que ser inmediato — la UI lo usa para volver al estado vacío).
-12. **Segundo `importDocument` con otro documento** (MVP: un documento activo): el anterior debe cerrarse primero; si no, `InvalidInputError`.
+12. **Segundo `importDocument` con otro documento** (ADR-252). Mientras se analiza el anterior, incluso si espera contraseña, rechaza con `InvalidInputError`. Al llegar a `Ready` queda libre el turno. Los resultados siguen disponibles hasta el cierre individual. El id de un documento abierto sigue reservado (§9).
 13. **`WORKER_POOL_SATURATED`**: pausa el ingest de jobs de ese tipo hasta que la cola baje del 50%; no OOM.
 14. **Worker crashea**: el pool lo reemplaza y reintenta si `retryable` (`05_Worker_Architecture.md` §9); el Orchestrator solo observa.
 15. **Edición del usuario mientras NER corre**: los eventos `ui` fluyen a Grouping sin pasar por el Orchestrator; el pipeline no se ve afectado.
@@ -384,7 +531,7 @@ El Orchestrator define **un solo código propio**, `FORMAT_UNSUPPORTED` (ADR-238
 18. **`reanalyze` con `ner.enabled: false → true`**: stage → `Detecting`; `grouping.reopenSession(documentId, { expectRegex: false, expectNer: true })`; solo NER se despacha sobre el documento retenido; `NER_FINISHED` → auto-finish → `Ready`. Regex no se re-corre (ADR-038 §5.1).
 19. **`reanalyze` con `ner.enabled: true → false`**: stage → `Grouping` (transitorio, sin despacho asíncrono); `reopenSession(..., { expectRegex: false, expectNer: false })` + `dropOccurrences(documentId, { source: DetectionSource.NER })` + `finishSession(documentId)` directo → `Ready` (ADR-038 §5.2).
 20. **`reanalyze` con `ocr.languages`** (documento con páginas `requiresOCR` **o con `ocrRegions` retenidas**, ADR-065 §8 — las páginas con región tienen `requiresOCR === false` y quedarían afuera del filtro, volviendo el `reanalyze` un no-op silencioso si el OCR del documento fue solo por región): stage → `OCRing`; `dropOccurrences` de las páginas afectadas (todas sus ocurrencias, incluidas Regex); re-rasterización + OCR + `fuseOcrPage` (páginas enteras) o `fuseOcrRegion` (páginas con región, re-rasterizadas con su `bbox`) según corresponda; stage → `Detecting`: Regex sobre el documento completo (el dedup de Grouping descarta los duplicados de páginas intactas) + NER solo sobre las páginas re-OCR si está activo → `Ready` (ADR-038 §5.3). **Sin páginas `requiresOCR` y sin regiones retenidas**: no-op (nada que re-detectar). Que la guarda mire la unión y no solo `requiresOCR` es lo que evita el no-op silencioso de ADR-065 §8.
-21. **`reanalyze` con `stage` fuera de `{Ready, Done, Failed}`** (un `reanalyze`/`importDocument` ya en curso): `InvalidInputError`, sin efectos — esto además hace que un segundo `reanalyze` concurrente se rechace solo (durante una corrida el stage está en `Detecting`/`OCRing`/`Exporting`/etc.). `Done` aceptado desde ADR-040 (equivalente operativo de `Ready`; habilita `SettingsDialog` post-export). Patch vacío o con campos no soportados por `ReanalyzeConfigPatch`: `InvalidInputError`. Patch idéntico a la config efectiva vigente: no-op, resuelve sin emitir eventos (ADR-038 §1).
+21. **`reanalyze` con `stage` fuera de `{Ready, Done, Failed}`** (un `reanalyze`/`importDocument` ya en curso): `InvalidInputError`, sin efectos — esto además hace que un segundo `reanalyze` concurrente se rechace solo (durante una corrida el stage está en `Detecting`/`OCRing`/`Exporting`/etc.). Se rechaza igual si hay un export en espera, como el que se pide mientras se cierra uno cancelado (caso 9): arrancaría a mitad del reanálisis, con los grupos a medias. `Done` aceptado desde ADR-040 (equivalente operativo de `Ready`; habilita `SettingsDialog` post-export). Patch vacío o con campos no soportados por `ReanalyzeConfigPatch`: `InvalidInputError`. Patch idéntico a la config efectiva vigente: no-op, resuelve sin emitir eventos (ADR-038 §1).
 22. **`CANCEL_REQUESTED` durante un `reanalyze`**: se abortan los jobs OCR/NER en vuelo; las ocurrencias ya mergeadas se conservan; el Orchestrator invoca `grouping.finishSession` (renumeración determinista) **antes** de emitir `PIPELINE_CANCELLED`, suprimiendo el `PIPELINE_READY` derivado de ese `GROUPING_FINISHED`; el stage final es `Ready`, no `Cancelled` — a diferencia de cancelar un `importDocument` (caso 8), acá sí hay un estado editable previo al que volver (ADR-038 §6).
 23. **Un motor deja detached el buffer que recibió** (pdfjs-dist transfiere a su worker interno, v1.2.1): sin efecto sobre el resto del pipeline — cada motor recibió su propia copia (`slice(0)`); el buffer retenido del Orchestrator sigue íntegro (`byteLength > 0`) para `retryWithPassword`, `runOcrStage` y `runExport`.
 24. **Fallo en la preparación del export** (`loadDocument` rechaza, o no hay buffer retenido con el documento aún presente): `failPipeline` → `PIPELINE_FAILED` (stage `Failed`) visible en la UI; **nunca** un unhandled rejection ni un pipeline congelado en `Ready`/`Exporting` (v1.2.1). `EXPORT_FAILED` **no** se emite en este camino — es un evento del Export Engine y `export.export()` nunca llegó a invocarse (errata de v1.2.1 corregida en v1.3.1; `EXPORT_FAILED` solo aparece cuando el fallo ocurre dentro de `export.export()`, y ahí `handleExportFailed` → `failPipeline` igual). El guard "documento no disponible" (race con `DOCUMENT_CLOSED`) sigue siendo warn + return silencioso — ahí no hay pipeline que fallar.
@@ -440,12 +587,17 @@ El Orchestrator define **un solo código propio**, `FORMAT_UNSUPPORTED` (ADR-238
 55. **El pool de NER se da de baja al empezar la etapa de OCR** (ADR-231): `runOcrStage` llama a `engines.ner.releaseIdleWorkers()` una sola vez, antes de despachar la primera página de OCR, en el camino del pipeline y en el de `reanalyze` que lo reutiliza. Un documento sin `textlessPages` ni `ocrRegions` no entra a `runOcrStage` y no llama a la baja. La guarda vive en el motor. La baja no lanza en la práctica (`WorkerPool.releaseIdleWorkers` solo termina workers ociosos); si lanzara, escalaría como cualquier fallo de la etapa, igual que la baja de OCR del `finally` (ADR-157). La baja de OCR del `finally` (ADR-157) no cambia.
 
 56. **`reanalyze` con `ocr.readHiddenLayer: false → true`** (ADR-245 §5): las páginas con `hiddenLayerInWords` van al OCR de página entera. Stage → `OCRing`; cada página se rasteriza y se OCR-ea con su capa todavía en `words`, y **cuando su OCR terminó** el Orchestrator aplica juntos `applyHiddenLayerOption(document, pageIndex, true)` y `fuseOcrPage`. Stage → `Detecting`: `dropOccurrences` de esas páginas, Regex sobre el documento completo (el dedup de Grouping descarta los duplicados de las páginas intactas) y NER solo sobre esas páginas si está activo, cada uno sobre `text` y sobre `hiddenLayer` → `Ready`. Sin páginas con `hiddenLayerInWords`: actualiza la config efectiva y no hace nada más. **Región retenida** (precisión del 2026-12-15): durante el pase, la región de OCR retenida de esas páginas sale de las regiones retenidas, para que sigan disjuntas (ADR-065 §4); se restaura si el pase se cancela o falla, y no se recalcula si después se apaga la opción.
-57. **`reanalyze` con `ocr.readHiddenLayer: true → false`**: las páginas con `hiddenLayer` vuelven a la capa con `applyHiddenLayerOption(document, pageIndex, false)`, que descarta sus palabras de OCR. Sin OCR: stage → `Detecting`, `dropOccurrences` de esas páginas, Regex sobre el documento completo y NER solo sobre esas páginas si está activo → `Ready`. Sin páginas con `hiddenLayer`: actualiza la config efectiva y no hace nada más.
+57. **`reanalyze` con `ocr.readHiddenLayer: true → false`**: las páginas con `hiddenLayer` vuelven a la capa con `applyHiddenLayerOption(document, pageIndex, false)`, que descarta sus palabras de OCR. Sin OCR: stage → `Detecting`, `dropOccurrences` de esas páginas, Regex sobre el documento completo y NER solo sobre esas páginas si está activo → `Ready`. Sin páginas con `hiddenLayer`: actualiza la config efectiva y no hace nada más. Una con `hiddenLayer.sparse` (ADR-270) no cuenta: sigue con su OCR.
 58. **Cancelar el caso 56 en `OCRing`**: las páginas de este pase que ya pasaron vuelven a la capa con `applyHiddenLayerOption(…, false)`, no se descarta ninguna ocurrencia y la config efectiva vuelve a `readHiddenLayer: false`. El documento queda como antes del `reanalyze`, con el stage `Ready` del caso 22. Una página nunca queda sin palabras y sin sus ocurrencias. En `Detecting`, la cancelación es la del caso 22.
 59. **`ocr` con `languages` y `readHiddenLayer` cambiados en el mismo patch**: un solo pase. Las páginas que la opción manda al OCR se suman a las del caso 20, y las que vuelven a la capa no se OCR-ean. Con solo `readHiddenLayer` cambiado, `languages` llega igual a la config efectiva y no dispara el caso 20.
 60. **Importar con `readHiddenLayer: true`** (ADR-245 §3): `PdfEngineInput.readHiddenLayer` viene de la config efectiva. Una página reconocida está en `textlessPages`, pasa por la etapa de OCR como cualquier escaneo, y después de `fuseOcrPage` conserva `hiddenLayer`. Con `false`, la página no va al OCR y lleva `hiddenLayerInWords`.
 61. **Export con `output: "pdf-text"`** (ADR-244 §3 y §7): `renderFullWithText` llama a `renderPage` con `kind: "anonymized"`, `mode: "full"`, el mismo `lineWords` que `renderFull` y `visibilityWords`, y devuelve `encoded` y `textVisibility`. `exportedPdfReader.readText` llama a `PdfEngine.readExportedText` con una copia del buffer. Un `EXPORT_FAILED` con `EXPORT_PDF_TEXT_VERIFY_FAILED` devuelve el stage al que tenía antes de `Exporting`, sin `PIPELINE_FAILED`, y un export en PDF imagen después anda.
 62. **Un Word con una marca de agua o un WordArt** (ADR-243 §10.2): `docxFigureText: true` → `Document.figureText: true`, también con `docxUnavailable`. Con `false`, y en cualquier otro formato, `figureText` no está.
+63. **Los Word en lote** (ADR-260). Con `waitingWords` y un documento que es un `.docx` en claro de hasta `WORD_BATCH_MAX_FILE_BYTES`, todavía en `Importing`: se convierte con `keepOfficeOpen: true` y, sin terminar el pool, se convierten después los que esperan, en orden y de a uno. Antes de cada uno se respeta la pausa y la cancelación, y se saltea el que ya se cerró. `read()` se llama recién ahí. Entra el que `detectSourceFormat` reconoce como `docx` y pesa hasta el tope; los demás, y los ya preparados, se saltean sin avisar. El lote termina con `WORD_BATCH_MAX_FILES` archivos, contando el del turno, o al superar `WORD_BATCH_MAX_HELD_BYTES` entre los PDF y los paquetes limpios retenidos. Al final **siempre** se termina el pool, antes de `Extracting`: `align-docx` corre en uno nuevo. Nada de esto emite eventos con el id de los que esperan. El progreso va de 0 a la cantidad del lote.
+64. **Importar un Word ya preparado** (ADR-260): `importDocument` con ese `documentId` usa el PDF intermedio, el paquete limpio, el largo del texto y la marca de figuras retenidos, sin despachar `convert-office`, y los suelta. El resto es igual que con cualquier Word, incluido `align-docx`. `closeDocument` de un id que solo está preparado lo suelta, sin error, y `dispose` suelta todos.
+65. **Un Word del lote que falla** no queda preparado y no afecta a los demás: se convierte en su turno. Si falla el del turno, su `PIPELINE_FAILED` es el de siempre y no se prepara ninguno. `WORKER_CRASHED` y `CONVERT_TIMEOUT` cortan el lote; los ya preparados quedan. Con cualquier otro error, el lote sigue: el siguiente abre LibreOffice de nuevo si hace falta.
+66. **Pausar el análisis** (ADR-255): `setAnalysisPaused(documentId, true)` se acepta solo para la importación activa, y devuelve si se aceptó. La espera es entre trabajos: antes de extraer, al terminar la extracción, antes de OCR y de la detección, y dentro de los motores por `EngineContext.waitForResume`. Lo ya despachado termina. Cancelar, cerrar, fallar, pedir contraseña o destruir el Core la liberan.
+67. **`suspendPreview` y `resumePreview` cruzados** (ADR-253): si se suspende o se cierra el documento mientras se está restaurando, al terminar no queda cargado en Render. Se vuelve a mirar el estado después de cada espera.
 
 ---
 
@@ -541,6 +693,11 @@ la nueva clave. Fakes remotos resuelven el sobre real, no ejecutan run().
 | `the decrypted package goes through source-format before converting` | `unit.test.ts` | unit | caso 4quinquies: un `.docm` cifrado termina en `office-variant` |
 | `a Word keeps the convert pool alive until align-docx ends` | `unit.test.ts` | unit | caso 4sexies |
 | `unseen-text pages are appended last and Render loads the merged PDF` | `contract.test.ts` | contract | caso 4sexies (ADR-243 §9, punto 2): `pageIndexOffset`, `pageOrigin`, y `loadDocument` con `mergedPdf` |
+| `waiting Words are converted with one LibreOffice start and imported without converting (ADR-260)` | `word-batch.test.ts` | contract | casos 63 y 64 |
+| `a heavy, protected or non-Word file stays out of the batch (ADR-260)` | `word-batch.test.ts` | unit | caso 63 |
+| `the batch stops at its limits and always ends the pool (ADR-260)` | `word-batch.test.ts` | edge | caso 63 |
+| `a waiting Word that fails is converted in its turn (ADR-260)` | `word-batch.test.ts` | edge | caso 65 |
+| `cancelling or closing stops the batch and releases what is prepared (ADR-260)` | `word-batch.test.ts` | edge | casos 63 y 64 |
 | `a Word over docxMaxChars is marked too-large without align-docx` | `edge.test.ts` | edge | caso 4sexies |
 | `an align-docx failure marks align-failed and the pipeline goes on` | `edge.test.ts` | edge | caso 4sexies: con `OFFICE_CONVERT_FAILED` en `phase: "align"`, con `CONVERT_TIMEOUT` y con un crash |
 | `the clean package and alignment are retained and freed on close` | `unit.test.ts` | unit | §2: el `.docx` original no se retiene |
@@ -569,9 +726,16 @@ la nueva clave. Fakes remotos resuelven el sobre real, no ejecutan run().
 | `OCR dispatch passes a producer that rasterizes via RenderEngine on demand (ADR-143 §1)` | `contract.test.ts` | contract | ADR-034 §1, reescrito por ADR-143 §1: el Orchestrator ya no rasteriza antes de despachar; le pasa a OCR un productor que rasteriza cuando hay lugar |
 | `EXPORT_REQUESTED builds provider and calls export directly` | `contract.test.ts` | contract | ADR-032 §2 |
 | `PREVIEW_UPDATED replaces and revokes previous blob URL for same key` | `unit.test.ts` | unit | ADR-034 §5 |
+| `cancelling an export returns the document to its stage and it can export again` | `edge.test.ts` | edge | caso 9 |
+| `an export that finishes after being cancelled leaves no result` | `edge.test.ts` | edge | caso 9: el motor termina o falla después de la cancelación, y el export siguiente es el único que llega |
+| `reanalyze is rejected while an export waits for a cancelled one` | `edge.test.ts` | edge | casos 9 y 21 |
+| `pausing holds the import between jobs and cancelling releases it (ADR-255)` | `edge.test.ts` | edge | caso 66 |
+| `suspending or closing during a restore leaves nothing loaded (ADR-253)` | `edge.test.ts` | edge | caso 67 |
 | `double export queues second request` | `edge.test.ts` | edge | caso 10 |
 | `DOCUMENT_CLOSED during pipeline cancels and frees` | `edge.test.ts` | edge | caso 11 |
 | `second importDocument while active rejects` | `edge.test.ts` | edge | caso 12 |
+| `suspends and restores previews without analyzing again` | `edge.test.ts` | edge | ADR-253 |
+| `ready documents stay open across sequential imports` | `edge.test.ts` | edge | caso 12, ADR-252 |
 | `saturated pool pauses ingest until 50%` | `unit.test.ts` | unit | caso 13 |
 | `retry with exponential backoff honors maxRetries` | `unit.test.ts` | unit | `05` §5 |
 | `low-memory device serializes OCR and NER` | `unit.test.ts` | unit | `07` §5.1 |
@@ -617,6 +781,7 @@ la nueva clave. Fakes remotos resuelven el sobre real, no ejecutan run().
 | `reanalyze through OCR releases idle NER workers before its OCR stage (ADR-231)` | `unit.test.ts` | unit | caso 55: `runReanalyzeOcrFlow` reutiliza `runOcrStage` y hereda la llamada |
 | `turning readHiddenLayer on sends the recognized pages through OCR (ADR-245)` | `unit.test.ts` | unit | caso 56: el paso de cada página va junto con su `fuseOcrPage`; Regex sobre el documento completo y NER solo sobre esas páginas, como dice el caso |
 | `turning readHiddenLayer off puts the layer back without OCR (ADR-245)` | `unit.test.ts` | unit | caso 57 |
+| `turning readHiddenLayer off keeps a sparse scan on its OCR (ADR-270)` | `unit.test.ts` | unit | caso 57, un escaneo con poco texto |
 | `cancelling a readHiddenLayer reanalyze in OCRing leaves the document as it was (ADR-245)` | `edge.test.ts` | edge | caso 58: ninguna página sin palabras ni sin ocurrencias; config efectiva de vuelta |
 | `languages and readHiddenLayer in one patch run a single pass (ADR-245)` | `edge.test.ts` | edge | caso 59 |
 | `the import passes readHiddenLayer from the effective config (ADR-245)` | `contract.test.ts` | contract | caso 60, con las dos posiciones |
@@ -695,6 +860,7 @@ Los tests de contract/unit/edge mockean los motores (interfaces de `Contracts.md
 - [x] 46. (1.2, frentes 3 y 5 — **ADR-240 y ADR-242**) Un Office pasa por `convert-office`, y uno cifrado antes por `decrypt-office` con `OFFICE_PASSWORD_REQUIRED` y `retryWithPassword`. Casos 4quater y 4quinquies y sus filas de §14.
 - [x] 47. (1.2, frente 4 — **ADR-243 §7 y §9**) El Word: `align-docx` con el techo `docxMaxChars`, las páginas extra con `pageIndexOffset` y `pageOrigin`, `docxUnavailable`, y `coverImagePart` en el `RenderPageProvider` del export. Caso 4sexies y sus filas de §14.
 - [x] 48. (1.2, frente 7 — **ADR-249**) `getDocumentOverview(documentId)`: copia de `Document.pageCount`, `docxUnavailable`, `figureText` y, por página, `width`, `height`, `origin` y `hiddenLayerInWords`. Síncrono, sin emitir; `documentId` desconocido → `InvalidInputError`.
+- [x] 49. (1.3 — **ADR-260**) Los Word en lote: `waitingWords`, lo preparado por `documentId` y sus topes en `@anonly/shared`. Casos 63 a 65.
 
 ---
 

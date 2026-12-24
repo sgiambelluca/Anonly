@@ -63,7 +63,7 @@ export interface UnoNamedContainer<T> {
 }
 
 export interface UnoPageStyle {
-  setPropertyValue(name: string, value: boolean): void;
+  setPropertyValue(name: string, value: unknown): void;
 }
 
 export interface UnoUrl {
@@ -104,6 +104,7 @@ export interface UnoDesktop {
 export interface Zetajs {
   readonly type: {
     readonly byte: unknown;
+    readonly short: unknown;
     sequence(element: unknown): unknown;
     struct(constructor: unknown): unknown;
   };
@@ -134,6 +135,13 @@ export interface UnoThreadContext {
 }
 
 const PAGE_STYLES = "PageStyles";
+/** `com.sun.star.document.MacroExecMode.NEVER_EXECUTE`. */
+const NEVER_EXECUTE_MACROS = 0;
+/** `com.sun.star.document.UpdateDocMode.NO_UPDATE`. */
+const NO_LINK_UPDATE = 0;
+/** `com.sun.star.document.RedlineDisplayType`: `NONE` e `INSERTED_AND_REMOVED`. */
+const HIDE_CHANGES = 0;
+const SHOW_CHANGES = 2;
 
 /**
  * Una excepción UNO llega como un valor opaco de WebAssembly; sin decodificarla
@@ -218,6 +226,26 @@ export function createUnoLibreOffice(thread: UnoThreadContext): LibreOfficeApi {
         );
       }),
     hasTrackedChanges: () => guard(() => doc.getRedlines().hasElements()),
+    // Es del documento, no de la vista: vale con el documento oculto. Escribir
+    // `ShowChanges` no sirve: LibreOffice lo acepta y no lo aplica. Por eso se relee.
+    showTrackedChanges: (show) =>
+      guard(() => {
+        const display = show ? SHOW_CHANGES : HIDE_CHANGES;
+        doc.setPropertyValue("RedlineDisplayType", new zetajs.Any(zetajs.type.short, display));
+        if (doc.getPropertyValue("ShowChanges") !== show) {
+          throw new Error("LibreOffice no aplicó cómo mostrar los cambios");
+        }
+      }),
+    fitSheetsToWidth: () =>
+      guard(() => {
+        // `short`: un número suelto viajaría como `long` y LibreOffice lo ignoraría.
+        const styles = doc.getStyleFamilies().getByName(PAGE_STYLES);
+        for (const name of Array.from(styles.getElementNames())) {
+          const style = styles.getByName(name);
+          style.setPropertyValue("ScaleToPagesX", new zetajs.Any(zetajs.type.short, 1));
+          style.setPropertyValue("ScaleToPagesY", new zetajs.Any(zetajs.type.short, 0));
+        }
+      }),
     sheets: () => guard(() => atIndex(doc.getSheets()).map((sheet) => sheetApi(doc, sheet))),
     slides: () => guard(() => atIndex(doc.getDrawPages()).map(slideApi)),
     exportPdf: (path, filterName, filterData) =>
@@ -230,14 +258,29 @@ export function createUnoLibreOffice(thread: UnoThreadContext): LibreOfficeApi {
           property("FilterData", new zetajs.Any(zetajs.type.sequence(propertyValue), entries)),
         ]);
       }),
+    saveAs: (path, filterName) =>
+      guard(() =>
+        doc.storeToURL(`file://${path}`, [
+          property("Overwrite", true),
+          property("FilterName", filterName),
+        ]),
+      ),
     close: () => guard(() => doc.close(false)),
   });
 
   return {
-    loadHidden(path) {
-      const doc = guard(() =>
-        desktop.loadComponentFromURL(`file://${path}`, "_blank", 0, [property("Hidden", true)]),
-      );
+    loadHidden(path, options) {
+      const doc = guard(() => {
+        const args = [property("Hidden", true)];
+        if (options?.untrusted === true) {
+          // Los dos son `short`: un número suelto viajaría como `long` y LibreOffice lo ignoraría.
+          args.push(
+            property("MacroExecutionMode", new zetajs.Any(zetajs.type.short, NEVER_EXECUTE_MACROS)),
+            property("UpdateDocMode", new zetajs.Any(zetajs.type.short, NO_LINK_UPDATE)),
+          );
+        }
+        return desktop.loadComponentFromURL(`file://${path}`, "_blank", 0, args);
+      });
       return doc === null ? null : documentApi(doc);
     },
   };

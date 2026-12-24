@@ -1,21 +1,27 @@
 import {
   type DrawnImage,
   CancelledError,
+  EngineError,
   EngineDisposedError,
   EngineEvents,
   EngineId,
   EngineNotInitializedError,
   EventChannel,
   HIDDEN_LAYER_COVERING_IMAGE_COVERAGE,
+  HIDDEN_LAYER_FUSION_MAX_AREA_RATIO,
+  HIDDEN_LAYER_FUSION_MIN_OVERLAP,
   HIDDEN_LAYER_MIN_IMAGE_COVERAGE,
   InvalidInputError,
+  SPARSE_SCAN_MAX_CHARS,
   type BoundingBox,
   type Document,
   type DocumentMetadata,
   type EngineContext,
+  type HiddenLayer,
   type IEngine,
   type ILogger,
   type OcrRegion,
+  type PageLayout,
   type Page,
   type SourceFormat,
   type PdfEngineConfig,
@@ -24,13 +30,44 @@ import {
 import { getDocument, OPS, type PDFDocumentProxy, type PDFPageProxy } from "pdfjs-dist";
 
 import {
+  type Vector2,
+  unitVectorOrDefault,
+  fontExtentsOf,
+  inkBoxFromParallelogram,
+  type Matrix2D,
+  IDENTITY_MATRIX_2D,
+  composeMatrix,
+  applyMatrix,
+  composeVector,
+  isNumberArray,
+  toMatrix2D,
+  TextState,
+  type TextOriginCorrection,
+  ORIGIN_CORRECTION_EPSILON,
+  type PageGlyph,
+  type GlyphIndex,
+  indexGlyphs,
+  findGlyphAt,
+  isBlankGlyph,
+  alignToGlyphs,
+  appendRunGlyphs,
+  shownTextAdvance,
+  buildOriginCorrection,
+  isRecord,
+  scaleShownText,
+  viewportScaleOf,
+  widthScaleOf,
+  inkSpan,
+} from "./glyph-flow.js";
+import { offscreenImageCodec, type LayoutImageCodec } from "./layout-images.js";
+import { readPageLayout } from "./layout.js";
+import {
   PdfCorruptedError,
   PdfInvalidError,
-  PdfPageRotatedError,
   PdfPasswordRequiredError,
   PdfTimeoutError,
 } from "./pdf.errors.js";
-import type { PdfEngineInput, PdfEngineOutput } from "./pdf.types.js";
+import type { PdfEngineInput, PdfEngineOutput, ReadLayoutInput } from "./pdf.types.js";
 
 const DEFAULT_MAX_PAGE_COUNT = 10_000;
 const DEFAULT_TIMEOUT_MS_PER_PAGE = 30_000;
@@ -164,157 +201,6 @@ async function parsePageTextWithTimeout(
   }
 }
 
-interface Vector2 {
-  readonly x: number;
-  readonly y: number;
-}
-
-/*
- * ADR-063 §1: versores de avance (dir) y ascenso (up) desde la parte lineal
- * [a, b, c, d] de la matriz de PDF.js. Degenerado (magnitud 0, §13 caso 20):
- * cae al comportamiento horizontal en vez de dividir por cero.
- */
-function unitVectorOrDefault(x: number, y: number, fallback: Vector2): Vector2 {
-  const magnitude = Math.hypot(x, y);
-  if (magnitude === 0) return fallback;
-  return { x: x / magnitude, y: y / magnitude };
-}
-
-/*
- * ADR-066 §6/§8: `rotation` sale del mismo versor de avance (`dir`) que la
- * envolvente ya calcula — no es un cálculo nuevo, es exponer uno que hoy se
- * descarta. Se puebla SOLO para 90/180/270: en 0° queda AUSENTE a propósito
- * (ausente ≡ 0, Contracts.md §5) — así ningún bbox horizontal existente
- * cambia de forma y el snapshot de `snapshot.test.ts` no se mueve (ADR-066
- * Validación: "rotation ausente en texto horizontal"). Fuera de los tres
- * ángulos rectos no nulos (con una tolerancia chica para ruido de punto
- * flotante) también queda ausente — es la envolvente conservadora de
- * ADR-063 §2, no la caja real, así que no hay ángulo confiable que reportar.
- */
-const RIGHT_ANGLE_TOLERANCE_DEG = 1e-6;
-const POPULATED_ROTATIONS: readonly (90 | 180 | 270)[] = [90, 180, 270];
-
-/*
- * ADR-141 §3: `dir` compuesto vive en un marco con `y` hacia abajo (la parte
- * lineal del viewport incluye el volteo de eje — en `rotate: 0` es
- * `[1, 0, 0, -1]`), mientras que `atan2` mide ángulos suponiendo `y` hacia
- * arriba. Negar `dir.y` antes de medir es lo que convierte esa medición en el
- * ángulo VISUAL — el que un humano ve al mirar la hoja, que es la convención
- * que ADR-090 §4 fijó para `bbox.rotation` (90 ⇒ avanza hacia arriba en
- * pantalla, y decreciente) y que ADR-067 ya consume. Omitir la negación
- * intercambia 90 ↔ 270 para el mismo texto físico — ver la tabla medida de
- * ADR-141 §3.
- */
-function deriveRotation(dir: Vector2): 90 | 180 | 270 | undefined {
-  const angleDeg = ((Math.atan2(-dir.y, dir.x) * 180) / Math.PI + 360) % 360;
-  for (const candidate of POPULATED_ROTATIONS) {
-    if (Math.abs(angleDeg - candidate) < RIGHT_ANGLE_TOLERANCE_DEG) return candidate;
-  }
-  return undefined;
-}
-
-/*
- * ADR-063 §2 / ADR-141 §2: el bbox de un run/token es la envolvente
- * axis-aligned del paralelogramo origin -> +dir·width -> +up·height. `origin`/
- * `dir`/`up` llegan ya compuestos con `viewport.transform` (ADR-141): ese
- * compuesto YA incluye la inversión del eje `y` de la página presentada, así
- * que `yMin` es directamente el borde superior — voltear de nuevo acá sería
- * voltear dos veces (ADR-141 §2, el error que ADR-141 existe para evitar).
- * Con dir=(1,0)/up=(0,1) (0°, sin rotación) esto reduce carácter por carácter
- * a la fórmula anterior a ADR-063/141 (§13 caso 21): no hay regresión para
- * texto horizontal en un documento sin `/Rotate`.
- */
-function boundingBoxFromParallelogram(
-  origin: Vector2,
-  dir: Vector2,
-  up: Vector2,
-  width: number,
-  height: number,
-): BoundingBox {
-  const corners: readonly Vector2[] = [
-    origin,
-    { x: origin.x + dir.x * width, y: origin.y + dir.y * width },
-    { x: origin.x + up.x * height, y: origin.y + up.y * height },
-    {
-      x: origin.x + dir.x * width + up.x * height,
-      y: origin.y + dir.y * width + up.y * height,
-    },
-  ];
-
-  const xs = corners.map((p) => p.x);
-  const ys = corners.map((p) => p.y);
-  const xMin = Math.min(...xs);
-  const xMax = Math.max(...xs);
-  const yMin = Math.min(...ys);
-  const yMax = Math.max(...ys);
-
-  const rotation = deriveRotation(dir);
-  return {
-    x: xMin,
-    y: yMin,
-    width: xMax - xMin,
-    height: yMax - yMin,
-    ...(rotation !== undefined ? { rotation } : {}),
-  };
-}
-
-/*
- * ADR-109 §1: cuánto sube y cuánto baja la tinta de una fuente respecto de su
- * línea de base, en fracciones de cuerpo. `descent` se normaliza a positivo
- * (pdf.js lo reporta negativo, hacia abajo).
- */
-interface FontExtents {
-  readonly ascent: number;
-  readonly descent: number;
-}
-
-/*
- * ADR-109 §2: métricas utilizables, o `undefined` si el productor no las
- * declara de forma aprovechable. Relevado sobre 10 documentos (4266 items),
- * `undefined` aplica a 2 — la fuente del código de barras de una carátula.
- */
-function fontExtentsOf(
-  styles: TextContentLike["styles"],
-  fontName: string | undefined,
-): FontExtents | undefined {
-  if (styles === undefined || fontName === undefined) return undefined;
-  const style = styles[fontName];
-  if (style === undefined) return undefined;
-  const { ascent, descent } = style;
-  if (typeof ascent !== "number" || typeof descent !== "number") return undefined;
-  if (!Number.isFinite(ascent) || !Number.isFinite(descent)) return undefined;
-  if (ascent <= 0 || descent >= 0) return undefined;
-  return { ascent, descent: -descent };
-}
-
-/*
- * ADR-109 §1: la caja de tinta de un token — el mismo paralelogramo de
- * ADR-063 §2, pero arrancando un descenso por debajo de la línea de base y
- * llegando hasta el ascenso en vez de hasta un cuerpo entero.
- *
- * Sin métricas cae a la caja previa a ADR-109. Bajar solo el piso, dejando el
- * techo en un cuerpo, NO es alternativa: medido sobre 752 pares de renglones
- * consecutivos, fusiona el 75,8 % de los pares de un documento con
- * interlineado de 1,15 cuerpos, y `sharesVerticalBand` es la definición de
- * "misma línea" de tres motores.
- */
-function inkBoxFromParallelogram(
-  origin: Vector2,
-  dir: Vector2,
-  up: Vector2,
-  width: number,
-  height: number,
-  extents: FontExtents | undefined,
-): BoundingBox {
-  if (extents === undefined) {
-    return boundingBoxFromParallelogram(origin, dir, up, width, height);
-  }
-  const drop = extents.descent * height;
-  const baseline: Vector2 = { x: origin.x - up.x * drop, y: origin.y - up.y * drop };
-  const inkHeight = (extents.ascent + extents.descent) * height;
-  return boundingBoxFromParallelogram(baseline, dir, up, width, inkHeight);
-}
-
 /*
  * ADR-020 §1: PDF.js devuelve un TextItem por run (frecuentemente línea/frase
  * entera), no por palabra. Se divide str por whitespace en Words individuales,
@@ -324,21 +210,6 @@ function inkBoxFromParallelogram(
  * normalización NFC (ADR-020 §2). ADR-063 §3: el prorrateo corre sobre el eje
  * de avance (dir), no sobre x — para dir=(1,0) las dos expresiones coinciden.
  */
-/** ADR-102 §2: ancho de un token = suma de los avances de sus glifos. */
-function sumGlyphAdvances(
-  glyphs: ReadonlyArray<PageGlyph>,
-  mapping: ReadonlyArray<number>,
-  from: number,
-  to: number,
-): number {
-  let total = 0;
-  for (let i = from; i < to; i += 1) {
-    const glyph = glyphs[mapping[i] ?? -1];
-    if (glyph !== undefined) total += glyph.advance;
-  }
-  return total;
-}
-
 /*
  * ADR-097 §5: cuántos items multi-palabra encontraron su lugar en el flujo. Solo esos
  * consultan la tabla, así que solo esos aportan a la pregunta que decide si
@@ -421,10 +292,7 @@ function convertTextItemsToWords(
   // ADR-141 §2: `item.transform` llega en el marco CRUDO de
   // `getTextContent()` — nunca aplicó `/Rotate`. Se compone con
   // `viewport.transform` antes de usarlo, igual que el resto de la geometría
-  // del módulo. Default identidad para el camino de anotaciones (§3 más
-  // abajo llama a esta función con un item sintético cuyo `transform` sale de
-  // `ctm.current`, que ya viene compuesto — componer OTRA vez ahí sería
-  // voltear/rotar dos veces).
+  // del módulo.
   viewportMatrix: Matrix2D = IDENTITY_MATRIX_2D,
   originCorrections: ReadonlyArray<TextOriginCorrection> = [],
   glyphs: ReadonlyArray<PageGlyph> = [],
@@ -452,9 +320,8 @@ function convertTextItemsToWords(
     // ADR-141 §2.1/§2.2: origen y parte lineal (de donde salen `dir`/`up`)
     // compuestos con `viewport.transform` — no alcanza con corregir `x`/`y`,
     // a 90°/270° la palabra cambia de orientación y ancho/alto se
-    // intercambian. Con `viewportMatrix` identidad (0° o camino de
-    // anotaciones ya compuesto) esto es exactamente `item.transform` tal cual
-    // llegaba antes de ADR-141: no hay regresión para texto horizontal.
+    // intercambian. Con `viewportMatrix` identidad esto es exactamente
+    // `item.transform` tal cual llegaba antes de ADR-141: no hay regresión para texto horizontal.
     const rawItemMatrix: Matrix2D = [
       item.transform[0] ?? 1,
       item.transform[1] ?? 0,
@@ -480,8 +347,11 @@ function convertTextItemsToWords(
     );
     const originX = correction?.to.x ?? reportedX;
     const originY = correction?.to.y ?? reportedY;
-    const width = item.width ?? 0;
-    const height = item.height ?? 12;
+    // ADR-259, enmienda §4: `width`/`height` llegan sin el `/UserUnit` que el
+    // viewport sí aplica al origen.
+    const userUnit = viewportScaleOf(viewportMatrix);
+    const width = (item.width ?? 0) * userUnit;
+    const height = (item.height ?? 12) * userUnit;
     // ADR-141 §2: el fallback de un versor degenerado (§13 caso 20) también
     // se compone — es un default en espacio crudo, y `dir`/`up` acá son
     // siempre presentados. Sin esto, un `up` degenerado cae al eje crudo
@@ -550,13 +420,21 @@ function convertTextItemsToWords(
         const end = offset + tokenText.length;
         const anchor = mapping === undefined ? undefined : glyphs[mapping[offset] ?? -1];
         const advance = charWidth * offset;
-        const tokenWidth =
+        // ADR-102 §2 y ADR-259, enmienda §7: la caja sale de los glifos del token.
+        const span =
           mapping === undefined
-            ? charWidth * tokenText.length
-            : sumGlyphAdvances(glyphs, mapping, offset, end);
+            ? undefined
+            : inkSpan(
+                mapping.slice(offset, end).flatMap((i) => glyphs[i] ?? []),
+                dir,
+              );
+        const tokenWidth = span === undefined ? charWidth * tokenText.length : span.to - span.from;
         const tokenOrigin: Vector2 =
           anchor !== undefined
-            ? { x: anchor.x, y: anchor.y }
+            ? {
+                x: anchor.x + dir.x * (span?.from ?? 0),
+                y: anchor.y + dir.y * (span?.from ?? 0),
+              }
             : { x: originX + dir.x * advance, y: originY + dir.y * advance };
         const bbox = inkBoxFromParallelogram(tokenOrigin, dir, up, tokenWidth, height, extents);
         itemWords.push({
@@ -1065,42 +943,6 @@ const OCR_REGION_WORD_DILATION_VERTICAL = 0.8; // × altura del glifo, por lado
 const OCR_REGION_MIN_EMPTY_AREA_RATIO = 0.4; // del área de la imagen, no de la página
 const OCR_REGION_MIN_SIDE_PT = 100;
 
-type Matrix2D = readonly [number, number, number, number, number, number];
-const IDENTITY_MATRIX_2D: Matrix2D = [1, 0, 0, 1, 0, 0];
-
-/*
- * Composición de matrices PDF [a,b,c,d,e,f] (misma convención que
- * `Util.transform` de pdfjs-dist): aplicar el resultado a un punto equivale a
- * aplicar `inner` y después `outer`. Usada para mantener la CTM vigente
- * mientras se recorre el operator list simulando save/restore/transform.
- */
-function composeMatrix(outer: Matrix2D, inner: Matrix2D): Matrix2D {
-  return [
-    outer[0] * inner[0] + outer[2] * inner[1],
-    outer[1] * inner[0] + outer[3] * inner[1],
-    outer[0] * inner[2] + outer[2] * inner[3],
-    outer[1] * inner[2] + outer[3] * inner[3],
-    outer[0] * inner[4] + outer[2] * inner[5] + outer[4],
-    outer[1] * inner[4] + outer[3] * inner[5] + outer[5],
-  ];
-}
-
-function applyMatrix(m: Matrix2D, x: number, y: number): Vector2 {
-  return { x: m[0] * x + m[2] * y + m[4], y: m[1] * x + m[3] * y + m[5] };
-}
-
-/*
- * Como `applyMatrix`, pero para un VECTOR (dirección), no un punto: ignora la
- * traslación (`e`/`f`). ADR-141 §2: el versor de reserva de
- * `unitVectorOrDefault` para un `dir`/`up` degenerado (magnitud 0, §13 caso
- * 20) es un default en espacio CRUDO — tiene que componerse con
- * `viewport.transform` igual que cualquier otro versor, o la reserva queda
- * en el marco viejo mientras el resto del token ya está en el presentado.
- */
-function composeVector(m: Matrix2D, v: Vector2): Vector2 {
-  return { x: m[0] * v.x + m[2] * v.y, y: m[1] * v.x + m[3] * v.y };
-}
-
 /*
  * ADR-065 §1: "aplicándola [la CTM] al cuadrado unidad sale el rectángulo de
  * esa imagen en puntos de página". Envolvente axis-aligned de los cuatro
@@ -1172,21 +1014,14 @@ const NON_PAINTING_OPS: ReadonlySet<number> = new Set([
   OPS.nextLine,
 ]);
 
-function isNumberArray(value: unknown): value is ReadonlyArray<number> {
-  return Array.isArray(value) && value.every((v) => typeof v === "number");
-}
-
-function toMatrix2D(args: ReadonlyArray<number>): Matrix2D {
-  return [args[0] ?? 1, args[1] ?? 0, args[2] ?? 0, args[3] ?? 1, args[4] ?? 0, args[5] ?? 0];
-}
-
 /*
  * ADR-066 §2/§5: rastrea la CTM vigente mientras se recorre el operator list,
  * con DOS pilas independientes — la trampa 2 de ADR-066, Contexto §3. Fuera
  * de una anotación, `current` es la CTM de página de siempre (compuerta 1,
  * ADR-065 §1, sin cambios de comportamiento). Dentro de
  * beginAnnotation/endAnnotation, `current` es
- * `beginAnnotation.transform × CTM_de_página` compuesta con los
+ * `beginAnnotation.transform × matriz base de la página` (ADR-259, enmienda
+ * §2: como el renderer, no la que dejó el contenido) compuesta con los
  * transform/save/restore internos de la anotación: esa pila NUNCA toca la de
  * página, porque las dos anidaciones no están balanceadas entre sí (una
  * anotación puede tener más `restore` que `save`, o viceversa, sin que eso
@@ -1208,8 +1043,8 @@ class CtmTracker {
   private annotationCurrent: Matrix2D = IDENTITY_MATRIX_2D;
   private readonly annotationStack: Matrix2D[] = [];
   // ADR-141 §2, mismo criterio que `baseMatrix` para la pila de página: la
-  // semilla de la anotación vigente (`beginAnnotation.transform × CTM de
-  // página`, fijada en `beginAnnotation`), no la identidad cruda. Un
+  // semilla de la anotación vigente (`beginAnnotation.transform × matriz
+  // base`, fijada en `beginAnnotation`), no la identidad cruda. Un
   // `restore()` sin `save()` previo DENTRO de una anotación tiene que caer
   // de vuelta a esa semilla — es la misma CTM con la que arrancó la
   // anotación — y no a `IDENTITY_MATRIX_2D`, que ignora el flip/rotación de
@@ -1253,12 +1088,12 @@ class CtmTracker {
     }
   }
 
-  // ADR-066 §2: beginAnnotation.transform × CTM (CTM = la de página vigente
-  // en este punto del recorrido lineal). El resultado queda seedeado en la
-  // pila de anotación, que arranca vacía e independiente.
+  // ADR-259, enmienda §2: beginAnnotation.transform × matriz base. Un `cm` que
+  // el contenido dejó sin cerrar no alcanza a la anotación. El resultado queda
+  // seedeado en la pila de anotación, que arranca vacía e independiente.
   beginAnnotation(transform: Matrix2D): void {
     this.insideAnnotationFlag = true;
-    this.annotationCurrent = composeMatrix(this.pageCurrent, transform);
+    this.annotationCurrent = composeMatrix(this.baseMatrix, transform);
     // ADR-141 §2: guarda la semilla de ESTA anotación para que `restore()`
     // tenga a qué caer de vuelta si el operator list de la anotación tiene
     // más `restore` que `save` (O-2, unbalanced restore).
@@ -1275,9 +1110,8 @@ class CtmTracker {
 }
 
 // ADR-066 §2, Contexto §3: forma de los argumentos de `beginAnnotation`
-// ([id, rect, transform, matrix, isUsingOwnCanvas]) — solo se usan los tres
-// primeros; `matrix` (Matrix de la appearance stream) y `isUsingOwnCanvas` no
-// participan de la cadena de composición que este ADR fija.
+// ([id, rect, transform, matrix, isUsingOwnCanvas]). `matrix` es la de la
+// appearance stream, y se compone después de `transform` (ADR-259 §3).
 interface BeginAnnotationArgs {
   readonly id: string;
   readonly rect: readonly [number, number, number, number];
@@ -1290,10 +1124,15 @@ function parseBeginAnnotationArgs(args: unknown): BeginAnnotationArgs | undefine
   if (typeof id !== "string") return undefined;
   if (!isNumberArray(rect) || rect.length < 4) return undefined;
   if (!isNumberArray(transform) || transform.length < 6) return undefined;
+  const matrix: unknown = args[3];
+  const placed = toMatrix2D(transform);
   return {
     id,
     rect: [rect[0] ?? 0, rect[1] ?? 0, rect[2] ?? 0, rect[3] ?? 0],
-    transform: toMatrix2D(transform),
+    transform:
+      isNumberArray(matrix) && matrix.length >= 6
+        ? composeMatrix(placed, toMatrix2D(matrix))
+        : placed,
   };
 }
 
@@ -1358,439 +1197,61 @@ function overlapsAnnotationRectEnough(word: BoundingBox, rect: BoundingBox): boo
   return overlapRatioWithRect(word, rect) >= ANNOTATION_RECT_OVERLAP_RATIO;
 }
 
-interface AnnotationTextRun {
-  readonly str: string;
-  readonly transform: Matrix2D;
-  readonly width: number;
-  readonly height: number;
-}
-
 /*
- * ADR-066 §2 (corrección 2026-08-13): estado de texto de una anotación.
+ * ADR-066 §1, Contexto §2: las palabras de un `showText`/`showSpacedText` de una
+ * anotación, que `getTextContent()` no lee. Cada una sale de sus glifos, con la
+ * misma cuenta de avances que el flujo de la página (ADR-102): `Tc`, `Tw` y los
+ * ajustes de `TJ` la corren y la ensanchan (ADR-259, enmienda §6). La caja va del
+ * primer borde al último de sus glifos, sin repartir el ancho del renglón.
  *
- * La primera redacción componía `textMatrix × transformInterno ×
- * beginAnnotation.transform × CTM` y solo poblaba `textMatrix` desde
- * `setTextMatrix` (Tm). Eso alcanza para un appearance stream **aplanado**,
- * donde el cuerpo del glifo va metido en la escala de `Tm`; no alcanza para el
- * idioma normal de PDF, que pone el cuerpo en `Tf` y la posición en `Td`.
- *
- * El mismo documento en sus dos versiones lo muestra:
- *
- *   aplanado:  setTextMatrix [8,0,0,8,0,42.66] + setFont [f, 1]
- *   original:  setFont [f, 8]                  + moveText [0, 42.66]
- *
- * Con solo `Tm`, el original sale con cuerpo 1 en vez de 8, avances 8 veces
- * cortos y los cinco runs apilados en el mismo origen — cajas de 1 pt de ancho
- * en el lugar equivocado.
- *
- * La regla de PDF 32000-1 §9.4.4 es
- * `Trm = [Tfs·Th, 0, 0, Tfs, 0, Ts] × Tm × CTM`, y es la que se implementa:
- * `Tm` sigue viniendo de `setTextMatrix`/`moveText`/`nextLine`, y el cuerpo
- * (`Tfs`) y el escalado horizontal (`Th`) se aplican como factores. Las dos
- * formas quedan cubiertas por la misma fórmula.
+ * ADR-066 §2 (corrección): Trm = [Tfs·Th, 0, 0, Tfs, 0, Ts] × Tm × CTM. El alto
+ * es la magnitud del versor de ascenso por el cuerpo.
  */
-class TextState {
-  private matrix: Matrix2D = IDENTITY_MATRIX_2D;
-  private lineMatrix: Matrix2D = IDENTITY_MATRIX_2D;
-  fontSize = 1; // Tfs
-  horizontalScale = 1; // Th (Tz/100)
-  charSpacing = 0; // Tc
-  wordSpacing = 0; // Tw
-  private leading = 0; // TL
-
-  get textMatrix(): Matrix2D {
-    return this.matrix;
-  }
-
-  /** BT: Tm y Tlm vuelven a la identidad. El cuerpo NO se resetea (Tf sobrevive a BT/ET). */
-  beginText(): void {
-    this.matrix = IDENTITY_MATRIX_2D;
-    this.lineMatrix = IDENTITY_MATRIX_2D;
-  }
-
-  /** Tm: fija las dos matrices. */
-  setMatrix(m: Matrix2D): void {
-    this.matrix = m;
-    this.lineMatrix = m;
-  }
-
-  /** Td: Tlm = translate(tx, ty) × Tlm; Tm = Tlm. */
-  moveText(tx: number, ty: number): void {
-    this.lineMatrix = composeMatrix(this.lineMatrix, [1, 0, 0, 1, tx, ty]);
-    this.matrix = this.lineMatrix;
-  }
-
-  /** TD: como Td, y además fija el interlineado en -ty. */
-  moveTextSetLeading(tx: number, ty: number): void {
-    this.leading = -ty;
-    this.moveText(tx, ty);
-  }
-
-  setLeading(value: number): void {
-    this.leading = value;
-  }
-
-  /** T*: Td(0, -TL). */
-  nextLine(): void {
-    this.moveText(0, -this.leading);
-  }
-
-  /** Estado que `save`/`restore` preservan (el resto es por bloque BT/ET). */
-  snapshotGraphicsState(): TextGraphicsState {
-    return {
-      fontSize: this.fontSize,
-      horizontalScale: this.horizontalScale,
-      charSpacing: this.charSpacing,
-      wordSpacing: this.wordSpacing,
-    };
-  }
-
-  restoreGraphicsState(s: TextGraphicsState): void {
-    this.fontSize = s.fontSize;
-    this.horizontalScale = s.horizontalScale;
-    this.charSpacing = s.charSpacing;
-    this.wordSpacing = s.wordSpacing;
-  }
-}
-
-interface TextGraphicsState {
-  readonly fontSize: number;
-  readonly horizontalScale: number;
-  readonly charSpacing: number;
-  readonly wordSpacing: number;
-}
-
-/*
- * ADR-068: corrección del origen que reporta `getTextContent`.
- *
- * `getTextContent()` aplica el word spacing (`Tw`) a los espacios que después
- * DESCARTA del `str`, y el renderer no lo aplica: para un run con espacios
- * iniciales y `Tw ≠ 0`, el `transform` del item queda a la izquierda de donde
- * el glifo se dibuja de verdad. Medido sobre la pericia: 90 espacios con
- * `Tw = -0,505618` desplazan el origen 58,3 pt — el reemplazo cae fuera del
- * texto.
- *
- * La corrección se expresa como un par de puntos: `from` es el origen que
- * `getTextContent` va a reportar (se reproduce exacto: 190,20 contra 190,20
- * medido) y `to` el que dibuja el renderer (248,93 contra 248,5 de tinta
- * real). `convertTextItemsToWords` solo corrige un item cuando su origen
- * coincide con un `from` — si la reproducción no acierta, el item queda
- * intacto y el comportamiento es el de siempre.
- */
-interface TextOriginCorrection {
-  readonly from: Vector2;
-  readonly to: Vector2;
-}
-
-/** Tolerancia del match contra el origen reportado por `getTextContent`. */
-const ORIGIN_CORRECTION_EPSILON = 0.05;
-
-/*
- * ADR-102 §1: el flujo CONTINUO de glifos de una página, en orden de dibujo.
- *
- * Sin fronteras de run a propósito: las fronteras eran el problema.
- * `getTextContent()` re-segmenta el texto en fronteras propias, distintas de
- * las de dibujo, en una relación de muchos a muchos — medido, exigir que
- * coincidan (ADR-097 §2) acierta en el 0,2 % de los items de un cuento y en
- * el 2,9 % de los de un fallo judicial.
- */
-interface PageGlyph {
-  readonly unicode: string; // exactamente un carácter
-  readonly x: number; // posición absoluta, espacio de página
-  readonly y: number;
-  readonly advance: number; // su propio avance, en unidades de página
-}
-
-/*
- * Índice por posición cuantizada, para no pagar O(items × glifos) en una
- * página densa. El bucket es de 0,1 pt y la tolerancia de 0,05, así que un
- * candidato válido cae en el bucket propio o en uno adyacente.
- */
-const GLYPH_BUCKET = 10;
-
-type GlyphIndex = ReadonlyMap<string, ReadonlyArray<number>>;
-
-function indexGlyphs(glyphs: ReadonlyArray<PageGlyph>): GlyphIndex {
-  const index = new Map<string, number[]>();
-  for (let i = 0; i < glyphs.length; i += 1) {
-    const glyph = glyphs[i];
-    if (glyph === undefined) continue;
-    const key = `${Math.round(glyph.x * GLYPH_BUCKET)}|${Math.round(glyph.y * GLYPH_BUCKET)}`;
-    const bucket = index.get(key);
-    if (bucket === undefined) index.set(key, [i]);
-    else bucket.push(i);
-  }
-  return index;
-}
-
-/** Primer glifo cuya posición coincide con `(x, y)`, o `-1`. */
-function findGlyphAt(
-  glyphs: ReadonlyArray<PageGlyph>,
-  index: GlyphIndex,
-  x: number,
-  y: number,
-): number {
-  const baseX = Math.round(x * GLYPH_BUCKET);
-  const baseY = Math.round(y * GLYPH_BUCKET);
-  for (let dx = -1; dx <= 1; dx += 1) {
-    for (let dy = -1; dy <= 1; dy += 1) {
-      const bucket = index.get(`${baseX + dx}|${baseY + dy}`);
-      if (bucket === undefined) continue;
-      for (const i of bucket) {
-        const glyph = glyphs[i];
-        if (
-          glyph !== undefined &&
-          Math.abs(glyph.x - x) <= ORIGIN_CORRECTION_EPSILON &&
-          Math.abs(glyph.y - y) <= ORIGIN_CORRECTION_EPSILON
-        ) {
-          return i;
-        }
-      }
-    }
-  }
-  return -1;
-}
-
-/*
- * ADR-102 §2: alinea `str` con el flujo a partir de `from`, devolviendo el
- * índice de glifo de cada carácter (`-1` para los que no tienen glifo), o
- * `undefined` si la alineación no llega hasta el final.
- *
- * Las dos segmentaciones no coinciden en cuántos espacios ven, y la tolerancia
- * va para los dos lados:
- *
- * - un espacio de la CADENA sin glifo detrás es uno que pdf.js sintetizó
- *   porque el productor separó las palabras moviendo el cursor (ADR-102 §2);
- * - un espacio del FLUJO que la cadena no trae es uno que pdf.js colapsó
- *   (ADR-108 §2). Se saltea la corrida entera de espacios y se reintenta.
- *
- * ADR-102 §3: esta alineación **es** el guard, y sigue siéndolo — todo
- * carácter visible exige su glifo exacto en orden. Lo único tolerante es la
- * cantidad de espacios, que es justo donde las segmentaciones difieren.
- */
-function isBlankGlyph(glyph: PageGlyph | undefined): boolean {
-  return glyph !== undefined && glyph.unicode.trim().length === 0;
-}
-
-function alignToGlyphs(
-  glyphs: ReadonlyArray<PageGlyph>,
-  str: string,
-  from: number,
-): ReadonlyArray<number> | undefined {
-  const mapping: number[] = [];
-  let cursor = from;
-  for (const char of str) {
-    if (glyphs[cursor]?.unicode === char) {
-      mapping.push(cursor);
-      cursor += 1;
-      continue;
-    }
-
-    let ahead = cursor;
-    while (isBlankGlyph(glyphs[ahead])) ahead += 1;
-    if (ahead > cursor && glyphs[ahead]?.unicode === char) {
-      mapping.push(ahead);
-      cursor = ahead + 1;
-      continue;
-    }
-
-    if (char === " ") {
-      mapping.push(-1);
-      continue;
-    }
-    return undefined;
-  }
-  return mapping;
-}
-
-/*
- * ADR-102 §1: agrega al flujo los glifos de un run de página, con su posición
- * absoluta y su avance ya en unidades de página.
- *
- * El avance por glifo es el de ADR-097 §1, verificado contra las métricas AFM
- * de Helvetica, MÁS el word spacing de ADR-108 §1. Que `Tw` faltara corría el
- * flujo ~1,2 pt por espacio, acumulativo dentro del run: sobre el encabezado
- * de una pericia la séptima palabra caía 9,0 pt a la derecha de su tinta, y
- * eso afectaba por igual a los items que empalmaban y a los que no. ADR-097 §4
- * queda superseded; su aritmética (§1), el prorrateo de reserva (§3) y la
- * instrumentación del empalme (§5) siguen.
- */
-function appendRunGlyphs(into: PageGlyph[], args: unknown, text: TextState, ctm: Matrix2D): void {
-  if (!Array.isArray(args) || args.length === 0) return;
-  const glyphs: unknown = args[0];
-  if (!Array.isArray(glyphs)) return;
-
-  const composed = composeMatrix(ctm, text.textMatrix);
-  const scale = Math.hypot(composed[0], composed[1]);
-  // ADR-141 §2: `ctm` ya está compuesta con `viewport.transform` (el
-  // CtmTracker arranca en `viewportMatrix`) — el fallback degenerado
-  // (`Tm` sin parte lineal utilizable) tiene que salir de componer el eje
-  // por defecto con `ctm`, no de un `(1,0)` crudo (mismo caso 20 que
-  // `unitVectorOrDefault` en `convertTextItemsToWords`).
-  const fallbackDir = scale === 0 ? composeVector(ctm, { x: 1, y: 0 }) : undefined;
-  const dirX = fallbackDir?.x ?? composed[0] / scale;
-  const dirY = fallbackDir?.y ?? composed[1] / scale;
-
-  let accumulated = 0;
-  for (const glyph of glyphs as ReadonlyArray<unknown>) {
-    if (typeof glyph === "number") {
-      // Ajuste de kerning de un TJ: avanza sin aportar carácter.
-      accumulated += (-glyph / 1000) * text.fontSize * text.horizontalScale;
-      continue;
-    }
-    if (!isRecord(glyph) || typeof glyph.unicode !== "string") continue;
-    const width = typeof glyph.width === "number" ? glyph.width : 0;
-    const wordSpacing = glyphTakesWordSpacing(glyph) ? text.wordSpacing : 0;
-    const step =
-      ((width / 1000) * text.fontSize + text.charSpacing + wordSpacing) * text.horizontalScale;
-    const x = composed[4] + dirX * accumulated * scale;
-    const y = composed[5] + dirY * accumulated * scale;
-    // Una ligadura aporta su avance completo en el PRIMER carácter; los
-    // siguientes quedan en la misma posición con avance 0, así que ningún
-    // token arranca adentro de la ligadura.
-    let first = true;
-    for (const char of glyph.unicode) {
-      into.push({ unicode: char, x, y, advance: first ? step * scale : 0 });
-      first = false;
-    }
-    accumulated += step;
-  }
-}
-
-function isWhitespaceGlyph(glyph: unknown): boolean {
-  if (!isRecord(glyph)) return false;
-  return typeof glyph.unicode === "string" && glyph.unicode.trim().length === 0;
-}
-
-/*
- * ADR-108 §1: a qué glifo le toca el word spacing. PDF 32000-1 §9.3.3 lo
- * restringe al código de **un byte** 32: en una fuente compuesta el espacio de
- * dos bytes NO lo lleva. pdf.js ya resuelve eso y lo deja en `glyph.isSpace`,
- * y su propio renderer decide con esa misma bandera
- * (`(glyph.isSpace ? wordSpacing : 0) + charSpacing`). Espejarla es lo que
- * pone al flujo de acuerdo con la tinta, y no es una heurística: es la misma
- * línea que dibuja.
- *
- * Medido sobre la pericia: el run de la fecha tiene 96 espacios y solo 7 con
- * `isSpace`. Tratarlos a todos por igual corría la caja 58,3 pt.
- */
-function glyphTakesWordSpacing(glyph: Record<string, unknown>): boolean {
-  return glyph["isSpace"] === true;
-}
-
-/*
- * ADR-068: avance, en espacio de texto, de los glifos que preceden al primer
- * glifo visible de un run. Devuelve los dos totales —con y sin aplicar `Tw`—
- * porque la diferencia entre ambos ES el error de `getTextContent`.
- */
-function leadingAdvance(
-  glyphs: ReadonlyArray<unknown>,
-  text: TextState,
-): { readonly withWordSpacing: number; readonly withoutWordSpacing: number } {
-  let withWordSpacing = 0;
-  let withoutWordSpacing = 0;
-
-  for (const glyph of glyphs) {
-    if (typeof glyph === "number") {
-      // Ajuste de kerning de un TJ: desplaza igual en los dos escenarios.
-      const kerning = (-glyph / 1000) * text.fontSize * text.horizontalScale;
-      withWordSpacing += kerning;
-      withoutWordSpacing += kerning;
-      continue;
-    }
-    if (!isWhitespaceGlyph(glyph)) break; // primer glifo visible: se corta
-    const width = isRecord(glyph) && typeof glyph.width === "number" ? glyph.width : 0;
-    const base = ((width / 1000) * text.fontSize + text.charSpacing) * text.horizontalScale;
-    // `to` tiene que quedar donde el flujo pone el primer glifo visible, así que
-    // usa la misma regla de `Tw` que él (ADR-108 §1); `from` reproduce lo que
-    // reporta `getTextContent`, que lo aplica a todo espacio.
-    const drawn = isRecord(glyph) && glyphTakesWordSpacing(glyph);
-    withoutWordSpacing += base + (drawn ? text.wordSpacing * text.horizontalScale : 0);
-    withWordSpacing += base + text.wordSpacing * text.horizontalScale;
-  }
-
-  return { withWordSpacing, withoutWordSpacing };
-}
-
-/*
- * ADR-068: par `from`/`to` para un run de página, o `undefined` si no hay nada
- * que corregir (sin `Tw`, sin espacios iniciales, o diferencia despreciable).
- */
-function buildOriginCorrection(
-  args: unknown,
+function buildAnnotationWords(
+  shown: ReadonlyArray<unknown>,
   text: TextState,
   ctm: Matrix2D,
-): TextOriginCorrection | undefined {
-  if (text.wordSpacing === 0) return undefined;
-  if (!Array.isArray(args) || args.length === 0) return undefined;
-  const glyphs: unknown = args[0];
-  if (!Array.isArray(glyphs)) return undefined;
-
-  const advance = leadingAdvance(glyphs as ReadonlyArray<unknown>, text);
-  const delta = advance.withoutWordSpacing - advance.withWordSpacing;
-  if (Math.abs(delta) < ORIGIN_CORRECTION_EPSILON) return undefined;
+  pageIndex: number,
+): ReadonlyArray<Word> {
+  const glyphs: PageGlyph[] = [];
+  appendRunGlyphs(glyphs, shown, text, ctm);
 
   const composed = composeMatrix(ctm, text.textMatrix);
-  const origin: Vector2 = { x: composed[4], y: composed[5] };
-  const displace = (amount: number): Vector2 => ({
-    x: origin.x + composed[0] * amount,
-    y: origin.y + composed[1] * amount,
-  });
+  const dir = unitVectorOrDefault(composed[0], composed[1], { x: 1, y: 0 });
+  const up = unitVectorOrDefault(composed[2], composed[3], { x: 0, y: 1 });
+  const height = Math.hypot(composed[2], composed[3]) * text.fontSize;
 
-  return { from: displace(advance.withWordSpacing), to: displace(advance.withoutWordSpacing) };
-}
-
-/*
- * ADR-066 §1, Contexto §2: reconstruye un run de `showText`/`showSpacedText`
- * dentro de una anotación. `args[0]` es el array de glifos que pdf.js ya
- * resolvió (cada uno con `.unicode`/`.width`; los números sueltos son
- * ajustes de kerning de un TJ y se ignoran — no aportan texto y su aporte al
- * avance es marginal frente a la aproximación de ancho uniforme que ADR-020
- * §1 ya acepta para el resto del módulo).
- *
- * `width`/`height` no vienen dados (a diferencia de `getTextContent()`, este
- * operator list no trae `item.width`/`item.height`): se derivan igual que el
- * resto de la geometría del módulo, de la matriz compuesta. `height` es la
- * magnitud del versor de ascenso (el mismo "cuerpo" que ADR-066, Contexto §3
- * verifica a mano: cuerpo 8 para `[0,8,-8,0,...]`). `width` suma el `.width`
- * de cada glifo —unidades de glifo, 1/1000 em, la convención universal de PDF
- * fuera de fuentes Type3 (PDF 32000-1 §9.2.4)— escalado por la magnitud del
- * versor de avance, que ya incluye cualquier escala de `Tm`/CTM acumulada.
- */
-function buildAnnotationTextRun(
-  args: unknown,
-  text: TextState,
-  ctm: Matrix2D,
-): AnnotationTextRun | undefined {
-  if (!Array.isArray(args) || args.length === 0) return undefined;
-  const glyphs: unknown = args[0];
-  if (!Array.isArray(glyphs)) return undefined;
-
-  let str = "";
-  let totalGlyphWidth = 0;
-  for (const glyph of glyphs as ReadonlyArray<unknown>) {
-    if (typeof glyph === "number") continue; // ajuste de kerning (TJ), ver comentario arriba
-    if (!isRecord(glyph)) continue;
-    if (typeof glyph.unicode === "string") str += glyph.unicode;
-    if (typeof glyph.width === "number") totalGlyphWidth += glyph.width;
-  }
-  if (str.trim().length === 0) return undefined;
-
-  // ADR-066 §2 (corrección): Trm = [Tfs·Th, 0, 0, Tfs, 0, Ts] × Tm × CTM. El
-  // cuerpo y el escalado horizontal entran como factores sobre las magnitudes
-  // de `Tm × CTM`, así que cubren tanto el appearance stream aplanado (cuerpo
-  // en la escala de Tm, Tfs = 1) como el idioma normal (Tfs = cuerpo, Tm de
-  // Td). Ver el doc de `TextState`.
-  const composed = composeMatrix(ctm, text.textMatrix);
-  const dirMagnitude = Math.hypot(composed[0], composed[1]) * text.fontSize * text.horizontalScale;
-  const upMagnitude = Math.hypot(composed[2], composed[3]) * text.fontSize;
-
-  return {
-    str,
-    transform: composed,
-    width: (totalGlyphWidth / 1000) * dirMagnitude,
-    height: upMagnitude,
+  const words: Word[] = [];
+  let token: PageGlyph[] = [];
+  const flush = (): void => {
+    const first = token[0];
+    if (first === undefined) return;
+    const { from, to } = inkSpan(token, dir);
+    words.push({
+      text: token
+        .map((glyph) => glyph.unicode)
+        .join("")
+        .normalize("NFC"),
+      bbox: inkBoxFromParallelogram(
+        { x: first.x + dir.x * from, y: first.y + dir.y * from },
+        dir,
+        up,
+        to - from,
+        height,
+        undefined,
+      ),
+      pageIndex,
+      confidence: 1.0,
+      source: "pdf",
+    });
+    token = [];
   };
+  for (const glyph of glyphs) {
+    if (isBlankGlyph(glyph)) flush();
+    else token.push(glyph);
+  }
+  flush();
+  return words;
 }
 
 /**
@@ -1892,6 +1353,7 @@ function walkOperatorListForAnnotationsAndImages(
   viewportMatrix: Matrix2D,
   documentId: string,
   logger: ILogger,
+  fontWidthScaleOf: (fontId: string) => number,
 ): AnnotationsAndImages {
   const ctm = new CtmTracker(viewportMatrix);
   const imageRects: BoundingBox[] = [];
@@ -1923,6 +1385,12 @@ function walkOperatorListForAnnotationsAndImages(
   const textStateStack: ReturnType<TextState["snapshotGraphicsState"]>[] = [];
   let currentAnnotationRect: BoundingBox | undefined;
   let currentAnnotationId = "";
+  let textBeforeAnnotation:
+    | {
+        readonly state: ReturnType<TextState["snapshotGraphicsState"]>;
+        readonly stack: ReadonlyArray<ReturnType<TextState["snapshotGraphicsState"]>>;
+      }
+    | undefined;
 
   const { fnArray, argsArray } = operatorList;
   for (let i = 0; i < fnArray.length; i++) {
@@ -1940,9 +1408,23 @@ function walkOperatorListForAnnotationsAndImages(
     } else if (fn === OPS.setGState) {
       visibility = applyGStateAlpha(visibility, args);
     } else if (fn === OPS.paintFormXObjectBegin) {
+      // ADR-259 §2: un Form guarda el estado gráfico y aplica su matriz.
       visibilityStack.push(visibility);
+      ctm.save();
+      textStateStack.push(text.snapshotGraphicsState());
+      const matrix = Array.isArray(args) ? (args as ReadonlyArray<unknown>)[0] : undefined;
+      if (isNumberArray(matrix) && matrix.length >= 6) ctm.transform(toMatrix2D(matrix));
     } else if (fn === OPS.paintFormXObjectEnd) {
       visibility = visibilityStack.pop() ?? visibility;
+      ctm.restore();
+      const restored = textStateStack.pop();
+      if (restored !== undefined) text.restoreGraphicsState(restored);
+    }
+
+    // ADR-259, enmienda §5: `Ts` es estado gráfico. Tampoco consume el operador.
+    if (fn === OPS.setTextRise) {
+      const rise = Array.isArray(args) ? (args as ReadonlyArray<unknown>)[0] : undefined;
+      if (typeof rise === "number" && Number.isFinite(rise)) text.rise = rise;
     }
 
     if (fn === OPS.save) {
@@ -1973,8 +1455,13 @@ function walkOperatorListForAnnotationsAndImages(
         currentAnnotationId = "";
       }
       text.beginText();
-      text.fontSize = 1;
-      text.horizontalScale = 1;
+      // ADR-259, enmienda §1: la anotación no hereda el estado de texto.
+      textBeforeAnnotation = {
+        state: text.snapshotGraphicsState(),
+        stack: [...textStateStack],
+      };
+      text.restoreGraphicsState(new TextState().snapshotGraphicsState());
+      text.setLeading(0);
       textStateStack.length = 0;
       // ADR-245 §2: la anotación tiene su propio estado gráfico, y al terminar
       // la página vuelve al que tenía.
@@ -1986,6 +1473,11 @@ function walkOperatorListForAnnotationsAndImages(
       currentAnnotationId = "";
       text.beginText();
       textStateStack.length = 0;
+      if (textBeforeAnnotation !== undefined) {
+        text.restoreGraphicsState(textBeforeAnnotation.state);
+        textStateStack.push(...textBeforeAnnotation.stack);
+        textBeforeAnnotation = undefined;
+      }
       if (visibilityBeforeAnnotation !== undefined) {
         visibility = visibilityBeforeAnnotation.state;
         visibilityStack.length = 0;
@@ -2002,6 +1494,8 @@ function walkOperatorListForAnnotationsAndImages(
       // args = [nombre, tamaño]; el tamaño es Tfs (ADR-066 §2, corrección).
       const size = Array.isArray(args) ? (args as ReadonlyArray<unknown>)[1] : undefined;
       if (typeof size === "number" && Number.isFinite(size)) text.fontSize = size;
+      const fontId = Array.isArray(args) ? (args as ReadonlyArray<unknown>)[0] : undefined;
+      if (typeof fontId === "string") text.widthScale = fontWidthScaleOf(fontId);
     } else if (fn === OPS.setHScale) {
       const scale = Array.isArray(args) ? (args as ReadonlyArray<unknown>)[0] : undefined;
       if (typeof scale === "number" && Number.isFinite(scale)) text.horizontalScale = scale / 100;
@@ -2023,50 +1517,43 @@ function walkOperatorListForAnnotationsAndImages(
       text.nextLine();
     } else if (ctm.isInsideAnnotation && (fn === OPS.showText || fn === OPS.showSpacedText)) {
       hasAdditionalPainting = true;
-      const run = buildAnnotationTextRun(args, text, ctm.current);
-      if (run !== undefined) {
-        // ADR-097 §3: el camino de anotaciones NO usa la tabla de avances —
-        // acá la cadena y la geometría salen de la misma fuente, así que no
-        // hay dos fuentes que empalmar.
-        // `run.transform` sale de `ctm.current`, ya compuesto con
-        // `viewport.transform` (ADR-141 §2: el CtmTracker arranca en
-        // `viewportMatrix`) — se deja `viewportMatrix` en su default
-        // identidad para no componer dos veces.
-        const { words } = convertTextItemsToWords(
-          {
-            items: [
-              { str: run.str, transform: run.transform, width: run.width, height: run.height },
-            ],
-          },
-          pageIndex,
-        );
-        for (const word of words) {
-          if (currentAnnotationRect === undefined) continue;
-          if (overlapsAnnotationRectEnough(word.bbox, currentAnnotationRect)) {
-            annotationWords.push(word);
-          } else {
-            // ADR-066 §3: si la composición falló, la posición no es
-            // confiable — se descarta en vez de recortar al rect.
-            logger.warn("Word de anotación fuera del rect: se descarta (ADR-066 §3).", {
-              documentId,
-              pageIndex,
-              annotationId: currentAnnotationId,
-            });
-          }
+      const shown = scaleShownText(args, text.widthScale);
+      text.shift(0, text.rise);
+      // ADR-097 §3: acá la cadena y la geometría salen de la misma fuente, así
+      // que no hay empalme. `ctm.current` ya viene compuesto con el viewport.
+      for (const word of buildAnnotationWords(shown, text, ctm.current, pageIndex)) {
+        if (currentAnnotationRect === undefined) continue;
+        if (overlapsAnnotationRectEnough(word.bbox, currentAnnotationRect)) {
+          annotationWords.push(word);
+        } else {
+          // ADR-066 §3: si la composición falló, la posición no es
+          // confiable — se descarta en vez de recortar al rect.
+          logger.warn("Word de anotación fuera del rect: se descarta (ADR-066 §3).", {
+            documentId,
+            pageIndex,
+            annotationId: currentAnnotationId,
+          });
         }
       }
+      text.shift(0, -text.rise);
+      text.shift(shownTextAdvance(shown, text), 0);
     } else if (!ctm.isInsideAnnotation && (fn === OPS.showText || fn === OPS.showSpacedText)) {
       hasAdditionalPainting = true;
       // ADR-068: el texto de página lo extrae `getTextContent()`; de este
       // recorrido salen la corrección del origen (ver `buildOriginCorrection`)
       // y —ADR-102 §1— los glifos del run, al flujo continuo de la página.
-      const correction = buildOriginCorrection(args, text, ctm.current);
+      // `getTextContent` reporta el origen con `Ts` aplicado: los glifos también.
+      const shown = scaleShownText(args, text.widthScale);
+      text.shift(0, text.rise);
+      const correction = buildOriginCorrection(shown, text, ctm.current);
       if (correction !== undefined) originCorrections.push(correction);
       const glyphStart = pageGlyphs.length;
-      appendRunGlyphs(pageGlyphs, args, text, ctm.current);
+      appendRunGlyphs(pageGlyphs, shown, text, ctm.current);
+      text.shift(0, -text.rise);
       // ADR-245 §2: un espacio escrito invisible no cuenta; hace falta un glifo
       // visible por escrito que no se vea.
       glyphRuns.push({ start: glyphStart, end: pageGlyphs.length, opIndex: i });
+      text.shift(shownTextAdvance(shown, text), 0);
       if (!hiddenByWriting && isWrittenInvisible(visibility)) {
         for (let g = glyphStart; g < pageGlyphs.length; g++) {
           if (!isBlankGlyph(pageGlyphs[g])) {
@@ -2174,6 +1661,23 @@ function isScanWithInvisibleLayer(
   return false;
 }
 
+/**
+ * ADR-270 §1: la imagen de una página con tan poco texto escrito encima que es
+ * un sello o una marca, no el contenido. Las anotaciones no cuentan.
+ */
+function sparseScanImage(
+  { pageImagePlacements }: HiddenLayerSignals,
+  contentWords: ReadonlyArray<Word>,
+  pageWidth: number,
+  pageHeight: number,
+): BoundingBox | undefined {
+  const characters = contentWords.reduce((sum, { text }) => sum + text.length, 0);
+  if (characters >= SPARSE_SCAN_MAX_CHARS) return undefined;
+  return pageImagePlacements.find(
+    ({ rect }) => pageCoverageOf(rect, pageWidth, pageHeight) >= HIDDEN_LAYER_MIN_IMAGE_COVERAGE,
+  )?.rect;
+}
+
 const THUMB_SIDE = 16;
 
 /** Una miniatura de 16 × 16 RGBA, promediando los píxeles de la imagen decodificada por pdfjs. */
@@ -2192,10 +1696,12 @@ function thumbnailOf(image: unknown): Uint8Array | undefined {
     rgba = image.data;
   } else if (typeof OffscreenCanvas !== "undefined" && image.bitmap !== undefined) {
     const canvas = new OffscreenCanvas(width, height);
-    const context = canvas.getContext("2d");
+    const context = canvas.getContext("2d", { willReadFrequently: true });
     if (context === null) return undefined;
     context.drawImage(image.bitmap as ImageBitmap, 0, 0);
     rgba = context.getImageData(0, 0, width, height).data;
+    canvas.width = 0;
+    canvas.height = 0;
   }
   if (rgba === undefined || rgba.length < width * height * channels) return undefined;
   const out = new Uint8Array(THUMB_SIDE * THUMB_SIDE * 4);
@@ -2547,6 +2053,8 @@ interface ParsePageOptions {
   readonly collectImages: boolean;
   // ADR-245 §3: OcrConfig.readHiddenLayer de la config efectiva del documento.
   readonly readHiddenLayer: boolean;
+  /** ADR-270 §4: con `false`, la foto de un escaneo con poco texto se lee como región. */
+  readonly readSparseScans: boolean;
   /**
    * ADR-244 §7: la relectura del PDF exportado (`readExportedText`) solo quiere las
    * palabras que arma esta función. Con `true` devuelve la página apenas armada:
@@ -2639,6 +2147,8 @@ async function parsePage(
     viewportMatrix,
     documentId,
     logger,
+    // `cleanup()` suelta los objetos de la página, no las fuentes (`commonObjs`).
+    (fontId) => widthScaleOf(pageProxy.commonObjs, fontId),
   );
 
   const { words: contentWords, joinStats } = convertTextItemsToWords(
@@ -2677,18 +2187,6 @@ async function parsePage(
     });
   }
 
-  /*
-   * ADR-140 §2/§3: una página con `/Rotate` distinto de 0 que produce al
-   * menos una palabra nativa (content stream o anotación) mezcla el marco de
-   * `viewport` —que ya aplicó la rotación, y del que salen `pageWidth`/
-   * `pageHeight`— con el de `item.transform`, que no. Una página rotada SIN
-   * texto nativo no entra acá: va entera por OCR, cuyo ráster ya está
-   * rotado por el mismo `getViewport()` (consistente, ADR-140 §3).
-   */
-  if (pageProxy.rotate !== 0 && (contentWords.length > 0 || annotationWords.length > 0)) {
-    throw new PdfPageRotatedError(documentId, pageIndex, pageProxy.rotate);
-  }
-
   // ADR-066 §1: el texto de anotaciones se suma al del content stream — las
   // dos fuentes son disjuntas por construcción (getTextContent() no lee
   // appearance streams).
@@ -2714,14 +2212,21 @@ async function parsePage(
   // lleva la marca; con la opción prendida, el mismo paso que
   // applyHiddenLayerOption la manda a OCR de página entera con la capa aparte.
   // Una página de texto que la app suma a un Word (origin) no entra en la regla.
+  const sparseImage =
+    requiresOCR || options.origin !== undefined
+      ? undefined
+      : sparseScanImage(hiddenLayerSignals, contentWords, pageWidth, pageHeight);
   const recognized =
     !requiresOCR &&
     options.origin === undefined &&
     isScanWithInvisibleLayer(hiddenLayerSignals, pageGlyphs, pageWidth, pageHeight);
   const markedPage: Page = recognized ? { ...parsedPage, hiddenLayerInWords: true } : parsedPage;
-  const page: Page = recognized
-    ? pageWithHiddenLayerOption(markedPage, options.readHiddenLayer)
-    : markedPage;
+  const page: Page =
+    sparseImage !== undefined && options.readSparseScans
+      ? pageWithLayerAside(markedPage, { sparse: true })
+      : recognized
+        ? pageWithHiddenLayerOption(markedPage, options.readHiddenLayer)
+        : markedPage;
   const drawnImages: DrawnImage[] = options.collectImages
     ? imagePaints.flatMap((paint) => {
         const thumbnail = thumbnails.get(paint.opIndex);
@@ -2749,12 +2254,10 @@ async function parsePage(
     return options.collectImages ? { page, drawnImages } : { page };
   }
 
-  const ocrRegionBbox = detectOcrRegionFromImageRects(
-    imageRects,
-    pageWidth,
-    pageHeight,
-    sortedWords,
-  );
+  const ocrRegionBbox =
+    sparseImage !== undefined
+      ? clampRectToImage(sparseImage, { x: 0, y: 0, width: pageWidth, height: pageHeight })
+      : detectOcrRegionFromImageRects(imageRects, pageWidth, pageHeight, sortedWords);
 
   return {
     page,
@@ -2832,6 +2335,19 @@ export function fuseOcrPage(
   };
 }
 
+/** El paso al OCR de página entera, con las palabras nativas aparte (ADR-245 §3, ADR-270 §2). */
+function pageWithLayerAside(page: Page, mark: Pick<HiddenLayer, "sparse"> = {}): Page {
+  const { hiddenLayerInWords: _inWords, dpi: _dpi, ...rest } = page;
+  return {
+    ...rest,
+    words: [],
+    text: "",
+    requiresOCR: true,
+    ocrCompleted: false,
+    hiddenLayer: { words: page.words, text: page.text, ...mark },
+  };
+}
+
 /*
  * ADR-245 §3 y §5: pasa una página reconocida como escaneo con capa invisible
  * al estado que pide la opción. Lo comparten `parsePage` y
@@ -2849,17 +2365,10 @@ function pageWithHiddenLayerOption(page: Page, readHiddenLayer: boolean): Page {
   if (readHiddenLayer) {
     if (page.hiddenLayer !== undefined) return page;
     if (page.hiddenLayerInWords !== true) throw notRecognizedPageError(page);
-    const { hiddenLayerInWords: _inWords, dpi: _dpi, ...rest } = page;
-    return {
-      ...rest,
-      words: [],
-      text: "",
-      requiresOCR: true,
-      ocrCompleted: false,
-      hiddenLayer: { words: page.words, text: page.text },
-    };
+    return pageWithLayerAside(page);
   }
-  if (page.hiddenLayerInWords === true) return page;
+  // ADR-270 §3: un escaneo con poco texto no vuelve a la capa.
+  if (page.hiddenLayerInWords === true || page.hiddenLayer?.sparse === true) return page;
   if (page.hiddenLayer === undefined) throw notRecognizedPageError(page);
   const { hiddenLayer, hiddenLayerInWords: _inWords, dpi: _dpi, ocrDpiCap: _cap, ...rest } = page;
   return {
@@ -2907,6 +2416,18 @@ export function applyHiddenLayerOption(
 }
 
 /*
+ * ADR-270 §4 (caso 92): «el mismo lugar» pide tamaños parecidos —la caja de una
+ * marca en diagonal contiene palabras ajenas— y solape sobre la más chica.
+ */
+function isSameWordPlace(native: BoundingBox, read: BoundingBox): boolean {
+  const nativeArea = native.width * native.height;
+  const readArea = read.width * read.height;
+  if (nativeArea > readArea * HIDDEN_LAYER_FUSION_MAX_AREA_RATIO) return false;
+  const [smaller, larger] = nativeArea < readArea ? [native, read] : [read, native];
+  return overlapRatioWithRect(smaller, larger) >= HIDDEN_LAYER_FUSION_MIN_OVERLAP;
+}
+
+/*
  * ADR-065 §6: espejo INVERTIDO de fuseOcrPage, para el camino de OCR por
  * región. Mismo perfil (pura, síncrona, host-side, el caller provee y
  * persiste el Document). Tres diferencias deliberadas frente a fuseOcrPage:
@@ -2915,9 +2436,9 @@ export function applyHiddenLayerOption(
  *   2. Traslada: las `words` llegan en puntos relativos al RECORTE (ADR-064
  *      convierte px->pt, el origen sigue siendo el del recorte) — se les suma
  *      region.x/region.y para llevarlas a coordenadas de página.
- *   3. Concatena en vez de reemplazar: la región es, por construcción de la
- *      compuerta 2 (§12), área sin una sola palabra nativa encima — seguro
- *      sin dedupe (ADR-065 §3).
+ *   3. Concatena en vez de reemplazar (ADR-065 §3). La región de un escaneo
+ *      con poco texto (ADR-270 §4) sí tiene palabras nativas encima: las que
+ *      el OCR vuelve a leer en el mismo lugar no se repiten.
  * Marca ocrCompleted = true dejando requiresOCR intacto en false (ADR-065 §7:
  * el invariante de 03_Data_Model.md §4 se relaja para admitir este caso).
  */
@@ -2962,9 +2483,16 @@ export function fuseOcrRegion(
     source: "ocr" as const,
   }));
 
+  const added = translatedWords.filter(
+    ({ text, bbox }) =>
+      !existingPage.words.some(
+        (native) => native.text === text && isSameWordPlace(native.bbox, bbox),
+      ),
+  );
+
   // ADR-065 §3: concatena — las nativas se conservan, las de OCR se suman,
   // se reordena por orden de lectura y se recalcula Page.text.
-  const mergedWords = sortWordsByReadingOrder([...existingPage.words, ...translatedWords]);
+  const mergedWords = sortWordsByReadingOrder([...existingPage.words, ...added]);
   const mergedText = mergedWords.map((w) => w.text).join(" ");
 
   const updatedPage: Page = {
@@ -2995,10 +2523,6 @@ export function fuseOcrRegion(
 // exporta para que el façade lo invoque host-side sobre un `dispatch<unknown>`.
 // Misma forma que `fuseOcrPage` (ADR-041): función pura de este paquete,
 // ejecutada por el façade, que como façade sí puede importar de un motor (P-1).
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
 
 const PDF_SOURCE_KINDS: ReadonlySet<string> = new Set(["text", "scanned", "mixed"]);
 
@@ -3111,6 +2635,35 @@ export function decodeExportedText(value: unknown): ReadonlyArray<ReadonlyArray<
   );
 }
 
+/** Una página de `readLayout`, con su plazo y la cancelación. */
+async function withDeadline<T>(
+  work: Promise<T>,
+  documentId: string,
+  pageIndex: number,
+  timeoutMs: number,
+  signal: AbortSignal,
+): Promise<T> {
+  let timeoutId: ReturnType<typeof setTimeout> | undefined;
+  let onAbort: (() => void) | undefined;
+  const stop = new Promise<never>((_, reject) => {
+    timeoutId = setTimeout(() => {
+      reject(new PdfTimeoutError(documentId, pageIndex, timeoutMs));
+    }, timeoutMs);
+    onAbort = () => reject(new CancelledError(documentId));
+    signal.addEventListener("abort", onAbort, { once: true });
+  });
+  try {
+    return await Promise.race([work, stop]);
+  } catch (err: unknown) {
+    if (err instanceof EngineError) throw err;
+    const message = err instanceof Error ? err.message : String(err);
+    throw new PdfCorruptedError(documentId, message, pageIndex);
+  } finally {
+    clearTimeout(timeoutId);
+    if (onAbort !== undefined) signal.removeEventListener("abort", onAbort);
+  }
+}
+
 /*
  * `_pdfInfo` es una propiedad pública en la clase PDFDocumentProxy
  * (tipo `any`), usada para acceder a isEncrypted y pdfVersion que no
@@ -3141,6 +2694,8 @@ export class PdfEngine implements IEngine {
   };
   private initialized = false;
   private disposed = false;
+  /** El puerto del dibujo y la codificación de imágenes de `readLayout` (§6.1, punto 5). */
+  private layoutImageCodec: LayoutImageCodec = offscreenImageCodec;
 
   init(ctx: EngineContext): Promise<void> {
     this.ctx = ctx;
@@ -3292,6 +2847,7 @@ export class PdfEngine implements IEngine {
             ...(pageOrigin !== undefined ? { origin: pageOrigin } : {}),
             collectImages,
             readHiddenLayer: input.readHiddenLayer === true,
+            readSparseScans: sourceFormat !== "docx",
           },
         );
       } catch (err: unknown) {
@@ -3416,9 +2972,99 @@ export class PdfEngine implements IEngine {
           pageIndex,
           timeoutMs,
           operationCtx.logger,
-          { finalIndex: pageIndex, collectImages: false, readHiddenLayer: false, wordsOnly: true },
+          {
+            finalIndex: pageIndex,
+            collectImages: false,
+            readHiddenLayer: false,
+            readSparseScans: false,
+            wordsOnly: true,
+          },
         );
         pages.push([...page.words]);
+      }
+      return pages;
+    } finally {
+      void pdfDocument.destroy();
+    }
+  }
+
+  /**
+   * ADR-257 §5 (PDF_Engine.md §6.1): la forma de cada página, para pasar el PDF a
+   * otro formato. Una página por vez, sin eventos y sin retener nada: el
+   * documento se destruye al terminar, también si falla o se cancela.
+   */
+  async readLayout(
+    input: ReadLayoutInput,
+    operationCtx: EngineContext,
+  ): Promise<ReadonlyArray<PageLayout>> {
+    this.assertNotDisposed();
+    this.assertInitialized();
+    if (input == null) {
+      throw new InvalidInputError("Input es null o undefined.", { engineId: EngineId.Pdf });
+    }
+    const { documentId, buffer, password, images } = input;
+    if (buffer.byteLength === 0) throw new PdfInvalidError(documentId, "Buffer vacío.");
+    if (password !== undefined && password.length === 0) {
+      throw new PdfInvalidError(documentId, "Password vacío no permitido.");
+    }
+    if (operationCtx.abortSignal.aborted) throw new CancelledError(documentId);
+    if (new TextDecoder().decode(new Uint8Array(buffer).subarray(0, 5)) !== "%PDF-") {
+      throw new PdfInvalidError(documentId, "No es un PDF válido: header no comienza con %PDF-.");
+    }
+
+    let pdfDocument: PDFDocumentProxy;
+    try {
+      pdfDocument = await getDocument({
+        data: buffer,
+        ...(password !== undefined ? { password } : {}),
+        ...PDFJS_TEXT_EXTRACTION_OPTIONS,
+        // Las imágenes llegan como píxeles sueltos, igual en Node y en el worker.
+        isOffscreenCanvasSupported: false,
+      }).promise;
+    } catch (err: unknown) {
+      const message = err instanceof Error ? err.message : String(err);
+      const name = err instanceof Error ? err.name : "";
+      if (name === "PasswordException" || message.toLowerCase().includes("password")) {
+        throw new PdfPasswordRequiredError(documentId);
+      }
+      throw new PdfInvalidError(documentId, message);
+    }
+
+    try {
+      if (pdfDocument.numPages > this.config.maxPageCount) {
+        throw new PdfInvalidError(
+          documentId,
+          `El documento supera el límite de ${this.config.maxPageCount} páginas.`,
+        );
+      }
+      const layers = await pdfDocument.getOptionalContentConfig();
+      const timeoutMs =
+        operationCtx.config.workerPool.timeouts["pdf-layout"] ?? DEFAULT_TIMEOUT_MS_PER_PAGE;
+      const codec = this.layoutImageCodec;
+      const pages: PageLayout[] = [];
+      for (let pageIndex = 0; pageIndex < pdfDocument.numPages; pageIndex++) {
+        if (operationCtx.abortSignal.aborted) throw new CancelledError(documentId);
+        pages.push(
+          await withDeadline(
+            (async () => {
+              const page = await pdfDocument.getPage(pageIndex + 1);
+              try {
+                return await readPageLayout(page, pageIndex, {
+                  images,
+                  codec,
+                  isContentVisible: (group) =>
+                    layers.isVisible(group as Parameters<typeof layers.isVisible>[0]) !== false,
+                });
+              } finally {
+                page.cleanup();
+              }
+            })(),
+            documentId,
+            pageIndex,
+            timeoutMs,
+            operationCtx.abortSignal,
+          ),
+        );
       }
       return pages;
     } finally {
@@ -3483,8 +3129,7 @@ export class PdfEngine implements IEngine {
 
     try {
       const pdfInfo = pdfDocument._pdfInfo as
-        | { encrypted?: boolean; pdfVersion?: string }
-        | undefined;
+        { encrypted?: boolean; pdfVersion?: string } | undefined;
       encrypted = pdfInfo?.encrypted === true;
       if (typeof pdfInfo?.pdfVersion === "string") {
         pdfVersion = pdfInfo.pdfVersion;

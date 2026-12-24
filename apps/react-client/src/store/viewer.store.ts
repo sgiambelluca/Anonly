@@ -23,9 +23,10 @@
  */
 
 import type { PreviewInteractionGeometry } from "@anonly/anonymization-core";
-import { create } from "zustand";
 
 import { PREVIEW_SCALE_DEFAULT } from "../components/viewer/zoomRenderScale.js";
+
+import { createTabStore } from "./documentTabs.js";
 
 /** `"original" | "anonymized"` — qué muestra el visor (ADR-087 §2). */
 export type ViewerKind = "original" | "anonymized";
@@ -41,6 +42,7 @@ export interface ViewerSlice {
   readonly zoom: number; // 0.5..3
   /** Posición del toggle Original/Anonimizado (ADR-087 §2). */
   readonly mode: ViewerKind;
+  readonly suspended: boolean;
   readonly previewByPage: Readonly<Record<ViewerKind, ReadonlyMap<number, string>>>;
   /**
    * ADR-213 §2: la última escala pedida en un `RENDER_REQUESTED` de preview, por
@@ -141,6 +143,7 @@ type ViewerData = Pick<
   | "currentPageIndex"
   | "zoom"
   | "mode"
+  | "suspended"
   | "previewByPage"
   | "requestedPreviewScale"
   | "previewScaleByPage"
@@ -158,6 +161,7 @@ const initialState: ViewerData = {
   // `original` de arranque: es la única vista disponible hasta `Ready`
   // (UX-3b), así que cualquier otro default sería inalcanzable.
   mode: "original",
+  suspended: false,
   previewByPage: { original: new Map(), anonymized: new Map() },
   requestedPreviewScale: { original: PREVIEW_SCALE_DEFAULT, anonymized: PREVIEW_SCALE_DEFAULT },
   previewScaleByPage: { original: new Map(), anonymized: new Map() },
@@ -171,7 +175,7 @@ const initialState: ViewerData = {
 
 let jumpNonce = 0;
 
-export const useViewerStore = create<ViewerSlice>((set, get) => ({
+export const useViewerStore = createTabStore<ViewerSlice>((set, get) => ({
   ...initialState,
   setSearchQuery(query) {
     set({ searchQuery: query });

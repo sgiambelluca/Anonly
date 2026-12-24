@@ -1153,4 +1153,40 @@ describe("cleanup de página después de dibujar (ADR-232, §13 caso 41)", () =>
     ).rejects.toBeInstanceOf(CancelledError);
     expect(cancelled.cleanup).not.toHaveBeenCalled();
   });
+
+  it("a failed render frees its canvases (ADR-261)", async () => {
+    const Original = globalThis.OffscreenCanvas;
+    const created: OffscreenCanvas[] = [];
+    vi.stubGlobal(
+      "OffscreenCanvas",
+      class extends Original {
+        constructor(width: number, height: number) {
+          super(width, height);
+          created.push(this);
+        }
+      },
+    );
+    try {
+      await loadDoc("doc-adr261-fail", createTrackedPage([], "reject").page);
+      await expect(
+        kernelRasterizePage(
+          { documentId: "doc-adr261-fail", pageIndex: 0, scale: 1 },
+          { timeoutMs: 5000, abortSignal: new AbortController().signal },
+        ),
+      ).rejects.toBeInstanceOf(RenderPageFailedError);
+      await expect(
+        kernelRenderPage(
+          { documentId: "doc-adr261-fail", pageIndex: 0, kind: "original", mode: "full" },
+          renderOpts,
+        ),
+      ).rejects.toBeInstanceOf(RenderPageFailedError);
+      expect(created).toHaveLength(2);
+      expect(created.map((canvas) => [canvas.width, canvas.height])).toEqual([
+        [0, 0],
+        [0, 0],
+      ]);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
 });

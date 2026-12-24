@@ -13,17 +13,27 @@ import {
   EngineNotInitializedError,
   InvalidInputError,
   type EngineContext,
+  type LayoutPage,
 } from "@anonly/shared";
+import { createMockLogger } from "@anonly/test-utils";
 import type * as UtifTypes from "utif2";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ConvertEngine } from "../convert.engine.js";
-import type { ConvertImageInput } from "../convert.types.js";
+import type { ConvertImageInput, LayoutTarget } from "../convert.types.js";
 import {
   decodeAlignDocxOutput,
   decodeConvertOfficeOutput,
   decodeConvertOutput,
   decodeDecryptOfficeOutput,
+  decodeCompareFilesOutput,
+  decodeEditPdfOutput,
+  decodeExtractImagesOutput,
+  decodeLayoutToFileOutput,
+  decodeFormFieldsOutput,
+  decodePdfaCheckOutput,
+  decodeRepairPdfOutput,
+  decodeInspectPdfOutput,
 } from "../decode-output.js";
 import { convertWithLibreOffice } from "../office-conversion.js";
 import { OfficeHostFailure } from "../office-host/protocol.js";
@@ -36,6 +46,7 @@ import {
   buildTiff,
   solidPixels,
 } from "./fixtures/image-fixtures.js";
+import { blankLayoutPage, textLayoutPage } from "./fixtures/layout-page.js";
 import {
   OFFICE_PASSWORD,
   encryptedFixture,
@@ -50,6 +61,7 @@ import {
   hostMock,
   installFakeHost,
 } from "./fixtures/office-test-helpers.js";
+import { PDF_PASSWORD, buildPdf } from "./fixtures/pdf-tool-fixtures.js";
 import {
   createConvertConfig,
   createConvertContext,
@@ -721,6 +733,28 @@ describe("ConvertEngine — Office, casos de borde (ADR-240, ADR-242)", () => {
     expect(failure.details).toEqual({});
   });
 
+  it("a Word cancelled while it is cleaned never creates a converter", async () => {
+    const controller = new AbortController();
+    const ctx = createConvertContext({ abortSignal: controller.signal });
+    const engine = new ConvertEngine();
+    await engine.init(ctx);
+    const host = installFakeHost(() => new Promise<ArrayBuffer>(() => undefined));
+    installRecoder();
+    hostMock.create.mockClear();
+
+    const pending = engine.convertOffice(
+      { documentId: "doc-1", buffer: await buildWord(), sourceFormat: "docx" },
+      ctx,
+    );
+    controller.abort();
+
+    await expect(pending).rejects.toBeInstanceOf(CancelledError);
+    // La limpieza en vuelo no se interrumpe: se espera a que termine.
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    expect(hostMock.create).not.toHaveBeenCalled();
+    expect(host.convert).not.toHaveBeenCalled();
+  });
+
   it("cancel aborts a convertOffice in flight and closes the converter", async () => {
     const controller = new AbortController();
     const ctx = createConvertContext({ abortSignal: controller.signal });
@@ -989,5 +1023,385 @@ describe("ConvertEngine — el Word limpio, casos de borde (ADR-243)", () => {
       extraPdf: buffer,
       mergedPdf: buffer,
     });
+  });
+});
+
+describe("ConvertEngine — casos límite de «Convertir archivos» (ADR-257)", () => {
+  async function engineWith(ctx: EngineContext): Promise<ConvertEngine> {
+    const engine = new ConvertEngine();
+    await engine.init(ctx);
+    return engine;
+  }
+
+  const source = (buffer: ArrayBuffer, password?: string) => ({
+    tool: "inspect" as const,
+    documentId: "f",
+    buffer,
+    ...(password !== undefined ? { password } : {}),
+  });
+
+  it("a missing or wrong PDF password throws PDF_PASSWORD_REQUIRED with incorrect", async () => {
+    const logger = createMockLogger();
+    const ctx = createConvertContext({ logger });
+    const engine = await engineWith(ctx);
+    const locked = await buildPdf({ encrypt: { userPassword: PDF_PASSWORD, modifying: true } });
+    const restricted = await buildPdf({ encrypt: { userPassword: "", modifying: false } });
+    const cases = [
+      { buffer: locked, password: undefined, incorrect: false },
+      { buffer: locked, password: "otra-clave", incorrect: true },
+      // Se abre sin contraseña, pero restringe la edición: también la pide.
+      { buffer: restricted, password: undefined, incorrect: false },
+      { buffer: restricted, password: "", incorrect: false },
+      { buffer: restricted, password: "otra-clave", incorrect: true },
+    ];
+    for (const { buffer, password, incorrect } of cases) {
+      for (const run of [
+        () => engine.inspectPdf(source(buffer.slice(0), password), ctx),
+        () =>
+          engine.mergePdfs(
+            {
+              tool: "merge",
+              documentId: "f",
+              sources: [
+                { buffer: buffer.slice(0), ...(password !== undefined ? { password } : {}) },
+              ],
+            },
+            ctx,
+          ),
+      ]) {
+        const error = await run().then(
+          () => undefined,
+          (err: unknown) => err as EngineError,
+        );
+        expect(error).toMatchObject({
+          code: EngineErrorCode.PDF_PASSWORD_REQUIRED,
+          engineId: "convert",
+          retryable: false,
+          details: { incorrect },
+        });
+        expect(JSON.stringify(error?.serialize())).not.toContain("otra-clave");
+      }
+    }
+    const logged = JSON.stringify(
+      [logger.debug, logger.info, logger.warn, logger.error].map((fn) => vi.mocked(fn).mock.calls),
+    );
+    expect(logged).not.toContain("otra-clave");
+    expect(logged).not.toContain(PDF_PASSWORD);
+  });
+
+  it("an unreadable PDF throws PDF_TOOL_FAILED with reason open", async () => {
+    const ctx = createConvertContext();
+    const engine = await engineWith(ctx);
+    const garbage = () => new TextEncoder().encode("esto no es un PDF").buffer;
+    await expect(engine.inspectPdf(source(garbage()), ctx)).rejects.toMatchObject({
+      code: EngineErrorCode.PDF_TOOL_FAILED,
+      details: { tool: "inspect", reason: "open" },
+    });
+    await expect(
+      engine.mergePdfs({ tool: "merge", documentId: "f", sources: [{ buffer: garbage() }] }, ctx),
+    ).rejects.toMatchObject({
+      code: EngineErrorCode.PDF_TOOL_FAILED,
+      details: { tool: "merge", reason: "open" },
+    });
+  });
+
+  it("layoutToFile fails without tables or without text", async () => {
+    const ctx = createConvertContext();
+    const engine = await engineWith(ctx);
+    const write = (page: LayoutPage, target: LayoutTarget) =>
+      engine.layoutToFile({ documentId: "f", pages: [page], target }, ctx);
+
+    const cases = [
+      [textLayoutPage(), { format: "xlsx", sheets: "per-table" }, "excel", "no-tables"],
+      [blankLayoutPage(), { format: "md" }, "markdown", "no-text"],
+      [blankLayoutPage(), { format: "txt" }, "text", "no-text"],
+    ] as const;
+    for (const [page, target, tool, reason] of cases) {
+      await expect(write(page, target)).rejects.toMatchObject({
+        code: EngineErrorCode.PDF_TOOL_FAILED,
+        details: { tool, reason },
+      });
+    }
+    // Un Word sin texto sale.
+    const word = await write(blankLayoutPage(), { format: "docx" });
+    expect(word.bytes.byteLength).toBeGreaterThan(0);
+    // Cualquier otra falla del escritor.
+    const broken = JSON.parse('{"drawingImages":[]}') as LayoutPage;
+    await expect(write(broken, { format: "docx" })).rejects.toMatchObject({
+      details: { tool: "word", reason: "write" },
+    });
+  });
+
+  it("layoutToFile writes a PowerPoint and reports the pages left as images", async () => {
+    const engine = new ConvertEngine();
+    const ctx = createConvertContext();
+    await engine.init(ctx);
+    const unread: LayoutPage = { ...blankLayoutPage(), unread: true };
+    const result = await engine.layoutToFile(
+      { documentId: "f", pages: [textLayoutPage(), unread], target: { format: "pptx" } },
+      ctx,
+    );
+    expect(result.bytes.byteLength).toBeGreaterThan(0);
+    expect(result).toMatchObject({ imagePages: [0], unreadPages: [] });
+  });
+
+  it("layoutToFile over its timeout throws CONVERT_TIMEOUT", async () => {
+    const ctx = createConvertContext(
+      undefined,
+      createConvertConfig({ timeouts: { "layout-to-file": 500 } }),
+    );
+    const engine = await engineWith(ctx);
+    // Reloj controlado: cada lectura avanza 1000 ms.
+    let clock = 0;
+    const now = vi.spyOn(Date, "now").mockImplementation(() => (clock += 1000));
+    try {
+      await expect(
+        engine.layoutToFile(
+          { documentId: "f", pages: [textLayoutPage()], target: { format: "md" } },
+          ctx,
+        ),
+      ).rejects.toMatchObject({ code: EngineErrorCode.CONVERT_TIMEOUT, details: {} });
+    } finally {
+      now.mockRestore();
+    }
+  });
+
+  /** Un reloj que avanza lo mismo en cada turno que cede el motor. */
+  function slowClock(ms: number): { readonly restore: () => void } {
+    let clock = 0;
+    const now = vi.spyOn(Date, "now").mockImplementation(() => clock);
+    const realSetTimeout = globalThis.setTimeout;
+    const timer = vi.spyOn(globalThis, "setTimeout").mockImplementation(((
+      run: () => void,
+      delay?: number,
+    ) => {
+      if (delay === 0) clock += ms;
+      return realSetTimeout(run, delay);
+    }) as typeof setTimeout);
+    return {
+      restore: () => {
+        now.mockRestore();
+        timer.mockRestore();
+      },
+    };
+  }
+
+  it("layoutToFile renews its deadline after each page and stops between pages when cancelled", async () => {
+    const ctx = createConvertContext(
+      undefined,
+      createConvertConfig({ timeouts: { "layout-to-file": 500 } }),
+    );
+    const engine = await engineWith(ctx);
+    const pages = Array.from({ length: 5 }, () => textLayoutPage());
+    const input = { documentId: "f", pages, target: { format: "md" } } as const;
+    const clock = slowClock(400);
+    try {
+      // Cinco páginas de 400 ms: 2 s en total, y ninguna pasa el plazo.
+      await expect(engine.layoutToFile(input, ctx)).resolves.toMatchObject({ unreadPages: [] });
+    } finally {
+      clock.restore();
+    }
+
+    const controller = new AbortController();
+    const cancelled = engine.layoutToFile(input, { ...ctx, abortSignal: controller.signal });
+    controller.abort();
+    await expect(cancelled).rejects.toMatchObject({ code: EngineErrorCode.CANCELLED });
+  });
+
+  it("editPdf renews its deadline while it advances", async () => {
+    const ctx = createConvertContext(
+      undefined,
+      createConvertConfig({ timeouts: { "pdf-tool": 500 } }),
+    );
+    const engine = await engineWith(ctx);
+    const pdf = await buildPdf({ pages: Array.from({ length: 5 }, () => ({ size: [100, 100] })) });
+    const input = {
+      documentId: "f",
+      sources: [{ buffer: pdf }],
+      edit: { tool: "pdfa", images: [] },
+    } as const;
+    const clock = slowClock(400);
+    try {
+      await expect(engine.editPdf(input, ctx)).resolves.toMatchObject({ parts: [{}] });
+    } finally {
+      clock.restore();
+    }
+  });
+
+  it("a PDF over maxPageCount throws PDF_TOOL_FAILED with reason pages", async () => {
+    const ctx = createConvertContext(undefined, createConvertConfig({ maxPageCount: 2 }));
+    const engine = await engineWith(ctx);
+    const three = await buildPdf({
+      pages: [{ size: [100, 100] }, { size: [100, 100] }, { size: [100, 100] }],
+    });
+    const two = await buildPdf({ pages: [{ size: [100, 100] }, { size: [100, 100] }] });
+    await expect(engine.inspectPdf(source(three.slice(0)), ctx)).rejects.toMatchObject({
+      details: { tool: "inspect", reason: "pages" },
+    });
+    // Al unir, lo que no puede pasar el tope es el PDF que sale.
+    await expect(
+      engine.mergePdfs(
+        {
+          tool: "merge",
+          documentId: "f",
+          sources: [{ buffer: two.slice(0) }, { buffer: two.slice(0) }],
+        },
+        ctx,
+      ),
+    ).rejects.toMatchObject({
+      code: EngineErrorCode.PDF_TOOL_FAILED,
+      details: { tool: "merge", reason: "pages" },
+    });
+  });
+
+  it("decodeInspectPdfOutput rejects malformed values", () => {
+    const valid = {
+      pageCount: 1,
+      signed: false,
+      encrypted: false,
+      textlessPages: 0,
+      hiddenTextPages: 0,
+    };
+    expect(decodeInspectPdfOutput(valid)).toEqual(valid);
+    for (const value of [
+      null,
+      {},
+      { ...valid, pageCount: "1" },
+      { ...valid, pageCount: -1 },
+      { ...valid, pageCount: 1.5 },
+      { ...valid, signed: undefined },
+      { ...valid, encrypted: "no" },
+      { ...valid, textlessPages: undefined },
+      { ...valid, hiddenTextPages: -1 },
+      { output: valid },
+    ]) {
+      expect(() => decodeInspectPdfOutput(value)).toThrow(InvalidInputError);
+    }
+  });
+
+  it("merge and the tools reject empty input and honour cancellation", async () => {
+    const ctx = createConvertContext();
+    const engine = await engineWith(ctx);
+    await expect(
+      engine.mergePdfs({ tool: "merge", documentId: "f", sources: [] }, ctx),
+    ).rejects.toThrow(InvalidInputError);
+    await expect(engine.inspectPdf(source(new ArrayBuffer(0)), ctx)).rejects.toThrow(
+      InvalidInputError,
+    );
+    await expect(
+      engine.officeToPdf(
+        {
+          documentId: "f",
+          buffer: new ArrayBuffer(1),
+          sourceFormat: "docx",
+          options: undefined as never,
+        },
+        ctx,
+      ),
+    ).rejects.toThrow(InvalidInputError);
+
+    const controller = new AbortController();
+    controller.abort();
+    const aborted = createConvertContext({ abortSignal: controller.signal });
+    const pdf = await buildPdf();
+    await expect(engine.inspectPdf(source(pdf.slice(0)), aborted)).rejects.toMatchObject({
+      code: EngineErrorCode.CANCELLED,
+    });
+    await expect(
+      engine.mergePdfs(
+        { tool: "merge", documentId: "f", sources: [{ buffer: pdf.slice(0) }] },
+        aborted,
+      ),
+    ).rejects.toMatchObject({ code: EngineErrorCode.CANCELLED });
+  });
+});
+
+describe("ConvertEngine — salidas nuevas (ADR-258)", () => {
+  it("decodeLayoutToFileOutput rejects malformed values", () => {
+    const valid = { bytes: new ArrayBuffer(2), imagePages: [1], unreadPages: [] };
+    expect(decodeLayoutToFileOutput(valid)).toEqual(valid);
+    for (const value of [
+      null,
+      "texto",
+      {},
+      { ...valid, bytes: new ArrayBuffer(0) },
+      { ...valid, bytes: [1, 2] },
+      { ...valid, imagePages: undefined },
+      { ...valid, imagePages: [-1] },
+      { ...valid, unreadPages: [0.5] },
+      { ...valid, unreadPages: ["0"] },
+    ]) {
+      expect(() => decodeLayoutToFileOutput(value)).toThrow(InvalidInputError);
+    }
+  });
+
+  it("every new output is decoded", () => {
+    const image = { bytes: new ArrayBuffer(2), format: "png", widthPx: 1, heightPx: 1 };
+    const valid = { images: [image], complete: false };
+    expect(decodeExtractImagesOutput(valid)).toEqual(valid);
+    for (const value of [
+      null,
+      {},
+      { images: [] },
+      { complete: true },
+      { images: [{ ...image, format: "gif" }], complete: true },
+      { output: valid },
+    ]) {
+      expect(() => decodeExtractImagesOutput(value)).toThrow(InvalidInputError);
+    }
+
+    const pdf = new ArrayBuffer(3);
+    const edited = { parts: [{ pdf, unchanged: true as const, overLimit: true as const }] };
+    expect(decodeEditPdfOutput(edited)).toEqual(edited);
+    expect(decodeRepairPdfOutput({ pdf, pages: 2 })).toEqual({ pdf, pages: 2 });
+    expect(decodePdfaCheckOutput({ imagePages: [0, 3] })).toEqual({ imagePages: [0, 3] });
+    for (const value of [null, {}, { parts: [] }, { parts: [{ pdf, unchanged: false }] }]) {
+      expect(() => decodeEditPdfOutput(value)).toThrow(InvalidInputError);
+    }
+    for (const value of [null, {}, { pdf, pages: 0 }, { pdf: new ArrayBuffer(0), pages: 1 }]) {
+      expect(() => decodeRepairPdfOutput(value)).toThrow(InvalidInputError);
+    }
+    for (const value of [null, {}, { imagePages: [-1] }, { imagePages: ["0"] }]) {
+      expect(() => decodePdfaCheckOutput(value)).toThrow(InvalidInputError);
+    }
+
+    const widget = { pageIndex: 0, bbox: { x: 0, y: 0, width: 1, height: 1 } };
+    const field = { name: "a", kind: "text", widgets: [widget], values: [] };
+    const form = { pages: [{ width: 1, height: 1 }], fields: [field] };
+    expect(decodeFormFieldsOutput(form)).toBe(form);
+    for (const value of [
+      null,
+      {},
+      { pages: [], fields: {} },
+      { ...form, pages: [{ width: 1 }] },
+      { ...form, fields: [{ ...field, kind: "button" }] },
+      { ...form, fields: [{ ...field, values: [1] }] },
+      { ...form, fields: [{ ...field, widgets: [{ pageIndex: 0 }] }] },
+      { ...form, fields: [{ ...field, readOnly: false }] },
+    ]) {
+      expect(() => decodeFormFieldsOutput(value)).toThrow(InvalidInputError);
+    }
+
+    const side = { text: "a", boxes: [widget] };
+    const differences = [
+      { kind: "changed", what: "text", original: side, modified: side },
+      { kind: "added", what: "image", modified: side },
+      { kind: "removed", what: "text", original: side },
+    ];
+    expect(decodeCompareFilesOutput(differences)).toEqual(differences);
+    for (const value of [
+      null,
+      {},
+      [null],
+      [{ kind: "moved", what: "text", original: side, modified: side }],
+      [{ kind: "added", what: "sound", modified: side }],
+      [{ kind: "added", what: "text", original: side, modified: side }],
+      [{ kind: "removed", what: "text", original: side, modified: side }],
+      [{ kind: "changed", what: "text", original: side }],
+      [{ kind: "added", what: "text", modified: { text: "a", boxes: [] } }],
+      [{ kind: "added", what: "text", modified: { text: "a", boxes: [{ pageIndex: 0 }] } }],
+    ]) {
+      expect(() => decodeCompareFilesOutput(value)).toThrow(InvalidInputError);
+    }
   });
 });

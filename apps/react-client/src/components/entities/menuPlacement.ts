@@ -119,12 +119,14 @@ function clippingAncestors(element: HTMLElement): HTMLElement[] {
   return ancestors;
 }
 
-function intrinsicMenuHeight(menu: HTMLElement): number {
+function intrinsicMenuHeight(menu: HTMLElement, scroller: HTMLElement): number {
   const style = window.getComputedStyle(menu);
   const borders =
     (Number.parseFloat(style.borderTopWidth) || 0) +
     (Number.parseFloat(style.borderBottomWidth) || 0);
-  return Math.max(menu.scrollHeight + borders, menu.getBoundingClientRect().height);
+  // Con el título fijo se desplaza una parte: lo que ella esconde no está en `menu.scrollHeight`.
+  const hidden = scroller === menu ? 0 : scroller.scrollHeight - scroller.clientHeight;
+  return Math.max(menu.scrollHeight + borders, menu.getBoundingClientRect().height) + hidden;
 }
 
 export interface ObserveMenuLayoutOptions {
@@ -139,6 +141,8 @@ export interface ObserveMenuLayoutOptions {
   readonly maxHeight?: number;
   /** Separación entre el disparador y el panel. 4 px si no se dice. */
   readonly gap?: number;
+  /** La parte que se desplaza, si no es el panel entero. */
+  readonly scroller?: HTMLElement;
 }
 
 /**
@@ -153,17 +157,18 @@ export function observeMenuLayout(
 ): () => void {
   const cap = options.maxHeight ?? Number.POSITIVE_INFINITY;
   const gap = options.gap ?? 4;
+  const scroller = options.scroller ?? menu;
   const ancestors = clippingAncestors(container);
   const measure = (): void => {
     const trigger = container.getBoundingClientRect();
     const boundary = clippingBoundary(container);
-    const intrinsicHeight = intrinsicMenuHeight(menu);
+    const intrinsicHeight = intrinsicMenuHeight(menu, scroller);
     const menuHeight = Math.min(intrinsicHeight, cap);
     const availableHeight = Math.max(0, boundary.bottom - boundary.top);
     // Solo se vuelve arriba de todo si el contenido entero entra: con un tope
     // propio, que el panel mida menos que su contenido es scroll legítimo.
-    if (intrinsicHeight <= Math.min(availableHeight, cap) && menu.scrollTop !== 0) {
-      menu.scrollTop = 0;
+    if (intrinsicHeight <= Math.min(availableHeight, cap) && scroller.scrollTop !== 0) {
+      scroller.scrollTop = 0;
     }
     onLayout(
       resolveMenuLayout({

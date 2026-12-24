@@ -16,6 +16,7 @@ import { fileURLToPath } from "node:url";
 import type { Word } from "@anonly/shared";
 import type { ElectronApplication, Page } from "@playwright/test";
 
+import { closeVisibleDocument } from "../../e2e/support/closeDocument.js";
 import type { E2eFilePayload } from "../../e2e/support/fixtures.js";
 
 import {
@@ -1061,10 +1062,7 @@ function findPeakSample(samples: ReadonlyArray<MemorySample>): MemorySample | un
  * que ya usaba `peakFallsWithinPhases`.
  */
 export type PeakPosition =
-  | "before-imported"
-  | "within-phases"
-  | "after-last-phase"
-  | "no-phase-data";
+  "before-imported" | "within-phases" | "after-last-phase" | "no-phase-data";
 
 export function classifyPeakPosition(
   samples: ReadonlyArray<MemorySample>,
@@ -1149,13 +1147,7 @@ export function computePostReadyPeakBytes(
  * lo mismo en las dos mediciones.
  */
 export async function closeDocument(page: Page): Promise<void> {
-  const closeButton = page.getByRole("button", { name: "Cerrar documento" });
-  const confirmDialog = page.getByRole("dialog", { name: "Cerrar documento" });
-  await closeButton.waitFor({ state: "visible", timeout: 30_000 });
-  await closeButton.click();
-  await confirmDialog.waitFor({ state: "visible" });
-  await confirmDialog.getByRole("button", { name: "Cerrar documento" }).click();
-  await confirmDialog.waitFor({ state: "hidden" });
+  await closeVisibleDocument(page);
 }
 
 export interface ProfileReport {

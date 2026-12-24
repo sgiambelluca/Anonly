@@ -96,6 +96,27 @@ describe("uno-bridge", () => {
     expect(bridge.files.size).toBe(0);
   });
 
+  it("passes the faithful options to the thread", async () => {
+    const bridge = createFakeBridge();
+    const host = await startLibreOffice(BASE, bridge.scope);
+    let request: ThreadConvertRequest | undefined;
+    const inner = bridge.onConvert;
+    bridge.onConvert = (received, reply) => {
+      request = received;
+      inner(received, reply);
+    };
+    const faithful = {
+      wordComments: true,
+      wordTrackedChanges: false,
+      excelFit: "none" as const,
+      powerPointNotes: false,
+    };
+
+    await host.convert({ ...conversion({ onPhase: () => undefined }), faithful });
+
+    expect(request?.faithful).toEqual(faithful);
+  });
+
   it("rejects with the phase the thread reports", async () => {
     const bridge = createFakeBridge();
     const host = await startLibreOffice(BASE, bridge.scope);

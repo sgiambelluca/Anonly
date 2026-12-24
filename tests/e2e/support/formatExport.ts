@@ -22,7 +22,7 @@ export async function exportRedacted(
   const group = page.getByRole("treeitem", { name: new RegExp(DNI.replaceAll(".", "\\.")) });
   const failure = page
     .getByRole("alert")
-    .filter({ has: page.getByRole("button", { name: "Cerrar documento" }) });
+    .filter({ has: page.getByRole("button", { name: "El análisis falló" }) });
   await expect(group.or(failure).first()).toBeVisible({ timeout: 120_000 });
   await expect(failure).toHaveCount(0);
   await expect(group.first()).toBeVisible();

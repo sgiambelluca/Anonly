@@ -13,6 +13,7 @@ import {
   assertMixedFixtureTextLayer,
   buildExportFixture,
   extractPdfTextLayer,
+  turnedUprightByRotate,
   type ExportFixture,
   type ExportFixtureId,
 } from "./support/exportVerificationFixtures.js";
@@ -655,203 +656,105 @@ for (const row of END_TO_END_CASES) {
 }
 
 for (const angle of [90, 180, 270] as const) {
-  test(`ADR-148 native E2E rechazo /Rotate ${angle}, PDF source, no-export, 288 DPI`, async ({
-    page,
-    electronApp,
-  }) => {
-    await installSettingsOverride(page, {
-      nerEnabled: false,
-      ocrLanguages: ["spa"],
-      performancePreset: "medium",
-    });
-    await openApp(page, "networkidle");
-    const fixture = await addPdfRotation(await buildExportFixture("native"), angle);
-    let downloadCount = 0;
-    try {
-      await electronApp.evaluate(({ session }) => {
-        const state = globalThis as typeof globalThis & {
-          __adr148DownloadCount?: number;
-          __adr148DownloadListener?: () => void;
-        };
-        state.__adr148DownloadCount = 0;
-        state.__adr148DownloadListener = () => {
-          state.__adr148DownloadCount = (state.__adr148DownloadCount ?? 0) + 1;
-        };
-        session.defaultSession.on("will-download", state.__adr148DownloadListener);
+  // «upright»: el contenido viene de costado y `/Rotate` lo endereza, como lo escribe un escáner.
+  for (const source of ["native", "upright", "scan"] as const)
+    test(`ADR-148 ${source} E2E redact JPEG 150 DPI /Rotate ${angle}`, async ({
+      page,
+      electronApp,
+    }, testInfo) => {
+      await installSettingsOverride(page, {
+        nerEnabled: false,
+        ocrLanguages: ["spa"],
+        performancePreset: "medium",
       });
-      await page.evaluate(() => {
-        type Core = {
-          readonly bus: {
-            on(channel: string, event: string, callback: (payload: unknown) => void): () => void;
-          };
-        };
-        const core = (window as typeof window & { __anonlyCore?: Core }).__anonlyCore;
-        if (core === undefined) throw new Error("__anonlyCore ausente antes de importar.");
-        const scope = globalThis as typeof globalThis & {
-          __adr148PipelineError?: unknown;
-          __adr148PipelineErrorUnlisten?: () => void;
-        };
-        scope.__adr148PipelineError = undefined;
-        scope.__adr148PipelineErrorUnlisten = core.bus.on(
-          "pipeline",
-          "PIPELINE_FAILED",
-          (payload) => {
-            scope.__adr148PipelineError = payload;
-          },
-        );
-      });
-      await page.locator('input[type="file"]').setInputFiles({
-        name: `native-rotate-${angle}.pdf`,
-        mimeType: "application/pdf",
-        buffer: Buffer.from(fixture.bytes),
-      });
-      await expect
-        .poll(
-          () =>
-            page.evaluate(() => {
-              const event = (
-                globalThis as typeof globalThis & {
-                  __adr148PipelineError?: { error?: { code?: unknown } };
-                }
-              ).__adr148PipelineError;
-              return typeof event?.error?.code === "string" ? event.error.code : undefined;
-            }),
-          { timeout: 120_000 },
-        )
-        .toBe("PDF_PAGE_ROTATED");
-      const observedCode = await page.evaluate(() => {
-        const event = (
-          globalThis as typeof globalThis & {
-            __adr148PipelineError?: { error?: { code?: unknown } };
-          }
-        ).__adr148PipelineError;
-        return typeof event?.error?.code === "string" ? event.error.code : undefined;
-      });
-      expect(observedCode).toBe("PDF_PAGE_ROTATED");
-      await expect(page.getByText(/Una de las páginas de este PDF está girada/)).toBeVisible();
-      await expect(page.getByRole("button", { name: "Exportar" })).toBeHidden();
-      downloadCount = await electronApp.evaluate(() => {
-        const state = globalThis as typeof globalThis & { __adr148DownloadCount?: number };
-        return state.__adr148DownloadCount ?? 0;
-      });
-      expect(downloadCount).toBe(0);
-    } finally {
+      await openApp(page, "networkidle");
+      const fixture =
+        source === "upright"
+          ? await turnedUprightByRotate(await buildExportFixture("native"), angle)
+          : await addPdfRotation(await buildExportFixture(source, page), angle);
+      const sourceAudit = await auditPdfWithIndependentOcr(page, fixture.bytes, fixture.rotations);
+      await attachSourceEvidence(testInfo, fixture, sourceAudit, "e2e");
+      assertFixtureRules(fixture);
+      assertReadableOriginal(verificationSpec(fixture, "e2e"), sourceAudit.document);
+      const ocrUnlistenKey = "__adr148RotatedOcrUnlisten";
       try {
-        await page.evaluate(() => {
-          const scope = globalThis as typeof globalThis & {
-            __adr148PipelineErrorUnlisten?: () => void;
+        await page.evaluate((key) => {
+          type Core = {
+            readonly bus: { on(channel: string, event: string, callback: () => void): () => void };
           };
-          scope.__adr148PipelineErrorUnlisten?.();
-          delete scope.__adr148PipelineErrorUnlisten;
+          const core = (window as typeof window & { __anonlyCore?: Core }).__anonlyCore;
+          if (core === undefined) throw new Error("__anonlyCore ausente antes de importar.");
+          const scope = globalThis as typeof globalThis & Record<string, unknown>;
+          scope.__adr148RotatedOcr = 0;
+          scope[key] = core.bus.on("ocr", "OCR_PAGE_FINISHED", () => {
+            const current = scope.__adr148RotatedOcr;
+            scope.__adr148RotatedOcr = typeof current === "number" ? current + 1 : 1;
+          });
+        }, ocrUnlistenKey);
+        const targets = fixture.targets.filter((item) => !item.geometryOnly);
+        if (targets.length === 0)
+          throw new Error("El fixture rotado no tiene objetivos detectados.");
+        await page.locator('input[type="file"]').setInputFiles({
+          name: `${source}-rotate-${angle}.pdf`,
+          mimeType: "application/pdf",
+          buffer: Buffer.from(fixture.bytes),
         });
-      } finally {
-        downloadCount = await electronApp.evaluate(({ session }) => {
-          const state = globalThis as typeof globalThis & {
-            __adr148DownloadCount?: number;
-            __adr148DownloadListener?: () => void;
-          };
-          if (state.__adr148DownloadListener !== undefined)
-            session.defaultSession.removeListener("will-download", state.__adr148DownloadListener);
-          const count = state.__adr148DownloadCount ?? 0;
-          delete state.__adr148DownloadCount;
-          delete state.__adr148DownloadListener;
-          return count;
+        const groups = targets.map((target) => detectedGroup(page, target.value));
+        for (const group of groups) await expect(group).toBeVisible({ timeout: 30_000 });
+        await expect(page.getByRole("button", { name: "Exportar" })).toBeVisible({
+          timeout: 30_000,
         });
-      }
-    }
-    expect(downloadCount).toBe(0);
-  });
-
-  test(`ADR-148 scan E2E redact JPEG 150 DPI /Rotate ${angle}`, async ({
-    page,
-    electronApp,
-  }, testInfo) => {
-    await installSettingsOverride(page, {
-      nerEnabled: false,
-      ocrLanguages: ["spa"],
-      performancePreset: "medium",
-    });
-    await openApp(page, "networkidle");
-    const fixture = await addPdfRotation(await buildExportFixture("scan", page), angle);
-    const sourceAudit = await auditPdfWithIndependentOcr(page, fixture.bytes, fixture.rotations);
-    await attachSourceEvidence(testInfo, fixture, sourceAudit, "e2e");
-    assertFixtureRules(fixture);
-    assertReadableOriginal(verificationSpec(fixture, "e2e"), sourceAudit.document);
-    const ocrUnlistenKey = "__adr148RotatedOcrUnlisten";
-    try {
-      await page.evaluate((key) => {
-        type Core = {
-          readonly bus: { on(channel: string, event: string, callback: () => void): () => void };
-        };
-        const core = (window as typeof window & { __anonlyCore?: Core }).__anonlyCore;
-        if (core === undefined) throw new Error("__anonlyCore ausente antes de importar.");
-        const scope = globalThis as typeof globalThis & Record<string, unknown>;
-        scope.__adr148RotatedOcr = 0;
-        scope[key] = core.bus.on("ocr", "OCR_PAGE_FINISHED", () => {
-          const current = scope.__adr148RotatedOcr;
-          scope.__adr148RotatedOcr = typeof current === "number" ? current + 1 : 1;
-        });
-      }, ocrUnlistenKey);
-      const targets = fixture.targets.filter((item) => !item.geometryOnly);
-      if (targets.length === 0) throw new Error("El fixture rotado no tiene objetivos detectados.");
-      await page.locator('input[type="file"]').setInputFiles({
-        name: `scan-rotate-${angle}.pdf`,
-        mimeType: "application/pdf",
-        buffer: Buffer.from(fixture.bytes),
-      });
-      const groups = targets.map((target) => detectedGroup(page, target.value));
-      for (const group of groups) await expect(group).toBeVisible({ timeout: 30_000 });
-      await expect(page.getByRole("button", { name: "Exportar" })).toBeVisible({ timeout: 30_000 });
-      for (const group of groups) {
-        await group.getByRole("button", { name: /^Modo de reemplazo de / }).click();
-        await page
-          .getByRole("group", { name: "Modo de reemplazo" })
-          .getByRole("button", { name: /^Tapar con negro/ })
-          .click();
-      }
-      await expect
-        .poll(
-          () =>
-            page.evaluate(
+        for (const group of groups) {
+          await group.getByRole("button", { name: /^Modo de reemplazo de / }).click();
+          await page
+            .getByRole("group", { name: "Modo de reemplazo" })
+            .getByRole("button", { name: /^Tapar con negro/ })
+            .click();
+        }
+        if (source === "scan")
+          await expect
+            .poll(
               () =>
-                (globalThis as typeof globalThis & { __adr148RotatedOcr?: number })
-                  .__adr148RotatedOcr,
-            ),
-          { timeout: 30_000 },
-        )
-        .toBeGreaterThan(0);
-      await page.getByRole("button", { name: "Exportar" }).click();
-      const dialog = page.getByRole("dialog", { name: "Exportar documento anonimizado" });
-      await dialog.getByRole("button", { name: "Exportar" }).click();
-      const download = dialog.getByRole("link", { name: "Descargar" });
-      await expect(download).toBeVisible({ timeout: 240_000 });
-      const output = await captureDownload(
-        electronApp,
-        () => download.click(),
-        testInfo.outputPath("final.pdf"),
-      );
-      await auditAndAssert(
-        page,
-        testInfo,
-        fixture,
-        sourceAudit,
-        output,
-        "redact",
-        150,
-        "jpeg",
-        0.85,
-        "e2e",
-      );
-    } finally {
-      await page.evaluate((key) => {
-        const scope = globalThis as typeof globalThis & Record<string, unknown>;
-        const unlisten = scope[key];
-        if (typeof unlisten === "function") unlisten();
-        delete scope[key];
-        delete scope.__adr148RotatedOcr;
-      }, ocrUnlistenKey);
-    }
-  });
+                page.evaluate(
+                  () =>
+                    (globalThis as typeof globalThis & { __adr148RotatedOcr?: number })
+                      .__adr148RotatedOcr,
+                ),
+              { timeout: 30_000 },
+            )
+            .toBeGreaterThan(0);
+        await page.getByRole("button", { name: "Exportar" }).click();
+        const dialog = page.getByRole("dialog", { name: "Exportar documento anonimizado" });
+        await dialog.getByRole("button", { name: "Exportar" }).click();
+        const download = dialog.getByRole("link", { name: "Descargar" });
+        await expect(download).toBeVisible({ timeout: 240_000 });
+        const output = await captureDownload(
+          electronApp,
+          () => download.click(),
+          testInfo.outputPath("final.pdf"),
+        );
+        await auditAndAssert(
+          page,
+          testInfo,
+          fixture,
+          sourceAudit,
+          output,
+          "redact",
+          150,
+          "jpeg",
+          0.85,
+          "e2e",
+        );
+      } finally {
+        await page.evaluate((key) => {
+          const scope = globalThis as typeof globalThis & Record<string, unknown>;
+          const unlisten = scope[key];
+          if (typeof unlisten === "function") unlisten();
+          delete scope[key];
+          delete scope.__adr148RotatedOcr;
+        }, ocrUnlistenKey);
+      }
+    });
 }
 
 test("ADR-148 E2E renglón repintado, placeholder largo, PDF final", async ({

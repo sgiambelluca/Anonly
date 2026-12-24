@@ -158,6 +158,37 @@ describe("T-5 shared OSD contract", () => {
     await expect(session).resolves.toHaveLength(4);
   });
 
+  it.each([1, 4, 6])("prepares one page ahead of %s readers, and no more", async (readers) => {
+    const releases: (() => void)[] = [];
+    const recognitionPool: FakePool = {
+      dispatch: () =>
+        new Promise<unknown>((resolve) => {
+          releases.push(() => resolve(result()));
+        }),
+      releaseIdleWorkers: vi.fn(),
+    };
+    const orientationPool: FakePool = {
+      dispatch: () => Promise.resolve({ orientation: 0, inkRatio: 0, osdHadVerdict: true }),
+      releaseIdleWorkers: vi.fn(),
+    };
+    const engine = new OcrEngine(recognitionPool, orientationPool);
+    engines.push(engine);
+    const ctx = contextWithConcurrency(readers);
+    await engine.init(ctx);
+    const pages = Array.from({ length: readers + 3 }, (_, i) =>
+      createValidOcrPageRequest("ahead", i),
+    );
+    const produce = vi.fn(createImageProducer());
+    const session = engine.processSession(pages, produce, ctx);
+    await vi.waitFor(() => expect(releases).toHaveLength(readers + 1));
+    expect(produce).toHaveBeenCalledTimes(readers + 1);
+    for (let done = 0; done < pages.length; done += 1) {
+      await vi.waitFor(() => expect(releases.length).toBeGreaterThan(done));
+      releases[done]?.();
+    }
+    await expect(session).resolves.toHaveLength(pages.length);
+  });
+
   it("preserves low-resource fallback and pre-materialized input behavior", async () => {
     let recognitionInFlight = 0;
     let maxRecognitionInFlight = 0;
@@ -194,7 +225,9 @@ describe("T-5 shared OSD contract", () => {
       createImageProducer(),
       lowResourceCtx,
     );
-    expect(maxRecognitionInFlight).toBe(1);
+    // Este pool de mentira no hace cola: el segundo es el adelanto de ADR-266, que en
+    // el de verdad espera su turno.
+    expect(maxRecognitionInFlight).toBe(2);
 
     const fallbackWorker = mockTesseractWorker({ confidence: 90, blocks: [] });
     vi.mocked(createWorker).mockResolvedValue(fallbackWorker);

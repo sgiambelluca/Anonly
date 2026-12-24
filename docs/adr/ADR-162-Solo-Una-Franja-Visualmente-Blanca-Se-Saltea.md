@@ -3,6 +3,7 @@
 # ADR-162 — Solo una franja visualmente blanca se saltea
 
 - **Estado**: Accepted
+- **Enmendado en la 1.3** (2026-12-24): [ADR-264](ADR-264-El-OCR-Lee-Una-Segunda-Vez-Solo-La-Tinta-Que-Falto.md) cambia qué lee la segunda pasada.
 - **Fecha**: 2026-09-13
 - **Decidido por**: El planificador, al auditar T-4 antes de entregarla al
   implementador.

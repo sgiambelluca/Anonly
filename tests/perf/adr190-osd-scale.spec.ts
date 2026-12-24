@@ -137,8 +137,7 @@ test.describe("ADR190 OSD scale preflight (test-only Tesseract browser runtime)"
       const orientation = record.capture.jobs.find((job) => job.jobType === "ocr-orient");
       const rawOsd = record.rawOsd?.[0];
       const currentResult = orientation?.result as
-        | { orientation?: number; inkRatio?: number }
-        | undefined;
+        { orientation?: number; inkRatio?: number } | undefined;
       if (!orientation || !rawOsd || typeof currentResult?.inkRatio !== "number")
         throw new Error(`quality OSD baseline incomplete: ${key}`);
       cases.push({

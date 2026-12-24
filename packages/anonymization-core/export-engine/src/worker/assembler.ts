@@ -41,6 +41,7 @@
  *   reintentar `save()` sobre el mismo documento (mismo criterio que
  *   `saveWithRetry` tenía antes de ADR-047).
  */
+import { GlyphlessFont } from "@anonly/pdf-text";
 import {
   CancelledError,
   type EncodedPageImage,
@@ -53,7 +54,6 @@ import { PDFDocument, type PDFImage } from "@cantoo/pdf-lib";
 import { ExportFailedError } from "../export.errors.js";
 
 import { EMPTY_ASSEMBLER_STATE, type AssemblerState } from "./assembler-state.js";
-import { GlyphlessFont } from "./glyphless-font.js";
 
 // ADR-099: viven en un módulo sin dependencias de runtime para que
 // `ExportEngine` pueda importarlos estático sin arrastrar `pdf-lib`. Se

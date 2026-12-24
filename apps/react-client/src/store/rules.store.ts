@@ -8,7 +8,8 @@
  */
 
 import type { Rule } from "@anonly/anonymization-core";
-import { create } from "zustand";
+
+import { createTabStore } from "./documentTabs.js";
 
 export interface RulesSlice {
   readonly rules: ReadonlyArray<Rule>;
@@ -24,7 +25,7 @@ export interface RulesSlice {
   reset(): void;
 }
 
-export const useRulesStore = create<RulesSlice>((set) => ({
+export const useRulesStore = createTabStore<RulesSlice>((set) => ({
   rules: [],
   addRule(rule) {
     set((state) => ({ rules: [...state.rules, rule] }));

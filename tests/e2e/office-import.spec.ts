@@ -1,7 +1,15 @@
 import { readFile } from "node:fs/promises";
 
 import { readZip } from "../../packages/anonymization-core/ooxml/src/index.js";
-import { DNI, excelFile, officeMime, powerPointFile, wordFile } from "../fixtures/office.js";
+import {
+  DNI,
+  excelFile,
+  LINE,
+  officeMime,
+  powerPointFile,
+  stampedPhotoWordFile,
+  wordFile,
+} from "../fixtures/office.js";
 
 import { expect, openApp, test } from "./support/electronApp.js";
 import { checkRedaction, exportRedacted } from "./support/formatExport.js";
@@ -66,6 +74,32 @@ test("el Word limpio conserva el texto vecino y elimina el DNI del paquete", asy
   }
 });
 
+test("una foto a hoja completa con una marca encima se lee dentro de un Word (ADR-270 §4)", async ({
+  page,
+  electronApp,
+}, info) => {
+  await openApp(page, "networkidle");
+  const photo = await page.evaluate(async (line) => {
+    const canvas = new OffscreenCanvas(1654, 2339);
+    const context = canvas.getContext("2d");
+    if (context === null) throw new Error("Sin canvas para la foto.");
+    context.fillStyle = "#fff";
+    context.fillRect(0, 0, canvas.width, canvas.height);
+    context.fillStyle = "#111";
+    context.font = "36px Arial";
+    // Entre las dos marcas, y arriba y abajo de ellas.
+    for (const y of [180, 260, 1200, 1280, 2100, 2180]) context.fillText(line, 160, y);
+    const blob = await canvas.convertToBlob({ type: "image/jpeg", quality: 0.9 });
+    return [...new Uint8Array(await blob.arrayBuffer())];
+  }, LINE);
+  const file = {
+    name: "foto.docx",
+    mimeType: officeMime.docx,
+    buffer: Buffer.from(await stampedPhotoWordFile(Uint8Array.from(photo))),
+  };
+  await exportRedacted(page, electronApp, file, "PDF de imagen", info.outputPath("salida.pdf"));
+});
+
 test("un Word cifrado pide la contraseña, rechaza la equivocada y abre con la correcta", async ({
   page,
 }) => {
@@ -76,7 +110,7 @@ test("un Word cifrado pide la contraseña, rechaza la equivocada y abre con la c
   await page
     .locator('input[type="file"]')
     .setInputFiles({ name: "cifrado.docx", mimeType: officeMime.docx, buffer });
-  const dialog = page.getByRole("dialog", { name: "El documento tiene contraseña" });
+  const dialog = page.getByRole("dialog", { name: /tiene contraseña$/ });
   const input = dialog.locator("#pdf-password");
   const submit = dialog.getByRole("button", { name: "Abrir" });
   await expect(dialog).toBeVisible({ timeout: 30_000 });

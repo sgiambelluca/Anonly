@@ -38,11 +38,17 @@ function releaseCanvasBackingStore(canvas: OffscreenCanvas): void {
 /** ADR-190 §3: la página tiene tinta si `inkRatio >= INK_PRESENT_RATIO`. */
 export const INK_PRESENT_RATIO = 0.002;
 
+// ADR-268 §4: el criterio con que el conversor reconoce una foto.
+const LIGHTEST_INK = 150;
+const PAPER_CONTRAST = 55;
+
 function osdScaleFactor(widthPx: number, heightPx: number): number {
   const longSidePx = Math.max(widthPx, heightPx);
   if (!Number.isFinite(longSidePx) || longSidePx <= 0) return OSD_MAX_UPSCALE;
   return Math.min(OSD_MAX_UPSCALE, OSD_TARGET_LONG_SIDE_PX / longSidePx);
 }
+
+type PageInk = Pick<OcrOrientationResult, "inkRatio" | "darkRatio">;
 
 /**
  * ADR-190 §3: fracción de píxeles "presentes" (predicado literal de
@@ -52,48 +58,66 @@ function osdScaleFactor(widthPx: number, heightPx: number): number {
  * página con datos sensibles que no dispara ni la cadena de reintentos del
  * §2 ni el aviso del §4), y `getImageData` sobre un canvas propio no debería
  * fallar en la práctica.
+ *
+ * ADR-268 §4: del mismo recorrido sale `darkRatio`. Si falla, no está.
  */
-function computeInkRatio(
+function measureInk(
   context: OffscreenCanvasRenderingContext2D,
   width: number,
   height: number,
-): number {
+): PageInk {
   try {
     const { data } = context.getImageData(0, 0, width, height);
     const totalPixels = width * height;
-    if (totalPixels <= 0) return 0;
+    if (totalPixels <= 0) return { inkRatio: 0 };
     let present = 0;
+    const tones = new Uint32Array(256);
     for (let index = 0; index < data.length; index += 4) {
       if (isPixelPresent(data[index], data[index + 1], data[index + 2], data[index + 3])) {
         present += 1;
       }
+      const tone =
+        data[index + 3] === 0
+          ? 255
+          : Math.min(data[index] ?? 255, data[index + 1] ?? 255, data[index + 2] ?? 255);
+      tones[tone] = (tones[tone] ?? 0) + 1;
     }
-    return present / totalPixels;
+    return { inkRatio: present / totalPixels, darkRatio: darkShare(tones, totalPixels) };
   } catch {
-    return 1;
+    return { inkRatio: 1 };
   }
+}
+
+/** La parte más oscura que el papel, que es el tono claro más repetido. */
+function darkShare(tones: Uint32Array, totalPixels: number): number {
+  let paper = LIGHTEST_INK;
+  for (let tone = LIGHTEST_INK; tone < tones.length; tone += 1) {
+    if ((tones[tone] ?? 0) > (tones[paper] ?? 0)) paper = tone;
+  }
+  const dark = tones.subarray(0, paper - PAPER_CONTRAST).reduce((sum, count) => sum + count, 0);
+  return dark / totalPixels;
 }
 
 function isOrientation(value: unknown): value is OcrOrientation {
   return value === 0 || value === 90 || value === 180 || value === 270;
 }
 
-function readOrientation(data: unknown): { orientation: OcrOrientation; osdHadVerdict: boolean } {
-  if (typeof data !== "object" || data === null) return { orientation: 0, osdHadVerdict: false };
+function readOrientation(
+  data: unknown,
+): Pick<OcrOrientationResult, "orientation" | "osdHadVerdict" | "confidence"> {
+  const none = { orientation: 0, osdHadVerdict: false } as const;
+  if (typeof data !== "object" || data === null) return none;
   const record = data as {
     readonly orientation_degrees?: unknown;
     readonly orientation_confidence?: unknown;
   };
+  const { orientation_degrees: orientation, orientation_confidence: confidence } = record;
   const osdHadVerdict =
-    typeof record.orientation_confidence === "number" &&
-    Number.isFinite(record.orientation_confidence) &&
-    record.orientation_confidence >= MIN_ORIENTATION_CONFIDENCE &&
-    isOrientation(record.orientation_degrees);
-  return {
-    orientation:
-      osdHadVerdict && isOrientation(record.orientation_degrees) ? record.orientation_degrees : 0,
-    osdHadVerdict,
-  };
+    typeof confidence === "number" &&
+    Number.isFinite(confidence) &&
+    confidence >= MIN_ORIENTATION_CONFIDENCE &&
+    isOrientation(orientation);
+  return osdHadVerdict ? { orientation, osdHadVerdict, confidence } : none;
 }
 
 export interface OrientationKernel {
@@ -176,7 +200,7 @@ export function createOrientationKernel(): OrientationKernel {
 
   interface OsdImage {
     readonly canvas: OffscreenCanvas;
-    readonly inkRatio: number;
+    readonly ink: PageInk;
   }
 
   const buildImage = async (
@@ -217,7 +241,7 @@ export function createOrientationKernel(): OrientationKernel {
     const canvas = new OffscreenCanvas(width, height);
     let transferredToDetect = false;
     try {
-      const context = canvas.getContext("2d");
+      const context = canvas.getContext("2d", { willReadFrequently: true });
       if (context === null) {
         throw new OcrPageFailedError(
           payload.documentId,
@@ -227,9 +251,9 @@ export function createOrientationKernel(): OrientationKernel {
       }
       context.drawImage(bitmap, 0, 0);
       // ADR-190 §3: sobre esta MISMA imagen reducida, antes de descartar nada.
-      const inkRatio = computeInkRatio(context, width, height);
+      const ink = measureInk(context, width, height);
       transferredToDetect = true;
-      return { canvas, inkRatio };
+      return { canvas, ink };
     } finally {
       bitmap.close();
       if (!transferredToDetect) releaseCanvasBackingStore(canvas);
@@ -264,7 +288,7 @@ export function createOrientationKernel(): OrientationKernel {
     const interrupt = Promise.race([timeout, aborted]);
     // Fail-open solo hasta obtener la medición. Un fallo posterior de detect
     // conserva la tinta observada, incluido 0 en una página blanca (ADR-190 §3).
-    let inkRatio = 1;
+    let ink: PageInk = { inkRatio: 1 };
     let interruptedFlag = false;
     let interruption: unknown = null;
     let osdCanvas: OffscreenCanvas | null = null;
@@ -289,7 +313,7 @@ export function createOrientationKernel(): OrientationKernel {
         interrupt,
       ]);
       osdCanvas = image.canvas;
-      inkRatio = image.inkRatio;
+      ink = image.ink;
       if (interruption !== null) throwInterruption(interruption, payload.documentId);
       if (activeGeneration !== generation) throw new CancelledError(payload.documentId);
       const detectJob = activeWorker.detect(image.canvas);
@@ -301,7 +325,7 @@ export function createOrientationKernel(): OrientationKernel {
       const result = await Promise.race([detectJob, interrupt]);
       if (interruption !== null) throwInterruption(interruption, payload.documentId);
       if (activeGeneration !== generation) throw new CancelledError(payload.documentId);
-      return { ...readOrientation(result.data), inkRatio: image.inkRatio };
+      return { ...readOrientation(result.data), ...ink };
     } catch (err: unknown) {
       if (err instanceof OcrTimeoutError || err instanceof CancelledError) {
         if (activeGeneration === generation) await invalidate();
@@ -309,7 +333,7 @@ export function createOrientationKernel(): OrientationKernel {
       }
       if (err instanceof OcrPageFailedError) throw err;
       if (err instanceof OcrModelMissingError) throw err;
-      return { orientation: 0, inkRatio, osdHadVerdict: false };
+      return { orientation: 0, ...ink, osdHadVerdict: false };
     } finally {
       if (osdCanvas !== null && !detectOwnsCanvas) releaseCanvasBackingStore(osdCanvas);
       if (timer !== undefined) clearTimeout(timer);

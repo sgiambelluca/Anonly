@@ -576,6 +576,10 @@
   .anonly-pulse {
     animation: anonly-pulse 1.4s ease-in-out infinite;
   }
+  /* «Pausar» (ADR-256 §4): la pantalla de escaneo se queda quieta. */
+  .anonly-paused * {
+    animation-play-state: paused !important;
+  }
 
   /* ─── Pantalla de trabajo (ADR-169) ─── */
 
@@ -698,4 +702,9 @@
     0 100%,
     0 0,
     100% 0;
+}
+
+/* Las pestañas se desplazan con la rueda y se desvanecen en el borde: sin barra. */
+.anonly-tab-strip {
+  scrollbar-width: none;
 }

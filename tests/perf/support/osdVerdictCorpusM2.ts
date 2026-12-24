@@ -231,20 +231,18 @@ export function pageKey(doc: RealDocId, page: number): string {
 export function noiseEntries(): ReadonlyArray<M2Entry> {
   return NOISE_SPECS.flatMap((noise) =>
     NOISE_DPIS.flatMap((dpi) =>
-      NOISE_ROTATIONS.map(
-        (rotation): M2Entry => ({
-          key: `${noise.id}-${dpi}-${rotation}`,
-          kind: "noise",
-          label: noise.id,
-          sourceDpi: dpi,
-          physicalRotation: rotation,
-          correctAngle: correctionAngle(rotation),
-          noise,
-          margin: null,
-          realDoc: null,
-          realPage: null,
-        }),
-      ),
+      NOISE_ROTATIONS.map((rotation): M2Entry => ({
+        key: `${noise.id}-${dpi}-${rotation}`,
+        kind: "noise",
+        label: noise.id,
+        sourceDpi: dpi,
+        physicalRotation: rotation,
+        correctAngle: correctionAngle(rotation),
+        noise,
+        margin: null,
+        realDoc: null,
+        realPage: null,
+      })),
     ),
   );
 }
@@ -252,20 +250,18 @@ export function noiseEntries(): ReadonlyArray<M2Entry> {
 export function marginEntries(): ReadonlyArray<M2Entry> {
   return MARGIN_SPECS.flatMap((margin) =>
     MARGIN_DPIS.flatMap((dpi) =>
-      PHYSICAL_ANGLES.map(
-        (rotation): M2Entry => ({
-          key: `${margin.id}-${dpi}-${rotation}`,
-          kind: "margin",
-          label: margin.id,
-          sourceDpi: dpi,
-          physicalRotation: rotation,
-          correctAngle: correctionAngle(rotation),
-          noise: null,
-          margin,
-          realDoc: null,
-          realPage: null,
-        }),
-      ),
+      PHYSICAL_ANGLES.map((rotation): M2Entry => ({
+        key: `${margin.id}-${dpi}-${rotation}`,
+        kind: "margin",
+        label: margin.id,
+        sourceDpi: dpi,
+        physicalRotation: rotation,
+        correctAngle: correctionAngle(rotation),
+        noise: null,
+        margin,
+        realDoc: null,
+        realPage: null,
+      })),
     ),
   );
 }
@@ -273,21 +269,18 @@ export function marginEntries(): ReadonlyArray<M2Entry> {
 /** Las páginas de los documentos reales que están disponibles (las variables definidas). */
 export function realEntries(available: ReadonlyArray<RealDocId>): ReadonlyArray<M2Entry> {
   return available.flatMap((doc) =>
-    Array.from(
-      { length: REAL_DOC_PAGES[doc] },
-      (_, index): M2Entry => ({
-        key: pageKey(doc, index + 1),
-        kind: "real",
-        label: doc,
-        sourceDpi: REAL_DOC_IS_SCAN[doc] ? null : REAL_DPI_DIGITAL,
-        physicalRotation: 0,
-        correctAngle: null,
-        noise: null,
-        margin: null,
-        realDoc: doc,
-        realPage: index + 1,
-      }),
-    ),
+    Array.from({ length: REAL_DOC_PAGES[doc] }, (_, index): M2Entry => ({
+      key: pageKey(doc, index + 1),
+      kind: "real",
+      label: doc,
+      sourceDpi: REAL_DOC_IS_SCAN[doc] ? null : REAL_DPI_DIGITAL,
+      physicalRotation: 0,
+      correctAngle: null,
+      noise: null,
+      margin: null,
+      realDoc: doc,
+      realPage: index + 1,
+    })),
   );
 }
 

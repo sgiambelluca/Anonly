@@ -4,8 +4,8 @@
 > Agrupa las `Occurrence` emitidas por Regex y NER en `EntityGroup` por tipo y valor canónico. Detecta conflictos. Expone grupos a la UI (la unidad de operación). Resuelve reemplazos según `ReplacementMode` y `Rule`.
 
 **EngineId**: `grouping`
-**Versión del spec**: 1.21.0
-**Última actualización**: 2026-12-17
+**Versión del spec**: 1.22.0
+**Última actualización**: 2026-12-24
 
 > **Nota (v1.21.0, ADR-251, 2026-12-17 — «Iniciales» es un modo solo para personas)**: `ReplacementMode.Initials` arma el reemplazo con las iniciales de `canonicalValue` («Martina Ferreyra» → «M.F.»), con número si dos personas chocan («M.F. 1», «M.F. 2»). Ver «Resolución de modo», «`replacementValue` por modo», «Iniciales (ADR-251)», «Vistas previas», la escalera, §13 casos 98 a 105 y §14. `replacementPreviews.initials` es `""` fuera de `Person`.
 
@@ -287,7 +287,7 @@ En una página con `Page.hiddenLayer`, Regex y NER buscan datos en el texto del 
 
 - **Al llegar**, una ocurrencia con `fromHiddenLayer` no se procesa: se guarda en la sesión, en orden de llegada. El dedup por identidad de ADR-038 §3 sí la mira al llegar.
 - **En `finishSession`**, antes de renumerar:
-  1. Cada ocurrencia de la capa guardada se compara con las registradas que no son de la capa. Si una de la misma página y del mismo `entityType` la pisa en al menos `HIDDEN_LAYER_FUSION_MIN_OVERLAP` (50 %) del área de la `bbox` más chica, **se descarta en silencio** (`debug`, como el dedup): es el mismo dato, y queda la del OCR, con su valor.
+  1. Cada ocurrencia de la capa guardada se compara con las registradas que no son de la capa. Si una de la misma página y del mismo `entityType` la pisa en al menos `HIDDEN_LAYER_FUSION_MIN_OVERLAP` (50 %) del área de la `bbox` más chica, y la de la capa no tiene más de `HIDDEN_LAYER_FUSION_MAX_AREA_RATIO` (4) veces el área de la del OCR (ADR-270 §5), **se descarta en silencio** (`debug`, como el dedup): es el mismo dato, y queda la del OCR, con su valor.
   2. Las que no se descartan siguen el camino de siempre, en orden de llegada: dedup, contención (ADR-117), conflicto con otro tipo, agrupación. **Una ocurrencia que está solo en la capa se queda**, con el valor de la capa: es como se recuperan los correos que el OCR lee mal.
   3. **Una de la capa ya registrada** en una pasada anterior (antes de un `reopenSession`) que ahora pisa una del OCR, con la misma regla, sale de su grupo como en `dropOccurrences`, con los mismos eventos. Así no importa el orden en que llegan las dos fuentes.
 - **La regla es por tipo**: dos ocurrencias de distinto tipo sobre el mismo texto, una de cada fuente, siguen siendo un conflicto, como hoy.
@@ -575,6 +575,7 @@ Casos de tipos propios, país, desempate entre formatos y formato del grupo (v1.
 103. **Pedido sobre otro tipo** (ADR-251 §4): un patch con `initials` sobre un grupo `DNI`, o una regla de tipo con `initials` sobre `Organization`, se rechazan con `GROUPING_INVALID_PATCH` sin mutar nada.
 104. **Llegada indirecta a otro tipo**: una regla global `initials` deja los grupos `Person` en `initials` y los demás en `placeholder`; reclasificar a `Organization` un grupo `Person` en `initials` lo deja en `placeholder`.
 105. **Vistas previas**: `replacementPreviews.initials` es `""` en todo grupo que no es `Person`, y en un grupo `Person` en `initials` sin valor manual es igual a `replacementValue`.
+106. **Una marca en diagonal en la capa** (ADR-270 §5): su caja contiene entera la de una ocurrencia del OCR del mismo tipo y es más de 4 veces más grande. No se funden: la de la marca se queda.
 
 ---
 
@@ -788,6 +789,7 @@ Casos de tipos propios, país, desempate entre formatos y formato del grupo (v1.
 | `updateSessionType and removeSessionType emit only existing grouping events` | `contract.test.ts` | contract | casos 89 y 90: no hay evento nuevo en el canal |
 | `the ocr occurrence wins over the hidden layer one in either order` | `contract.test.ts` | contract | casos 92 y 93 (ADR-245 §4) |
 | `a hidden layer occurrence without an ocr twin is kept` | `unit.test.ts` | unit | caso 94 |
+| `a name in a diagonal mark survives the names under its box (ADR-270)` | `unit.test.ts` | unit | caso 106 |
 | `hidden layer fusion needs half of the smaller box` | `edge.test.ts` | edge | caso 95: 49 % y 50 % |
 | `a different type across the two sources is still a conflict` | `edge.test.ts` | edge | caso 96 |
 | `a hidden layer member from a previous pass leaves its group when the ocr one arrives` | `edge.test.ts` | edge | caso 97 |

@@ -23,7 +23,8 @@
  */
 
 import type { Annotation } from "@anonly/anonymization-core";
-import { create } from "zustand";
+
+import { createTabStore } from "./documentTabs.js";
 
 export interface DegradedSlice {
   /** `pageIndex` → los `groupId` con algún reemplazo ilegible en esa página. */
@@ -33,7 +34,7 @@ export interface DegradedSlice {
   reset(): void;
 }
 
-export const useDegradedStore = create<DegradedSlice>((set) => ({
+export const useDegradedStore = createTabStore<DegradedSlice>((set) => ({
   byPage: new Map(),
 
   setPageVerdict(pageIndex, annotations) {

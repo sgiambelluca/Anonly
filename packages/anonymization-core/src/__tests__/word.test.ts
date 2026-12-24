@@ -75,9 +75,9 @@ async function setup(options?: {
     );
   });
   const disposed: string[] = [];
-  const pools = (orchestrator as unknown as { pools: { disposePool(n: string): void } }).pools;
+  const pools = orchestrator["pools"];
   const original = pools.disposePool.bind(pools);
-  vi.spyOn(pools, "disposePool").mockImplementation((name: string) => {
+  vi.spyOn(pools, "disposePool").mockImplementation((name) => {
     disposed.push(`${name}@align=${align.mock.calls.length}`);
     original(name);
   });
@@ -93,6 +93,25 @@ async function importWord(
 }
 
 describe("Orchestrator — el Word limpio (ADR-243)", () => {
+  it("cancelar durante la pausa previa a la alineación libera el conversor", async () => {
+    const { orchestrator, disposed, align, pdfProcess } = await setup();
+    pdfProcess.mockImplementationOnce(async () => {
+      expect(orchestrator.setAnalysisPaused("otro", true)).toBe(false);
+      expect(orchestrator.setAnalysisPaused("doc-1", true)).toBe(true);
+      return createPdfEngineOutput();
+    });
+    const importing = importWord(orchestrator);
+    await vi.waitFor(() => expect(pdfProcess).toHaveBeenCalledOnce());
+    expect(align).not.toHaveBeenCalled();
+    expect(disposed).toEqual([]);
+    await orchestrator.cancel("doc-1");
+    await importing;
+    expect(align).not.toHaveBeenCalled();
+    expect(disposed).toEqual(["convert@align=0"]);
+    expect(orchestrator.getState("doc-1").stage).toBe(PipelineStage.Cancelled);
+    expect(orchestrator.setAnalysisPaused("doc-1", false)).toBe(false);
+  });
+
   it("a Word keeps the convert pool alive until align-docx ends", async () => {
     const { orchestrator, disposed, align } = await setup();
     await importWord(orchestrator);

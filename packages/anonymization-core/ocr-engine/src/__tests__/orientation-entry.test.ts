@@ -92,7 +92,13 @@ describe("orientation worker entry", () => {
 
     await vi.waitFor(() => expect(messagesOfType(fakeSelf, "COMPLETED")).toHaveLength(1));
     const completed = messagesOfType(fakeSelf, "COMPLETED")[0];
-    expect(completed?.result).toEqual({ orientation: 270, inkRatio: 1, osdHadVerdict: true });
+    expect(completed?.result).toEqual({
+      orientation: 270,
+      inkRatio: 1,
+      darkRatio: 1,
+      osdHadVerdict: true,
+      confidence: 17,
+    });
     expect(createWorker).toHaveBeenCalledWith(
       ["osd"],
       0,

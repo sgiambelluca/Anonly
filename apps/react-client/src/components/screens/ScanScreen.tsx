@@ -16,9 +16,8 @@
  * el documento y la frase rotando los tipos de dato dicen "está buscando, y
  * busca esto" sin prometer una lista que no se puede tocar.
  *
- * **Se monta sin `Toolbar`** (`App.tsx`): trae estado, progreso y "Cancelar"
- * propios, así que la toolbar arriba dejaba dos barras de progreso del mismo
- * pipeline y dos botones "Cancelar" al mismo tiempo.
+ * **Se monta debajo de `AppHeader` y sin `DocumentBar`** (`App.tsx`): trae
+ * estado, progreso, «Pausar» y «Cancelar» propios (ADR-256 §1 y §4).
  *
  * **El contador por página corre en `OCRing` y en `Detecting`**
  * (`scanProgress.ts`, ADR-152), cada uno con su propio rótulo y su propio
@@ -29,8 +28,8 @@
  *
  * **Tres cajas** (ADR-168 §5/§6): el documento con la animación, el flujo de
  * cuatro pasos fijos (`ScanSteps`, el mapa que faltaba para que "Leyendo" y
- * "Escaneando" no se lean como un reinicio) y el progreso con "Cancelar" y su
- * atajo escrito.
+ * "Escaneando" no se lean como un reinicio) y el progreso con «Pausar» y
+ * «Cancelar».
  *
  * Cuándo suelta: `scanAdvance.ts` (ADR-150) — el `stage` terminal es la única
  * condición de pase; sin techo, dura lo que dure el escaneo. El latch que
@@ -42,7 +41,9 @@ import { FileTextIcon, LockIcon } from "lucide-react";
 import { useEffect, useState } from "react";
 
 import { useDocumentStore } from "../../store/document.store.js";
+import { useDocumentTabs } from "../../store/documentTabs.js";
 import { usePipelineStore } from "../../store/pipeline.store.js";
+import { PauseButton } from "../documents/PauseButton.js";
 import { CancelButton } from "../toolbar/CancelButton.js";
 
 import { FORMAT_NAME, formatColorFor, openingCopyFor, openingKindFor } from "./openingCopy.js";
@@ -93,6 +94,7 @@ export function ScanScreen() {
   const lastOcrPageIndex = usePipelineStore((state) => state.lastOcrPageIndex);
   const visitedStages = usePipelineStore((state) => state.visitedStages);
   const sourceFormat = useDocumentStore((state) => state.sourceFormat);
+  const paused = useDocumentTabs((state) => state.paused);
   // ADR-247 §2: el formato cambia cómo se llama «Abriendo».
   const openingKind = openingKindFor(sourceFormat, name);
   const opening = openingCopyFor(openingKind);
@@ -100,11 +102,12 @@ export function ScanScreen() {
 
   const [phraseTick, setPhraseTick] = useState(0);
   useEffect(() => {
+    if (paused) return;
     const timer = window.setInterval(() => {
       setPhraseTick((tick) => tick + 1);
     }, SCAN_PHRASE_INTERVAL_MS);
     return () => window.clearInterval(timer);
-  }, []);
+  }, [paused]);
 
   const progress = resolveScanProgress({
     stage,
@@ -117,7 +120,9 @@ export function ScanScreen() {
   });
 
   return (
-    <div className="flex h-full flex-col items-center overflow-y-auto px-4 py-8">
+    <div
+      className={`flex h-full flex-col items-center overflow-y-auto px-4 py-6 ${paused ? "anonly-paused" : ""}`}
+    >
       {/*
         ADR-168 §6: tres cajas. La animación con el archivo, el flujo de pasos
         (§5) y el progreso con "Cancelar". `my-auto` centra el conjunto cuando
@@ -201,23 +206,15 @@ export function ScanScreen() {
           className="flex items-center gap-4 rounded-2xl border border-border bg-bg-primary py-3.5 pl-5 pr-3.5 shadow-sm"
         >
           <div className="flex min-w-0 flex-1 flex-col gap-2.5">
-            <div className="flex items-baseline justify-between gap-3">
-              <span className="flex min-w-0 items-center gap-2 text-sm font-medium text-text-primary">
-                <span
-                  className="anonly-pulse h-2 w-2 shrink-0 rounded-full bg-accent"
-                  aria-hidden
-                />
-                <span className="truncate">
-                  {scanStatusLabel(stage, modelLoading, opening.label)}
-                </span>
+            <span className="flex min-w-0 items-center gap-2 text-sm font-medium text-text-primary">
+              <span
+                className={`h-2 w-2 shrink-0 rounded-full ${paused ? "bg-text-secondary" : "anonly-pulse bg-accent"}`}
+                aria-hidden
+              />
+              <span className="truncate">
+                {paused ? "En pausa" : scanStatusLabel(stage, modelLoading, opening.label)}
               </span>
-              {/* Ranura de ancho mínimo: el contador aparece sin correr el rótulo. */}
-              <span className="min-w-[7.5rem] shrink-0 text-right text-sm tabular-nums text-text-secondary">
-                {progress.kind === "determinate" && progress.counter !== null
-                  ? `página ${progress.counter.current} de ${progress.counter.total}`
-                  : ""}
-              </span>
-            </div>
+            </span>
             <div className="h-2 w-full overflow-hidden rounded-full bg-bg-tertiary">
               {progress.kind === "determinate" ? (
                 <div
@@ -232,18 +229,23 @@ export function ScanScreen() {
               )}
             </div>
             {/*
-              ADR-247 §2: la nota de cada formato mientras se abre. Ranura fija
+              Debajo de la barra, la nota de cada formato mientras se abre
+              (ADR-247 §2) y después la página por la que va. Ranura fija
               (UX-10): existe aunque esté vacía, así la caja no cambia de alto.
             */}
-            <p className="h-5 truncate text-[13px] text-text-secondary">
-              {(stage === PipelineStage.Importing || stage === PipelineStage.Extracting) &&
-              modelLoading === null
-                ? (opening.hint ?? "")
-                : ""}
+            <p className="h-5 truncate text-[13px] tabular-nums text-text-secondary">
+              {progress.kind === "determinate" && progress.counter !== null
+                ? `Página ${progress.counter.current} de ${progress.counter.total}`
+                : (stage === PipelineStage.Importing || stage === PipelineStage.Extracting) &&
+                    modelLoading === null
+                  ? (opening.hint ?? "")
+                  : ""}
             </p>
           </div>
-          <div aria-hidden className="w-px self-stretch bg-border" />
-          <CancelButton showShortcut />
+          <div className="flex shrink-0 gap-2">
+            <PauseButton />
+            <CancelButton />
+          </div>
         </section>
       </div>
     </div>

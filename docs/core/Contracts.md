@@ -1,4 +1,4 @@
-<!-- CONTEXT: scope=contratos-base | dependencias=03_Data_Model.md,04_Event_System.md,adr/ADR-036-Auditoria-Pre-Hito10-React-Client-Workers.md,adr/ADR-037-Zoom-Rerender-RenderRequested-Scale.md,adr/ADR-038-Reanalisis-Parcial-Preservando-Ediciones.md,adr/ADR-049-Errores-Cruzando-Worker-Discriminacion-Por-Code.md,adr/ADR-056-RenderRequested-Kind-Por-Panel.md,adr/ADR-061-Agregado-Manual-De-Entidades.md,adr/ADR-065-OCR-Por-Region.md,adr/ADR-066-Texto-De-Anotaciones-Y-Reemplazo-Rotado.md,adr/ADR-074-Una-Entidad-Partida-En-Varias-Lineas.md,adr/ADR-062-Veredicto-De-Degradacion-Hasta-La-UI.md,adr/ADR-086-El-Detector-De-Degradacion-Mide-El-Ancho.md,adr/ADR-109-La-Caja-De-Una-Palabra-Es-Su-Caja-De-Tinta.md,adr/ADR-164-Un-OSD-Compartido-Por-Core.md,adr/ADR-167-El-Modelo-De-NER-Se-Libera-A-Los-15-s-De-Inactividad.md,adr/ADR-170-Las-Vistas-Previas-De-Edicion-Las-Calcula-El-Core.md,adr/ADR-171-El-Usuario-Puede-Eliminar-Una-Entidad.md,adr/ADR-172-Deshacer-Y-Rehacer-Exactos.md,adr/ADR-173-El-Motor-Rechaza-Fusiones-Y-Divisiones-Invalidas.md,adr/ADR-174-Un-Agregado-Manual-Que-Choca-Se-Resuelve-En-El-Momento.md,adr/ADR-175-Un-Choque-Manual-No-Queda-Colgado.md,adr/ADR-176-Un-Choque-Pendiente-Bloquea-El-Export.md,adr/ADR-204-La-Interaccion-Anonimizada-Usa-La-Geometria-Visible.md,adr/ADR-205-El-Resultado-Exportado-Pertenece-A-Una-Revision.md,adr/ADR-219-Un-Tipo-De-Entidad-Puede-Ser-Del-Usuario.md,adr/ADR-220-Un-Formato-Se-Arma-Con-Piezas-Y-Se-Recorre-En-Tiempo-Lineal.md,adr/ADR-221-Los-Formatos-Base-Salen-De-Un-Catalogo-Por-Pais.md,adr/ADR-222-Dos-Formatos-Que-Se-Pisan-Van-Al-Panel-De-Conflicto.md,adr/ADR-223-Los-Formatos-Se-Configuran-Desde-Inicio-Y-Viajan-En-Un-Archivo.md,adr/ADR-224-Lo-Que-La-1.1-Cambia-En-El-Panel-De-Entidades-Y-El-Visor.md,adr/ADR-225-Un-Tipo-Del-Documento-Se-Edita-Se-Borra-Y-Se-Guarda.md,adr/ADR-233-Una-Variante-Puede-Tener-Nombre.md,adr/ADR-238-El-Formato-De-Origen-Se-Reconoce-Por-El-Contenido-Y-La-Salida-Se-Elige-Al-Exportar.md,adr/ADR-239-Una-Imagen-Suelta-Entra-Como-Un-PDF-Armado-Por-Un-Motor-Nuevo.md,adr/ADR-240-Word-Excel-Y-PowerPoint-Entran-Por-Un-LibreOffice-Compilado-Por-Nosotros.md,adr/ADR-242-Un-Office-Con-Contrasena-Se-Descifra-Antes-De-Convertir.md,adr/ADR-243-El-Word-Se-Limpia-Al-Entrar-Y-El-Word-Limpio-Sale-De-Ese-Paquete.md,adr/ADR-244-El-PDF-Con-Texto-Lleva-Solo-El-Texto-Que-Se-Ve.md,adr/ADR-245-Un-Escaneo-Con-Capa-Invisible-Se-Lee-Con-OCR-Al-Importar.md,adr/ADR-246-PDF-A-Sale-Del-Fork-De-Pdf-Lib-Que-Reemplaza-Al-Original.md,adr/ADR-247-La-Interfaz-De-La-1.2-Carga-Revisa-Y-Exporta-Otros-Formatos.md,adr/ADR-251-Iniciales-Es-Un-Modo-De-Reemplazo-Solo-Para-Personas.md | audiencia=IA-implementador | fase=3 (fase 10.9: §5 nota de `fragments` junto a `BoundingBox` — el campo va en `Occurrence`/`OccurrenceRef`/`Replacement`, no adentro del rectángulo, ADR-074 §1; §3.5 actualizado en fase 10: CoreRuntimeOptions/WorkerLike/WorkerFactory para transporte de workers —ADR-036 §2—, IPipelineOrchestrator.reanalyze/ReanalyzeConfigPatch —ADR-038 §1—; §6 gana MAX_RENDER_SCALE/PREVIEW_CACHE_MAX_BYTES —ADR-037 §2-3—; §8 RenderRequested.scale —ADR-037 §1—; §4 precisa qué garantiza deserialize() al cruzar el boundary, sin cambio de shape —ADR-049 §2—; fase 11: §8 RenderRequested.kind requerido —ADR-056 §1—; fase 10.5/10.6: §5 AnnotationKind.Degraded —ADR-058 §7— y PersonGender —ADR-060 §2—, §6 REPLACEMENT_FONT_HEIGHT_RATIO/AVG_GLYPH_ADVANCE_RATIO/estimateTokenWidth —ADR-057 §5— y DEGRADED_FONT_RATIO —ADR-058 §7—; fase 10.8: §5 gana los primeros tipos públicos que §10 regla 1 obliga a declarar acá antes que en `shared/src/types.ts` — `BoundingBox.rotation` —ADR-066 §6— y `OcrRegion` —ADR-065 §4—; fase 10.6: §5 `PersonGenderChoice` y §8 `GroupUpdateRequested.patch.personGender` —ADR-069 §4—, §5 `SyntheticRequest` y §6 la declaración de `synthesize` —ADR-072 §2, que la trae al contrato: se exportaba desde `shared` sin estar acá, contra §10 regla 1—; fase 10.7: §6 gana `sharesVerticalBand` y `normalizeForComparison` —ADR-061 §2 errata: dos primitivas que ya estaban duplicadas dentro de motores y façade por no tener lugar donde vivir—, y §3.5 gana `ManualEntityResult` con `addManualEntity` devolviéndolo en vez de `void` —ADR-061 §6 errata: sin eso la UI no puede distinguir "no se encontró" de "agregado"—; post-Hito 10.10: §8 `PreviewUpdated.degraded` —ADR-062, el veredicto de legibilidad sale de Render por acá— y §6 `DEGRADED_FONT_RATIO` con **criterio y valor nuevos** —ADR-086: pasa a medir la razón de ANCHOS y baja a 0,5, porque el cociente de tamaños era estructuralmente inalcanzable en cuerpo de texto—; fase 11: §5 la caja de una palabra pasa a ser su caja de tinta —del descenso al ascenso de su fuente, no de la línea de base hacia arriba por un cuerpo— y §6 `REPLACEMENT_FONT_HEIGHT_RATIO` se recalibra de 0,7 a 0,64 para que el token siga dibujándose igual —ADR-109 §1/§4—; fase 11 (plan de campaña, H-01A): §4 gana `EngineErrorCode.PDF_PAGE_ROTATED` —ADR-140: página con `/Rotate` heredado y texto nativo, rechazo tipado en vez de una geometría equivocada con cara de éxito; retirado por ángulo cuando ADR-141 lo verifique de punta a punta—; fase 11 (plan de campaña, H-09D3-b): §7.1 declara por primera vez `OcrPagePayload` —que se exportaba desde `shared` sin estar acá, contra §10 regla 1— y lo cambia: la imagen del job `ocr-page` viaja **codificada** (PNG) en vez de `ImageData` crudo, ADR-158 §2; fase 12.5 (Hito 12.5): §3.5 gana `previewEdit` con `EditPreviewRequest`/`EditPreview`/`EditPreviewGroup` y §5 `ReplacementPreviews`, nuevo campo requerido de `EntityGroup` —ADR-170: la UI muestra valores exactos antes de aplicar sin reimplementar el motor—; fase 12.5: §2/§8 `GROUP_REMOVE_REQUESTED` + `GroupRemoveRequested`, y §3.5 `addManualEntity` levanta la supresión de un valor eliminado —ADR-171: el usuario elimina una entidad y no vuelve tras un re-análisis—; fase 12.5: §3.5 `createEditCheckpoint`/`restoreEditCheckpoint`/`discardEditCheckpoints` y §6 `MAX_EDIT_CHECKPOINTS` —ADR-172: deshacer exacto por puntos de restauración que guarda el Core—; fase 1.1: §3.1 `EngineConfig.detection` —ADR-223 §2—, §3.5 tipos del documento y funciones puras de formatos —ADR-219 §5, ADR-220 §3, ADR-223 §6—, §5.2 tipos propios, formatos y catálogos —ADR-219 a ADR-224—, §6 límites `FORMAT_*`/`USER_TYPE_*` —ADR-219 §2, ADR-220 §1— y §8 `RegexFinished.skippedFormats` —ADR-220 §6—) -->
+<!-- CONTEXT: scope=contratos-base | dependencias=adr/ADR-252-Documentos-En-Pestanas-Y-Analisis-En-Cola.md,03_Data_Model.md,04_Event_System.md,adr/ADR-036-Auditoria-Pre-Hito10-React-Client-Workers.md,adr/ADR-037-Zoom-Rerender-RenderRequested-Scale.md,adr/ADR-038-Reanalisis-Parcial-Preservando-Ediciones.md,adr/ADR-049-Errores-Cruzando-Worker-Discriminacion-Por-Code.md,adr/ADR-056-RenderRequested-Kind-Por-Panel.md,adr/ADR-061-Agregado-Manual-De-Entidades.md,adr/ADR-065-OCR-Por-Region.md,adr/ADR-066-Texto-De-Anotaciones-Y-Reemplazo-Rotado.md,adr/ADR-074-Una-Entidad-Partida-En-Varias-Lineas.md,adr/ADR-062-Veredicto-De-Degradacion-Hasta-La-UI.md,adr/ADR-086-El-Detector-De-Degradacion-Mide-El-Ancho.md,adr/ADR-109-La-Caja-De-Una-Palabra-Es-Su-Caja-De-Tinta.md,adr/ADR-164-Un-OSD-Compartido-Por-Core.md,adr/ADR-167-El-Modelo-De-NER-Se-Libera-A-Los-15-s-De-Inactividad.md,adr/ADR-170-Las-Vistas-Previas-De-Edicion-Las-Calcula-El-Core.md,adr/ADR-171-El-Usuario-Puede-Eliminar-Una-Entidad.md,adr/ADR-172-Deshacer-Y-Rehacer-Exactos.md,adr/ADR-173-El-Motor-Rechaza-Fusiones-Y-Divisiones-Invalidas.md,adr/ADR-174-Un-Agregado-Manual-Que-Choca-Se-Resuelve-En-El-Momento.md,adr/ADR-175-Un-Choque-Manual-No-Queda-Colgado.md,adr/ADR-176-Un-Choque-Pendiente-Bloquea-El-Export.md,adr/ADR-204-La-Interaccion-Anonimizada-Usa-La-Geometria-Visible.md,adr/ADR-205-El-Resultado-Exportado-Pertenece-A-Una-Revision.md,adr/ADR-219-Un-Tipo-De-Entidad-Puede-Ser-Del-Usuario.md,adr/ADR-220-Un-Formato-Se-Arma-Con-Piezas-Y-Se-Recorre-En-Tiempo-Lineal.md,adr/ADR-221-Los-Formatos-Base-Salen-De-Un-Catalogo-Por-Pais.md,adr/ADR-222-Dos-Formatos-Que-Se-Pisan-Van-Al-Panel-De-Conflicto.md,adr/ADR-223-Los-Formatos-Se-Configuran-Desde-Inicio-Y-Viajan-En-Un-Archivo.md,adr/ADR-224-Lo-Que-La-1.1-Cambia-En-El-Panel-De-Entidades-Y-El-Visor.md,adr/ADR-225-Un-Tipo-Del-Documento-Se-Edita-Se-Borra-Y-Se-Guarda.md,adr/ADR-233-Una-Variante-Puede-Tener-Nombre.md,adr/ADR-238-El-Formato-De-Origen-Se-Reconoce-Por-El-Contenido-Y-La-Salida-Se-Elige-Al-Exportar.md,adr/ADR-239-Una-Imagen-Suelta-Entra-Como-Un-PDF-Armado-Por-Un-Motor-Nuevo.md,adr/ADR-240-Word-Excel-Y-PowerPoint-Entran-Por-Un-LibreOffice-Compilado-Por-Nosotros.md,adr/ADR-242-Un-Office-Con-Contrasena-Se-Descifra-Antes-De-Convertir.md,adr/ADR-243-El-Word-Se-Limpia-Al-Entrar-Y-El-Word-Limpio-Sale-De-Ese-Paquete.md,adr/ADR-244-El-PDF-Con-Texto-Lleva-Solo-El-Texto-Que-Se-Ve.md,adr/ADR-245-Un-Escaneo-Con-Capa-Invisible-Se-Lee-Con-OCR-Al-Importar.md,adr/ADR-246-PDF-A-Sale-Del-Fork-De-Pdf-Lib-Que-Reemplaza-Al-Original.md,adr/ADR-247-La-Interfaz-De-La-1.2-Carga-Revisa-Y-Exporta-Otros-Formatos.md,adr/ADR-251-Iniciales-Es-Un-Modo-De-Reemplazo-Solo-Para-Personas.md | audiencia=IA-implementador | fase=3 (fase 10.9: §5 nota de `fragments` junto a `BoundingBox` — el campo va en `Occurrence`/`OccurrenceRef`/`Replacement`, no adentro del rectángulo, ADR-074 §1; §3.5 actualizado en fase 10: CoreRuntimeOptions/WorkerLike/WorkerFactory para transporte de workers —ADR-036 §2—, IPipelineOrchestrator.reanalyze/ReanalyzeConfigPatch —ADR-038 §1—; §6 gana MAX_RENDER_SCALE/PREVIEW_CACHE_MAX_BYTES —ADR-037 §2-3—; §8 RenderRequested.scale —ADR-037 §1—; §4 precisa qué garantiza deserialize() al cruzar el boundary, sin cambio de shape —ADR-049 §2—; fase 11: §8 RenderRequested.kind requerido —ADR-056 §1—; fase 10.5/10.6: §5 AnnotationKind.Degraded —ADR-058 §7— y PersonGender —ADR-060 §2—, §6 REPLACEMENT_FONT_HEIGHT_RATIO/AVG_GLYPH_ADVANCE_RATIO/estimateTokenWidth —ADR-057 §5— y DEGRADED_FONT_RATIO —ADR-058 §7—; fase 10.8: §5 gana los primeros tipos públicos que §10 regla 1 obliga a declarar acá antes que en `shared/src/types.ts` — `BoundingBox.rotation` —ADR-066 §6— y `OcrRegion` —ADR-065 §4—; fase 10.6: §5 `PersonGenderChoice` y §8 `GroupUpdateRequested.patch.personGender` —ADR-069 §4—, §5 `SyntheticRequest` y §6 la declaración de `synthesize` —ADR-072 §2, que la trae al contrato: se exportaba desde `shared` sin estar acá, contra §10 regla 1—; fase 10.7: §6 gana `sharesVerticalBand` y `normalizeForComparison` —ADR-061 §2 errata: dos primitivas que ya estaban duplicadas dentro de motores y façade por no tener lugar donde vivir—, y §3.5 gana `ManualEntityResult` con `addManualEntity` devolviéndolo en vez de `void` —ADR-061 §6 errata: sin eso la UI no puede distinguir "no se encontró" de "agregado"—; post-Hito 10.10: §8 `PreviewUpdated.degraded` —ADR-062, el veredicto de legibilidad sale de Render por acá— y §6 `DEGRADED_FONT_RATIO` con **criterio y valor nuevos** —ADR-086: pasa a medir la razón de ANCHOS y baja a 0,5, porque el cociente de tamaños era estructuralmente inalcanzable en cuerpo de texto—; fase 11: §5 la caja de una palabra pasa a ser su caja de tinta —del descenso al ascenso de su fuente, no de la línea de base hacia arriba por un cuerpo— y §6 `REPLACEMENT_FONT_HEIGHT_RATIO` se recalibra de 0,7 a 0,64 para que el token siga dibujándose igual —ADR-109 §1/§4—; fase 11 (plan de campaña, H-01A): §4 gana `EngineErrorCode.PDF_PAGE_ROTATED` —ADR-140: página con `/Rotate` heredado y texto nativo, rechazo tipado en vez de una geometría equivocada con cara de éxito; retirado por ángulo cuando ADR-141 lo verifique de punta a punta—; fase 11 (plan de campaña, H-09D3-b): §7.1 declara por primera vez `OcrPagePayload` —que se exportaba desde `shared` sin estar acá, contra §10 regla 1— y lo cambia: la imagen del job `ocr-page` viaja **codificada** (PNG) en vez de `ImageData` crudo, ADR-158 §2; fase 12.5 (Hito 12.5): §3.5 gana `previewEdit` con `EditPreviewRequest`/`EditPreview`/`EditPreviewGroup` y §5 `ReplacementPreviews`, nuevo campo requerido de `EntityGroup` —ADR-170: la UI muestra valores exactos antes de aplicar sin reimplementar el motor—; fase 12.5: §2/§8 `GROUP_REMOVE_REQUESTED` + `GroupRemoveRequested`, y §3.5 `addManualEntity` levanta la supresión de un valor eliminado —ADR-171: el usuario elimina una entidad y no vuelve tras un re-análisis—; fase 12.5: §3.5 `createEditCheckpoint`/`restoreEditCheckpoint`/`discardEditCheckpoints` y §6 `MAX_EDIT_CHECKPOINTS` —ADR-172: deshacer exacto por puntos de restauración que guarda el Core—; fase 1.1: §3.1 `EngineConfig.detection` —ADR-223 §2—, §3.5 tipos del documento y funciones puras de formatos —ADR-219 §5, ADR-220 §3, ADR-223 §6—, §5.2 tipos propios, formatos y catálogos —ADR-219 a ADR-224—, §6 límites `FORMAT_*`/`USER_TYPE_*` —ADR-219 §2, ADR-220 §1— y §8 `RegexFinished.skippedFormats` —ADR-220 §6—) -->
 
 # Anonly — Contratos Base (`@anonly/shared`)
 
@@ -35,6 +35,14 @@
 **Paquete**: `@anonly/shared`
 **Ubicación**: `packages/anonymization-core/shared/`
 **Reglas**: inmutable, ESM, TS estricto, sin dependencias externas, sin React, sin network, sin DOM.
+
+> **1.3 / ADR-257, aceptado el 2026-12-22**: la pantalla «Convertir archivos». §3.5 gana `files`; §3.6 declara `IFileTools` y sus tipos; §4, `PDF_TOOL_FAILED`; §5, `WorkerJobType` `"office-to-pdf"` y `"pdf-tool"`; §6, sus defaults. Sin eventos nuevos. **Paso 1 implementado.**
+
+> **1.3 / ADR-258 §9, paso 2 (2026-12-22)**: un PDF pasa a Word, Excel, Markdown o texto. §3.6 gana cuatro variantes de `FileToolRequest`, `FileToolProgress.reading`, las extensiones de `FileToolOutput` y los tipos de la forma de una página (`PageLayout` y los suyos); §4, valores nuevos en los `details` de `PDF_TOOL_FAILED`; §5, `WorkerJobType` `"pdf-layout"` y `"layout-to-file"`; §6, sus defaults. Sin eventos nuevos.
+
+> **1.3 / ADR-258 §9, pasos 3 (segunda parte) a 8 (2026-12-23)**: limpiar, extraer imágenes, hacer buscable, comprimir, PDF/A, reparar, formatos viejos, completar y firmar, comparar y PowerPoint. §3.6 gana once variantes de `FileToolRequest`, `IFileTools.formFields` y `compare`, `OpenFileInput.repair`, cuatro campos de `OpenedFile`, tres de `FileToolOutput` y `LegacyOfficeFormat`; `OfficePdfOptions.excelSheetPerPage` pasa a `excelFit`, y `to-pdf` y `merge-pdf` ganan `images`. §3.6.1 gana `LayoutPage.unread`. §4, valores nuevos en los `details` de `PDF_TOOL_FAILED`; §5, `WorkerJobType` `"compare-files"`. Una página que el OCR no pudo leer ya no hace fallar el archivo. Sin eventos ni códigos nuevos.
+
+> **1.3 / ADR-258 §9, paso 3, primera parte (2026-12-22)**: las páginas de un PDF, la contraseña y pasar a imágenes. §3.6 gana ocho variantes de `FileToolRequest`, `IFileTools.cropBoxes` y `splitPoints`, `FileToolProgress.pages` y `FileToolOutput.part`; §4, valores nuevos en los `details` de `PDF_TOOL_FAILED`; §5, `WorkerJobType` `"recode-image"`; §6, su default. Un resultado conserva la contraseña de su PDF. Sin eventos nuevos.
 
 ---
 
@@ -171,6 +179,8 @@ export interface IEngine {
 }
 
 export interface EngineContext {
+  /** ADR-255. Espera local opcional entre trabajos de análisis. */
+  readonly waitForResume?: () => Promise<void> | undefined;
   readonly bus: IEventBus;
   readonly logger: ILogger;
   readonly cache: ICache;
@@ -278,10 +288,27 @@ export interface IAnonymizationCore {
     readonly convert: ConvertEngine;   // ADR-239 §1; spec: core/Convert_Engine.md
   };
   readonly orchestrator: IPipelineOrchestrator;
+  readonly files: IFileTools;          // ADR-257 §8; §3.6
   dispose(): Promise<void>;
 }
 
+/** ADR-260: un Word que espera su turno. `read` se llama recién cuando le toca convertirse. */
+export interface WaitingWord {
+  readonly documentId: string;
+  readonly sizeBytes: number;
+  readonly read: () => Promise<ArrayBuffer>;
+}
+
 export interface ImportDocumentInput {
+  /** ADR-253. Difiere el visor hasta resumePreview. OCR sigue disponible. */
+  readonly deferPreview?: boolean;
+  /**
+   * ADR-260. Los Word que esperan detrás, en orden. Si este documento es un Word
+   * de poco peso, se convierten con la misma apertura de LibreOffice y quedan
+   * listos para su `importDocument`. Solo si ya hay un documento para revisar.
+   */
+  readonly waitingWords?: ReadonlyArray<WaitingWord>;
+  // ADR-252: un análisis inicial por vez. Cada id queda reservado hasta su cierre.
   readonly documentId: string;        // UUID v4 generado por el caller
   readonly name: string;
   readonly buffer: ArrayBuffer;       // los bytes del archivo; el Core reconoce el formato por el contenido (ADR-238 §2)
@@ -313,6 +340,7 @@ export interface ManualEntityResult {
 }
 
 export interface IPipelineOrchestrator {
+  setAnalysisPaused(documentId: string, paused: boolean): boolean; // ADR-255
   importDocument(input: ImportDocumentInput): Promise<void>;   // etapas 0..7 (hasta Ready)
   // Un PDF protegido (ADR-050) o un Office cifrado (ADR-242 §3), con la misma
   // firma. Con un Office, la contraseña no se retiene (ADR-242 §3, paso 6).
@@ -407,6 +435,9 @@ export interface IPipelineOrchestrator {
   /** ADR-249: lo que la interfaz necesita del Document, sin las palabras. Síncrono; documentId desconocido → InvalidInputError. */
   getDocumentOverview(documentId: string): DocumentOverview;
   cancel(documentId: string, jobId?: string): Promise<void>;
+  /** ADR-253. Conservan el análisis y las exportaciones en RAM. */
+  suspendPreview(documentId: string): Promise<void>;
+  resumePreview(documentId: string): Promise<void>;
   closeDocument(documentId: string): Promise<void>;
   getState(documentId: string): PipelineState;
   dispose(): Promise<void>;
@@ -541,6 +572,333 @@ export function validateFormatsFile(text: string, country: CountryCode): Formats
 
 ---
 
+### 3.6 Convertir archivos (`IFileTools`, ADR-257)
+
+El puerto de la pantalla «Convertir archivos». No crea un `Document`, no tiene etapas de pipeline y no
+emite eventos: cada llamada devuelve su resultado. Los tipos viven en `@anonly/shared`. Cubre los
+ocho pasos de ADR-258 §9, salvo el 7, que es del shell (`architecture/08_Security_Model.md`).
+
+```ts
+export interface IFileTools {
+  // Reconoce el formato por el contenido (ADR-238 §2), descifra un Office con
+  // contraseña y lee los datos de un PDF. El buffer queda retenido hasta close.
+  open(input: OpenFileInput): Promise<OpenedFile>;
+  // PNG de una página, para la grilla. Solo con un PDF; si no, InvalidInputError.
+  // El lado más largo mide maxSidePx píxeles.
+  pageThumbnail(fileId: string, pageIndex: number, maxSidePx: number): Promise<EncodedPageImage>;
+  // Lo que queda a la vista de cada página al recortar, para dibujarlo antes de
+  // aplicarlo. run usa las mismas cajas. Solo con un PDF.
+  cropBoxes(fileId: string, crop: PdfCrop): Promise<ReadonlyArray<PageCrop>>;
+  // Dónde corta «Por peso», con la forma de PdfSplit.cuts. Solo con un PDF.
+  splitPoints(fileId: string, maxBytes: number): Promise<ReadonlyArray<number>>;
+  // Los casilleros de un PDF y el tamaño de sus páginas, para dibujarlos encima. Solo con un PDF.
+  formFields(fileId: string): Promise<PdfForm>;
+  // Las diferencias entre dos PDF abiertos. No genera un archivo. Cuenta como un
+  // run: de a uno por vez, y se cancela igual.
+  compare(input: CompareInput, options?: FileToolRunOptions): Promise<FileComparison>;
+  // De a una por vez: con otra en curso, InvalidInputError. Cancelar rechaza
+  // con CancelledError y deja los archivos abiertos.
+  run(request: FileToolRequest, options?: FileToolRunOptions): Promise<FileToolResult>;
+  // Suelta el buffer y las miniaturas. Idempotente.
+  close(fileId: string): Promise<void>;
+}
+
+export interface OpenFileInput {
+  readonly fileId: string;        // UUID v4 del caller, distinto de todo documentId
+  readonly name: string;
+  readonly buffer: ArrayBuffer;
+  readonly password?: string;
+  readonly repair?: true;         // rearma un PDF dañado al abrirlo (Convert_Engine.md §6.14)
+}
+
+// Los que solo entran a esta pantalla: el flujo de anonimizar los sigue rechazando.
+export type LegacyOfficeFormat = "doc" | "xls" | "ppt" | "odt" | "ods" | "odp";
+
+export interface OpenedFile {
+  readonly fileId: string;
+  readonly sourceFormat: SourceFormat | LegacyOfficeFormat;
+  readonly pageCount?: number;    // solo con un PDF
+  readonly signed?: true;         // solo con un PDF: tiene al menos una firma digital
+  readonly encrypted?: true;      // se abrió con contraseña
+  readonly textlessPages?: number; // solo con un PDF: páginas con una foto y sin ningún texto; con más de 0 se ofrece hacerlo buscable
+  readonly hiddenTextPages?: number; // solo con un PDF: páginas cuyo único texto es invisible, como el de un escaneo buscable
+  readonly repaired?: { readonly pages: number }; // se abrió con repair y hubo que rearmarlo: cuántas páginas se recuperaron
+}
+
+export type FileToolRequest =
+  | { readonly kind: "to-pdf"; readonly fileIds: ReadonlyArray<string>; readonly office: OfficePdfOptions; readonly images: ImagePdfOptions }
+  // El PDF sale en el orden de fileIds.
+  | { readonly kind: "merge-pdf"; readonly fileIds: ReadonlyArray<string>; readonly office: OfficePdfOptions; readonly images: ImagePdfOptions }
+  // ADR-257 §5 y §6, ADR-258 §1. Solo con PDF; si no, InvalidInputError.
+  | { readonly kind: "pdf-to-word" | "pdf-to-powerpoint" | "pdf-to-markdown" | "pdf-to-text"; readonly fileIds: ReadonlyArray<string> }
+  | { readonly kind: "pdf-to-excel"; readonly fileIds: ReadonlyArray<string>; readonly sheets: ExcelSheetsMode }
+  // ADR-258 §9, paso 3. Solo con PDF. Con varios archivos, a cada uno lo mismo;
+  // arrange-pages y split-pdf van con uno solo.
+  // fileIds: el PDF que se ordena y, después, los que prestan páginas.
+  | { readonly kind: "arrange-pages"; readonly fileIds: ReadonlyArray<string>; readonly pages: ReadonlyArray<ArrangedPage> }
+  | { readonly kind: "split-pdf"; readonly fileIds: ReadonlyArray<string>; readonly split: PdfSplit }
+  | { readonly kind: "crop-pages"; readonly fileIds: ReadonlyArray<string>; readonly crop: PdfCrop }
+  | { readonly kind: "number-pages"; readonly fileIds: ReadonlyArray<string>; readonly position: "center" | "right"; readonly skipFirst: boolean }
+  | { readonly kind: "watermark-pdf"; readonly fileIds: ReadonlyArray<string>; readonly text: string } // 1 a 60 caracteres
+  // restrict: se abre sin pedirla, pero no deja imprimir ni copiar.
+  | { readonly kind: "protect-pdf"; readonly fileIds: ReadonlyArray<string>; readonly password: string; readonly restrict: boolean }
+  | { readonly kind: "unprotect-pdf"; readonly fileIds: ReadonlyArray<string> }
+  | { readonly kind: "pdf-to-images"; readonly fileIds: ReadonlyArray<string>; readonly format: "png" | "jpeg" }
+  // ADR-258 §2. removeHiddenText saca también el texto invisible de un escaneo buscable.
+  | { readonly kind: "clean-pdf"; readonly fileIds: ReadonlyArray<string>; readonly removeHiddenText: boolean }
+  | { readonly kind: "extract-images"; readonly fileIds: ReadonlyArray<string> }
+  | { readonly kind: "convert-images"; readonly fileIds: ReadonlyArray<string>; readonly format: "png" | "jpeg" | "webp" } // solo imágenes
+  // ADR-258 §9, paso 4.
+  | { readonly kind: "make-searchable"; readonly fileIds: ReadonlyArray<string> }
+  | { readonly kind: "compress-pdf"; readonly fileIds: ReadonlyArray<string>; readonly level: PdfCompression }
+  | { readonly kind: "pdf-to-pdfa"; readonly fileIds: ReadonlyArray<string> }
+  | { readonly kind: "repair-pdf"; readonly fileIds: ReadonlyArray<string> } // entrega lo que open rearmó
+  | { readonly kind: "update-office"; readonly fileIds: ReadonlyArray<string> } // de un LegacyOfficeFormat al actual
+  // ADR-258 §8. Con un solo PDF. Lo agregado queda fijo en la página.
+  | { readonly kind: "fill-pdf"; readonly fileIds: ReadonlyArray<string>; readonly fields: ReadonlyArray<PdfFieldValue>; readonly stamps: ReadonlyArray<PdfStamp> };
+
+export type PdfCompression =
+  | { readonly mode: "balanced" | "smallest" }
+  | { readonly mode: "target"; readonly maxBytes: number };
+
+// En puntos, como se ve la página.
+export interface PdfPageSize {
+  readonly width: number;
+  readonly height: number;
+}
+
+export interface PdfForm {
+  readonly pages: ReadonlyArray<PdfPageSize>;
+  readonly fields: ReadonlyArray<PdfFormField>;
+}
+
+// Un casillero que el PDF ya trae. Las cajas, como se ve la página.
+export interface PdfFormField {
+  readonly name: string;                 // el nombre completo del campo, único en el PDF
+  readonly kind: "text" | "checkbox" | "radio" | "dropdown" | "list";
+  readonly widgets: ReadonlyArray<{ readonly pageIndex: number; readonly bbox: BoundingBox; readonly option?: string }>; // option, solo en radio
+  readonly values: ReadonlyArray<string>; // lo que tiene puesto; en checkbox, ["on"] o []
+  readonly options?: ReadonlyArray<string>; // radio, dropdown y list
+  readonly multiline?: true;
+  readonly multiple?: true;              // list que admite varias
+  readonly maxLength?: number;
+  readonly readOnly?: true;
+}
+
+export interface PdfFieldValue {
+  readonly name: string;
+  readonly values: ReadonlyArray<string>; // [] lo vacía
+}
+
+// Lo que se pone encima de la página.
+export type PdfStamp = { readonly pageIndex: number; readonly bbox: BoundingBox } & (
+  | { readonly kind: "text"; readonly text: string; readonly fontSize: number }
+  | { readonly kind: "check" | "cross" }
+  | { readonly kind: "image"; readonly image: EncodedPageImage } // la firma; PNG con su transparencia
+);
+
+export interface CompareInput {
+  readonly originalId: string;
+  readonly modifiedId: string;           // puede ser el mismo archivo abierto dos veces, no el mismo id
+}
+
+export interface ComparisonSide {
+  readonly text: string;                 // "" en una diferencia de imagen
+  readonly boxes: ReadonlyArray<{ readonly pageIndex: number; readonly bbox: BoundingBox }>; // una por renglón
+}
+
+export interface FileDifference {
+  readonly kind: "added" | "removed" | "changed";
+  readonly what: "text" | "image";
+  readonly original?: ComparisonSide;    // ausente en added
+  readonly modified?: ComparisonSide;    // ausente en removed
+}
+
+export interface FileComparison {
+  readonly differences: ReadonlyArray<FileDifference>; // en orden de lectura
+  readonly pages: { readonly original: ReadonlyArray<PdfPageSize>; readonly modified: ReadonlyArray<PdfPageSize> };
+  readonly scanned: boolean;             // alguno pasó por el OCR: puede haber errores de lectura
+  // Páginas que no se pudieron leer, en cada uno: ahí no se comparó el texto.
+  readonly unreadPages: { readonly original: ReadonlyArray<number>; readonly modified: ReadonlyArray<number> };
+}
+
+// Una página del PDF nuevo. La que no está en la lista, se borró.
+export interface ArrangedPage {
+  readonly fileId: string;
+  readonly pageIndex: number;
+  readonly rotation: 0 | 90 | 180 | 270; // se suma al giro que ya tenía, en el sentido del reloj
+}
+
+export type PdfSplit =
+  | { readonly by: "cuts"; readonly cuts: ReadonlyArray<number> } // la página que abre cada parte nueva, de 1 a pageCount - 1, en orden
+  | { readonly by: "page" }
+  | { readonly by: "size"; readonly maxBytes: number };
+
+export type PdfCrop = { readonly mode: "content" } | { readonly mode: "margin"; readonly points: number };
+
+// Lo que queda a la vista de una página, y cuánto mide entera: en puntos, como se ve.
+export interface PageCrop {
+  readonly bbox: BoundingBox;
+  readonly width: number;
+  readonly height: number;
+}
+
+export type ExcelSheetsMode = "per-table" | "single"; // una hoja por tabla, o todas en una
+
+// ADR-257 §2. Cada opción vale solo para su tipo de archivo.
+export interface OfficePdfOptions {
+  readonly wordComments: boolean;      // como notas del PDF
+  readonly wordTrackedChanges: boolean; // false: el texto sale como si estuvieran aceptados
+  readonly excelFit: "none" | "sheet" | "width"; // cada hoja en una página, o al ancho de la página
+  readonly powerPointNotes: boolean;
+}
+
+// Solo para las imágenes de la lista (ADR-258 §5).
+export interface ImagePdfOptions {
+  readonly page: "image" | "a4";         // la hoja mide lo que la imagen, o A4
+  readonly orientation: "auto" | "portrait" | "landscape"; // solo con a4; auto sigue a cada imagen
+  readonly margin: 0 | 18 | 36;          // puntos, en los cuatro lados
+}
+
+export interface FileToolRunOptions {
+  readonly signal?: AbortSignal;
+  readonly onProgress?: (progress: FileToolProgress) => void;
+}
+
+export interface FileToolProgress {
+  readonly fileId: string;             // el que terminó, bien o mal; con reading, el que se está leyendo
+  readonly failed?: true;              // no se pudo; el motivo va en failures
+  // Solo mientras el OCR lee un escaneo: cuántas páginas leyó de las que hacen
+  // falta. El archivo no terminó, y done no cambia.
+  readonly reading?: { readonly done: number; readonly total: number };
+  // Solo al pasar a imágenes: cuántas páginas salieron. El archivo no terminó.
+  readonly pages?: { readonly done: number; readonly total: number };
+  readonly done: number;
+  readonly total: number;
+}
+
+export interface FileToolOutput {
+  readonly fileIds: ReadonlyArray<string>; // de qué archivos sale; el nombre lo arma la UI
+  readonly extension: "pdf" | "docx" | "xlsx" | "pptx" | "md" | "txt" | "png" | "jpg" | "webp";
+  // Al separar, pasar a imágenes o extraerlas: cuál es de las que salen de ese archivo, desde 1.
+  readonly part?: { readonly number: number; readonly total: number };
+  readonly overLimit?: true; // al separar por peso, una sola página ya pasa el máximo; al comprimir con target, no llegó
+  readonly alreadySmall?: true; // al comprimir: no se pudo achicar, y bytes son los del original
+  // Desde 0. Páginas que salieron como imagen porque no se pudo leer su texto (Word y PowerPoint)
+  // o porque no se podían archivar como estaban (PDF/A).
+  readonly imagePages?: ReadonlyArray<number>;
+  // Desde 0. Páginas cuyo texto falta en el archivo: Excel, Markdown, texto y PDF buscable.
+  readonly unreadPages?: ReadonlyArray<number>;
+  readonly bytes: ArrayBuffer;
+}
+
+export interface FileToolFailure {
+  readonly fileId: string;
+  readonly error: EngineError;
+}
+
+export interface FileToolResult {
+  readonly outputs: ReadonlyArray<FileToolOutput>;
+  readonly failures: ReadonlyArray<FileToolFailure>;
+}
+```
+
+- **`open` sin la contraseña, o con una equivocada**, rechaza con `PDF_PASSWORD_REQUIRED` u
+  `OFFICE_PASSWORD_REQUIRED`, los dos con `details: { incorrect: boolean }`, y no retiene nada. El caller vuelve
+  a llamar con la contraseña. Un formato que no entra rechaza con `FORMAT_UNSUPPORTED`.
+- **`to-pdf`** da un PDF por archivo. Un PDF en la lista sale igual que entró.
+- **`merge-pdf` no entrega un PDF incompleto**: si un archivo falla, `outputs` queda vacío y `failures` dice
+  cuál. Los demás archivos se intentan igual, para informar todas las fallas juntas.
+- **La contraseña** de un PDF queda en memoria mientras el archivo está abierto, porque hace falta para dibujarlo.
+  La de un Office no se retiene (ADR-242 §3). Nunca va a un log, a un error ni a un evento.
+- **Una página que el OCR no pudo leer no hace fallar el archivo.** En el Word y el PowerPoint sale como imagen y va en
+  `imagePages`; en los demás su texto falta y va en `unreadPages`, y la pantalla lo dice con el número de página. Si no
+  se pudo leer ninguna de las que hacían falta, el archivo falla con el error del OCR.
+- **`make-searchable`** no cambia lo que se ve. Solo agrega texto a las páginas sin ninguno; con `textlessPages` en 0 es
+  `InvalidInputError`.
+- **`repair-pdf`** con un archivo sin `repaired` es `InvalidInputError`. Un PDF que no abre rechaza `open` con
+  `PDF_TOOL_FAILED` y `reason: "open"`; con `repair` y sin recuperar ninguna página, también, y no se retiene nada.
+- **`pdf-to-pdfa`** sale sin contraseña, porque el formato no la admite. **`fill-pdf`** no deja casilleros: quien recibe
+  el archivo no los cambia con un clic.
+- **De un PDF a otro formato** da un archivo por PDF, sin contraseña. Un PDF sin tablas no da un Excel vacío, ni uno
+  sin texto un `.md` o un `.txt` vacíos: van a `failures` con `PDF_TOOL_FAILED` y `reason` `"no-tables"` o
+  `"no-text"`. Un Word sin texto sale con sus imágenes.
+- **Un PDF que sale de otro conserva su contraseña**, con el mismo alcance: pedirla para abrir, o solo limitar. Las
+  excepciones son `merge-pdf`, `protect-pdf`, que pone la nueva, y `unprotect-pdf`. Si se insertan páginas, vale la
+  del primero de `fileIds`.
+- **Un PDF firmado** sale sin la firma digital en todas las variantes que devuelven un PDF distinto. Queda el sello
+  que se ve.
+- **Una página borrada no queda adentro** del archivo nuevo. Lo recortado sí: la pantalla lo avisa (ADR-257 §6).
+- **`unprotect-pdf` con un PDF que no tiene contraseña** es `InvalidInputError`.
+
+#### 3.6.1 La forma de una página
+
+Lo que el PDF Engine lee de cada página (`PDF_Engine.md` §6) y `@anonly/ooxml` convierte (`OOXML.md` §6.9). Los
+tipos van en `@anonly/shared` porque pasan por el façade y el Convert Engine. Medidas en puntos, en el marco de
+`03_Data_Model.md` §6: la página como se ve, con su giro ya aplicado.
+
+```ts
+export interface PageLayout {
+  readonly pageIndex: number;
+  readonly width: number;
+  readonly height: number;
+  readonly runs: ReadonlyArray<LayoutRun>;      // en el orden en que se dibujan
+  readonly rules: ReadonlyArray<LayoutRule>;    // trazos rectos: bordes de tabla, subrayados
+  readonly fills: ReadonlyArray<LayoutFill>;    // rectángulos de color
+  readonly images: ReadonlyArray<LayoutImage>;
+  readonly drawings: ReadonlyArray<BoundingBox>; // zonas que se conservan como imagen
+  readonly links: ReadonlyArray<LayoutLink>;
+  readonly needsOcr: boolean;                   // su texto hay que leerlo con OCR
+}
+
+export interface LayoutRun {
+  readonly text: string;            // solo lo que se ve en la página
+  readonly bbox: BoundingBox;
+  readonly baseline: number;        // y de la línea de base; con ángulo, la del centro de la caja
+  readonly angle: number;           // grados, en el sentido del reloj; 0 es horizontal
+  readonly fontSize: number;
+  readonly fontName: string;        // sin el prefijo de subconjunto ("ABCDEF+") ni el estilo
+  readonly fontFamily: "sans" | "serif" | "mono";
+  readonly bold: boolean;
+  readonly italic: boolean;
+  readonly color: string;           // "#rrggbb"
+}
+
+export interface LayoutRule {
+  readonly x1: number;
+  readonly y1: number;
+  readonly x2: number;
+  readonly y2: number;              // horizontal (y1 === y2) o vertical (x1 === x2)
+  readonly width: number;
+  readonly color: string;
+}
+
+export interface LayoutFill {
+  readonly bbox: BoundingBox;
+  readonly color: string;
+}
+
+export interface LayoutImage {
+  readonly bbox: BoundingBox;       // lo que se ve, después del recorte
+  readonly image: EncodedPageImage; // ya derecha, con el giro y el espejo aplicados
+}
+
+export interface LayoutLink {
+  readonly bbox: BoundingBox;
+  readonly url: string;             // solo http, https o mailto
+}
+
+// Una página lista para convertir. Lo que falta de layout lo completa el façade.
+export interface LayoutPage {
+  readonly layout: PageLayout;
+  readonly ocrWords?: ReadonlyArray<Word>;                  // con needsOcr
+  readonly unread?: true;                                   // con needsOcr y sin ocrWords: el OCR no la pudo leer
+  readonly drawingImages: ReadonlyArray<EncodedPageImage>;  // una por layout.drawings, en orden
+}
+```
+
+---
+
 ## 4. Error codes y clases
 
 ```ts
@@ -549,11 +907,7 @@ export enum EngineErrorCode {
   PDF_PASSWORD_REQUIRED = "PDF_PASSWORD_REQUIRED",
   PDF_INVALID = "PDF_INVALID",
   PDF_CORRUPTED = "PDF_CORRUPTED",
-  // ADR-140: página con `/Rotate` (heredado o propio) distinto de 0 que
-  // produce al menos una palabra nativa. El PDF es válido — PDF_INVALID/
-  // PDF_CORRUPTED mentirían — es una limitación de esta versión, no un
-  // defecto del archivo. No aplica a una página rotada sin texto nativo: ese
-  // camino va entero por OCR, cuyo ráster ya está rotado (ADR-140 §3).
+  // Ya no se emite (ADR-271): una página girada con texto se lee. Queda por compatibilidad.
   PDF_PAGE_ROTATED = "PDF_PAGE_ROTATED",
   PDF_TIMEOUT = "PDF_TIMEOUT",
   // Formato (ADR-238 §4): el archivo no se reconoce, o se reconoce como un
@@ -567,6 +921,8 @@ export enum EngineErrorCode {
   // Convert, Office (ADR-240 §8, ADR-242 §4, ADR-243 §7), engineId "convert", retryable false
   OFFICE_CONVERT_FAILED = "OFFICE_CONVERT_FAILED",       // details: { phase: "decrypt" | "clean" | "load" | "preprocess" | "export" | "align" }
   OFFICE_PASSWORD_REQUIRED = "OFFICE_PASSWORD_REQUIRED", // details: { incorrect: boolean }; no lo reintenta el pool (ADR-049 §4)
+  // Convert, herramientas de PDF (ADR-257), engineId "convert", retryable false
+  PDF_TOOL_FAILED = "PDF_TOOL_FAILED", // details: { tool: "inspect" | "merge" | "word" | "excel" | "markdown" | "text" | "arrange" | "split" | "crop" | "number" | "watermark" | "protect" | "unprotect" | "images" | "powerpoint" | "clean" | "extract" | "searchable" | "compress" | "pdfa" | "repair" | "fields" | "fill" | "compare", reason: "open" | "pages" | "write" | "no-tables" | "no-text" | "no-images" | "font" }
   // OCR
   OCR_PAGE_FAILED = "OCR_PAGE_FAILED",
   OCR_TIMEOUT = "OCR_TIMEOUT",
@@ -730,6 +1086,9 @@ export interface Page {
 export interface HiddenLayer {
   readonly words: ReadonlyArray<Word>;
   readonly text: string;
+  // ADR-270 §3: escaneo con poco texto (un sello, una marca). Va al OCR con
+  // cualquier valor de OcrConfig.readHiddenLayer.
+  readonly sparse?: true;
 }
 
 /**
@@ -920,7 +1279,13 @@ export type WorkerJobType =
   | "convert-image" // ADR-239 §1: pool propio de un worker
   | "convert-office" // ADR-240 §2: limpia (ADR-243 §1) y convierte, en el pool convert
   | "decrypt-office" // ADR-242 §1: descifra sin cargar el conversor, en el pool convert
-  | "align-docx"; // ADR-243 §7: alinea y convierte las páginas del texto que no se ve
+  | "align-docx" // ADR-243 §7: alinea y convierte las páginas del texto que no se ve
+  | "office-to-pdf" // ADR-257 §2: convierte un Office tal cual, sin limpiarlo; pool file-tools
+  | "pdf-tool" // ADR-257 §8: lee o cambia un PDF; el payload dice cuál herramienta
+  | "pdf-layout" // ADR-257 §5: lee la forma de las páginas; pool file-tools-pdf
+  | "layout-to-file" // ADR-257 §5: arma el Word, el Excel, el Markdown o el texto; pool file-tools
+  | "recode-image" // ADR-258 §9, paso 3: una página de PNG a JPEG; pool file-tools
+  | "compare-files"; // ADR-258 §4: las diferencias entre dos PDF ya leídos; pool file-tools
 
 // ADR-091 §1: el léxico de nombres de pila deja de ser de un motor.
 // Claves PRE-NORMALIZADAS con `normalizeForComparison` (§6): quien
@@ -1385,12 +1750,12 @@ agrega tamaño de pool ni clave de `maxQueuePerPool`: orientación tiene tamaño
 fijo 1 y usa la cola máxima de OCR. Ningún preset cambia.
 
 **Adelanto, ADR-164 §2.3 (2026-09-15)**: `ocrPoolSize` sigue significando
-capacidad del pool LSTM. Con valor 2 y puerto de reconocimiento inyectado,
-`processSession` admite hasta tres requests simultáneos; conserva el límite
-previo para valor 1, otros tamaños y fallback sin puerto. No agrega un campo
+capacidad del pool LSTM. Con puerto de reconocimiento inyectado,
+`processSession` admite un request más que ese tamaño, con cualquier valor
+(ADR-266); el fallback sin puerto conserva su límite. No agrega un campo
 a `OcrConfig`: cada imagen, incluida la adelantada, reserva RGBA estimado
 contra `maxLiveImageBytes` antes de producir y hasta completar su trabajo.
-El presupuesto puede impedir admitir la tercera imagen y nunca se amplía.
+El presupuesto puede impedir admitir la imagen de más y nunca se amplía.
 
 **ADR-167 (2026-09-18)**: `WorkerPoolConfig` gana `nerIdleDisposeMs`, default
 **15000**. El pool de NER deja de usar `idleDisposeMs` y usa el suyo; los demás
@@ -1424,6 +1789,17 @@ Con un Word, el Orchestrator deja vivo el pool entre `convert-office` y
 host como `NerWasmPaths`, y los dos números del Word limpio,
 `docxCloseWorkerChars` y `docxMaxChars` (ADR-243 §9), con valores medidos
 en Windows el 2026-12-19 (ADR-243 §11).
+
+**ADR-257 (1.3)**: `WorkerJobType` gana dos trabajos, los dos con `maxRetries` **0** y `timeouts`
+**120000** por archivo: `office-to-pdf` y `pdf-tool`. Corren en un pool propio, `file-tools`, de tamaño fijo 1 y
+con la misma factory que `convert`: así ni el Orchestrator puede terminar una conversión de la pantalla ni al
+revés. También corre ahí el `convert-image` de la pantalla. No agrega claves a `maxQueuePerPool`.
+
+**ADR-258 §9, paso 2 (1.3)**: `WorkerJobType` gana `pdf-layout`, con `timeouts` **30000** por página, y
+`layout-to-file`, con **120000** por archivo; los dos con `maxRetries` **0**. `compare-files` (ADR-258 §4) lleva los
+mismos valores que `layout-to-file`. `recode-image` (ADR-258 §9, paso 3) lleva **30000** por
+imagen y `maxRetries` **0**, en el pool `file-tools`. El plazo de `pdf-tool` y `layout-to-file` cuenta desde el último avance (ADR-263). `pdf-layout` corre en otro pool
+propio, `file-tools-pdf`, de tamaño fijo 1 y con la factory `pdf`.
 
 ```ts
 export interface WorkerPoolConfig {
@@ -1532,6 +1908,9 @@ export interface ExportConfig {
 | `CANCEL_SLA_MS` | `200` | `WorkerPoolConfig.cancelSlaMs` |
 | `IMAGE_MAX_PIXELS` | `50_000_000` | `ConvertConfig.maxImagePixels` (ADR-239 §3, decisión del mantenedor del 2026-11-23) |
 | `IMAGE_MAX_SIDE` | `16_384` | `ConvertConfig.maxImageSide` (ADR-239 §3: pasarlo da una página en blanco sin error) |
+| `WORD_BATCH_MAX_FILE_BYTES` | `5 * 1024 * 1024` | ADR-260 §3: un Word más pesado se convierte en su turno |
+| `WORD_BATCH_MAX_FILES` | `20` | ADR-260 §3: cuántos Word entran a un lote |
+| `WORD_BATCH_MAX_HELD_BYTES` | `64 * 1024 * 1024` | ADR-260 §3: resultados en espera; al superarlo, el lote se cierra |
 | `DOCX_CLOSE_WORKER_CHARS` | `0` | `ConvertConfig.docxCloseWorkerChars` (ADR-243 §11, con `0` todo Word cierra LibreOffice antes de alinear) |
 | `DOCX_MAX_CHARS` | `4_000_000` | `ConvertConfig.docxMaxChars` (ADR-243 §11, medido el 2026-12-19) |
 | `MAX_QUEUE_PER_POOL` | `{ pdf: 32, ocr: 8, ner: 8, render: 32 }` | `WorkerPoolConfig.maxQueuePerPool` (ADR-034 §7) |
@@ -1550,7 +1929,9 @@ export interface ExportConfig {
 | `TEXT_VISIBILITY_OWN_AREA_MARGIN_PX` | `2` | Prueba de visibilidad, área propia: cuánto se ensanchan las cajas de las otras palabras, a 150 dpi, redondeando hacia afuera. Constante del kernel |
 | `HIDDEN_LAYER_MIN_IMAGE_COVERAGE` | `0.6` | Escaneo con capa invisible (ADR-245 §2, condición 1): fracción de la página que cubre una imagen. Constante del PDF Engine |
 | `HIDDEN_LAYER_COVERING_IMAGE_COVERAGE` | `0.5` | Escaneo con capa invisible (ADR-245 §2, condición 2): una imagen de al menos esta fracción de la página, dibujada después del texto, lo tapa. Constante del PDF Engine |
-| `HIDDEN_LAYER_FUSION_MIN_OVERLAP` | `0.5` | Fusión de las dos fuentes (ADR-245 §4): fracción del área de la caja más chica en que se pisan. Constante del Grouping Engine |
+| `HIDDEN_LAYER_FUSION_MIN_OVERLAP` | `0.5` | Fusión de las dos fuentes (ADR-245 §4): fracción del área de la caja más chica en que se pisan. La usan el Grouping Engine y el PDF Engine |
+| `HIDDEN_LAYER_FUSION_MAX_AREA_RATIO` | `4` | La misma fusión (ADR-270 §5): cuántas veces más grande que la del OCR puede ser la caja de la capa. La usan el Grouping Engine y el PDF Engine |
+| `SPARSE_SCAN_MAX_CHARS` | `200` | Escaneo con poco texto (ADR-270 §1): con menos caracteres nativos sobre una imagen de página, la página va al OCR. Constante del PDF Engine, también para `readLayout` |
 | `DEGRADED_FONT_RATIO` | `0.5` | Umbral del aviso de degradación: se marca cuando **`anchoDisponible / anchoNatural`** cae por debajo, donde `anchoNatural` es lo que el texto mediría a `boxHeight × REPLACEMENT_FONT_HEIGHT_RATIO` (ADR-058 §7, **criterio y valor reemplazados por ADR-086**) |
 | `FORMAT_MAX_VARIANTS` | `8` | Variantes de un `FormatDefinition` (ADR-220 §1) |
 | `FORMAT_MAX_PIECES` | `16` | Piezas por variante, contadas como `pieceIndex`: el `optional` y las de adentro (ADR-220 §1) |
@@ -1649,6 +2030,16 @@ export interface OcrPagePayload {
   // rango → InvalidInputError.
   // Las coordenadas se convierten con dpi × upscale (el bbox sigue en puntos).
   readonly upscale?: number;
+  // ADR-264: con las palabras que ya se leyeron, el job no repite la pasada
+  // principal: lee solo la tinta que quedó afuera (el texto muy claro y el que
+  // va de costado) y devuelve las mismas palabras más las nuevas. Una palabra
+  // con confianza menor a 0.6 se va si una nueva le tapa la mitad o más. La confianza del
+  // resultado no se usa. No se combina con upscale.
+  readonly known?: ReadonlyArray<Word>;
+  // ADR-265: el job lee solo un recorte de la hoja, el que tiene más letras.
+  // Sirve para comparar un ángulo sin pagar la lectura entera: sus palabras no
+  // son las de la hoja. No se combina con upscale ni con known.
+  readonly sample?: true;
 }
 ```
 
@@ -1680,6 +2071,11 @@ export interface OcrOrientationResult {
   // ADR-190, enmienda 2026-09-28: true solo si el OSD detectó un ángulo
   // válido con confianza ≥ 1; false si orientation=0 es fallback.
   readonly osdHadVerdict: boolean;
+  // ADR-268: parte de la hoja más oscura que el papel, en [0, 1], sobre la
+  // misma imagen. Ausente si no se pudo medir: no habilita nada.
+  readonly darkRatio?: number;
+  // ADR-269: seguridad del OSD, sin tope. Solo si osdHadVerdict.
+  readonly confidence?: number;
 }
 ```
 

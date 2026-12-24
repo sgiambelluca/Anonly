@@ -6,8 +6,9 @@ export {
   decodePdfEngineOutput,
   decodeExportedText,
 } from "./pdf.engine.js";
+export { decodePageLayouts } from "./layout.js";
 export type { PdfEngineConfig } from "@anonly/shared";
-export type { PdfEngineInput, PdfEngineOutput } from "./pdf.types.js";
+export type { PdfEngineInput, PdfEngineOutput, ReadLayoutInput } from "./pdf.types.js";
 export {
   PdfPasswordRequiredError,
   PdfInvalidError,

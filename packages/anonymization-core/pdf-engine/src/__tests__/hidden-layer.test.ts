@@ -9,7 +9,12 @@
  * pt, así que las coberturas de 60 y 70 % son exactas en coma flotante.
  */
 
-import { InvalidInputError, type Document, type EngineContext } from "@anonly/shared";
+import {
+  InvalidInputError,
+  SPARSE_SCAN_MAX_CHARS,
+  type Document,
+  type EngineContext,
+} from "@anonly/shared";
 import { getDocument, OPS } from "pdfjs-dist";
 import type * as PdfjsDist from "pdfjs-dist";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -19,7 +24,7 @@ vi.mock("pdfjs-dist", async (importOriginal) => {
   return { ...actual, getDocument: vi.fn() };
 });
 
-import { PdfEngine, applyHiddenLayerOption } from "../pdf.engine.js";
+import { PdfEngine, applyHiddenLayerOption, fuseOcrRegion } from "../pdf.engine.js";
 import type { PdfEngineOutput } from "../pdf.types.js";
 
 import {
@@ -31,11 +36,15 @@ import {
 } from "./fixtures/test-helpers.js";
 
 const PAGE = { width: 600, height: 1000 };
-// Texto nativo que getTextContent() devuelve en todas las páginas de este archivo.
-const TEXT_ITEMS = [
+// El resto de la capa: con menos de SPARSE_SCAN_MAX_CHARS la página sería un
+// escaneo con poco texto (ADR-270), que no depende de la opción.
+const REST = "x".repeat(SPARSE_SCAN_MAX_CHARS);
+const STAMP_ITEMS = [
   { str: "Hola", x: 50, y: 900, width: 40, height: 12 },
   { str: "mundo", x: 100, y: 900, width: 50, height: 12 },
 ];
+// Texto nativo que getTextContent() devuelve si el test no pasa otro.
+const TEXT_ITEMS = [...STAMP_ITEMS, { str: REST, x: 50, y: 880, width: 500, height: 12 }];
 
 type Op = readonly [number, unknown];
 
@@ -68,8 +77,8 @@ const fullPage = (): ReadonlyArray<Op> => image(0, 0, PAGE.width, PAGE.height);
 const withTr = (mode: number): Op => [OPS.setTextRenderingMode, [mode]];
 const withAlpha = (key: "ca" | "CA", value: number): Op => [OPS.setGState, [[[key, value]]]];
 
-function pageWith(ops: ReadonlyArray<Op>): Record<string, unknown> {
-  const page = createMockPage(0, TEXT_ITEMS, [], PAGE);
+function pageWith(ops: ReadonlyArray<Op>, items = TEXT_ITEMS): Record<string, unknown> {
+  const page = createMockPage(0, items, [], PAGE);
   return {
     ...page,
     getOperatorList: vi.fn(() =>
@@ -90,9 +99,10 @@ describe("PdfEngine — escaneo con capa invisible (ADR-245)", () => {
     ops: ReadonlyArray<Op>,
     readHiddenLayer: boolean,
     extra: Partial<ReturnType<typeof createValidInput>> = {},
+    items = TEXT_ITEMS,
   ): Promise<PdfEngineOutput> {
     vi.mocked(getDocument).mockReturnValue(
-      mockGetDocumentResult(createMockPdfDocument(1, () => pageWith(ops))),
+      mockGetDocumentResult(createMockPdfDocument(1, () => pageWith(ops, items))),
     );
     const engine = new PdfEngine();
     await engine.init(ctx);
@@ -112,11 +122,11 @@ describe("PdfEngine — escaneo con capa invisible (ADR-245)", () => {
     expect(onPage?.words).toEqual([]);
     expect(onPage?.text).toBe("");
     expect(onPage?.hiddenLayerInWords).toBeUndefined();
-    expect(onPage?.hiddenLayer?.words.map((w) => w.text)).toEqual(["Hola", "mundo"]);
+    expect(onPage?.hiddenLayer?.words.map((w) => w.text)).toEqual(["Hola", "mundo", REST]);
     expect(onPage?.hiddenLayer?.words.every((w) => w.source === "pdf" && w.pageIndex === 0)).toBe(
       true,
     );
-    expect(onPage?.hiddenLayer?.text).toBe("Hola mundo");
+    expect(onPage?.hiddenLayer?.text).toBe(`Hola mundo ${REST}`);
     expect(on.textlessPages).toEqual([0]);
     expect(on.sourceKind).toBe("scanned");
     expect(on.ocrRegions).toEqual([]);
@@ -129,8 +139,8 @@ describe("PdfEngine — escaneo con capa invisible (ADR-245)", () => {
     const off = await parse(ops, false);
     const offPage = off.document.pages[0];
     expect(offPage?.requiresOCR).toBe(false);
-    expect(offPage?.words.map((w) => w.text)).toEqual(["Hola", "mundo"]);
-    expect(offPage?.text).toBe("Hola mundo");
+    expect(offPage?.words.map((w) => w.text)).toEqual(["Hola", "mundo", REST]);
+    expect(offPage?.text).toBe(`Hola mundo ${REST}`);
     expect(offPage?.hiddenLayerInWords).toBe(true);
     expect(offPage?.hiddenLayer).toBeUndefined();
     expect(off.textlessPages).toEqual([]);
@@ -314,7 +324,7 @@ describe("PdfEngine — escaneo con capa invisible (ADR-245)", () => {
       const onPage = on.pages[0];
       expect(onPage?.requiresOCR).toBe(true);
       expect(onPage?.words).toEqual([]);
-      expect(onPage?.hiddenLayer?.text).toBe("Hola mundo");
+      expect(onPage?.hiddenLayer?.text).toBe(`Hola mundo ${REST}`);
       expect(onPage?.hiddenLayerInWords).toBeUndefined();
       expect(onPage?.dpi).toBeUndefined();
 
@@ -346,7 +356,7 @@ describe("PdfEngine — escaneo con capa invisible (ADR-245)", () => {
       };
       const fused: Document = { ...on, pages: [ocrPage] };
       const back = applyHiddenLayerOption(fused, 0, false);
-      expect(back.pages[0]?.words.map((w) => w.text)).toEqual(["Hola", "mundo"]);
+      expect(back.pages[0]?.words.map((w) => w.text)).toEqual(["Hola", "mundo", REST]);
       expect(back.pages[0]?.ocrCompleted).toBe(false);
       expect(back.pages[0]?.dpi).toBeUndefined();
       expect(back.pages[0]?.ocrDpiCap).toBeUndefined();
@@ -368,5 +378,111 @@ describe("PdfEngine — escaneo con capa invisible (ADR-245)", () => {
       expect(() => applyHiddenLayerOption(plain, 3, true)).toThrow(InvalidInputError);
       expect(() => applyHiddenLayerOption(plain, -1, false)).toThrow(InvalidInputError);
     })();
+  });
+
+  it("a scan with only a stamp on top goes to OCR with the stamp aside (ADR-270)", async () => {
+    // Casos 88 y 89: el sello a la vista o invisible, con la opción en cualquier posición.
+    for (const written of [writtenText(), [withTr(3), ...writtenText()]]) {
+      for (const readHiddenLayer of [false, true]) {
+        const out = await parse([...fullPage(), ...written], readHiddenLayer, {}, STAMP_ITEMS);
+        const page = out.document.pages[0];
+        expect(page?.requiresOCR).toBe(true);
+        expect(page?.words).toEqual([]);
+        expect(page?.text).toBe("");
+        expect(page?.hiddenLayer).toMatchObject({ text: "Hola mundo", sparse: true });
+        expect(page?.hiddenLayerInWords).toBeUndefined();
+        expect(out.textlessPages).toEqual([0]);
+        expect(out.ocrRegions).toEqual([]);
+        expect(out.sourceKind).toBe("scanned");
+        vi.clearAllMocks();
+      }
+    }
+  });
+
+  it("a page with enough text, a small image or a Word source is not a sparse scan (ADR-270)", async () => {
+    const chars = (count: number): typeof TEXT_ITEMS => [
+      { str: "x".repeat(count), x: 50, y: 900, width: 500, height: 12 },
+    ];
+    const ops = [...fullPage(), ...writtenText()];
+    const sparse = async (
+      pageOps: ReadonlyArray<Op>,
+      items: typeof TEXT_ITEMS,
+      extra: Partial<ReturnType<typeof createValidInput>> = {},
+    ): Promise<boolean> => {
+      vi.clearAllMocks();
+      const out = await parse(pageOps, false, extra, items);
+      return out.document.pages[0]?.hiddenLayer?.sparse === true;
+    };
+
+    expect(await sparse(ops, chars(SPARSE_SCAN_MAX_CHARS - 1))).toBe(true);
+    expect(await sparse(ops, chars(SPARSE_SCAN_MAX_CHARS))).toBe(false);
+    expect(await sparse([...image(0, 0, 600, 600), ...writtenText()], STAMP_ITEMS)).toBe(true);
+    expect(await sparse([...image(0, 0, 600, 590), ...writtenText()], STAMP_ITEMS)).toBe(false);
+    expect(await sparse(writtenText(), STAMP_ITEMS)).toBe(false);
+    expect(await sparse(ops, STAMP_ITEMS, { sourceFormat: "docx" })).toBe(false);
+  });
+
+  it("the photo of a sparse scan inside a Word is read as a region (ADR-270)", async () => {
+    // Caso 92: un sello en el medio de la hoja. La foto va entera igual.
+    const mark = [{ str: "COPIA", x: 270, y: 420, width: 60, height: 14 }];
+    const out = await parse(
+      [...fullPage(), ...writtenText("COPIA")],
+      false,
+      { sourceFormat: "docx" },
+      mark,
+    );
+    const page = out.document.pages[0]!;
+    expect(page.requiresOCR).toBe(false);
+    expect(page.words.map(({ text }) => text)).toEqual(["COPIA"]);
+    expect(out.ocrRegions).toEqual([
+      { pageIndex: 0, bbox: { x: 0, y: 0, width: page.width, height: page.height } },
+    ]);
+
+    // El OCR vuelve a leer la marca: no se repite. La misma palabra en otro lado, sí entra.
+    const native = page.words[0]!;
+    const read = (text: string, y: number) => ({
+      ...native,
+      text,
+      bbox: { x: native.bbox.x, y, width: 40, height: 12 },
+      source: "ocr" as const,
+    });
+    const region = out.ocrRegions[0]!.bbox;
+    const fused = fuseOcrRegion(out.document, 0, region, [
+      read("COPIA", native.bbox.y + 1),
+      read("COPIA", native.bbox.y + native.bbox.height + 5),
+      read("Juan", native.bbox.y + 1),
+    ]);
+    expect(fused.pages[0]?.words.map(({ text }) => text).sort()).toEqual([
+      "COPIA",
+      "COPIA",
+      "Juan",
+    ]);
+  });
+
+  it("a word under a diagonal mark with the same text is kept (ADR-270)", async () => {
+    // La caja de una marca en diagonal es enorme: contiene el «Perez» de la foto.
+    const mark = [{ str: "Perez", x: 100, y: 200, width: 400, height: 600 }];
+    const out = await parse(
+      [...fullPage(), ...writtenText("Perez")],
+      false,
+      { sourceFormat: "docx" },
+      mark,
+    );
+    const native = out.document.pages[0]!.words[0]!;
+    const region = out.ocrRegions[0]!.bbox;
+    const fused = fuseOcrRegion(out.document, 0, region, [
+      {
+        ...native,
+        bbox: { x: native.bbox.x + 100, y: native.bbox.y + 100, width: 40, height: 12 },
+        source: "ocr" as const,
+      },
+    ]);
+    expect(fused.pages[0]?.words.map(({ text }) => text)).toEqual(["Perez", "Perez"]);
+  });
+
+  it("applyHiddenLayerOption leaves a sparse scan as it is (ADR-270)", async () => {
+    const { document } = await parse([...fullPage(), ...writtenText()], true, {}, STAMP_ITEMS);
+    expect(applyHiddenLayerOption(document, 0, false)).toBe(document);
+    expect(applyHiddenLayerOption(document, 0, true)).toBe(document);
   });
 });

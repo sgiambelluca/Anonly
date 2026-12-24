@@ -2,6 +2,8 @@
  * Tamaño de la página del PDF intermedio (`core/Convert_Engine.md` §10, ADR-239 §5).
  */
 
+import type { ImagePdfOptions } from "@anonly/shared";
+
 import type { ImageHeader, ImageOrientation } from "./image-headers.js";
 
 /** El lado largo de una A4, en puntos, cuando la imagen no declara una resolución válida. */
@@ -68,4 +70,40 @@ export function pageSizeFromHeader(header: ImageHeader): PageSize {
   return rotatesQuarterTurn(header.orientation)
     ? computePageSize(header.height, header.width, dpiX, dpiY)
     : computePageSize(header.width, header.height, dpiX, dpiY);
+}
+
+const A4_SHORT_SIDE_PT = 595.28;
+
+/** La hoja de una imagen y dónde va adentro, en puntos desde abajo a la izquierda. */
+export interface Placement {
+  readonly page: PageSize;
+  readonly x: number;
+  readonly y: number;
+  readonly width: number;
+  readonly height: number;
+}
+
+/**
+ * Hoja y margen de una imagen (§6.11). `size` es su tamaño real. Sin opciones, la
+ * hoja es la imagen. En A4 va centrada y entera, y no se agranda.
+ */
+export function placeImage(size: PageSize, options: ImagePdfOptions | undefined): Placement {
+  if (options === undefined) return { page: size, x: 0, y: 0, ...size };
+  const { margin, orientation } = options;
+  if (options.page === "image") {
+    const page = { width: size.width + 2 * margin, height: size.height + 2 * margin };
+    return { page, x: margin, y: margin, ...size };
+  }
+  const landscape = orientation === "auto" ? size.width > size.height : orientation === "landscape";
+  const page = landscape
+    ? { width: A4_LONG_SIDE_PT, height: A4_SHORT_SIDE_PT }
+    : { width: A4_SHORT_SIDE_PT, height: A4_LONG_SIDE_PT };
+  const scale = Math.min(
+    1,
+    (page.width - 2 * margin) / size.width,
+    (page.height - 2 * margin) / size.height,
+  );
+  const width = size.width * scale;
+  const height = size.height * scale;
+  return { page, x: (page.width - width) / 2, y: (page.height - height) / 2, width, height };
 }

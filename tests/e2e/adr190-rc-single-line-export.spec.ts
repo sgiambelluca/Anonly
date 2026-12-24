@@ -221,10 +221,9 @@ test("ADR-190 RC: N1 natural a 150/300 dpi y giros físicos 90/270 recupera el D
     const run = await readRcN1Run(page);
     const osd = run.jobs.filter((job) => job.jobType === "ocr-orient");
     const natural = osd[0]?.result as
-      | { orientation?: unknown; osdHadVerdict?: unknown; inkRatio?: unknown }
-      | null
-      | undefined;
-    const attempts = run.jobs.filter((job) => job.jobType === "ocr-page");
+      { orientation?: unknown; osdHadVerdict?: unknown; inkRatio?: unknown } | null | undefined;
+    const reads = run.jobs.filter((job) => job.jobType === "ocr-page");
+    const attempts = reads.filter((job) => !job.secondRead);
     const firstResult = attempts[0]?.result;
     const firstWords =
       typeof firstResult === "object" &&
@@ -299,6 +298,13 @@ test("ADR-190 RC: N1 natural a 150/300 dpi y giros físicos 90/270 recupera el D
     expect(new Set(attempts.map((job) => job.pageIndex)).size).toBe(1);
     expect(attempts.every((job) => job.terminal === "COMPLETED")).toBe(true);
     expect(attempts).toHaveLength(4);
+    // ADR-264 §1: elegido el ángulo hay una sola segunda lectura, al final y en el que ganó.
+    expect(
+      reads.map((job) => job.secondRead),
+      entry.key + ": one second reading, last",
+    ).toEqual([false, false, false, false, true]);
+    expect(reads[4]?.dispatchedOrientation).toBe(entry.correctAngle);
+    expect(reads[4]?.terminal).toBe("COMPLETED");
     expect(imageHashes.size, entry.key + ": same raster for each OCR angle").toBe(1);
     expect(
       attempts.every((input) => input.dpi !== null && input.dispatchedOrientation !== null),
@@ -313,8 +319,7 @@ test("ADR-190 RC: N1 natural a 150/300 dpi y giros físicos 90/270 recupera el D
     const occurrence = run.entities.find((candidate) => candidate.value === DNI);
     expect(occurrence, entry.key + ": captured entity bbox").toBeDefined();
     const bbox = occurrence?.bbox as
-      | { x?: number; y?: number; width?: number; height?: number }
-      | undefined;
+      { x?: number; y?: number; width?: number; height?: number } | undefined;
     expect(bbox?.x).toEqual(expect.any(Number));
     expect(bbox?.y).toEqual(expect.any(Number));
     expect(bbox?.width).toEqual(expect.any(Number));

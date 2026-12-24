@@ -10,7 +10,10 @@
  */
 
 import type { ImageRecoder } from "@anonly/ooxml";
+import type { EncodedPageImage } from "@anonly/shared";
 
+import { withCanvas } from "./canvas.js";
+import type { RecodedImage } from "./convert.types.js";
 import { readTiffIfds, decodeTiffPage } from "./tiff.js";
 
 const JPEG_QUALITY = 0.92;
@@ -58,16 +61,15 @@ export function createNativeRecoder(): ImageRecoder {
             ? bitmap.height
             : Math.max(1, Math.round(bitmap.height * (1 - crop.t - crop.b)));
         const jpeg = input.mime === "image/jpeg";
-        const canvas = new OffscreenCanvas(sw, sh);
-        const context = canvas.getContext("2d");
-        if (context === null) throw new Error("OffscreenCanvas sin contexto 2d.");
-        if (jpeg) {
-          context.fillStyle = "#ffffff";
-          context.fillRect(0, 0, sw, sh);
-        }
-        context.drawImage(bitmap, sx, sy, sw, sh, 0, 0, sw, sh);
-        const type = jpeg ? "image/jpeg" : "image/png";
-        const blob = await canvas.convertToBlob(jpeg ? { type, quality: JPEG_QUALITY } : { type });
+        const blob = await withCanvas(sw, sh, (context, canvas) => {
+          if (jpeg) {
+            context.fillStyle = "#ffffff";
+            context.fillRect(0, 0, sw, sh);
+          }
+          context.drawImage(bitmap, sx, sy, sw, sh, 0, 0, sw, sh);
+          const type = jpeg ? "image/jpeg" : "image/png";
+          return canvas.convertToBlob(jpeg ? { type, quality: JPEG_QUALITY } : { type });
+        });
         return {
           bytes: new Uint8Array(await blob.arrayBuffer()),
           mime: jpeg ? ("image/jpeg" as const) : ("image/png" as const),
@@ -77,4 +79,92 @@ export function createNativeRecoder(): ImageRecoder {
       }
     },
   };
+}
+
+/** Una imagen de un PDF, como viene: un JPEG o sus píxeles. */
+export type ShrinkSource =
+  | { readonly jpeg: Uint8Array }
+  | {
+      readonly rgba: Uint8ClampedArray<ArrayBuffer>;
+      readonly width: number;
+      readonly height: number;
+    };
+
+/** `compress` (§6.16): la imagen en JPEG, al tamaño pedido y sobre blanco. */
+export async function shrinkToJpeg(
+  source: ShrinkSource,
+  width: number,
+  height: number,
+  quality: number,
+): Promise<Uint8Array> {
+  const bitmap = await createImageBitmap(
+    "jpeg" in source
+      ? new Blob([source.jpeg as BlobPart], { type: "image/jpeg" })
+      : new ImageData(source.rgba, source.width, source.height),
+  );
+  try {
+    const blob = await withCanvas(width, height, (context, canvas) => {
+      context.fillStyle = "#ffffff";
+      context.fillRect(0, 0, width, height);
+      context.imageSmoothingQuality = "high";
+      context.drawImage(bitmap, 0, 0, width, height);
+      return canvas.convertToBlob({ type: "image/jpeg", quality });
+    });
+    return new Uint8Array(await blob.arrayBuffer());
+  } finally {
+    bitmap.close();
+  }
+}
+
+/** La calidad de una página pasada a imagen (`Convert_Engine.md` §6.11). */
+const PAGE_QUALITY = 0.9;
+
+/** Dibuja el bitmap y lo codifica desde los píxeles; lo cierra. JPEG va sobre blanco. */
+async function encodeBitmap<F extends RecodedImage["format"]>(
+  bitmap: ImageBitmap,
+  format: F,
+): Promise<RecodedImage & { readonly format: F }> {
+  try {
+    const { width, height } = bitmap;
+    const blob = await withCanvas(width, height, (context, canvas) => {
+      if (format === "jpeg") {
+        context.fillStyle = "#ffffff";
+        context.fillRect(0, 0, width, height);
+      }
+      context.drawImage(bitmap, 0, 0);
+      return canvas.convertToBlob(
+        format === "png"
+          ? { type: "image/png" }
+          : { type: `image/${format}`, quality: PAGE_QUALITY },
+      );
+    });
+    return { bytes: await blob.arrayBuffer(), format, widthPx: width, heightPx: height };
+  } finally {
+    bitmap.close();
+  }
+}
+
+/** `recodeImage`: el PNG de una página, en JPEG sobre fondo blanco. */
+export async function recodeToJpeg(png: ArrayBuffer): Promise<EncodedPageImage> {
+  return encodeBitmap(await createImageBitmap(new Blob([png], { type: "image/png" })), "jpeg");
+}
+
+/**
+ * `recodeFile`: una imagen que Chromium lee, con su orientación EXIF aplicada; de
+ * un GIF o un WebP animado, el primer cuadro. `type` es su `image/*`.
+ */
+export async function recodeImageBytes(
+  buffer: ArrayBuffer,
+  type: string,
+  format: RecodedImage["format"],
+): Promise<RecodedImage> {
+  return encodeBitmap(await createImageBitmap(new Blob([buffer], { type })), format);
+}
+
+/** `recodeFile`: una página de TIFF ya decodificada. */
+export async function recodeRaster(
+  raster: ReturnType<typeof decodeTiffPage>,
+  format: RecodedImage["format"],
+): Promise<RecodedImage> {
+  return encodeBitmap(await createImageBitmap(rasterToImageData(raster)), format);
 }

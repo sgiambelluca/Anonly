@@ -8,17 +8,31 @@
  * motor, y el conversor solo recibe el paquete en claro (ADR-242 §1).
  */
 
+import type { LegacyOfficeFormat, OfficePdfOptions } from "@anonly/shared";
+
 import type { OfficeConvertPhase } from "../convert.errors.js";
 import type { OfficeSourceFormat } from "../convert.types.js";
 
 /** La aplicación de LibreOffice que abre cada formato. */
 export type OfficeDocumentKind = "writer" | "calc" | "impress";
 
-export const OFFICE_KIND_BY_FORMAT: Readonly<Record<OfficeSourceFormat, OfficeDocumentKind>> = {
+/** Los formatos que el conversor puede abrir: los actuales y los viejos (§6.20). */
+export type OfficeInputFormat = OfficeSourceFormat | LegacyOfficeFormat;
+
+export const OFFICE_KIND_BY_FORMAT: Readonly<Record<OfficeInputFormat, OfficeDocumentKind>> = {
   docx: "writer",
   xlsx: "calc",
   pptx: "impress",
+  doc: "writer",
+  xls: "calc",
+  ppt: "impress",
+  odt: "writer",
+  ods: "calc",
+  odp: "impress",
 };
+
+/** En qué se guarda lo abierto: PDF, o el formato actual de su aplicación. */
+export type OfficeExportAs = "pdf" | "ooxml";
 
 /** Las fases que el host informa; `"decrypt"` es del motor, no del host. */
 export type OfficeHostPhase = Exclude<OfficeConvertPhase, "decrypt">;
@@ -27,10 +41,14 @@ export interface OfficeHostConvertRequest {
   readonly cmd: "convert";
   readonly id: number;
   readonly kind: OfficeDocumentKind;
-  /** La extensión del archivo en el sistema de archivos en memoria: `docx`, `xlsx` o `pptx`. */
-  readonly extension: OfficeSourceFormat;
+  /** La extensión del archivo en el sistema de archivos en memoria: LibreOffice elige el lector por ella. */
+  readonly extension: OfficeInputFormat;
   /** El paquete en claro; se transfiere. */
   readonly bytes: ArrayBuffer;
+  /** ADR-257 §2: el camino fiel. Ausente es el de §6.6, sin ningún cambio. */
+  readonly faithful?: OfficePdfOptions;
+  /** `Convert_Engine.md` §6.20; ausente es `"pdf"`. */
+  readonly exportAs?: OfficeExportAs;
 }
 
 export type OfficeHostRequest = OfficeHostConvertRequest;
@@ -79,6 +97,9 @@ export interface ThreadConvertRequest {
   /** Rutas del sistema de archivos en memoria: el host ya escribió `inputPath`. */
   readonly inputPath: string;
   readonly outputPath: string;
+  /** Como en `OfficeHostConvertRequest.faithful`. */
+  readonly faithful?: OfficePdfOptions;
+  readonly exportAs?: OfficeExportAs;
 }
 
 export type ThreadResponse =

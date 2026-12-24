@@ -50,6 +50,7 @@ import { Button } from "../common/Button.js";
 import { ConfirmDialog } from "../common/ConfirmDialog.js";
 import { Dialog } from "../common/Dialog.js";
 import { showToast } from "../common/toast.js";
+import { shortcutHint } from "../toolbar/shortcutHint.js";
 
 import { ActionsMenu, type ActionsMenuItem } from "./ActionsMenu.js";
 import { DeleteUserTypeDialog } from "./DeleteUserTypeDialog.js";
@@ -116,8 +117,7 @@ export interface DetectionFormatsDialogProps {
 }
 
 type TypeDialogState =
-  | { readonly mode: "create" }
-  | { readonly mode: "edit"; readonly typeId: UserEntityTypeId };
+  { readonly mode: "create" } | { readonly mode: "edit"; readonly typeId: UserEntityTypeId };
 
 function isEditableTarget(target: EventTarget | null): boolean {
   return (
@@ -205,7 +205,7 @@ export function DetectionFormatsDialog({ open, onClose, onSaved }: DetectionForm
           label: "Deshacer",
           run: () => useDetectionStore.getState().undoLastDraftChange(),
           // La pista del atajo (`UX_Guidelines.md` §11b.11).
-          shortcut: "Ctrl+Z",
+          shortcut: shortcutHint("undoFormatsDraft"),
         },
       ],
     });

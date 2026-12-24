@@ -1,4 +1,4 @@
-<!-- CONTEXT: scope=ui-contract | dependencias=adr/ADR-223-Los-Formatos-Se-Configuran-Desde-Inicio-Y-Viajan-En-Un-Archivo.md,adr/ADR-225-Un-Tipo-Del-Documento-Se-Edita-Se-Borra-Y-Se-Guarda.md,adr/ADR-226-El-Formato-Se-Nombra-Solo-Cuando-Es-Del-Usuario.md,adr/ADR-227-Los-Formatos-De-Deteccion-Se-Abren-Desde-Inicio-Y-Se-Guardan-A-Pedido.md,adr/ADR-229-La-Pantalla-De-Trabajo-En-La-1.1.md,adr/ADR-191-Lo-Que-Muestra-La-Vista-Previa-Es-Lo-Que-Se-Exporta.md,01_Technical_Architecture_Document.md,03_Data_Model.md,04_Event_System.md,ADR-005-State-Management.md,adr/ADR-034-Auditoria-Pre-Hito9-Orchestrator.md,adr/ADR-036-Auditoria-Pre-Hito10-React-Client-Workers.md,adr/ADR-054-Scroll-Independiente-Por-Panel.md,adr/ADR-037-Zoom-Rerender-RenderRequested-Scale.md,adr/ADR-038-Reanalisis-Parcial-Preservando-Ediciones.md,adr/ADR-056-RenderRequested-Kind-Por-Panel.md,adr/ADR-069-Lexico-De-Genero-Fuente-Unica-Y-Canal-Del-Usuario.md,adr/ADR-134-Cancelled-Es-Terminal.md,adr/ADR-164-Un-OSD-Compartido-Por-Core.md,adr/ADR-168-Pantallas-De-Carga-Y-Escaneo-Tras-Pruebas-De-Usuario.md,adr/ADR-169-La-Pantalla-De-Trabajo-Tras-Pruebas-De-Usuario.md,adr/ADR-170-Las-Vistas-Previas-De-Edicion-Las-Calcula-El-Core.md,adr/ADR-171-El-Usuario-Puede-Eliminar-Una-Entidad.md,adr/ADR-172-Deshacer-Y-Rehacer-Exactos.md,adr/ADR-174-Un-Agregado-Manual-Que-Choca-Se-Resuelve-En-El-Momento.md,adr/ADR-204-La-Interaccion-Anonimizada-Usa-La-Geometria-Visible.md,adr/ADR-205-El-Resultado-Exportado-Pertenece-A-Una-Revision.md,adr/ADR-206-Una-Busqueda-Omitida-No-Confirma-La-Version.md | audiencia=IA-implementador-ui | fase=4 (reconciliado en fase 10 por ADR-036: acciones completas §2.3, workers §2.4, settings §3.7, zoom §7, errores §8; §2.3/§3.7/§7 reescritos por ADR-037 —zoom con re-render real— y ADR-038 —reanalyze preservando ediciones, supersede el flujo "recrear el core"; §2.3/§7 en fase 11 por ADR-056 —requestRender con kind requerido, cada panel pide lo suyo—; §2.3 en fase 10.6 por ADR-069 §4 —`updateGroup.patch` gana `personGender?: PersonGenderChoice`, para el control de género del PR 12, que ADR-071 rebautiza `PersonGenderToggle` sin tocar este contrato—; post-Hito 10.10: §2.2 y §3.6b nuevas por ADR-062 —`degraded.store`, el séptimo slice: convierte el veredicto por página que trae `PREVIEW_UPDATED.degraded` en la marca por grupo del árbol, con sus tres reglas de consumo—; §3.5 pierde `sideBySide`, que estaba declarado sin setter ni consumidor desde PR7); §3.5/§3.6/§6 reescritos en el rediseño post-10.9 por **ADR-087** —un solo visor con toggle: `viewer.currentPageIndex`/`visibleRange` dejan de ser por `kind` y aparece `viewer.mode`; `settings.scrollSyncEnabled` se retira; el recap de layout pasa a los tres momentos—; §2.2 ignora carga NER tardía después de Cancelled por ADR-134 -->
+<!-- CONTEXT: scope=ui-contract | dependencias=adr/ADR-252-Documentos-En-Pestanas-Y-Analisis-En-Cola.md,adr/ADR-223-Los-Formatos-Se-Configuran-Desde-Inicio-Y-Viajan-En-Un-Archivo.md,adr/ADR-225-Un-Tipo-Del-Documento-Se-Edita-Se-Borra-Y-Se-Guarda.md,adr/ADR-226-El-Formato-Se-Nombra-Solo-Cuando-Es-Del-Usuario.md,adr/ADR-227-Los-Formatos-De-Deteccion-Se-Abren-Desde-Inicio-Y-Se-Guardan-A-Pedido.md,adr/ADR-229-La-Pantalla-De-Trabajo-En-La-1.1.md,adr/ADR-191-Lo-Que-Muestra-La-Vista-Previa-Es-Lo-Que-Se-Exporta.md,01_Technical_Architecture_Document.md,03_Data_Model.md,04_Event_System.md,ADR-005-State-Management.md,adr/ADR-034-Auditoria-Pre-Hito9-Orchestrator.md,adr/ADR-036-Auditoria-Pre-Hito10-React-Client-Workers.md,adr/ADR-054-Scroll-Independiente-Por-Panel.md,adr/ADR-037-Zoom-Rerender-RenderRequested-Scale.md,adr/ADR-038-Reanalisis-Parcial-Preservando-Ediciones.md,adr/ADR-056-RenderRequested-Kind-Por-Panel.md,adr/ADR-069-Lexico-De-Genero-Fuente-Unica-Y-Canal-Del-Usuario.md,adr/ADR-134-Cancelled-Es-Terminal.md,adr/ADR-164-Un-OSD-Compartido-Por-Core.md,adr/ADR-168-Pantallas-De-Carga-Y-Escaneo-Tras-Pruebas-De-Usuario.md,adr/ADR-169-La-Pantalla-De-Trabajo-Tras-Pruebas-De-Usuario.md,adr/ADR-170-Las-Vistas-Previas-De-Edicion-Las-Calcula-El-Core.md,adr/ADR-171-El-Usuario-Puede-Eliminar-Una-Entidad.md,adr/ADR-172-Deshacer-Y-Rehacer-Exactos.md,adr/ADR-174-Un-Agregado-Manual-Que-Choca-Se-Resuelve-En-El-Momento.md,adr/ADR-204-La-Interaccion-Anonimizada-Usa-La-Geometria-Visible.md,adr/ADR-205-El-Resultado-Exportado-Pertenece-A-Una-Revision.md,adr/ADR-206-Una-Busqueda-Omitida-No-Confirma-La-Version.md | audiencia=IA-implementador-ui | fase=4 (reconciliado en fase 10 por ADR-036: acciones completas §2.3, workers §2.4, settings §3.7, zoom §7, errores §8; §2.3/§3.7/§7 reescritos por ADR-037 —zoom con re-render real— y ADR-038 —reanalyze preservando ediciones, supersede el flujo "recrear el core"; §2.3/§7 en fase 11 por ADR-056 —requestRender con kind requerido, cada panel pide lo suyo—; §2.3 en fase 10.6 por ADR-069 §4 —`updateGroup.patch` gana `personGender?: PersonGenderChoice`, para el control de género del PR 12, que ADR-071 rebautiza `PersonGenderToggle` sin tocar este contrato—; post-Hito 10.10: §2.2 y §3.6b nuevas por ADR-062 —`degraded.store`, el séptimo slice: convierte el veredicto por página que trae `PREVIEW_UPDATED.degraded` en la marca por grupo del árbol, con sus tres reglas de consumo—; §3.5 pierde `sideBySide`, que estaba declarado sin setter ni consumidor desde PR7); §3.5/§3.6/§6 reescritos en el rediseño post-10.9 por **ADR-087** —un solo visor con toggle: `viewer.currentPageIndex`/`visibleRange` dejan de ser por `kind` y aparece `viewer.mode`; `settings.scrollSyncEnabled` se retira; el recap de layout pasa a los tres momentos—; §2.2 ignora carga NER tardía después de Cancelled por ADR-134 -->
 
 # Anonly — React Client (UI Contract, TAD bloque 9)
 
@@ -22,6 +22,39 @@
 ---
 
 ## 2. Capa de adapter
+
+**1.3, ADR-253.** La cola difiere la vista previa de los resultados sin visitar. Al cambiar de documento conserva como máximo la vista anterior si sus imágenes se estiman en hasta 64 MiB. Al volver carga las sustituciones antes de montar el visor. Ver [suspensión de vistas](../adr/ADR-253-Suspension-De-Vistas-Previas.md).
+
+**Integración de la cola, ADR-252 §5.** En `core-adapter/documentQueue.ts`,
+`movePendingDocument(origen, destino)` recibe dos objetos `DocumentTab` de
+`pending` y mueve el primero al lugar del segundo. `cancelQueuedDocument(tab)`
+acepta un pendiente o el turno actual. Ambas acciones devuelven `false` si
+la operación ya no corresponde. `true` indica que se aceptó el pedido.
+Durante la cancelación en el motor, `useDocumentTabs` mantiene `running` y
+`cancelling` apuntando a la misma pestaña hasta liberar sus recursos.
+Los controles de una pestaña en segundo plano deben pasar esa pestaña
+explícitamente. `actions.cancel()` sigue dirigido al documento visible.
+
+**Los Word que esperan (ADR-260).** Cuando ya hay un documento para revisar y el
+turno es de un `.docx`, `importDocument` lleva `waitingWords` con los demás `.docx`
+de `pending`, en orden. Cada uno se lee recién cuando el Core llama a su `read()`.
+Quitar un Word en espera llama a `closeDocument`, que suelta lo ya convertido.
+
+**Interfaz de la cola, [ADR-256](../adr/ADR-256-La-Interfaz-De-Varios-Documentos.md).** `pauseWork(paused)` une
+`pauseQueue` y `pauseAnalysis`, y sirve también para el documento único. Si se
+pausa durante la lectura del archivo, el turno espera antes de entrar al Core.
+`removePendingDocument(tab)` quita uno en espera y devuelve la función que lo
+repone en su lugar. `useDocumentTabs` suma `awaitingPassword` (la pestaña cuyo
+turno espera una contraseña) y `viewed` (las que ya se abrieron). Una pestaña
+fallida se puede seleccionar: muestra su motivo. Un documento único que todavía
+se analiza entra a la cola como turno en curso al agregar otros. El estado de
+pantalla de la lista y los diálogos vive en `store/documentsUi.ts`.
+
+**1.3, ADR-252.** La cola separa el turno de análisis de la pestaña
+seleccionada. Los stores del §3 que pertenecen al documento se crean por
+pestaña. Los eventos con id se entregan a su destinatario aunque esté en
+segundo plano. Los ajustes globales que requieren recrear el Core esperan
+al cierre del último documento. El recorrido con un solo archivo se conserva.
 
 `apps/react-client/src/core-adapter/` es el único punto de contacto con el Core.
 
@@ -165,7 +198,7 @@ export function subscribe(bus: IEventBus, stores: Stores): Unsubscribes {
 **Dos reglas del bridge que el código de arriba no muestra** (ronda E de la revisión de la branch):
 
 1. **`CONFLICT_DETECTED` reemplaza por `id`** (ADR-191 §3). Grouping lo declara idempotente (`Grouping_Engine.md` §7) y lo reemite con el mismo `id` al restaurar un checkpoint (deshacer, rehacer) cuando un conflicto cambió. `entities.store.addConflict` **actualiza en el lugar** el conflicto con ese `id` y solo agrega si no existía: nunca deja dos conflictos con el mismo `id`. `resolveConflict` deja el conflicto `resolved: true` **sin** `heldManual` (ADR-175 §1). Si el store duplicara, la copia pendiente bloquearía el export (ADR-176) sin que el diálogo pudiera resolverla, porque `.find(id)` encuentra la resuelta.
-2. **`PIPELINE_CANCELLED` de un reanálisis vuelve a `Ready`** (Orchestrator §13.22, ADR-038 §6). Cancelar una importación lleva a `Cancelled`, que es terminal (ADR-134). Cancelar un `reanalyze` no: el Core deja el documento en `Ready`, editable y exportable, y no emite `PIPELINE_READY` después. **El bridge distingue los dos casos por `pipeline.reanalyzeInFlight`** (§3.4), que `actions.reanalyze` enciende antes de llamar al Core y apaga en un `finally` cuando la promesa se asienta. No alcanza con saber si el documento ya llegó a `Ready`: el Core admite `reanalyze` también desde `Failed` (Orchestrator §6, ADR-040), así que un documento cuya importación falló en `OCRing` o `Detecting` puede re-analizarse y cancelarse sin haber pasado nunca por `Ready`, y el Core igual lo deja en `Ready`. Con `reanalyzeInFlight` encendido, `PIPELINE_CANCELLED` deja `stage: Ready`, limpia `modelLoading` y conserva `groupCount`/`conflictCount`; apagado, `stage: Cancelled` como siempre. Cuatro tests. En el bridge, tres: cancelar una importación, cancelar un reanálisis de un documento que llegó a `Ready`, y cancelar un reanálisis de un documento que había quedado en `Failed`. En `actions`, uno: `reanalyzeInFlight` está encendido mientras corre `orchestrator.reanalyze` y apagado cuando la promesa resuelve o rechaza; con el bridge real suscripto y un `PIPELINE_CANCELLED` emitido antes de que la promesa se asiente, la etapa termina en `Ready`. Ese test fija el orden del que depende la regla: el Core emite `PIPELINE_CANCELLED` antes de asentar la promesa de `reanalyze` (Orchestrator §13.22).
+2. **`PIPELINE_CANCELLED` de un reanálisis vuelve a `Ready`** (Orchestrator §13.22, ADR-038 §6). Cancelar una importación lleva a `Cancelled`, que es terminal (ADR-134). Cancelar una exportación conserva la etapa a la que volvió el documento, `Ready` o `Done`, que llegó antes por `PIPELINE_STAGE_CHANGED`; se distingue por `exportingVersion` (Orchestrator §13, caso 9). Cancelar un `reanalyze` no: el Core deja el documento en `Ready`, editable y exportable, y no emite `PIPELINE_READY` después. **El bridge distingue los dos casos por `pipeline.reanalyzeInFlight`** (§3.4), que `actions.reanalyze` enciende antes de llamar al Core y apaga en un `finally` cuando la promesa se asienta. No alcanza con saber si el documento ya llegó a `Ready`: el Core admite `reanalyze` también desde `Failed` (Orchestrator §6, ADR-040), así que un documento cuya importación falló en `OCRing` o `Detecting` puede re-analizarse y cancelarse sin haber pasado nunca por `Ready`, y el Core igual lo deja en `Ready`. Con `reanalyzeInFlight` encendido, `PIPELINE_CANCELLED` deja `stage: Ready`, limpia `modelLoading` y conserva `groupCount`/`conflictCount`; apagado, `stage: Cancelled` como siempre. Cuatro tests. En el bridge, tres: cancelar una importación, cancelar un reanálisis de un documento que llegó a `Ready`, y cancelar un reanálisis de un documento que había quedado en `Failed`. En `actions`, uno: `reanalyzeInFlight` está encendido mientras corre `orchestrator.reanalyze` y apagado cuando la promesa resuelve o rechaza; con el bridge real suscripto y un `PIPELINE_CANCELLED` emitido antes de que la promesa se asiente, la etapa termina en `Ready`. Ese test fija el orden del que depende la regla: el Core emite `PIPELINE_CANCELLED` antes de asentar la promesa de `reanalyze` (Orchestrator §13.22).
 
 ### 2.3 Zustand → Bus (acciones)
 
@@ -305,8 +338,8 @@ export const actions = {
   },
 
   // Callers (ADR-051): CloseDocumentButton del Toolbar (con ConfirmDialog —
-  // Components.md §2.8), el "Cerrar documento" del banner de Failed
-  // (PipelineStatus, sin confirmación) y el cancelar de PasswordDialog.
+  // Components.md §2.8), el "Cerrar documento" del banner de Failed (con la misma
+  // regla: ADR-256 §6), el resultado de un export ya descargado y el cancelar de PasswordDialog.
   closeDocument(): void {
     const documentId = stores.document.getState().id;
     if (!documentId) return;
@@ -825,6 +858,29 @@ readonly skippedFormats: ReadonlyArray<{ readonly formatId: string; readonly pag
   `refreshDocumentTypes()` (§3.9).
 
 ---
+
+### 3.13 `convert.store.ts` (1.3, ADR-257)
+
+El estado de «Convertir archivos». Es de la ventana, no de un documento, y se vacía al salir de la
+pantalla. Lo escribe `core-adapter/fileTools.ts`, que abre los archivos de a uno por `core.files`:
+
+- **Avance**: `finished` lleva los archivos terminados, y `reading`, las páginas leídas del escaneo en curso.
+  `drawn` lleva las que ya salieron como imagen.
+- **Contraseña**: `asking` dice qué archivo la espera. Lo escrito no pasa por el store.
+  `newPassword` es la de «Poner contraseña»: vive ahí mientras se escribe y se borra al convertir o al salir.
+- **Páginas** (ADR-258 §10): con un solo PDF, `pages` lleva el orden, los giros y las borradas, y `guests`, los PDF que
+  prestaron páginas, que no están en `files`. `pdf` son las opciones de las acciones. `crops` y `sizeCuts` son lo que
+  calculó el Core para mostrarlo; `null` mientras se calcula, y un resultado viejo se descarta.
+- **Imágenes**: `images` es la hoja, la orientación y el margen al pasar a PDF, y `recodeTo`, el formato nuevo. El
+  margen se manda en 0 si la hoja es la de la imagen, porque ahí no se ofrece.
+- **Completar y firmar** (ADR-258 §8) lleva `fill.store.ts`: el formulario, los valores, lo puesto en las páginas y la
+  firma. Lo escribe `core-adapter/formFill.ts`. La firma se olvida al salir de la pantalla.
+- **Comparar** lleva `compare.store.ts`: el resultado y la diferencia elegida.
+- **«Convertir con Anonly»** (ADR-258 §12): `core-adapter/convertRequests.ts` es el único que usa `window.anonlyShell`. Pide el
+  contenido de a un archivo, y con un documento abierto o una conversión en curso deja los tokens esperando.
+- **Salir o vaciar** cancela lo que corre y suelta los archivos. Lo que termine después se descarta.
+- **Ajustes**: con archivos cargados, guardar la configuración no recrea el Core, porque los soltaría. El
+  cambio se aplica al quedar la lista vacía (`applyDeferredSettings`).
 
 ## 4. API pública del Core (consumida por el adapter)
 

@@ -1798,21 +1798,19 @@ describe("PdfEngine — unit tests", () => {
       // entrar. Se arma a mano (no con buildMockOperatorList: necesita ops de
       // página intercaladas con dos anotaciones, algo que el DSL de
       // anotaciones no representa) una secuencia con:
-      //   1. Página: transform ×2, luego transform ×3 (CTM = ×6).
+      //   1. Página: transform ×400, `save`, transform ×3.
       //   2. Anotación #1: SOLO un `restore` desbalanceado (sin `save` propio).
       //      Con una pila compartida, ese restore consumiría el `save` de
       //      página del paso 1.
-      //   3. Página: `restore` — con pila separada, recupera CTM=×2 (el save
-      //      de página); con pila compartida, ya no tendría qué desapilar y
-      //      caería a identidad.
-      //   4. Anotación #2: un run de texto que revela cuál CTM heredó — con
-      //      la pila separada da width=1/height=2 (semilla ×2); con una
-      //      compartida daría width=0,5/height=1 (semilla identidad).
+      //   3. Página: `restore` y una imagen. Con pila separada la CTM vuelve a
+      //      ×400; con pila compartida cae a la base y la imagen mide 1 pt.
+      //   4. Anotación #2: un run de texto, que parte de la matriz base
+      //      (ADR-259, enmienda §2) y da la palabra que la página necesita.
       const fnArray: number[] = [];
       const argsArray: unknown[] = [];
 
       fnArray.push(OPS.transform);
-      argsArray.push([2, 0, 0, 2, 0, 0]);
+      argsArray.push([400, 0, 0, 400, 0, 0]);
       fnArray.push(OPS.save);
       argsArray.push([]);
       fnArray.push(OPS.transform);
@@ -1827,6 +1825,8 @@ describe("PdfEngine — unit tests", () => {
 
       fnArray.push(OPS.restore);
       argsArray.push([]);
+      fnArray.push(OPS.paintImageXObject);
+      argsArray.push(["img", 100, 100]);
 
       fnArray.push(OPS.beginAnnotation);
       argsArray.push(["2R", [0, 0, 1000, 1000], [1, 0, 0, 1, 0, 0], [1, 0, 0, 1, 0, 0], false]);
@@ -1860,13 +1860,18 @@ describe("PdfEngine — unit tests", () => {
       expect(words).toHaveLength(1);
       const word = words[0]!;
       expect(word.text).toBe("Z");
-      expect(word.bbox).toEqual({ x: 0, y: 798, width: 1, height: 2 });
+      expect(word.bbox).toEqual({ x: 0, y: 799, width: 0.5, height: 1 });
+      expect(output.ocrRegions).toHaveLength(1);
+      const region = output.ocrRegions[0]!.bbox;
+      expect(region.y).toBeGreaterThanOrEqual(400);
+      expect(region.x + region.width).toBeLessThanOrEqual(400);
+      expect(region.width * region.height).toBeGreaterThan(400 * 400 * 0.4);
     });
 
     // O-2 (ADR-141 §2): un `restore` desbalanceado DENTRO de una anotación
     // (más `restore` que `save`) caía a `IDENTITY_MATRIX_2D` — la identidad
     // cruda, sin el flip Y de `baseMatrix` — en vez de la semilla propia de
-    // la anotación (`beginAnnotation.transform × CTM de página`). El
+    // la anotación (`beginAnnotation.transform × matriz base`). El
     // síntoma es texto verticalmente espejado incluso en una página SIN
     // rotación, porque toda página tiene el flip Y de `viewport.transform`
     // (bottom-up de PDF a top-down del motor), rotada o no. La prueba: dos

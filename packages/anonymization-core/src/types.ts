@@ -19,6 +19,7 @@ import type {
   EditPreview,
   EditPreviewRequest,
   IEventBus,
+  IFileTools,
   ManualEntityRequest,
   PipelineState,
   ReanalyzeConfigPatch,
@@ -64,10 +65,27 @@ export interface IAnonymizationCore {
   readonly bus: IEventBus;
   readonly engines: AnonymizationCoreEngines;
   readonly orchestrator: IPipelineOrchestrator;
+  /** ADR-257: «Convertir archivos», aparte del Orchestrator (`Contracts.md` §3.6). */
+  readonly files: IFileTools;
   dispose(): Promise<void>;
 }
 
+/** ADR-260: un Word que espera su turno. `read` se llama recién cuando le toca convertirse. */
+export interface WaitingWord {
+  readonly documentId: string;
+  readonly sizeBytes: number;
+  readonly read: () => Promise<ArrayBuffer>;
+}
+
 export interface ImportDocumentInput {
+  /** ADR-253. Difiere el visor hasta resumePreview. OCR sigue disponible. */
+  readonly deferPreview?: boolean;
+  /**
+   * ADR-260. Los Word que esperan detrás, en orden. Si este documento es un Word
+   * de poco peso, se convierten con la misma apertura de LibreOffice y quedan
+   * listos para su `importDocument`. Solo si ya hay un documento para revisar.
+   */
+  readonly waitingWords?: ReadonlyArray<WaitingWord>;
   readonly documentId: string; // UUID v4 generado por el caller
   readonly name: string;
   readonly buffer: ArrayBuffer; // PDF binario
@@ -96,6 +114,8 @@ export interface ManualEntityResult {
 }
 
 export interface IPipelineOrchestrator {
+  /** ADR-255. Solo para la importación activa. La pausa es cooperativa. */
+  setAnalysisPaused(documentId: string, paused: boolean): boolean;
   /** Dispara etapas 0..7 (hasta Ready). Resuelve en Ready, Failed o Cancelled. */
   importDocument(input: ImportDocumentInput): Promise<void>;
   retryWithPassword(documentId: string, password: string): Promise<void>;
@@ -187,6 +207,9 @@ export interface IPipelineOrchestrator {
   /** ADR-249: síncrono, no emite; `documentId` desconocido → `InvalidInputError`. */
   getDocumentOverview(documentId: string): DocumentOverview;
   cancel(documentId: string, jobId?: string): Promise<void>;
+  /** ADR-253. Conservan el análisis y las exportaciones en RAM. */
+  suspendPreview(documentId: string): Promise<void>;
+  resumePreview(documentId: string): Promise<void>;
   closeDocument(documentId: string): Promise<void>;
   getState(documentId: string): PipelineState;
   dispose(): Promise<void>;

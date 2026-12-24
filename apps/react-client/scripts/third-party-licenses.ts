@@ -329,9 +329,7 @@ export function collectProblems(
 
 /** De dónde sale la versión de un componente de la tabla. */
 export type StaticVersion =
-  | { readonly fromPackage: true }
-  | { readonly lockAssetId: string }
-  | { readonly literal: string };
+  { readonly fromPackage: true } | { readonly lockAssetId: string } | { readonly literal: string };
 
 /**
  * De dónde sale el texto de un componente de la tabla: archivos de un paquete
@@ -935,7 +933,7 @@ export const EMBEDDING_HOSTS: ReadonlyArray<EmbeddingHost> = [
     // worker.min.js (el asset espejado `tesseract-worker`): su mapa de fuentes
     // lista nueve paquetes; su worker.min.js.LICENSE.txt solo nombra cuatro.
     name: "tesseract.js",
-    version: "6.0.1",
+    version: "7.0.0",
     from: "packages/anonymization-core/ocr-engine",
     artifactNotices: ["dist/worker.min.js.LICENSE.txt"],
     embedded: [
