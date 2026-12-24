@@ -222,7 +222,7 @@ Con un solo PDF:
   «Otros archivos».
 - **«Páginas de otro PDF» lleva a «Ordenar, girar o borrar»** con las páginas nuevas a la vista. El botón de ese panel se va.
 - **No hay otra entrada en la grilla.** El lienzo tenía una hoja punteada después de la última página, y el mantenedor la
-  sacó al verla: repetía lo que el menú ya ofrece (F-9).
+  sacó al verla: repetía lo que el menú ya ofrece (F-7).
 - **Dos lupas agrandan y achican las hojas.** El tamaño de siempre es el mínimo, y hay cuatro más, hasta 4 veces.
 
 ## Consecuencias
