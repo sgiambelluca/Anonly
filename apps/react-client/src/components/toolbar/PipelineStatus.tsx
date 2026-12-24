@@ -17,7 +17,7 @@
  * (ADR-038 §1) y no hay `orchestrator.retry()`. Implementar "Reintentar" como
  * un nuevo `importDocument` arriesga descartar la sesión de edición que
  * ADR-038 existe justamente para preservar. Se implementa solo lo inequívoco:
- * el mensaje de error + "Cerrar documento" (`actions.closeDocument`).
+ * el mensaje de error + "Cerrar documento", que pregunta igual que la ×.
  *
  * **`NER_MODEL_MISSING` ya no ofrece continuar** (ADR-126 §2). Hasta acá el
  * banner traía "Seguir sin detectar nombres", que reanalizaba con NER apagado
@@ -32,10 +32,11 @@
 import { PipelineStage } from "@anonly/anonymization-core";
 import { CircleCheckIcon } from "lucide-react";
 
-import { actions } from "../../core-adapter/actions.js";
 import { useDocumentStore } from "../../store/document.store.js";
 import { usePipelineStore } from "../../store/pipeline.store.js";
 import { Button } from "../common/Button.js";
+import { requestClose } from "../documents/closeDocument.js";
+import { useVisibleDocument } from "../documents/useOpenDocuments.js";
 import { scannerTextPages } from "../viewer/pageLabels.js";
 
 import {
@@ -74,6 +75,8 @@ export function PipelineStatus({ compact = false }: PipelineStatusProps = {}) {
   const skippedNotice = useSkippedFormatsNotice();
   const overview = useDocumentStore((state) => state.overview);
 
+  const visible = useVisibleDocument();
+
   const errorPresentation = getPipelineErrorPresentation(stage, error);
 
   if (errorPresentation) {
@@ -82,7 +85,7 @@ export function PipelineStatus({ compact = false }: PipelineStatusProps = {}) {
         <div className="flex flex-col gap-2.5">
           <p>{errorPresentation.message}</p>
           <div className="flex justify-end">
-            <Button variant="danger" size="sm" onClick={() => actions.closeDocument()}>
+            <Button variant="danger" size="sm" onClick={() => visible && requestClose(visible)}>
               Cerrar documento
             </Button>
           </div>

@@ -85,6 +85,44 @@ afterEach(() => {
 });
 
 describe("cola de documentos", () => {
+  it.each([PipelineStage.Exporting, PipelineStage.Failed, PipelineStage.Grouping])(
+    "agregar otro con el único documento ya revisado en %s no lo cierra (ADR-256 §7)",
+    async (stage) => {
+      mocks.importDocument.mockImplementation(complete);
+      const overview = { pages: [], entityCount: 0 } as never;
+      useDocumentStore.forTab(null).setState({ id: "revisado", name: "a.pdf", overview });
+      usePipelineStore.forTab(null).setState({ stage });
+      enqueueDocuments(files(1));
+      await vi.waitFor(() => expect(mocks.importDocument).toHaveBeenCalledOnce());
+      await vi.waitFor(() => expect(useDocumentTabs.getState().running).toBeNull());
+      expect(mocks.closeDocument).not.toHaveBeenCalled();
+      expect(useDocumentTabs.getState().selected?.id).toBe("revisado");
+    },
+  );
+
+  it("si falla el cierre de un análisis fallido, la cola sigue con el próximo", async () => {
+    mocks.importDocument.mockImplementation(complete).mockImplementationOnce(({ documentId }) => {
+      useDocumentStore.forTab(currentTurn()).setState({ id: documentId });
+      usePipelineStore.forTab(currentTurn()).setState({ stage: PipelineStage.Failed });
+      return Promise.resolve();
+    });
+    mocks.closeDocument.mockRejectedValueOnce(new Error("sin worker"));
+    enqueueDocuments(files(2));
+    await vi.waitFor(() => expect(useDocumentTabs.getState().selected).toBe(tabAt(1)));
+  });
+
+  it("deshacer el quitar del único en espera conserva la pausa", async () => {
+    mocks.importDocument.mockImplementation(complete);
+    enqueueDocuments(files(2));
+    pauseQueue(true);
+    await vi.waitFor(() => expect(useDocumentTabs.getState().selected).toBe(tabAt(0)));
+    const undo = removePendingDocument(tabAt(1));
+    expect(useDocumentTabs.getState().paused).toBe(false);
+    undo?.();
+    expect(useDocumentTabs.getState().paused).toBe(true);
+    expect(mocks.importDocument).toHaveBeenCalledOnce();
+  });
+
   it("la pausa del análisis es independiente del próximo turno y se limpia al pedir clave", async () => {
     const wait = gate();
     mocks.importDocument

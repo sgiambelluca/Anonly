@@ -144,16 +144,17 @@ export function enqueueDocuments(files: readonly File[]): void {
   let { selected, viewed, pausedAnalysis } = state;
   let adopted: DocumentTab | null = null;
   const tabs = [...state.tabs];
-  // El primero ya tiene stores e historial. Listo, es la pestaña que se
-  // revisa. Si todavía se analiza, pasa a ser el turno en curso (ADR-256 §7).
-  const { id, name } = useDocumentStore.getState();
+  // El primero ya tiene stores e historial. Si llegó a revisarse, es la pestaña
+  // abierta, también mientras se exporta o si algo falló. En su primer análisis
+  // pasa a ser el turno en curso (ADR-256 §7).
+  const { id, name, overview } = useDocumentStore.getState();
   let paused = state.paused;
   if (tabs.length === 0 && id !== null) {
     // Un reanálisis no es un turno de la cola: hay que esperar a que termine.
     if (usePipelineStore.getState().reanalyzeInFlight) return;
     const single = { id, name: name ?? "", scope: null };
     tabs.push(single);
-    if (isReady(single)) {
+    if (overview !== null || isReady(single)) {
       selected = single;
       viewed = [single];
       paused = false;
@@ -255,7 +256,7 @@ export function movePendingDocument(tab: DocumentTab, target: DocumentTab): bool
  * lugar, o `null` si ya no estaba esperando.
  */
 export function removePendingDocument(tab: DocumentTab): (() => void) | null {
-  const { pending, tabs } = useDocumentTabs.getState();
+  const { pending, tabs, paused } = useDocumentTabs.getState();
   const item = pending.find((candidate) => candidate.tab === tab);
   if (!item) return null;
   const nextWaiting = pending[pending.indexOf(item) + 1]?.tab;
@@ -272,7 +273,13 @@ export function removePendingDocument(tab: DocumentTab): (() => void) | null {
     const restoredTabs = [...state.tabs];
     const tabAt = nextTab ? restoredTabs.indexOf(nextTab) : -1;
     restoredTabs.splice(tabAt < 0 ? restoredTabs.length : tabAt, 0, tab);
-    useDocumentTabs.setState({ pending: restoredPending, tabs: restoredTabs });
+    // Quitar el último en espera soltó la pausa de la cola: vuelve con él.
+    const emptied = state.pending.length === 0 && state.running === null;
+    useDocumentTabs.setState({
+      pending: restoredPending,
+      tabs: restoredTabs,
+      paused: state.paused || (paused && emptied),
+    });
     startNext();
   };
 }
@@ -383,7 +390,10 @@ async function runTurn(tab: DocumentTab, operation: () => Promise<void>): Promis
     return;
   }
   if (!isReady(tab) && useDocumentStore.forTab(tab).getState().id !== null) {
-    await getCore().orchestrator.closeDocument(tab.id);
+    // Si falla el cierre, la pestaña queda fallida igual y la cola sigue.
+    await getCore()
+      .orchestrator.closeDocument(tab.id)
+      .catch(() => undefined);
   }
   if (useDocumentTabs.getState().running !== tab) return;
   if (isReady(tab) && deferred.delete(tab)) await suspend(tab);

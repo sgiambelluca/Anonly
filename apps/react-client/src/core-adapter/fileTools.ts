@@ -79,6 +79,11 @@ export function openConvertScreen(): void {
 
 /** Vuelve a la zona de carga y suelta los archivos. */
 export function clearFiles(): void {
+  reset(useConvertStore.getState().open);
+}
+
+/** `open` va en el mismo cambio: un archivo que espera entra apenas la pantalla lo acepta. */
+function reset(open: boolean): void {
   session += 1;
   running?.abort();
   running = null;
@@ -87,15 +92,17 @@ export function clearFiles(): void {
   pagesBefore = [];
   for (const file of useConvertStore.getState().files) release(file.id);
   for (const guest of useConvertStore.getState().guests.keys()) release(guest);
-  useConvertStore.setState({ ...EMPTY_CONVERT_STATE, open: useConvertStore.getState().open });
+  useConvertStore.setState({ ...EMPTY_CONVERT_STATE, open });
+  // Lo escrito en los casilleros y el texto de la comparación son de esos archivos.
+  resetFill();
+  useCompareStore.setState(EMPTY_COMPARE_STATE);
   // Un ajuste guardado con archivos abiertos esperaba a que no quede ninguno.
   applyDeferredSettings();
 }
 
 export function closeConvertScreen(): void {
-  clearFiles();
   forgetSignature();
-  useConvertStore.setState({ open: false });
+  reset(false);
 }
 
 export function addFiles(picked: readonly File[]): Promise<void> {

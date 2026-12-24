@@ -7,7 +7,7 @@
  */
 
 import { XIcon } from "lucide-react";
-import { useEffect, useRef, useState, type HTMLAttributes } from "react";
+import { useEffect, useRef, useState, type HTMLAttributes, type KeyboardEvent } from "react";
 
 import { movePendingDocument } from "../../core-adapter/documentQueue.js";
 import { useHistoryStore } from "../../core-adapter/history.js";
@@ -31,6 +31,25 @@ const FADE_PX = 40;
 function fadeMask(start: boolean, end: boolean): string | undefined {
   if (!start && !end) return undefined;
   return `linear-gradient(90deg, ${start ? "transparent" : "#000"}, #000 ${FADE_PX}px, #000 calc(100% - ${FADE_PX}px), ${end ? "transparent" : "#000"})`;
+}
+
+/** Las flechas, Inicio y Fin llevan el foco de una pestaña a otra. */
+function moveFocus(event: KeyboardEvent<HTMLDivElement>): void {
+  if (!(event.target instanceof HTMLElement) || event.target.role !== "tab") return;
+  const tabs = [
+    ...event.currentTarget.querySelectorAll<HTMLElement>('[role="tab"]:not(:disabled)'),
+  ];
+  const at = tabs.indexOf(event.target);
+  const targets: Readonly<Record<string, number>> = {
+    ArrowLeft: (at - 1 + tabs.length) % tabs.length,
+    ArrowRight: (at + 1) % tabs.length,
+    Home: 0,
+    End: tabs.length - 1,
+  };
+  const target = targets[event.key];
+  if (target === undefined) return;
+  event.preventDefault();
+  tabs[target]?.focus();
 }
 
 export function DocumentTabs() {
@@ -74,6 +93,7 @@ export function DocumentTabs() {
       role="tablist"
       aria-label="Documentos"
       onScroll={measure}
+      onKeyDown={moveFocus}
       onWheel={(event) => {
         if (event.deltaX === 0) event.currentTarget.scrollLeft += event.deltaY;
       }}

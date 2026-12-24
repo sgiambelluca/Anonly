@@ -55,9 +55,22 @@ export async function saveInFolder(outputs: readonly NamedOutput[]): Promise<str
   }
   for (const output of outputs) {
     const name = await freeName(output.name, (candidate) => exists(folder, candidate));
-    const writable = await (await folder.getFileHandle(name, { create: true })).createWritable();
-    await writable.write(output.bytes);
-    await writable.close();
+    const handle = await folder.getFileHandle(name, { create: true });
+    try {
+      const writable = await handle.createWritable();
+      try {
+        await writable.write(output.bytes);
+        await writable.close();
+      } catch (error) {
+        // Mientras está abierto, el archivo no se puede borrar.
+        await writable.abort().catch(() => undefined);
+        throw error;
+      }
+    } catch (error) {
+      // Sin esto queda un archivo vacío con el nombre final.
+      await folder.removeEntry(name).catch(() => undefined);
+      throw error;
+    }
   }
   return folder.name;
 }

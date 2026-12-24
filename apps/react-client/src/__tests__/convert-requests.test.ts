@@ -62,12 +62,46 @@ describe("«Convertir con Anonly» (ADR-258 §7)", () => {
     await vi.waitFor(() => expect(names()).toEqual(["a.pdf"]));
   });
 
-  it("espera a que termine la conversión en curso", async () => {
+  it("no toca una conversión en curso ni su resultado, y entra al volver a las opciones", async () => {
     useConvertStore.setState({ open: true, phase: "running" });
     send([{ token: "a", name: "a.pdf" }]);
-    expect(readConvertFile).not.toHaveBeenCalled();
+    expect(toast?.description).toBe("Se suman cuando termines con esta conversión.");
     useConvertStore.setState({ phase: "done" });
+    await Promise.resolve();
+    expect(readConvertFile).not.toHaveBeenCalled();
+    useConvertStore.setState({ phase: "choose" });
     await vi.waitFor(() => expect(names()).toEqual(["a.pdf"]));
+  });
+
+  it("si se empieza a convertir a mitad de la tanda, el que falta espera sin perderse", async () => {
+    addFiles.mockImplementationOnce(() => {
+      useConvertStore.setState({ phase: "running" });
+      return Promise.resolve();
+    });
+    send([
+      { token: "a", name: "a.pdf" },
+      { token: "b", name: "b.pdf" },
+    ]);
+    await vi.waitFor(() => expect(toast?.title).toBe("b.pdf espera para convertirse"));
+    expect(names()).toEqual(["a.pdf"]);
+    useConvertStore.setState({ phase: "choose" });
+    await vi.waitFor(() => expect(names()).toEqual(["a.pdf", "b.pdf"]));
+    expect(readConvertFile).toHaveBeenCalledTimes(2);
+  });
+
+  it("si se vuelve a Inicio a mitad de la tanda, no abre los que faltan", async () => {
+    addFiles.mockImplementationOnce(() => {
+      useConvertStore.setState({ open: false });
+      return Promise.resolve();
+    });
+    send([
+      { token: "a", name: "a.pdf" },
+      { token: "b", name: "b.pdf" },
+    ]);
+    await vi.waitFor(() => expect(names()).toEqual(["a.pdf"]));
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    expect(readConvertFile).toHaveBeenCalledTimes(1);
+    expect(useConvertStore.getState().open).toBe(false);
   });
 
   it("dice cuál no se pudo leer y sigue con los demás", async () => {

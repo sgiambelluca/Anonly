@@ -209,6 +209,21 @@ describe("abrir archivos en «Convertir archivos» (ADR-257)", () => {
   });
 });
 
+describe("volver a Inicio con una conversión en curso", () => {
+  it("no pasa por la zona de carga: ahí entrarían los archivos que esperan (ADR-258 §7)", async () => {
+    await addFiles([file("a.docx")]);
+    useConvertStore.setState({ phase: "running" });
+    const seen: string[] = [];
+    const stop = useConvertStore.subscribe(({ open, phase }) => {
+      seen.push(`${open ? "abierta" : "cerrada"} ${phase}`);
+    });
+    closeConvertScreen();
+    stop();
+    expect(seen).not.toContain("abierta choose");
+    expect(state()).toMatchObject({ open: false, phase: "choose", files: [] });
+  });
+});
+
 describe("la lista de «Convertir archivos»", () => {
   it("quitar y mover cambian la lista y sueltan lo quitado", async () => {
     await addFiles([file("a.pdf"), file("b.pdf"), file("c.pdf")]);

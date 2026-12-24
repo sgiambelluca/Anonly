@@ -2,8 +2,9 @@
  * «Convertir con Anonly», el clic derecho de Windows (ADR-258 §7 y §12): el
  * contenedor manda nombres y tokens, y acá se pide el contenido de a un archivo.
  *
- * Con un documento abierto o una conversión en curso no se abre nada: quedan los
- * tokens esperando, y entran solos al volver a Inicio.
+ * Con un documento abierto no se abre nada: los archivos esperan y entran solos al
+ * volver a Inicio. Con una conversión en curso, o un resultado a la vista, esperan
+ * a que se vuelva a las opciones: sumarlos antes borraría lo que falta guardar.
  */
 
 import { showToast } from "../components/common/toast.js";
@@ -32,7 +33,15 @@ declare global {
   }
 }
 
-let waiting: readonly ConvertEntry[] = [];
+interface WaitingFile {
+  readonly name: string;
+  /** El token sirve una sola vez: lo que ya se leyó queda leído. */
+  readonly read: () => Promise<File | null>;
+}
+
+let waiting: readonly WaitingFile[] = [];
+/** Sube al salir de la pantalla: lo que se estaba leyendo no entra en la siguiente. */
+let visit = 0;
 
 function hasDocuments(): boolean {
   return (
@@ -41,17 +50,33 @@ function hasDocuments(): boolean {
   );
 }
 
-async function open(shell: ShellFiles): Promise<void> {
-  if (waiting.length === 0 || hasDocuments()) return;
-  if (useConvertStore.getState().phase === "running") return;
+function accepts(): boolean {
+  return !hasDocuments() && useConvertStore.getState().phase === "choose";
+}
+
+async function open(): Promise<void> {
+  if (waiting.length === 0 || !accepts()) return;
   const entries = waiting;
   waiting = [];
   if (!useConvertStore.getState().open) openConvertScreen();
+  const current = visit;
   const unread: string[] = [];
-  for (const { token, name } of entries) {
-    const file = await shell.readConvertFile(token);
-    if (file === null) unread.push(name);
-    else await addFiles([new File([file.bytes as BlobPart], file.name)]);
+  for (const [index, { name, read }] of entries.entries()) {
+    const file = await read();
+    // Salió de la pantalla: los que faltan no se abren.
+    if (current !== visit) return;
+    if (file === null) {
+      unread.push(name);
+      continue;
+    }
+    if (!accepts()) {
+      const rest = entries.slice(index + 1);
+      waiting = [{ name, read: () => Promise.resolve(file) }, ...rest, ...waiting];
+      announceWaiting();
+      break;
+    }
+    await addFiles([file]);
+    if (current !== visit) return;
   }
   if (unread.length === 0) return;
   showToast({
@@ -64,25 +89,40 @@ async function open(shell: ShellFiles): Promise<void> {
   });
 }
 
+function announceWaiting(): void {
+  showToast({
+    title:
+      waiting.length === 1
+        ? `${waiting[0]?.name ?? ""} espera para convertirse`
+        : `${waiting.length} archivos esperan para convertirse`,
+    description: hasDocuments()
+      ? "Se abren cuando vuelvas a Inicio."
+      : "Se suman cuando termines con esta conversión.",
+    tone: "neutral",
+  });
+}
+
+async function readFrom(shell: ShellFiles, token: string): Promise<File | null> {
+  const file = await shell.readConvertFile(token);
+  return file === null ? null : new File([file.bytes as BlobPart], file.name);
+}
+
 export function listenConvertRequests(): void {
   const shell = window.anonlyShell;
   if (shell === undefined) return;
-  const retry = () => void open(shell);
+  const retry = () => void open();
   useDocumentTabs.subscribe(retry);
   useDocumentStore.forTab(null).subscribe(retry);
-  useConvertStore.subscribe(retry);
+  useConvertStore.subscribe((state, previous) => {
+    if (previous.open && !state.open) visit += 1;
+    retry();
+  });
   shell.onConvertFiles((entries) => {
-    waiting = [...waiting, ...entries];
-    if (hasDocuments()) {
-      showToast({
-        title:
-          waiting.length === 1
-            ? `${waiting[0]?.name ?? ""} espera para convertirse`
-            : `${waiting.length} archivos esperan para convertirse`,
-        description: "Se abren cuando vuelvas a Inicio.",
-        tone: "neutral",
-      });
-    }
+    waiting = [
+      ...waiting,
+      ...entries.map(({ token, name }) => ({ name, read: () => readFrom(shell, token) })),
+    ];
+    if (!accepts()) announceWaiting();
     retry();
   });
 }
