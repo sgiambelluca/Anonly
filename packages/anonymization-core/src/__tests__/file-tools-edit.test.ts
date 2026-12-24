@@ -4,7 +4,7 @@
  * abrir con él, y sus objetos se leen descomprimidos.
  */
 
-import { inflateSync } from "node:zlib";
+import { deflateSync, inflateSync } from "node:zlib";
 
 import {
   EngineErrorCode,
@@ -12,6 +12,8 @@ import {
   type FileToolProgress,
   type FileToolRequest,
   type PageLayout,
+  type PdfNumbering,
+  type PdfWatermark,
   type WorkerFactory,
   type WorkerInbound,
 } from "@anonly/shared";
@@ -145,6 +147,25 @@ async function setup(workerFactory?: WorkerFactory) {
   return { files, engines, edit, layouts, rasterize, open, inspect, locked };
 }
 
+const NUMBERING: PdfNumbering = {
+  vertical: "bottom",
+  horizontal: "center",
+  margin: 28,
+  template: "{n}",
+  first: 1,
+  facing: false,
+  style: { font: "helvetica", fontSize: 10, color: "#000000" },
+};
+
+const textMark = (text: string): PdfWatermark => ({
+  content: { kind: "text", text, color: "#808080" },
+  direction: "diagonal",
+  repeat: false,
+  size: 0.8,
+  opacity: 0.3,
+  layer: "above",
+});
+
 const layout = (pageIndex: number, extra: Partial<PageLayout> = {}): PageLayout => ({
   pageIndex,
   width: 600,
@@ -166,8 +187,8 @@ describe("files, las páginas de un PDF (Orchestrator.md §6.1)", () => {
     await open("b", await locked(buildPdf(["b1", "b2"]), "dos"), "dos");
 
     const requests: ReadonlyArray<FileToolRequest> = [
-      { kind: "number-pages", fileIds: ["a", "b"], position: "center", skipFirst: false },
-      { kind: "watermark-pdf", fileIds: ["a", "b"], text: "COPIA" },
+      { kind: "number-pages", fileIds: ["a", "b"], numbering: NUMBERING },
+      { kind: "watermark-pdf", fileIds: ["a", "b"], watermark: textMark("COPIA") },
     ];
     for (const request of requests) {
       edit.mockClear();
@@ -210,26 +231,73 @@ describe("files, las páginas de un PDF (Orchestrator.md §6.1)", () => {
       await expect(inspect(output.bytes)).resolves.toMatchObject({ encrypted: false });
     }
 
-    const split = await files.run({ kind: "split-pdf", fileIds: ["a"], split: { by: "page" } });
+    const split = await files.run({
+      kind: "split-pdf",
+      fileIds: ["a"],
+      split: { by: "every", count: 1 },
+    });
     expect(split.outputs.map((o) => o.part)).toEqual([
       { number: 1, total: 2 },
       { number: 2, total: 2 },
     ]);
     await expect(
-      files.run({ kind: "split-pdf", fileIds: ["a", "b"], split: { by: "page" } }),
+      files.run({ kind: "split-pdf", fileIds: ["a", "b"], split: { by: "every", count: 1 } }),
     ).rejects.toBeInstanceOf(InvalidInputError);
 
     // La falla de uno no frena al otro.
     const failed = await files.run({
       kind: "watermark-pdf",
       fileIds: ["a", "b"],
-      text: "черновик",
+      watermark: textMark("черновик"),
     });
     expect(failed.outputs).toEqual([]);
     expect(failed.failures.map((f) => [f.fileId, f.error.code])).toEqual([
       ["a", EngineErrorCode.PDF_TOOL_FAILED],
       ["b", EngineErrorCode.PDF_TOOL_FAILED],
     ]);
+    await files.dispose();
+  });
+
+  it("files.run number-pages and watermark-pdf send their options to each file", async () => {
+    const { files, edit, open } = await setup();
+    await open("a", buildPdf(["a1", "a2"]));
+    await open("b", buildPdf(["b1"]));
+    // Un PNG RGB de 1 por 1: la marca se decodifica de verdad. El CRC no se comprueba.
+    const chunk = (type: string, body: Uint8Array): Buffer => {
+      const size = Buffer.alloc(4);
+      size.writeUInt32BE(body.length);
+      return Buffer.concat([size, Buffer.from(type), body, Buffer.alloc(4)]);
+    };
+    const png = Uint8Array.from(
+      Buffer.concat([
+        Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+        chunk("IHDR", Uint8Array.of(0, 0, 0, 1, 0, 0, 0, 1, 8, 2, 0, 0, 0)),
+        chunk("IDAT", deflateSync(new Uint8Array(4))),
+        chunk("IEND", new Uint8Array(0)),
+      ]),
+    ).buffer;
+    const numbering: PdfNumbering = { ...NUMBERING, template: "{n} de {total}", pages: [1] };
+    const watermark: PdfWatermark = {
+      ...textMark(""),
+      content: { kind: "image", image: { bytes: png, format: "png", widthPx: 1, heightPx: 1 } },
+      layer: "below",
+    };
+
+    await files.run({ kind: "number-pages", fileIds: ["a", "b"], numbering });
+    expect(edit.mock.calls.map(([input]) => input.edit)).toEqual([
+      { tool: "number", numbering },
+      { tool: "number", numbering },
+    ]);
+
+    edit.mockClear();
+    const result = await files.run({ kind: "watermark-pdf", fileIds: ["a", "b"], watermark });
+    expect(result.failures).toEqual([]);
+    expect(edit.mock.calls.map(([input]) => input.edit)).toEqual([
+      { tool: "watermark", watermark },
+      { tool: "watermark", watermark },
+    ]);
+    // La imagen no se transfiere: se usa una vez por archivo y quien pide conserva la suya.
+    expect(png.byteLength).toBeGreaterThan(0);
     await files.dispose();
   });
 
