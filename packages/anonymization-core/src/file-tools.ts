@@ -1044,6 +1044,7 @@ export class FileTools implements IFileTools {
       }
       for (const output of outputs) {
         const { pageIndex } = output;
+        // Siempre está: el OCR devuelve páginas de `requests`, y cada una anotó su medida.
         const { width, height } = sizes.get(pageIndex) as PageLayout;
         words.set(pageIndex, output.words);
         kept.set(pageIndex, { pageIndex, width, height, words: output.words });
