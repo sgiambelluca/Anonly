@@ -161,7 +161,7 @@ test("varios se guardan en una carpeta sin pisar lo que ya está", async ({ page
     Object.assign(window, { showDirectoryPicker: () => Promise.resolve(folder) });
   });
   await button(page, "Guardar los 2").click();
-  await expect(page.getByText("2 archivos guardados")).toBeVisible();
+  await expect(page.getByText("2 archivos guardados", { exact: true })).toBeVisible();
   const sizes = await page.evaluate(async () => {
     const folder = await (await navigator.storage.getDirectory()).getDirectoryHandle("salida");
     const found: Record<string, number> = {};
