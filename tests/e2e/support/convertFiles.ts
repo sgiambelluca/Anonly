@@ -79,4 +79,5 @@ export async function parts(bytes: Uint8Array): Promise<ReadonlyMap<string, stri
   return new Map(entries.map((entry) => [entry.name, new TextDecoder().decode(entry.data)]));
 }
 
-export const plain = (xml = "") => xml.replace(/<[^>]+>/g, "");
+/** El texto de un XML: lo que hay entre una etiqueta y la siguiente. */
+export const plain = (xml = "") => [...xml.matchAll(/>([^<]*)/g)].map((m) => m[1] ?? "").join("");
