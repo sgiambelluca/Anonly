@@ -185,6 +185,18 @@ export const HIDDEN_LAYER_COVERING_IMAGE_COVERAGE = 0.5;
 export const HIDDEN_LAYER_FUSION_MIN_OVERLAP = 0.5;
 
 /**
+ * La misma fusión (ADR-270 §5): cuántas veces más grande que la del OCR puede
+ * ser la caja de la capa. La de una marca en diagonal contiene renglones ajenos.
+ */
+export const HIDDEN_LAYER_FUSION_MAX_AREA_RATIO = 4;
+
+/**
+ * Escaneo con poco texto (ADR-270 §1): con menos caracteres nativos que estos
+ * sobre una imagen de página, son un sello o una marca y no el contenido.
+ */
+export const SPARSE_SCAN_MAX_CHARS = 200;
+
+/**
  * Puntos de restauración del estado de edición (sesión de Grouping + literales
  * manuales retenidos) que el Core guarda por documento (ADR-172 §1). Al
  * pasarse, se descarta el más viejo. No es un campo de ninguna config: es un

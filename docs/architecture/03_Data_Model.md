@@ -161,6 +161,7 @@ dos es una página como las de siempre.
 - `hiddenLayer` y `hiddenLayerInWords` nunca están juntos, y ninguno está en una página con `origin` (ADR-245 §3).
 - `hiddenLayer` presente implica `requiresOCR === true` y `hiddenLayer.words.length > 0`. Sus `words` tienen `source: "pdf"` y el `pageIndex` de la página, van agrupadas en renglones como `words`, y `hiddenLayer.text` se arma con ellas con la misma regla que `text`.
 - `hiddenLayerInWords` presente implica `requiresOCR === false`.
+- `hiddenLayer.sparse` marca un escaneo con poco texto escrito encima, a la vista o no (ADR-270): va al OCR con cualquier valor de `readHiddenLayer` y nunca pasa a `hiddenLayerInWords`.
 
 ### 4.1 `OcrRegion`
 

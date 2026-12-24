@@ -907,11 +907,7 @@ export enum EngineErrorCode {
   PDF_PASSWORD_REQUIRED = "PDF_PASSWORD_REQUIRED",
   PDF_INVALID = "PDF_INVALID",
   PDF_CORRUPTED = "PDF_CORRUPTED",
-  // ADR-140: página con `/Rotate` (heredado o propio) distinto de 0 que
-  // produce al menos una palabra nativa. El PDF es válido — PDF_INVALID/
-  // PDF_CORRUPTED mentirían — es una limitación de esta versión, no un
-  // defecto del archivo. No aplica a una página rotada sin texto nativo: ese
-  // camino va entero por OCR, cuyo ráster ya está rotado (ADR-140 §3).
+  // Ya no se emite (ADR-271): una página girada con texto se lee. Queda por compatibilidad.
   PDF_PAGE_ROTATED = "PDF_PAGE_ROTATED",
   PDF_TIMEOUT = "PDF_TIMEOUT",
   // Formato (ADR-238 §4): el archivo no se reconoce, o se reconoce como un
@@ -1090,6 +1086,9 @@ export interface Page {
 export interface HiddenLayer {
   readonly words: ReadonlyArray<Word>;
   readonly text: string;
+  // ADR-270 §3: escaneo con poco texto (un sello, una marca). Va al OCR con
+  // cualquier valor de OcrConfig.readHiddenLayer.
+  readonly sparse?: true;
 }
 
 /**
@@ -1931,6 +1930,8 @@ export interface ExportConfig {
 | `HIDDEN_LAYER_MIN_IMAGE_COVERAGE` | `0.6` | Escaneo con capa invisible (ADR-245 §2, condición 1): fracción de la página que cubre una imagen. Constante del PDF Engine |
 | `HIDDEN_LAYER_COVERING_IMAGE_COVERAGE` | `0.5` | Escaneo con capa invisible (ADR-245 §2, condición 2): una imagen de al menos esta fracción de la página, dibujada después del texto, lo tapa. Constante del PDF Engine |
 | `HIDDEN_LAYER_FUSION_MIN_OVERLAP` | `0.5` | Fusión de las dos fuentes (ADR-245 §4): fracción del área de la caja más chica en que se pisan. Constante del Grouping Engine |
+| `HIDDEN_LAYER_FUSION_MAX_AREA_RATIO` | `4` | La misma fusión (ADR-270 §5): cuántas veces más grande que la del OCR puede ser la caja de la capa. Constante del Grouping Engine |
+| `SPARSE_SCAN_MAX_CHARS` | `200` | Escaneo con poco texto (ADR-270 §1): con menos caracteres nativos sobre una imagen de página, la página va al OCR. Constante del PDF Engine, también para `readLayout` |
 | `DEGRADED_FONT_RATIO` | `0.5` | Umbral del aviso de degradación: se marca cuando **`anchoDisponible / anchoNatural`** cae por debajo, donde `anchoNatural` es lo que el texto mediría a `boxHeight × REPLACEMENT_FONT_HEIGHT_RATIO` (ADR-058 §7, **criterio y valor reemplazados por ADR-086**) |
 | `FORMAT_MAX_VARIANTS` | `8` | Variantes de un `FormatDefinition` (ADR-220 §1) |
 | `FORMAT_MAX_PIECES` | `16` | Piezas por variante, contadas como `pieceIndex`: el `optional` y las de adentro (ADR-220 §1) |
@@ -2070,6 +2071,11 @@ export interface OcrOrientationResult {
   // ADR-190, enmienda 2026-09-28: true solo si el OSD detectó un ángulo
   // válido con confianza ≥ 1; false si orientation=0 es fallback.
   readonly osdHadVerdict: boolean;
+  // ADR-268: parte de la hoja más oscura que el papel, en [0, 1], sobre la
+  // misma imagen. Ausente si no se pudo medir: no habilita nada.
+  readonly darkRatio?: number;
+  // ADR-269: seguridad del OSD, sin tope. Solo si osdHadVerdict.
+  readonly confidence?: number;
 }
 ```
 
