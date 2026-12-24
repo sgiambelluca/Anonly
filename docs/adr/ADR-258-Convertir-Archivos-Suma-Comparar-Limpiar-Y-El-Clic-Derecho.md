@@ -111,6 +111,8 @@ pantalla acepta. Abre «Convertir archivos» con lo elegido ya cargado.
 
 ### 8. Completar y firmar
 
+> **Ampliado por ADR-272 §1**: pasa a ser «Editar y firmar».
+
 Para el formulario que hoy se imprime, se llena a mano, se firma y se escanea.
 Con un solo PDF, el usuario puede:
 
@@ -213,6 +215,8 @@ Es del shell; el Core no cambia.
 - **macOS y Linux** no tienen este menú en la 1.3.
 
 ### 13. Agregar páginas a la vista, y zoom (2026-12-24)
+
+> **Corregido por ADR-272 §5**: arriba vuelve «Agregar archivos», y las páginas de otro PDF van en el panel. El zoom queda.
 
 El mantenedor probó la pantalla: insertar páginas de otro PDF costaba de encontrar, porque estaba adentro de
 «Ordenar, girar o borrar», y en la grilla no se distinguían las páginas. Aprobó el lienzo «Agregar páginas y zoom».

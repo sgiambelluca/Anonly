@@ -352,9 +352,15 @@ export type {
   PdfCompression,
   PdfCrop,
   PdfFieldValue,
+  PdfFontFamily,
   PdfForm,
   PdfFormField,
+  PdfNumbering,
   PdfPageSize,
   PdfSplit,
   PdfStamp,
+  PdfTextStyle,
+  PdfWatermark,
 } from "./file-tools.js";
+export { numberOrigin, pageNumbers, watermarkPlacements } from "./page-marks.js";
+export type { MarkPlacement, PageNumber } from "./page-marks.js";
