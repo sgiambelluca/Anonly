@@ -72,7 +72,8 @@ export function ReviewWords() {
           {index + 1}/{shown.length}
         </span>
       </div>
-      <Word key={item.key} item={item} />
+      {/* Al partirla o deshacer, la palabra puede conservar su clave: igual empieza de cero. */}
+      <Word key={`${item.key}|${item.places.length}|${item.text ?? ""}`} item={item} />
     </>
   );
 }
