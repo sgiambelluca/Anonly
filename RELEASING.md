@@ -238,7 +238,7 @@ Los checks se aplican también al administrador y se vinculan a GitHub Actions.
 | Memory leak (`pnpm test:leak`)                     | solo local (ADR-235)                | solo local (ADR-235)                |
 
 Desde ADR-208 `develop` exige los mismos checks que `main`, y además la rama actualizada, que `main` no exige (ADR-209). `E2E (Playwright)` es el
-check agregador: exige las dos mitades de E2E y `Export verification`, que hoy
+check agregador: exige las tres partes de E2E y `Export verification`, que hoy
 solo existe en `develop` y llega a `main` con la promoción.
 
 El ruleset de actualización de ambas ramas autoriza **solo a `sgiambelluca`** a

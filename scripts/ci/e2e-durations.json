@@ -1,0 +1,10 @@
+{
+  "adr190-quality-two-lines-recovery.spec.ts": 28,
+  "adr190-scroll-anchoring.spec.ts": 5,
+  "adr190-shapes-ink-osd.spec.ts": 48,
+  "adr190-sparse-page-readable.spec.ts": 16,
+  "adr190-two-lines-osd-recovery.spec.ts": 18,
+  "adr190-unreadable-page-cover.spec.ts": 5,
+  "anonymized-interaction-geometry.spec.ts": 8,
+  "convert-files-tools.spec.ts": 80
+}
