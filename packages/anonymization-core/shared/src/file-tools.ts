@@ -20,6 +20,13 @@ export interface IFileTools {
   splitPoints(fileId: string, maxBytes: number): Promise<ReadonlyArray<number>>;
   // Los casilleros de un PDF y el tamaño de sus páginas, para dibujarlos encima. Solo con un PDF.
   formFields(fileId: string): Promise<PdfForm>;
+  // Lo que el OCR leyó de las hojas de un PDF desde que se abrió, sin las correcciones y en orden de
+  // página. Vacío si todavía no se leyó ninguna: no lee por su cuenta. Solo con un PDF.
+  scannedPages(fileId: string): Promise<ReadonlyArray<ScannedPage>>;
+  // Reemplaza todas las correcciones del archivo; [] las quita. Valen para cada run y compare que
+  // siga, hasta close. Con un índice que no existe, un texto vacío o una palabra repetida,
+  // InvalidInputError, y quedan las anteriores. Solo con un PDF.
+  correctScan(fileId: string, corrections: ReadonlyArray<ScanCorrection>): Promise<void>;
   // Las diferencias entre dos PDF abiertos. No genera un archivo. Cuenta como un
   // run: de a uno por vez, y se cancela igual.
   compare(input: CompareInput, options?: FileToolRunOptions): Promise<FileComparison>;
@@ -267,6 +274,21 @@ export interface PageCrop {
   readonly bbox: BoundingBox;
   readonly width: number;
   readonly height: number;
+}
+
+// Una hoja leída por OCR: su medida en puntos, como se ve, y las palabras tal como se leyeron.
+export interface ScannedPage {
+  readonly pageIndex: number;
+  readonly width: number;
+  readonly height: number;
+  readonly words: ReadonlyArray<Word>;
+}
+
+// wordIndex es la posición en ScannedPage.words. La palabra conserva su lugar y su confianza.
+export interface ScanCorrection {
+  readonly pageIndex: number;
+  readonly wordIndex: number;
+  readonly text: string;
 }
 
 export type ExcelSheetsMode = "per-table" | "single"; // una hoja por tabla, o todas en una

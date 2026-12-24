@@ -70,6 +70,8 @@ import {
   type OpenedFile,
   type OpenFileInput,
   type PageLayout,
+  type ScanCorrection,
+  type ScannedPage,
   type PageCrop,
   type PdfCrop,
   type PdfForm,
@@ -172,8 +174,10 @@ type FileEntry = RetainedFile &
         readonly cropCache: Map<string, ReadonlyArray<PageCrop>>;
         /** Los casilleros, una vez leídos. */
         readonly formCache: { form?: PdfForm };
-        /** Las palabras del OCR de las hojas ya leídas (ADR-267). */
-        readonly scanCache: Map<number, ReadonlyArray<Word>>;
+        /** Las hojas ya leídas por el OCR (ADR-267), sin corregir. */
+        readonly scanCache: Map<number, ScannedPage>;
+        /** Lo que el usuario corrigió (ADR-273): por página, el texto de cada palabra. */
+        readonly corrections: Map<number, ReadonlyMap<number, string>>;
       }
     | { readonly kind: "image"; readonly format: ImageFormat }
     | { readonly kind: "office"; readonly format: OfficeFormat }
@@ -218,6 +222,18 @@ function describeFile(entry: FileEntry): OpenedFile {
     ...(entry.kind === "pdf" && entry.repaired !== undefined ? { repaired: entry.repaired } : {}),
     ...(entry.encrypted ? { encrypted: true as const } : {}),
   };
+}
+
+/** Las palabras de una hoja con lo que el usuario corrigió (ADR-273). */
+function corrected(
+  words: ReadonlyArray<Word>,
+  corrections: ReadonlyMap<number, string> | undefined,
+): ReadonlyArray<Word> {
+  if (corrections === undefined) return words;
+  return words.map((word, index) => {
+    const text = corrections.get(index);
+    return text === undefined ? word : { ...word, text };
+  });
 }
 
 /** La página con toda la hoja como único dibujo. */
@@ -411,6 +427,33 @@ export class FileTools implements IFileTools {
       if (signal.aborted) throw new CancelledError(fileId);
       throw err;
     }
+  }
+
+  // Sin trabajo en un worker: devuelven una promesa para rechazar como los demás.
+  // eslint-disable-next-line @typescript-eslint/require-await
+  async scannedPages(fileId: string): Promise<ReadonlyArray<ScannedPage>> {
+    const { scanCache } = this.requireIdlePdf(fileId);
+    return [...scanCache.values()].sort((a, b) => a.pageIndex - b.pageIndex);
+  }
+
+  // eslint-disable-next-line @typescript-eslint/require-await
+  async correctScan(fileId: string, corrections: ReadonlyArray<ScanCorrection>): Promise<void> {
+    const entry = this.requireIdlePdf(fileId);
+    const byPage = new Map<number, Map<number, string>>();
+    for (const { pageIndex, wordIndex, text } of corrections) {
+      const page = byPage.get(pageIndex) ?? new Map<number, string>();
+      const read = entry.scanCache.get(pageIndex)?.words[wordIndex];
+      if (read === undefined || page.has(wordIndex) || text.trim() === "") {
+        throw new InvalidInputError("Una corrección no corresponde a una palabra leída.", {
+          fileId,
+          pageIndex,
+          wordIndex,
+        });
+      }
+      byPage.set(pageIndex, page.set(wordIndex, text.trim()));
+    }
+    entry.corrections.clear();
+    for (const [pageIndex, page] of byPage) entry.corrections.set(pageIndex, page);
   }
 
   async run(request: FileToolRequest, options?: FileToolRunOptions): Promise<FileToolResult> {
@@ -667,6 +710,7 @@ export class FileTools implements IFileTools {
       cropCache: new Map(),
       formCache: {},
       scanCache: new Map(),
+      corrections: new Map(),
     };
   }
 
@@ -921,7 +965,7 @@ export class FileTools implements IFileTools {
    * Las palabras de las páginas con `needsOcr`. El OCR es el de la aplicación,
    * pero sus eventos van a un bus propio y sus palabras a una caché propia. La
    * página que no se puede leer no está en el resultado, y se informa con el archivo.
-   * Lo leído se guarda hasta `close` (ADR-267).
+   * Lo leído se guarda hasta `close` (ADR-267), y sale con las correcciones (ADR-273).
    */
   private async readScans(
     fileId: string,
@@ -934,12 +978,16 @@ export class FileTools implements IFileTools {
     const { dpi: fullDpi, languages, maxLiveImageBytes } = config.ocr;
     // Al reparar, el archivo todavía no está abierto y no hay dónde guardar.
     const entry = this.files.get(fileId);
-    const kept = entry?.kind === "pdf" ? entry.scanCache : new Map<number, ReadonlyArray<Word>>();
+    const kept = entry?.kind === "pdf" ? entry.scanCache : new Map<number, ScannedPage>();
+    const corrections = entry?.kind === "pdf" ? entry.corrections : undefined;
     const words = new Map<number, ReadonlyArray<Word>>();
     for (const { pageIndex, needsOcr } of layouts) {
       const read = kept.get(pageIndex);
-      if (needsOcr && read !== undefined) words.set(pageIndex, read);
+      if (needsOcr && read !== undefined) {
+        words.set(pageIndex, corrected(read.words, corrections?.get(pageIndex)));
+      }
     }
+    const sizes = new Map(layouts.map((layout) => [layout.pageIndex, layout]));
     const requests: ReadonlyArray<OcrPageRequest> = layouts
       .filter((layout) => layout.needsOcr && !words.has(layout.pageIndex))
       .map(({ pageIndex, width, height }) => {
@@ -995,8 +1043,10 @@ export class FileTools implements IFileTools {
         throw failure ?? new InvalidInputError("El OCR no leyó ninguna página.", { fileId });
       }
       for (const output of outputs) {
-        words.set(output.pageIndex, output.words);
-        kept.set(output.pageIndex, output.words);
+        const { pageIndex } = output;
+        const { width, height } = sizes.get(pageIndex) as PageLayout;
+        words.set(pageIndex, output.words);
+        kept.set(pageIndex, { pageIndex, width, height, words: output.words });
       }
       return words;
     } finally {
