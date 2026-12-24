@@ -768,11 +768,14 @@ export class ExportEngine implements IEngine {
       legend,
       pdfAConformance(input.options.output, input.options.pdfA),
     );
+    // Caso 55: cancelado mientras se escribía; no hay relectura, blob ni EXPORT_FINISHED.
+    this.throwIfCancelled(input.documentId, ctx);
 
     // ADR-244 §7: antes de entregar, se relee el PDF y se compara con lo planeado.
     // Si algo no da, no hay archivo ni blob URL.
     if (withText) {
       await this.verifyPdfText(input, ctx, buffer, plannedText);
+      this.throwIfCancelled(input.documentId, ctx);
       ctx.bus.emit(EventChannel.Export, EngineEvents.EXPORT_PROGRESS, {
         documentId: input.documentId,
         current: totalSteps,
@@ -895,6 +898,8 @@ export class ExportEngine implements IEngine {
       const written = (await dispatch(writePayload, () =>
         DocxPath.writeDocx(writePayload),
       )) as Awaited<ReturnType<typeof DocxPath.writeDocx>>;
+      // Caso 55: el writer no recibe la señal; se mira al volver.
+      this.throwIfCancelled(documentId, ctx);
       if (!written.ok) throw new ExportDocxVerifyFailedError(documentId, written.check);
       ctx.bus.emit(EventChannel.Export, EngineEvents.EXPORT_PROGRESS, {
         documentId,
@@ -925,11 +930,7 @@ export class ExportEngine implements IEngine {
         err instanceof ExportTimeoutError
           ? err
           : this.toExportFailure(documentId, undefined, err);
-      ctx.bus.emit(EventChannel.Export, EngineEvents.EXPORT_FAILED, {
-        documentId,
-        error: failure.serialize(),
-      });
-      throw failure;
+      this.failExport(documentId, ctx, failure);
     }
   }
 
@@ -1182,17 +1183,17 @@ export class ExportEngine implements IEngine {
       } catch (err: unknown) {
         if (err instanceof CancelledError) throw err;
         // ADR-244 §3: una prueba que no se pudo correr falla cerrado, sin reintento.
-        if (err instanceof ExportPdfTextVerifyFailedError) this.failExport(input, ctx, err);
+        if (err instanceof ExportPdfTextVerifyFailedError)
+          this.failExport(input.documentId, ctx, err);
         lastError = normalizeExportError(err, input.documentId, timeoutMs, pageIndex);
       }
     }
 
-    const failure = this.toExportFailure(input.documentId, pageIndex, lastError);
-    ctx.bus.emit(EventChannel.Export, EngineEvents.EXPORT_FAILED, {
-      documentId: input.documentId,
-      error: failure.serialize(),
-    });
-    throw failure;
+    this.failExport(
+      input.documentId,
+      ctx,
+      this.toExportFailure(input.documentId, pageIndex, lastError),
+    );
   }
 
   /** `run()` del fallback in-process para `append-page`: invoca el ensamblador directo y reasigna el estado local (ADR-035, bit-idéntico). */
@@ -1276,12 +1277,11 @@ export class ExportEngine implements IEngine {
       }
     }
 
-    const failure = this.toExportFailure(input.documentId, undefined, lastError);
-    ctx.bus.emit(EventChannel.Export, EngineEvents.EXPORT_FAILED, {
-      documentId: input.documentId,
-      error: failure.serialize(),
-    });
-    throw failure;
+    this.failExport(
+      input.documentId,
+      ctx,
+      this.toExportFailure(input.documentId, undefined, lastError),
+    );
   }
 
   private async saveWithRetry(
@@ -1338,18 +1338,21 @@ export class ExportEngine implements IEngine {
       }
     }
 
-    const failure = this.toExportFailure(documentId, undefined, lastError);
-    ctx.bus.emit(EventChannel.Export, EngineEvents.EXPORT_FAILED, {
-      documentId,
-      error: failure.serialize(),
-    });
-    throw failure;
+    this.failExport(documentId, ctx, this.toExportFailure(documentId, undefined, lastError));
   }
 
-  /** Emite `EXPORT_FAILED` con el error ya serializado y lo lanza. Sin reintento. */
-  private failExport(input: ExportEngineInput, ctx: EngineContext, failure: EngineError): never {
+  private throwIfCancelled(documentId: string, ctx: EngineContext): void {
+    if (ctx.abortSignal.aborted) throw new CancelledError(documentId);
+  }
+
+  /**
+   * Emite `EXPORT_FAILED` con el error ya serializado y lo lanza. Sin reintento.
+   * Con la señal abortada es una cancelación, no una falla: `CancelledError` sin evento.
+   */
+  private failExport(documentId: string, ctx: EngineContext, failure: EngineError): never {
+    this.throwIfCancelled(documentId, ctx);
     ctx.bus.emit(EventChannel.Export, EngineEvents.EXPORT_FAILED, {
-      documentId: input.documentId,
+      documentId,
       error: failure.serialize(),
     });
     throw failure;
@@ -1382,7 +1385,7 @@ export class ExportEngine implements IEngine {
       if (err instanceof CancelledError) throw err;
       const reason = err instanceof Error ? err.message : String(err);
       this.failExport(
-        input,
+        input.documentId,
         ctx,
         new ExportFailedError(input.documentId, `No se pudo releer el PDF con texto: ${reason}`),
       );
@@ -1395,7 +1398,7 @@ export class ExportEngine implements IEngine {
       );
       if (check !== null) {
         this.failExport(
-          input,
+          input.documentId,
           ctx,
           new ExportPdfTextVerifyFailedError(input.documentId, check, pageIndex),
         );

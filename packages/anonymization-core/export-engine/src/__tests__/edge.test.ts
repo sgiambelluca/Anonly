@@ -675,6 +675,51 @@ describe("ExportEngine — el Word limpio, casos de borde (ADR-243)", () => {
       ),
     ).rejects.toThrow(CancelledError);
   });
+
+  it("cancelling while the file is written leaves no result", async () => {
+    const createObjectUrl = vi.spyOn(URL, "createObjectURL");
+    const word = await buildCleanWord();
+    const inputs = {
+      "pdf-image": createExportEngineInput(),
+      docx: createExportEngineInput({
+        document: createDocument({ sourceFormat: "docx" }),
+        groups: [],
+        options: createExportOptions({ output: "docx", filename: "a.docx" }),
+        docx: { cleanPackage: word.cleanPackage, alignment: word.alignment },
+      }),
+    };
+    // La escritura es el `save` del PDF o el `write-docx` del Word; termina bien o falla.
+    for (const [output, input] of Object.entries(inputs)) {
+      for (const writeFails of [false, true]) {
+        const controller = new AbortController();
+        const capturing = createCapturingExportPool();
+        const cancelled = createEngineContext({ abortSignal: controller.signal });
+        const emit = vi.spyOn(cancelled.bus, "emit");
+        const engine = new ExportEngine({
+          dispatch: async (params) => {
+            const payload = params.payload as { readonly op?: string; readonly metadata?: unknown };
+            const isWrite = payload.op === "write-docx" || payload.metadata !== undefined;
+            const result = await (output === "docx" ? params.run() : capturing.dispatch(params));
+            if (isWrite) {
+              controller.abort();
+              if (writeFails) throw new Error("falla después de cancelar");
+            }
+            return result;
+          },
+        });
+        await engine.init(cancelled);
+
+        await expect(engine.export(input, cancelled)).rejects.toThrow(CancelledError);
+
+        const events = emit.mock.calls.map(([, event]) => event);
+        expect(events).not.toContain(EngineEvents.EXPORT_FINISHED);
+        expect(events).not.toContain(EngineEvents.EXPORT_FAILED);
+        await engine.dispose();
+      }
+    }
+    expect(createObjectUrl).not.toHaveBeenCalled();
+    createObjectUrl.mockRestore();
+  });
 });
 
 // ─── ADR-244: el PDF con texto falla cerrado ───
