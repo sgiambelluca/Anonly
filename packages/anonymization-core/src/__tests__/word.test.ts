@@ -75,9 +75,9 @@ async function setup(options?: {
     );
   });
   const disposed: string[] = [];
-  const pools = (orchestrator as unknown as { pools: { disposePool(n: string): void } }).pools;
+  const pools = orchestrator["pools"];
   const original = pools.disposePool.bind(pools);
-  vi.spyOn(pools, "disposePool").mockImplementation((name: string) => {
+  vi.spyOn(pools, "disposePool").mockImplementation((name) => {
     disposed.push(`${name}@align=${align.mock.calls.length}`);
     original(name);
   });

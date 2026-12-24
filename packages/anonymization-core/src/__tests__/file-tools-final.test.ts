@@ -6,6 +6,7 @@
 
 import { inflateSync } from "node:zlib";
 
+import { OcrPageFailedError } from "@anonly/ocr-engine";
 import {
   EngineErrorCode,
   EngineEvents,
@@ -225,6 +226,64 @@ describe("IFileTools: buscable, comprimir, PDF/A y reparar", () => {
     expect(result.failures).toEqual([]);
     expect(result.outputs[0]).toMatchObject({ extension: "pdf", unreadPages: [2] });
     expect((await t.inspect(result.outputs[0]?.bytes ?? new ArrayBuffer(0))).pageCount).toBe(3);
+  });
+
+  it("a sideways scan keeps the rotation of its words in the text layer", async () => {
+    const t = await setup();
+    await t.open("a", buildPdf([SCAN]));
+    t.read.mockResolvedValue([layout(0, { needsOcr: true })]);
+    const bbox = { x: 100, y: 200, width: 12, height: 60, rotation: 90 as const };
+    t.session.mockResolvedValue([
+      {
+        documentId: "a",
+        pageIndex: 0,
+        words: [{ text: "costado", bbox, pageIndex: 0, confidence: 0.9, source: "ocr" }],
+        confidence: 0.9,
+        durationMs: 1,
+      },
+    ]);
+
+    await t.files.run({ kind: "make-searchable", fileIds: ["a"] });
+
+    expect(t.edit.mock.calls[0]?.[0].edit).toEqual({
+      tool: "text-layer",
+      pages: [{ pageIndex: 0, words: [{ text: "costado", bbox }] }],
+    });
+  });
+
+  it("a scan that cannot be read keeps the text it already had", async () => {
+    const t = await setup();
+    await t.open("a", buildPdf(["1 2 NOEXISTE"]));
+    // Un sello de costado: `angle` va en el sentido del reloj, `rotation` al revés.
+    t.read.mockResolvedValue([
+      layout(0, {
+        needsOcr: true,
+        runs: [
+          { ...run("sello"), angle: 270 },
+          { ...run("pie"), angle: 90 },
+          { ...run("torcido"), angle: 12 },
+        ],
+      }),
+    ]);
+    t.session.mockImplementation((_requests, _produce, ctx) => {
+      ctx.bus.emit(EventChannel.Ocr, EngineEvents.OCR_PAGE_FAILED, {
+        documentId: "a",
+        pageIndex: 0,
+        error: new OcrPageFailedError("a", 0, "ilegible").serialize(),
+      });
+      return Promise.resolve([]);
+    });
+    vi.spyOn(t.engines.convert, "recodeImage").mockResolvedValue(png());
+
+    await t.files.run({ kind: "pdf-to-pdfa", fileIds: ["a"] });
+
+    const edit = t.edit.mock.calls[0]?.[0].edit;
+    const words = edit?.tool === "pdfa" ? edit.images[0]?.words : undefined;
+    expect(words?.map((word) => [word.text, word.bbox.rotation])).toEqual([
+      ["sello", 90],
+      ["pie", 270],
+      ["torcido", undefined],
+    ]);
   });
 
   it("files.run make-searchable rejects a PDF that already has text", async () => {

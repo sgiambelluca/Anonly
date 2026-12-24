@@ -422,6 +422,10 @@ export class PipelineOrchestrator implements IPipelineOrchestrator {
   private readonly renderLoadedDocuments = new Set<string>();
   private readonly exportQueues = new Map<string, ExportOptions[]>();
   private readonly exportInProgress = new Set<string>();
+  // Caso 9: documentos con un export cancelado cuya llamada todavía no terminó.
+  private readonly cancelledExports = new Set<string>();
+  // Caso 67: documentos cuya última orden sobre el preview fue restaurarlo.
+  private readonly wantedPreviews = new Set<string>();
   // Config efectiva por documento (ADR-038 §1): inicializada al `config` de
   // la instancia en `importDocument`, actualizada por `reanalyze` mergeando
   // el patch. Única excepción a la inmutabilidad de EngineConfig por sesión
@@ -1050,6 +1054,13 @@ export class PipelineOrchestrator implements IPipelineOrchestrator {
       );
     }
 
+    if ((this.exportQueues.get(documentId)?.length ?? 0) > 0) {
+      // Caso 21: espera a que se cierre uno cancelado y arrancaría a mitad del reanálisis.
+      throw new InvalidInputError(`reanalyze con un export en espera para ${documentId}.`, {
+        documentId,
+      });
+    }
+
     validateReanalyzePatch(patch);
 
     const currentEffective = this.effectiveConfigFor(documentId);
@@ -1522,9 +1533,11 @@ export class PipelineOrchestrator implements IPipelineOrchestrator {
   /**
    * Cancelación de un export en curso (caso 9 del spec): la revisión sigue
    * intacta, así que el documento vuelve a la etapa que tenía y se puede volver
-   * a exportar. Los exports que esperaban detrás se descartan.
+   * a exportar. Los exports que esperaban detrás se descartan. La llamada en
+   * curso puede terminar igual: hasta que se cierra, sus eventos no cuentan.
    */
   private cancelExport(documentId: string): void {
+    this.cancelledExports.add(documentId);
     this.exportQueues.delete(documentId);
     this.abortRegistry.abort(documentId);
     this.abortRegistry.release(documentId);
@@ -1828,19 +1841,30 @@ export class PipelineOrchestrator implements IPipelineOrchestrator {
     )
       return;
     this.suspendedPreviews.add(documentId);
+    this.wantedPreviews.delete(documentId);
     this.mediatedPreviewControllers.get(documentId)?.abort();
     this.mediatedPreviewControllers.delete(documentId);
     this.blobTracker.revokeByPrefix(previewPrefixFor(documentId));
-    if (this.renderLoadedDocuments.has(documentId)) {
+    await this.unloadRenderIfLoaded(documentId);
+  }
+
+  private async unloadRenderIfLoaded(documentId: string): Promise<void> {
+    // La marca se suelta antes de esperar: un `resumePreview` en el medio vuelve a cargar.
+    if (this.renderLoadedDocuments.delete(documentId)) {
       await this.engines.render.unloadDocument(documentId);
-      this.renderLoadedDocuments.delete(documentId);
     }
   }
 
   async resumePreview(documentId: string): Promise<void> {
     this.assertNotDisposed();
     if (!this.suspendedPreviews.has(documentId)) return;
+    this.wantedPreviews.add(documentId);
     await this.ensureRenderDocumentLoaded(documentId);
+    // Caso 67: se suspendió o se cerró mientras se cargaba.
+    if (!this.wantedPreviews.has(documentId)) {
+      await this.unloadRenderIfLoaded(documentId);
+      return;
+    }
     // El visor recién se monta después de preparar los reemplazos vigentes.
     this.seedAnonymizedPreview(documentId, false);
     this.prewarmedDocuments.add(documentId);
@@ -1862,6 +1886,7 @@ export class PipelineOrchestrator implements IPipelineOrchestrator {
     await this.engines.render.unloadDocument(documentId);
 
     this.suspendedPreviews.delete(documentId);
+    this.wantedPreviews.delete(documentId);
     this.renderLoadedDocuments.delete(documentId);
     this.documents.delete(documentId);
     this.retainedInputs.delete(documentId);
@@ -1874,6 +1899,7 @@ export class PipelineOrchestrator implements IPipelineOrchestrator {
     this.ocrRegionsByDocument.delete(documentId);
     this.exportQueues.delete(documentId);
     this.exportInProgress.delete(documentId);
+    this.cancelledExports.delete(documentId);
     this.progressByDocument.delete(documentId);
     this.effectiveConfigByDocument.delete(documentId);
     this.reanalyzeInFlight.delete(documentId);
@@ -1928,9 +1954,11 @@ export class PipelineOrchestrator implements IPipelineOrchestrator {
     this.awaitingOfficePassword.clear();
     this.ocrRegionsByDocument.clear();
     this.suspendedPreviews.clear();
+    this.wantedPreviews.clear();
     this.renderLoadedDocuments.clear();
     this.exportQueues.clear();
     this.exportInProgress.clear();
+    this.cancelledExports.clear();
     this.progressByDocument.clear();
     this.effectiveConfigByDocument.clear();
     this.reanalyzeInFlight.clear();
@@ -2370,6 +2398,7 @@ export class PipelineOrchestrator implements IPipelineOrchestrator {
       await this.runExport(documentId, options);
     } finally {
       this.exportInProgress.delete(documentId);
+      this.cancelledExports.delete(documentId);
     }
     const queue = this.exportQueues.get(documentId);
     const next = queue?.shift();
@@ -3224,6 +3253,13 @@ export class PipelineOrchestrator implements IPipelineOrchestrator {
       });
       return;
     }
+    if (this.cancelledExports.has(payload.documentId)) {
+      URL.revokeObjectURL(payload.blobUrl);
+      this.logger.warn("EXPORT_FINISHED de un export cancelado; blob URL revocado.", {
+        documentId: payload.documentId,
+      });
+      return;
+    }
     this.blobTracker.set(exportBlobKey(payload.documentId), payload.blobUrl);
     // `setStage` y no `state.update`: la transición a `Done` que pide el spec
     // (`Orchestrator.md` §8, fila `EXPORT_FINISHED`) tiene que **emitirse**,
@@ -3258,7 +3294,8 @@ export class PipelineOrchestrator implements IPipelineOrchestrator {
   }
 
   private handleExportFailed(payload: ExportFailed): void {
-    if (!this.state.has(payload.documentId)) return;
+    if (!this.state.has(payload.documentId) || this.cancelledExports.has(payload.documentId))
+      return;
     // ADR-243 §9, punto 8: el documento vuelve a su etapa; la UI lee el error del payload.
     if (this.isReturnableExportError(payload.error)) {
       this.returnFromExport(payload.documentId);

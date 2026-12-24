@@ -76,8 +76,7 @@ function setup(convertImpl: Convert = () => Promise.resolve(wordOutput())) {
       }),
     ),
   );
-  const pools = (orchestrator as unknown as { pools: { disposePool(n: string): void } }).pools;
-  const disposed = vi.spyOn(pools, "disposePool");
+  const disposed = vi.spyOn(orchestrator["pools"], "disposePool");
   const progress: Array<[string, number, number]> = [];
   bus.on(EventChannel.Pipeline, EngineEvents.PIPELINE_PROGRESS, (p) => {
     if (p.stage === PipelineStage.Importing) progress.push([p.documentId, p.current, p.total]);

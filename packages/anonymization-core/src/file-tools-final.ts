@@ -24,6 +24,7 @@ import {
   type EncodedPageImage,
   type FileToolOutput,
   type FileToolProgress,
+  type LayoutRun,
   type PageLayout,
   type TextLayerWord,
   type Word,
@@ -64,8 +65,29 @@ const layerWords = (
       y: bbox.y * factor,
       width: bbox.width * factor,
       height: bbox.height * factor,
+      ...(bbox.rotation !== undefined ? { rotation: bbox.rotation } : {}),
     },
   }));
+
+const ROTATIONS: Readonly<Record<number, 90 | 180 | 270>> = { 90: 90, 180: 180, 270: 270 };
+
+/**
+ * El texto propio de una hoja, con el giro de cada tramo si es recto. `angle`
+ * va en el sentido del reloj y `bbox.rotation` al revés: 90 avanza hacia arriba.
+ */
+const runWords = (runs: ReadonlyArray<LayoutRun>): ReadonlyArray<Pick<Word, "text" | "bbox">> =>
+  runs.map(({ text, bbox, angle }) => {
+    const straight = Math.round(angle / 90) * 90;
+    const rotation = Math.abs(angle - straight) > 1 ? undefined : ROTATIONS[(360 - straight) % 360];
+    return { text, bbox: rotation === undefined ? bbox : { ...bbox, rotation } };
+  });
+
+/** Lo que leyó el OCR; sin lectura (o sin necesitarla), el texto que la hoja ya traía. */
+const pageWords = (
+  layout: PageLayout,
+  scanned: ReadonlyMap<number, ReadonlyArray<Word>>,
+): ReadonlyArray<Pick<Word, "text" | "bbox">> =>
+  (layout.needsOcr ? scanned.get(layout.pageIndex) : undefined) ?? runWords(layout.runs);
 
 const sourceOf = ({ fileId, buffer, password }: PdfBytes): PdfSourceInput => ({
   documentId: fileId,
@@ -160,7 +182,7 @@ export async function toPdfa<F extends OpenPdfFile>(
           signal,
         ),
       );
-      const words = layerWords(layout.needsOcr ? (scanned.get(pageIndex) ?? []) : layout.runs);
+      const words = layerWords(pageWords(layout, scanned));
       images.push({ pageIndex, words, image });
     }
   }
@@ -276,7 +298,7 @@ async function redraw<F extends OpenPdfFile>(
     const pages = drawn.map((layout, pageIndex) => ({
       pageIndex,
       words: layerWords(
-        layout.needsOcr ? (scanned.get(layout.pageIndex) ?? []) : layout.runs,
+        pageWords(layout, scanned),
         UNSIZED_LONG_SIDE_PT / Math.max(layout.width, layout.height),
       ),
     }));
