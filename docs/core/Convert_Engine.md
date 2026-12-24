@@ -595,7 +595,13 @@ ADR-257, con `@cantoo/pdf-lib`, en un trabajo `pdf-tool`.
 - **Aplanar** es uno solo para todas las herramientas (unir, separar, PDF/A y
   completar): lleva la apariencia de cada casillero a la página, escalada de su
   `BBox` con su `Matrix` a su `Rect` (PDF 32000-1 §12.5.5). Un casillero con la
-  marca `Hidden` o `NoView` no se dibuja: no se veía, y no pasa a verse.
+  marca `Hidden` o `NoView`, o en una capa apagada (`OC`), no se dibuja: no se veía, y no pasa
+  a verse. Una casilla sin `AS` usa el estado que dice su `V` (el heredado, si no tiene) y, si no hay ninguno
+  con ese nombre, `Off`, como el visor.
+- **Las capas apagadas** (`OCProperties`) no pasan a verse al unir, separar u ordenar: la página copiada no lleva
+  las capas, así que su contenido se corta antes de copiar, con las mismas reglas que `clean` (§6.13). Si el archivo tiene
+  una capa apagada y el contenido de la página no se puede leer, falla con `reason: "write"`. Sin capas apagadas, la página
+  se copia sin leerla.
 - **La contraseña**: si falta o no sirve, `PDF_PASSWORD_REQUIRED` con
   `details: { incorrect }`. Un PDF cifrado que se abre sin contraseña, pero
   restringe la edición, también la pide. «Restringe la edición» es el bit 4 de
@@ -758,7 +764,13 @@ en otro se copia: cada uso se corta con su propio estado, y el que se ve queda i
 
 Un texto blanco sobre blanco o tapado por una imagen **no** se busca: no hay forma segura de saberlo. El detalle no
 lo promete. Al final se barren los objetos sin referencia. **Falla cerrado**: si el contenido de una página no se puede leer y
-había algo que cortar, es `PDF_TOOL_FAILED` con `reason: "write"`.
+había algo que cortar, es `PDF_TOOL_FAILED` con `reason: "write"`. También si se cortó algo y no se pudo terminar de sacar los
+recursos sin uso, porque lo cortado podría seguir en el archivo. En una página ilegible sin nada que cortar, los comentarios y
+los recursos sin uso quedan.
+
+Las claves de esta lista se sacan por lo que son, no por cómo se llaman: el estado de una casilla (`AP`) o un glifo (`CharProcs`)
+pueden llamarse `AA`, `AF`, `Thumb` u `OC`, y quedan. Un color de patrón elegido antes de una capa apagada también se saca si solo
+pintaba lo cortado. Un JPEG2000 con relleno al final se limpia igual.
 
 **`extractImages`** saca cada imagen que dibuja alguna página, en orden y una sola vez (la misma referencia o los
 mismos bytes). Un JPEG sale como está, sin recomprimir. Las demás, en PNG, con su transparencia. No cuenta una de menos
@@ -1190,6 +1202,9 @@ datos inventados; los Word cifrados son los cuatro del árbol de LibreOffice.
 | `recodeFile returns one image per TIFF page` | `pdf-edit.test.ts` | unit | §6.11 |
 | `split keeps an image named in another stream` | `pdf-edit.test.ts` | edge | §6.11: el nombre termina un flujo y `Do` empieza el siguiente |
 | `a form with its own resources does not carry removed pages` | `pdf-edit.test.ts` | edge | §6.11 |
+| `a layer that is off does not show up after merging or splitting` | `pdf-edit.test.ts` | edge | §6.9 |
+| `a field in a layer that is off is not stamped` | `pdf-fill.test.ts` | edge | §6.9 |
+| `a checked box without AS keeps its mark` | `pdf-fill.test.ts` | edge | §6.9 |
 | `a shared pattern does not carry removed pages` | `pdf-edit.test.ts` | edge | §6.11 |
 | `clean keeps text that clips a drawing` | `pdf-clean-tool.test.ts` | unit | §6.13 |
 | `layoutToFile reports the pages it could not read` | `scan-pictures.test.ts` | unit | §6.10, `imagePages` y `unreadPages` |
@@ -1201,6 +1216,9 @@ datos inventados; los Word cifrados son los cuatro del árbol de LibreOffice.
 | `clean cuts a layer turned off by its usage, in patterns and appearances` | `pdf-clean-tool.test.ts` | unit | §6.13 |
 | `clean keeps a form that is hidden in one place and visible in another` | `pdf-clean-tool.test.ts` | edge | §6.13 |
 | `clean removes hidden fields, certificates and hidden pages` | `pdf-clean-tool.test.ts` | unit | §6.13 |
+| `clean keeps a state or a glyph named like a hidden key` | `pdf-clean-tool.test.ts` | edge | §6.13 |
+| `clean fails when the unused resources cannot be removed` | `pdf-clean-tool.test.ts` | edge | §6.13 |
+| `clean removes a pattern chosen before the layer that used it` | `pdf-clean-tool.test.ts` | edge | §6.13 |
 | `clean leaves no unused resources nor comments in the content` | `pdf-clean-tool.test.ts` | edge | §6.13 |
 | `clean removes the hidden text only when asked` | `pdf-clean-tool.test.ts` | unit | §6.13 |
 | `clean fails when it cannot read what it must cut` | `pdf-clean-tool.test.ts` | edge | §6.13 |
