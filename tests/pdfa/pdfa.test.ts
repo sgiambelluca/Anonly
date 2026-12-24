@@ -14,8 +14,7 @@
  * de referencia; más un control negativo: el mismo export sin PDF/A, validado
  * como 2B, tiene que fallar (prueba que el validador corre).
  */
-import { spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -38,43 +37,9 @@ import {
 } from "../../packages/anonymization-core/export-engine/src/__tests__/fixtures/baseline-images.js";
 import { createEngineContext } from "../security/support/engine-context.js";
 
+import { requireVerapdf, validate } from "./support/verapdf.js";
+
 vi.mock("pdfjs-dist", async () => await import("pdfjs-dist/legacy/build/pdf.mjs"));
-
-const ENV_VAR = "ANONLY_VERAPDF";
-
-interface Verdict {
-  readonly file: string;
-  readonly compliant: boolean;
-  readonly failedRules: number;
-}
-
-/** Valida los archivos con la CLI de veraPDF y devuelve un veredicto por archivo. */
-function validate(cli: string, flavour: "2b" | "2u", files: ReadonlyArray<string>): Verdict[] {
-  const result = spawnSync(cli, ["-f", flavour, "--format", "json", ...files], {
-    encoding: "utf8",
-    maxBuffer: 256 * 1024 * 1024,
-    shell: process.platform === "win32",
-  });
-  const out = result.stdout ?? "";
-  const start = out.indexOf("{");
-  if (start < 0) {
-    throw new Error(`veraPDF no devolvió un reporte JSON: ${(result.stderr ?? out).slice(0, 500)}`);
-  }
-  const report: unknown = JSON.parse(out.slice(start));
-  const jobs = (report as { report: { jobs: unknown[] } }).report.jobs;
-  return jobs.map((job) => {
-    const item = job as { itemDetails: { name: string }; validationResult?: unknown };
-    const raw = Array.isArray(item.validationResult)
-      ? item.validationResult[0]
-      : item.validationResult;
-    const validation = (raw ?? {}) as { compliant?: boolean; details?: { failedRules?: number } };
-    return {
-      file: item.itemDetails.name,
-      compliant: validation.compliant === true,
-      failedRules: validation.details?.failedRules ?? -1,
-    };
-  });
-}
 
 function word(text: string, x: number, y: number, width: number): Word {
   return { text, bbox: { x, y, width, height: 12 }, pageIndex: 0, confidence: 1, source: "pdf" };
@@ -145,18 +110,13 @@ function group(value: string, bbox: Word["bbox"], replacement: string): EntityGr
 }
 
 describe("PDF/A pasa veraPDF (ADR-246 §6)", () => {
-  const cli = process.env[ENV_VAR];
+  let cli = "";
   let workDir = "";
   const ctx = createEngineContext();
   const pdfEngine = new PdfEngine();
 
   beforeAll(async () => {
-    // Ejecuta o falla: sin veraPDF no hay gate (ADR-149 §1).
-    if (cli === undefined || cli === "" || !existsSync(cli)) {
-      throw new Error(
-        `No se encontró veraPDF: la variable ${ENV_VAR} tiene que apuntar a la CLI (verapdf o verapdf.bat).`,
-      );
-    }
+    cli = requireVerapdf();
     workDir = mkdtempSync(join(tmpdir(), "anonly-pdfa-"));
     await pdfEngine.init(ctx);
   });
@@ -219,7 +179,6 @@ describe("PDF/A pasa veraPDF (ADR-246 §6)", () => {
   // Siete exportaciones y tres arranques de la JVM superan los 5 s de
   // Vitest en Windows. El tiempo de la CLI no es un presupuesto de la app.
   it("pdfA exports pass veraPDF", { timeout: 60_000 }, async () => {
-    const tool = cli ?? "";
     const image = [
       await exportPdf("imagen", LATIN, {
         output: "pdf-image",
@@ -256,7 +215,7 @@ describe("PDF/A pasa veraPDF (ADR-246 §6)", () => {
     ];
 
     // PDF imagen: PDF/A-2B. PDF con texto: PDF/A-2U (lo cumple el ToUnicode de la capa).
-    const verdicts = [...validate(tool, "2b", image), ...validate(tool, "2u", text)];
+    const verdicts = [...validate(cli, "2b", image), ...validate(cli, "2u", text)];
     expect(verdicts).toHaveLength(6);
     for (const verdict of verdicts) {
       expect(verdict, verdict.file).toMatchObject({ compliant: true, failedRules: 0 });
@@ -268,7 +227,7 @@ describe("PDF/A pasa veraPDF (ADR-246 §6)", () => {
       pdfA: false,
       includeMarkerLegend: false,
     });
-    const [controlVerdict] = validate(tool, "2b", [control]);
+    const [controlVerdict] = validate(cli, "2b", [control]);
     expect(controlVerdict?.compliant).toBe(false);
     expect(controlVerdict?.failedRules).toBeGreaterThan(0);
   });
