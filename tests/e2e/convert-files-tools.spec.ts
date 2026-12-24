@@ -75,6 +75,20 @@ test("revisa las palabras dudosas de un escaneo", async ({ page, electronApp }, 
   await expect(panel(page).getByText("Anonly leyó «sentenzia»")).toBeVisible();
   await page.keyboard.press("Enter");
 
+  // Solo la segunda, escrita a mano: la que queda empieza de cero, sin heredar esa elección.
+  await page.keyboard.press("Control+z");
+  await page.getByRole("button", { name: "sentenzia", exact: true }).last().click();
+  await panel(page).getByLabel("Escribir otra", { exact: true }).last().fill("otra cosa");
+  await panel(page).getByRole("checkbox").click();
+  await button(page, "Aplicar").click();
+  await expect(panel(page).getByText("Anonly leyó «sentenzia»")).toBeVisible();
+  await expect(panel(page).getByRole("radio", { name: "sentencia" })).toBeChecked();
+  // Deshacer vuelve a juntarlas, con la casilla marcada.
+  await page.keyboard.press("Control+z");
+  await expect(panel(page).getByRole("radio", { name: "sentencia" })).toBeChecked();
+  await expect(panel(page).getByRole("checkbox")).toBeChecked();
+  await button(page, "Aplicar").click();
+
   // La hoja lleva a una palabra, y se puede escribir otra.
   await page.getByRole("button", { name: "clidnte", exact: true }).click();
   await panel(page).getByLabel("Escribir otra", { exact: true }).last().fill("cliente");

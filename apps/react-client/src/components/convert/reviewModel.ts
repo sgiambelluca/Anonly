@@ -123,6 +123,7 @@ export function nextItem(
   return items.slice(from + 1).find((item) => again || item.text === null) ?? null;
 }
 
+/** En el orden de la hoja: así se comparan con lo último que se mandó. */
 export function correctionsFor(
   items: readonly ReviewItem[],
   fileId: string,
@@ -135,7 +136,8 @@ export function correctionsFor(
         wordIndex,
         text: `${before}${text ?? ""}${after}`,
       })),
-    );
+    )
+    .sort((a, b) => a.pageIndex - b.pageIndex || a.wordIndex - b.wordIndex);
 }
 
 export interface ReviewCopy {
