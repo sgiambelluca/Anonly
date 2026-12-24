@@ -118,6 +118,40 @@ Usá la configuración de rendimiento sin trazas, capturas ni video. Los
 informes solo deben identificar los casos por su ID. La prueba de Node
 `docx-memory.ts` mide el paquete OOXML por separado y simula el PDF intermedio.
 
+## Convertir archivos
+
+`convert-files.spec.ts` mide cuánto tarda y cuánta memoria pide pasar un
+escaneo a Word y después, sin cerrarlo, a texto. Cada vuelta usa una app nueva.
+El informe queda en `.measure/convert-files/<fecha>/results.json` y trae, por
+tramo, el tiempo, el pico de memoria de todos los procesos, el trabajo de cada
+pool y una huella del texto obtenido. Las lecturas del OCR (`ocr-page`) salen además
+repartidas en `lectura-primera`, `lectura-otra` (otro ángulo), `lectura-muestra` y
+`lectura-segunda`.
+
+Los documentos entran por `ANONLY_REAL_DOC_C1`, `ANONLY_REAL_DOC_C2`,
+etc. La app los recibe con ese nombre, y el informe solo lleva el ID, el peso y
+la cantidad de páginas.
+
+```bash
+VITE_E2E=1 pnpm --filter @anonly/react-client build
+pnpm --filter @anonly/desktop-shell build
+ANONLY_REAL_DOC_C1=/ruta/absoluta/C1.pdf \
+  caffeinate -i pnpm playwright test --config=playwright.perf.config.ts convert-files.spec.ts
+```
+
+| Variable                    | Qué hace                                                       | Sin valor |
+| --------------------------- | -------------------------------------------------------------- | --------- |
+| `ANONLY_CONVERT_ROUNDS`     | Vueltas por documento, de 1 a 10                               | 3         |
+| `ANONLY_CONVERT_REST_S`     | Segundos de descanso entre corridas, para que el equipo enfríe | 60        |
+| `ANONLY_CONVERT_PRESETS`    | Perfiles a medir, separados por coma                           | `medium`  |
+| `ANONLY_CONVERT_ONLY`       | Solo algunos documentos, como `C1,C3`                          | todos     |
+| `ANONLY_CONVERT_OUTPUT_DIR` | Guarda los archivos convertidos; tiene que estar fuera del repo | no guarda |
+| `ANONLY_CONVERT_CHECK`      | Con `1`, usa dos escaneos sintéticos de `.measure/fixtures`    | no        |
+
+`ANONLY_CONVERT_CHECK=1` solo sirve para comprobar que el medidor funciona:
+esos números no son punto de partida de ninguna comparación. Los tiempos solo
+se comparan entre corridas de la misma máquina.
+
 ## Por qué Electron y no un servidor de desarrollo
 
 `test:perf` corría antes contra `vite preview`. ADR-153 midió, intercalando corridas en la misma máquina: shell de Electron empaquetado 2258-2917 ms, `vite preview` 8625-9715 ms — un sobrecosto de ~5 s **sin causa identificada** (se descartaron compresión, MIME, aislamiento, headers de caché, `Content-Length` y tamaño de chunk). El producto no se sirve por HTTP (ADR-130): un gate de tiempos o de memoria tiene que medir el artefacto que se instala, no un servidor que ningún usuario ejecuta.
