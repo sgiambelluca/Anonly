@@ -1,5 +1,14 @@
 # @anonly/export-engine
 
+## 1.3.0
+
+### Patch Changes
+
+- Updated dependencies [0c087af]
+  - @anonly/ooxml@1.3.0
+  - @anonly/pdf-text@1.3.0
+  - @anonly/shared@1.3.0
+
 ## 1.2.0
 
 ### Patch Changes
