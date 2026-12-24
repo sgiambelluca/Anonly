@@ -797,7 +797,7 @@ va como imagen:
 comentario que se ve, y queda `Link`; limpia como `clean` con `removeHiddenText: false`; reemplaza las páginas de `images`
 por su imagen y su texto invisible; y llama a `convertToPDFA({ conformance: "2B" })` antes de guardar. Sin contraseña.
 
-Antes de publicar la acción, una muestra variada pasa por veraPDF, como en ADR-246. Es una herramienta de desarrollo y
+Antes de publicar la acción, una muestra variada pasa por veraPDF, como en ADR-246 (`tests/pdfa/convert-pdfa.test.ts`). Es una herramienta de desarrollo y
 no entra a la aplicación.
 
 ### 6.18 `readFormFields` y `fill`

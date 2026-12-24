@@ -29,6 +29,7 @@ import {
   decodeCompareFilesOutput,
   decodeEditPdfOutput,
   decodeExtractImagesOutput,
+  decodeLayoutToFileOutput,
   decodeFormFieldsOutput,
   decodePdfaCheckOutput,
   decodeRepairPdfOutput,
@@ -1294,6 +1295,24 @@ describe("ConvertEngine — casos límite de «Convertir archivos» (ADR-257)", 
 });
 
 describe("ConvertEngine — salidas nuevas (ADR-258)", () => {
+  it("decodeLayoutToFileOutput rejects malformed values", () => {
+    const valid = { bytes: new ArrayBuffer(2), imagePages: [1], unreadPages: [] };
+    expect(decodeLayoutToFileOutput(valid)).toEqual(valid);
+    for (const value of [
+      null,
+      "texto",
+      {},
+      { ...valid, bytes: new ArrayBuffer(0) },
+      { ...valid, bytes: [1, 2] },
+      { ...valid, imagePages: undefined },
+      { ...valid, imagePages: [-1] },
+      { ...valid, unreadPages: [0.5] },
+      { ...valid, unreadPages: ["0"] },
+    ]) {
+      expect(() => decodeLayoutToFileOutput(value)).toThrow(InvalidInputError);
+    }
+  });
+
   it("every new output is decoded", () => {
     const image = { bytes: new ArrayBuffer(2), format: "png", widthPx: 1, heightPx: 1 };
     const valid = { images: [image], complete: false };
