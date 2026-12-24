@@ -117,6 +117,16 @@ const TEXT_WORD_LETTERS = 3;
 const DENSE_PAGE_WORDS = 100;
 const SAMPLE_MIN_WORDS = 5;
 const SAMPLE_MIN_GAIN = 0.05;
+/** ADR-268 §1: qué parte oscura tiene una foto, y cuántas palabras de verdad puede traer. */
+const PHOTO_DARK_RATIO = 0.25;
+const PHOTO_MAX_TEXT_WORDS = 2;
+/** ADR-269 §1: por debajo, un «al revés» del OSD casi siempre es un error. */
+const DOUBTFUL_TURN_CONFIDENCE = 3;
+
+/** `orientation` es la del OSD; la de la lectura está en `reading`. */
+interface FirstPass extends OcrOrientationResult {
+  readonly reading: PageReading;
+}
 
 function cacheKey(documentId: string, pageIndex: number): string {
   return `ocr-words:${documentId}:${pageIndex}`;
@@ -474,13 +484,40 @@ function countReliableWords(words: ReadonlyArray<Word>): number {
  * Caso 52 (ADR-190, enmienda del 2026-12-23): una hoja mal girada no llega a
  * esto. Hace falta el mínimo de palabras: con una o dos sí llega. Una hoja
  * derecha con manchas tiene poca confianza y renglones enteros bien leídos
- * (ADR-265 §1); una mal girada, palabras sueltas de una o dos letras.
+ * (ADR-265 §1); una mal girada, palabras sueltas de una o dos letras. Los
+ * números no alcanzan: una tabla patas para arriba también se lee como números.
  */
 function isSureReading({ words, confidence }: PageReading): boolean {
+  const lettered = words.filter(isLetteredWord).length;
+  if (lettered < SURE_TEXT_WORDS) return false;
   const reliable = countReliableWords(words);
   if (confidence >= SURE_PAGE_CONFIDENCE && reliable >= SURE_MIN_WORDS) return true;
-  const text = words.filter(isTextWord).length;
-  return text >= SURE_TEXT_WORDS && text >= reliable * SURE_TEXT_RATIO;
+  return lettered >= reliable * SURE_TEXT_RATIO;
+}
+
+/** Caso 63 (ADR-269 §1): el ángulo de la primera lectura. */
+function firstAngle({ orientation, confidence, inkRatio }: OcrOrientationResult): OcrOrientation {
+  const doubtful =
+    orientation === 180 &&
+    confidence !== undefined &&
+    confidence < DOUBTFUL_TURN_CONFIDENCE &&
+    inkRatio >= INK_PRESENT_RATIO;
+  return doubtful ? 0 : orientation;
+}
+
+/** Caso 62 (ADR-268 §1). */
+function looksLikePhoto({ osdHadVerdict, darkRatio = 0, reading }: FirstPass): boolean {
+  return (
+    !osdHadVerdict &&
+    darkRatio > PHOTO_DARK_RATIO &&
+    reading.words.filter(isTextWord).length <= PHOTO_MAX_TEXT_WORDS
+  );
+}
+
+function isLetteredWord({ text, confidence }: Word): boolean {
+  return (
+    confidence >= TEXT_WORD_CONFIDENCE && (text.match(/\p{L}/gu)?.length ?? 0) >= TEXT_WORD_LETTERS
+  );
 }
 
 function isTextWord({ text, confidence }: Word): boolean {
@@ -577,11 +614,12 @@ export class OcrEngine implements IEngine {
     input: OcrPageInput,
     ctx: EngineContext,
     isRegion: boolean,
+    skipPhotoTurns: boolean | undefined,
   ): Promise<OcrPageOutput> {
     this.activeProcessPages += 1;
     try {
       await this.awaitCleanup();
-      return await this.processPageInternal(input, ctx, isRegion);
+      return await this.processPageInternal(input, ctx, isRegion, skipPhotoTurns);
     } finally {
       this.activeProcessPages -= 1;
       this.resolveActiveDrains();
@@ -600,7 +638,8 @@ export class OcrEngine implements IEngine {
     timeoutMs: number,
     orientationTimeoutMs: number,
     maxRetries: number,
-  ): Promise<{ reading: PageReading; inkRatio: number; osdHadVerdict: boolean }> {
+    isRegion: boolean,
+  ): Promise<FirstPass> {
     const { documentId, pageIndex, image, languages } = basePayload;
     let lastError: unknown = null;
 
@@ -632,7 +671,8 @@ export class OcrEngine implements IEngine {
           maxRetriesOverride: 0,
         });
         const decoded = this.decodeOrientationResult(orientationResult);
-        const payload: OcrPagePayload = { ...basePayload, orientation: decoded.orientation };
+        const orientation = isRegion ? decoded.orientation : firstAngle(decoded);
+        const payload: OcrPagePayload = { ...basePayload, orientation };
         // ADR-045 §2: solo el reconocimiento cruza el puerto.
         // `maxRetriesOverride: 0` — el pool nunca reintenta un `ocr-page`; el
         // único loop de retry es este.
@@ -677,13 +717,12 @@ export class OcrEngine implements IEngine {
         this.modelWarm = true;
 
         return {
+          ...decoded,
           reading: {
             words: result.words,
             confidence: result.confidence,
-            orientation: decoded.orientation,
+            orientation,
           },
-          inkRatio: decoded.inkRatio,
-          osdHadVerdict: decoded.osdHadVerdict,
         };
       } catch (err: unknown) {
         if (err instanceof CancelledError) throw err;
@@ -763,12 +802,13 @@ export class OcrEngine implements IEngine {
    */
   private async sampleOtherAngles(
     { confidence }: PageReading,
+    angles: ReadonlyArray<OcrOrientation>,
     basePayload: Omit<OcrPagePayload, "orientation">,
     ctx: EngineContext,
     timeoutMs: number,
   ): Promise<OcrOrientation | null> {
     let best: { readonly orientation: OcrOrientation; readonly reliable: number } | null = null;
-    for (const angle of [90, 180, 270] as const) {
+    for (const angle of angles) {
       const sample = await this.tryRecognizeAt(angle, basePayload, ctx, timeoutMs, {
         sample: true,
       });
@@ -784,6 +824,7 @@ export class OcrEngine implements IEngine {
     input: OcrPageInput,
     ctx: EngineContext,
     isRegion: boolean,
+    skipPhotoTurns = false,
   ): Promise<OcrPageOutput> {
     this.assertNotDisposed();
     this.assertInitialized();
@@ -859,7 +900,7 @@ export class OcrEngine implements IEngine {
     // Si se agotan los reintentos, `recognizeFirstPass` ya emitió
     // OCR_PAGE_FAILED (vía `toPageFailure`) y lanza — comportamiento idéntico
     // al previo al ADR. ──
-    let firstPass: { reading: PageReading; inkRatio: number; osdHadVerdict: boolean };
+    let firstPass: FirstPass;
     try {
       firstPass = await this.recognizeFirstPass(
         basePayload,
@@ -867,6 +908,7 @@ export class OcrEngine implements IEngine {
         timeoutMs,
         orientationTimeoutMs,
         maxRetries,
+        isRegion,
       );
     } catch (err: unknown) {
       if (err instanceof OcrPageFailedError) {
@@ -889,6 +931,8 @@ export class OcrEngine implements IEngine {
     // la cadena general, pero nunca hacen upscale. ──
     if (!isRegion && isSureReading(reading)) {
       // Caso 52: otro ángulo no la va a mejorar.
+    } else if (skipPhotoTurns && !isRegion && looksLikePhoto(firstPass)) {
+      // Caso 62: una foto no tiene un sentido de lectura.
     } else if (
       !isRegion &&
       !firstPass.osdHadVerdict &&
@@ -903,7 +947,7 @@ export class OcrEngine implements IEngine {
       let angles: ReadonlyArray<OcrOrientation> = [90, 180, 270];
       if (reading.words.length >= DENSE_PAGE_WORDS) {
         // Caso 59: leerla entera tres veces más es lo que más tarda del documento.
-        const angle = await this.sampleOtherAngles(reading, basePayload, ctx, timeoutMs);
+        const angle = await this.sampleOtherAngles(reading, angles, basePayload, ctx, timeoutMs);
         angles = angle === null ? [] : [angle];
       }
       for (const angle of angles) {
@@ -913,12 +957,30 @@ export class OcrEngine implements IEngine {
       }
     } else if (inkRatio >= INK_PRESENT_RATIO) {
       const tried = new Set<OcrOrientation>([reading.orientation]);
-      if (reading.orientation !== 0) {
-        // Paso 2: siempre comparar con 0°, también ante basura que supera
-        // el umbral de confianza (enmienda de ADR-190 §2).
-        tried.add(0);
-        const attempt = await this.tryRecognizeAt(0, basePayload, ctx, timeoutMs);
+      // Paso 2: el ángulo del OSD y 0° se comparan siempre, también ante basura
+      // que supera el umbral de confianza (enmienda de ADR-190 §2). El caso 63
+      // empieza por 0°.
+      const other = reading.orientation === 0 ? firstPass.orientation : 0;
+      if (!tried.has(other)) {
+        tried.add(other);
+        const attempt = await this.tryRecognizeAt(other, basePayload, ctx, timeoutMs);
         reading = pickBestReading(reading, attempt);
+      }
+
+      if (
+        !isRegion &&
+        reading.words.length >= DENSE_PAGE_WORDS &&
+        reading.confidence < LOW_CONFIDENCE_THRESHOLD
+      ) {
+        // Caso 64: el OSD también se equivoca, y en una hoja cargada siempre hay
+        // alguna palabra suelta que parece bien leída.
+        const untried = ([0, 90, 180, 270] as const).filter((angle) => !tried.has(angle));
+        const angle = await this.sampleOtherAngles(reading, untried, basePayload, ctx, timeoutMs);
+        if (angle !== null) {
+          tried.add(angle);
+          const attempt = await this.tryRecognizeAt(angle, basePayload, ctx, timeoutMs);
+          reading = pickBestOsdRecoveryReading(reading, attempt);
+        }
       }
 
       if (!isReliableReading(reading.words)) {
@@ -1161,7 +1223,12 @@ export class OcrEngine implements IEngine {
         // ADR-190 §2: `request.region` (ADR-065) le dice a la cadena de
         // verificación que este descriptor es un recorte — sin el paso 4 y
         // sin `unreadableInk` (regiones nunca pasan por esa marca).
-        return await this.processPageForSession(input, ctx, request.region !== undefined);
+        return await this.processPageForSession(
+          input,
+          ctx,
+          request.region !== undefined,
+          request.skipPhotoTurns,
+        );
       } catch (err: unknown) {
         if (err instanceof CancelledError || err instanceof OcrModelMissingError) {
           throw err;
@@ -1396,6 +1463,8 @@ export class OcrEngine implements IEngine {
       readonly orientation: unknown;
       readonly inkRatio?: unknown;
       readonly osdHadVerdict?: unknown;
+      readonly darkRatio?: unknown;
+      readonly confidence?: unknown;
     };
     const orientation = record.orientation;
     if (orientation !== 0 && orientation !== 90 && orientation !== 180 && orientation !== 270) {
@@ -1432,7 +1501,32 @@ export class OcrEngine implements IEngine {
         { engineId: EngineId.Ocr, orientation, osdHadVerdict: record.osdHadVerdict },
       );
     }
-    return { orientation, inkRatio, osdHadVerdict: record.osdHadVerdict };
+    const { osdHadVerdict, darkRatio, confidence } = record;
+    if (
+      darkRatio !== undefined &&
+      (typeof darkRatio !== "number" || !(darkRatio >= 0 && darkRatio <= 1))
+    ) {
+      throw new InvalidInputError("darkRatio inválido en el resultado de orientación.", {
+        engineId: EngineId.Ocr,
+        darkRatio,
+      });
+    }
+    if (
+      confidence !== undefined &&
+      (typeof confidence !== "number" || !Number.isFinite(confidence))
+    ) {
+      throw new InvalidInputError("confidence inválido en el resultado de orientación.", {
+        engineId: EngineId.Ocr,
+        confidence,
+      });
+    }
+    return {
+      orientation,
+      inkRatio,
+      osdHadVerdict,
+      ...(darkRatio === undefined ? {} : { darkRatio }),
+      ...(confidence === undefined ? {} : { confidence }),
+    };
   }
 
   private assertLanguagesRequestable(

@@ -5,18 +5,33 @@
 > Ejecuta OCR sobre las páginas sin texto del PDF. Solo corre si `PdfEngineOutput.textlessPages.length > 0`. Devuelve `Word[]` con `BoundingBox` y `confidence` que el PDF Engine fusiona.
 
 **EngineId**: `ocr`
-**Versión del spec**: 1.23.0
-**Última actualización**: 2026-12-23
+**Versión del spec**: 1.27.0
+**Última actualización**: 2026-12-24
 
-> **Nota (v1.23.0, ADR-266, 2026-12-23, pendiente de aprobación):** la hoja de
+> **Nota (v1.27.0, ADR-265 §6, 2026-12-24):** una hoja cargada que se lee mal en el
+> ángulo del OSD tantea los que faltan (caso 64).
+
+> **Nota (v1.26.0, enmiendas de ADR-190 y ADR-265, 2026-12-24):** para que una
+> lectura sea segura hacen falta palabras con letras. Los números no cuentan: una
+> tabla patas para arriba también se lee como números (caso 52).
+
+> **Nota (v1.25.0, ADR-269, 2026-12-24):** si el OSD
+> da 180° con poca seguridad, la hoja se lee primero a 0° (caso 63). Item 46 de
+> §15.
+
+> **Nota (v1.24.0, ADR-268, 2026-12-24):** con
+> `OcrPageRequest.skipPhotoTurns`, una foto no se prueba en los otros ángulos
+> (caso 62). Lo pide «Convertir archivos»; la anonimización no. Item 45 de §15.
+
+> **Nota (v1.23.0, ADR-266, 2026-12-23):** la hoja de
 > adelanto de ADR-164 vale con cualquier cantidad de lectores, no solo con dos
 > (caso 36). Una prueba de §14 e item 44 de §15.
 
-> **Nota (v1.22.0, ADR-265, 2026-12-23, pendiente de aprobación):** una lectura
+> **Nota (v1.22.0, ADR-265, 2026-12-23):** una lectura
 > con texto de verdad también es segura (caso 52), y una hoja muy cargada tantea
 > los otros ángulos con un recorte (casos 59 a 61). Item 43 de §15.
 
-> **Nota (v1.21.0, ADR-264, 2026-12-23, pendiente de aprobación):** después de
+> **Nota (v1.21.0, ADR-264, 2026-12-23):** después de
 > elegir el ángulo hay una segunda lectura, solo de la tinta que faltó: los
 > renglones muy claros y lo que va de costado en los márgenes. Reemplaza las
 > franjas de ADR-121 y las compuertas de ADR-162 y ADR-165 (las notas v1.8.0,
@@ -296,6 +311,7 @@ export interface OcrPageRequest {
   // transportado aflojaría el presupuesto de ADR-143 entre diez y treinta
   // veces sin que nadie lo hubiera decidido.
   readonly estimatedBytes: number;  // bytes RGBA estimados, ANTES de producir
+  readonly skipPhotoTurns?: boolean; // ADR-268: ausente ≡ false (caso 62)
 }
 
 // ADR-143 §1/§3 + ADR-158 §2: produce la imagen CODIFICADA de un descriptor. Nunca cruza un
@@ -425,6 +441,7 @@ OcrPageRequest {
   dpi: number;
   languages: ReadonlyArray<string>;
   estimatedBytes: number;    // bytes RGBA estimados por dimensiones × escala, ANTES de producir
+  skipPhotoTurns?: boolean;  // ADR-268: ausente ≡ false
 }
 ```
 
@@ -628,13 +645,16 @@ una franja del margen. Los reemplazan los casos 53 a 58 (ADR-264).
     La reserva de imagen cubre toda la cadena y se libera al asentarse.
 52. **Lectura segura (ADR-190, enmienda del 2026-12-23)**: si la primera
     lectura de una **página entera** tiene confianza de página ≥
-    `SURE_PAGE_CONFIDENCE = 0.8` y al menos `SURE_MIN_WORDS = 20` palabras de
-    confianza ≥ 0,60, es la que se entrega: no corren los casos 44 y 48. Vale
+    `SURE_PAGE_CONFIDENCE = 0.8`, al menos `SURE_MIN_WORDS = 20` palabras de
+    confianza ≥ 0,60 y `SURE_TEXT_WORDS = 10` con letras, es la que se entrega: no corren los casos 44 y 48. Vale
     con veredicto del OSD o sin él. Una página con menos palabras, o con menos
     confianza, sigue la regla que le tocaba. En el caso 48, el primer ángulo con
-    una lectura segura es el último que se prueba. También es segura la que
-    tiene `SURE_TEXT_WORDS = 10` palabras o más de confianza ≥ 0,80 y tres letras
-    o números, si son el 35 % o más de las de confianza ≥ 0,60 (ADR-265 §1).
+    una lectura segura es el último que se prueba. También es segura, con menos
+    confianza de página, la que tiene esas palabras con letras si son el 35 % o más
+    de las de confianza ≥ 0,60 (ADR-265 §1). Una palabra **con letras** tiene
+    confianza ≥ 0,80 y tres letras o más: los números no cuentan, porque una tabla
+    patas para arriba también se lee como números. Una hoja solo de números nunca
+    es segura y sigue la regla que le tocaba.
 
 ### Casos 53–58: la segunda lectura (ADR-264)
 
@@ -669,6 +689,31 @@ una franja del margen. Los reemplazan los casos 53 a 58 (ADR-264).
 61. **El recorte**: la ventana del 35 % del ancho y del alto con más bordes entre
     tinta y papel, contados por celdas con un tope para que una mancha no gane.
     Las palabras vuelven con su caja en puntos de la hoja, y no se depositan.
+
+### Caso 62: una foto no se gira (ADR-268)
+
+62. **Con `skipPhotoTurns`**, una página entera sin lectura segura ni veredicto
+    del OSD no se prueba en otros ángulos, ni enteros ni con recorte, si
+    `darkRatio > 0,25` y la primera lectura tiene dos palabras o menos de las del
+    texto (confianza ≥ 0,80 y tres letras o números). La segunda lectura corre
+    igual. Sin la opción, sin `darkRatio`, con veredicto o en una región rige lo
+    de siempre. `darkRatio` se mide junto con `inkRatio`: papel es el tono claro
+    (≥ 150, por el canal más oscuro) más repetido, y cuenta lo que está más de 55
+    tonos por debajo. Lo transparente es papel. Sobrevive a un fallo de `detect`,
+    que es lo común en una foto.
+
+### Caso 63: un «al revés» dudoso (ADR-269)
+
+63. **El OSD da 180° con `confidence < DOUBTFUL_TURN_CONFIDENCE = 3`**, en una
+    página entera con `inkRatio ≥ INK_PRESENT_RATIO`: la primera lectura es a 0°.
+    Si es segura (caso 52), termina. Si no, sigue el caso 44 con los dos ángulos
+    en ese orden: se lee a 180° y queda la mejor. Con más seguridad, sin
+    `confidence`, a 90° o 270°, en una región o con menos tinta, la primera
+    lectura es la del ángulo del OSD.
+64. **El OSD eligió un ángulo y la hoja se lee mal** (ADR-265 §6): 100 palabras o
+    más y confianza de página menor que 0,5, después de comparar con 0°. Los ángulos
+    que faltan se tantean con un recorte (caso 60) y solo el ganador se lee entero.
+    No vale para una región.
 
 ---
 
@@ -786,7 +831,8 @@ una franja del margen. Los reemplazan los casos 53 a 58 (ADR-264).
 | `RC retry failures keep the best recovered reading` | `edge.test.ts` | edge | caso 51: recuperar lectura, fallo posterior y mejor lectura retenida, sin perder la página |
 | `a sure first reading skips the other angles` | `edge.test.ts` | edge | caso 52: sin veredicto y con veredicto de 90°, un solo reconocimiento |
 | `a sure angle ends the recovery without trying the rest` | `edge.test.ts` | edge | caso 52: sin veredicto, 90° da una lectura segura; 180° y 270° no se prueban |
-| `a confident reading with few words or a long one with low confidence still tries every angle` | `edge.test.ts` | edge | caso 52: 19 palabras con 0,95, y 20 con 0,79; cuatro reconocimientos |
+| `a confident reading with few words or a long one with low confidence still tries every angle` | `edge.test.ts` | edge | caso 52: 9 palabras con 0,95, y 29 con 0,79; cuatro reconocimientos |
+| `numbers alone never make a reading sure` | `edge.test.ts` | edge | caso 52: una tabla de números con 0,95 prueba otros ángulos, con veredicto y sin él |
 | `RC deposits its recovered words before emitting one page-finished event` | `contract.test.ts` | contract | caso 51: frontera host, cache→evento y cardinalidad; misma firma pública |
 | `reads the paper as the usual light shade and cuts between ink and paper` | `leftover-ink.test.ts` | unit | caso 53 |
 | `turns pixels into shades, with a transparent one as white` | `leftover-ink.test.ts` | unit | caso 53 |
@@ -816,6 +862,17 @@ una franja del margen. Los reemplazan los casos 53 a 58 (ADR-264).
 | `stays inside a page that is not a whole number of cells, or smaller than one` | `busiest-window.test.ts` | edge | caso 61 |
 | `the second reading runs once, at the angle that won, with the words of that reading` | `second-reading.test.ts` | unit | caso 58 |
 | `the next page goes back to a single cut` | `second-reading.test.ts` | unit | caso 58 |
+| `a photo is not tried at other angles when asked` | `photo-turns.test.ts` | unit | caso 62: una lectura entera y la segunda |
+| `a photo is tried at every angle unless asked` | `photo-turns.test.ts` | contract | caso 62: sin la opción, como la anonimización |
+| `anything short of a photo is still tried at other angles` | `photo-turns.test.ts` | edge | caso 62: tres palabras claras, 0,25 justo, sin `darkRatio`, una región y con veredicto |
+| `the dark share ignores the paper tone and survives a failed detection` | `orientation-kernel.test.ts` | unit | caso 62 |
+| `rejects orientation results whose darkRatio is outside [0,1]` | `edge.test.ts` | edge | caso 62, Contracts §7.2 y ADR-055 |
+| `a doubtful upside-down page is read upright first, and a sure reading ends there` | `doubtful-turn.test.ts` | unit | caso 63 |
+| `a doubtful upside-down page that is upside down still wins at 180` | `doubtful-turn.test.ts` | unit | caso 63: las dos lecturas, y la segunda lectura a 180° |
+| `anything but a doubtful upside-down page is read first at the angle of the verdict` | `doubtful-turn.test.ts` | edge | caso 63: seguridad 3 justa o ausente, 90°, una región y poca tinta |
+| `a crowded page that reads badly at the angle of the verdict samples the others` | `doubtful-turn.test.ts` | edge | caso 64: los ángulos tanteados, 99 palabras, confianza 0,5 justa y una región |
+| `only a verdict carries its confidence` | `orientation-kernel.test.ts` | unit | caso 63 |
+| `rejects orientation results whose confidence is not a finite number` | `edge.test.ts` | edge | caso 63, Contracts §7.2 y ADR-055 |
 
 **Fixtures y mocks (ADR-021 §5)**: los tests **unit / contract / edge** (Hito 3) mockean la frontera `tesseract.js` — deterministas, sin wasm ni descargas; el cast de frontera va en un helper único de `__tests__/fixtures/` (Code_Standards §10, precedente `mockGetDocumentResult` del pdf-engine). Los tests **stress / cancel / integration** son Hito 11 y usan `tests/fixtures/scanned-10p.pdf` (rasterizado a `ImageData` por el host), imagen blanca e imagen con texto pequeño.
 
@@ -954,6 +1011,9 @@ una franja del margen. Los reemplazan los casos 53 a 58 (ADR-264).
 - [x] 42. (ADR-264) La segunda lectura: `worker/leftover-ink.ts`, y `known` en `kernelRecognize`. Reemplaza las franjas de los items 26, 31 y 36.
 - [x] 43. (ADR-265) Lectura segura por texto y tanteo con recorte: `worker/busiest-window.ts`, y `sample` en `kernelRecognize`.
 - [x] 44. (ADR-266) La hoja de adelanto, con cualquier tamaño de pool.
+- [x] 45. (ADR-268) `darkRatio` en el kernel de orientación y `skipPhotoTurns` en la cadena (caso 62).
+- [x] 46. (ADR-269) `confidence` en el resultado de orientación y el orden de las dos lecturas (caso 63).
+- [x] 47. (ADR-265 §6) El tanteo cuando el OSD eligió mal (caso 64).
 
 ---
 

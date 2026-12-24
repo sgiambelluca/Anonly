@@ -923,6 +923,48 @@ describe("OcrEngine — edge case tests", () => {
       }
     });
 
+    it("rejects orientation results whose darkRatio is outside [0,1]", async () => {
+      for (const darkRatio of [-0.01, 1.01, NaN, Infinity, "0", null]) {
+        const recognitionPool = createResolvedOcrPool({ words: [], confidence: 0 });
+        const recognitionDispatch = vi.spyOn(recognitionPool, "dispatch");
+        const pooledEngine = new OcrEngine(recognitionPool, {
+          dispatch: () =>
+            Promise.resolve({ orientation: 0, inkRatio: 0, osdHadVerdict: false, darkRatio }),
+          releaseIdleWorkers: (): boolean => false,
+        });
+        await pooledEngine.init(ctx);
+        try {
+          await expect(
+            pooledEngine.processPage(createValidOcrPageInput("doc-268-invalid-dark", 0), ctx),
+          ).rejects.toThrow("darkRatio inválido en el resultado de orientación");
+          expect(recognitionDispatch).not.toHaveBeenCalled();
+        } finally {
+          await pooledEngine.dispose();
+        }
+      }
+    });
+
+    it("rejects orientation results whose confidence is not a finite number", async () => {
+      for (const confidence of [NaN, Infinity, "2", null]) {
+        const recognitionPool = createResolvedOcrPool({ words: [], confidence: 0 });
+        const recognitionDispatch = vi.spyOn(recognitionPool, "dispatch");
+        const pooledEngine = new OcrEngine(recognitionPool, {
+          dispatch: () =>
+            Promise.resolve({ orientation: 180, inkRatio: 0.1, osdHadVerdict: true, confidence }),
+          releaseIdleWorkers: (): boolean => false,
+        });
+        await pooledEngine.init(ctx);
+        try {
+          await expect(
+            pooledEngine.processPage(createValidOcrPageInput("doc-269-invalid", 0), ctx),
+          ).rejects.toThrow("confidence inválido en el resultado de orientación");
+          expect(recognitionDispatch).not.toHaveBeenCalled();
+        } finally {
+          await pooledEngine.dispose();
+        }
+      }
+    });
+
     it("rejects orientation results without osdHadVerdict", async () => {
       for (const osdHadVerdict of [undefined, 0, "false"]) {
         const recognitionPool = createResolvedOcrPool({ words: [], confidence: 0 });
@@ -1304,12 +1346,13 @@ describe("OcrEngine — edge case tests", () => {
     });
 
     describe("caso 52", () => {
-      const reading = (count: number, confidence: number) => ({
+      const reading = (count: number, confidence: number, text = "palabra") => ({
         jobId: "j",
         data: mockRecognizeData(
           Array.from({ length: count }, (_, i) => ({
-            text: `palabra${i}`,
-            confidence: 70, // fiable, sin llegar a contar como texto (ADR-265 §1)
+            text: `${text}${i}`,
+            // 10 con letras y confianza de 80; con más de 28 fiables no llegan al 35 %.
+            confidence: i < 10 ? 85 : 70,
             bbox: { x0: 0, y0: i * 12, x1: 40, y1: i * 12 + 10 },
           })),
           confidence,
@@ -1343,12 +1386,19 @@ describe("OcrEngine — edge case tests", () => {
       });
 
       it("a sure angle ends the recovery without trying the rest", async () => {
-        expect(await run(20, 80, 0, false, reading(20, 40))).toEqual([0, 90]);
+        expect(await run(20, 80, 0, false, reading(9, 40))).toEqual([0, 90]);
       });
 
       it("a confident reading with few words or a long one with low confidence still tries every angle", async () => {
-        expect(await run(19, 95, 0, false)).toEqual([0, 90, 180, 270]);
-        expect(await run(20, 79, 0, false)).toEqual([0, 90, 180, 270]);
+        expect(await run(9, 95, 0, false)).toEqual([0, 90, 180, 270]);
+        expect(await run(29, 79, 0, false)).toEqual([0, 90, 180, 270]);
+      });
+
+      it("numbers alone never make a reading sure", async () => {
+        // Una tabla patas para arriba también da números, y con confianza alta.
+        const table = reading(60, 95, "1068");
+        expect(await run(60, 95, 0, false, table)).not.toEqual([0]);
+        expect(await run(20, 80, 90, true, reading(20, 95, "1068"))).toEqual([90, 0]);
       });
     });
 

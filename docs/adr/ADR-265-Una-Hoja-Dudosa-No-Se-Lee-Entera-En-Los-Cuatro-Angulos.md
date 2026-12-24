@@ -1,6 +1,6 @@
 # ADR-265: Una hoja dudosa no se lee entera en los cuatro ángulos
 
-- Estado: Pendiente de aprobación (implementado)
+- Estado: Aceptado por el mantenedor el 2026-12-24
 - Fecha: 2026-12-23
 - Alcance: `ocr-engine` y un campo opcional de `OcrPagePayload` (`Contracts.md` §7.1)
 - Relacionados: [ADR-190](ADR-190-Una-Pagina-Con-Tinta-No-Sale-Vacia-En-Silencio.md),
@@ -21,8 +21,9 @@ Quedan dos casos caros:
 ## Decisión
 
 1. **Una lectura también es segura si tiene texto de verdad**: 10 palabras o más con confianza de 80 y tres letras o
-   números, que además son el 35 % o más de las palabras fiables. En una hoja mal girada salen palabras sueltas de una o
-   dos letras, no eso.
+   más, que además son el 35 % o más de las palabras fiables. En una hoja mal girada salen palabras sueltas de una o
+   dos letras, no eso. **Los números no cuentan** (corregido el 2026-12-24): contándolos, una tabla de 630 números girada
+   90° se dio por buena leída patas para arriba, con 47 de confianza, y se acertó 1. Sin contarlos se aciertan 628.
 2. **Una hoja cargada se tantea.** Si la primera lectura no es segura y tiene 100 palabras o más, los otros tres ángulos se
    prueban sobre un **recorte**: la ventana de la hoja, del 35 % del ancho y del alto, con más bordes de letra.
 3. Pasa el ángulo cuyo recorte tiene una confianza mayor que la de la hoja por 0,05 o más, y cinco palabras fiables. Si
@@ -30,6 +31,9 @@ Quedan dos casos caros:
    Si no pasa ninguno, queda la primera.
 4. Con menos de 100 palabras nada cambia: la lectura entera es barata y un recorte no alcanza para decidir.
 5. El trabajo es el mismo `ocr-page`, con un campo opcional: `sample`.
+6. **También se tantea si el OSD eligió un ángulo y se lee mal** (2026-12-24): 100 palabras o más y confianza de página por debajo de 0,5.
+   Se prueban solo los ángulos que faltan. El OSD se equivoca con apellidos en mayúscula, y una sola palabra que parecía fiable cortaba
+   la búsqueda. No vale para una región.
 
 ## Medición
 
