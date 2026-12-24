@@ -75,12 +75,12 @@ export const C4_RENDER_BLOCK =
 
 /** C-4, `render-engine/src/worker/kernel.ts`, en `kernelRasterizePage` (OCR). */
 export const C4_RASTER_BLOCK =
-  "    // ADR-232: pdf.js deja en `pageProxy.objs` las imágenes decodificadas para\n" +
-  "    // dibujar, y `PDFDocumentProxy` retiene la página hasta `destroy()`. Se\n" +
-  "    // sueltan apenas el dibujo terminó, antes de recortar o codificar. Si el\n" +
-  "    // render falla o se cancela no se llega acá. No se vuelve a usar\n" +
-  "    // `pageProxy` después (viewport y `cropRect` ya están calculados).\n" +
-  "    pageProxy.cleanup();\n";
+  "      // ADR-232: pdf.js deja en `pageProxy.objs` las imágenes decodificadas para\n" +
+  "      // dibujar, y `PDFDocumentProxy` retiene la página hasta `destroy()`. Se\n" +
+  "      // sueltan apenas el dibujo terminó, antes de recortar o codificar. Si el\n" +
+  "      // render falla o se cancela no se llega acá. No se vuelve a usar\n" +
+  "      // `pageProxy` después (viewport y `cropRect` ya están calculados).\n" +
+  "      pageProxy.cleanup();\n";
 
 /** C-2b: ancla en `src/orchestrator.ts` donde el brazo `c2b` pone la baja de NER. */
 export const C2B_ANCHOR = "  private handlePageParsed(_payload: PageParsed): void {\n";
