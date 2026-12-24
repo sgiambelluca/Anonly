@@ -180,6 +180,7 @@ tanda por vez; las pantallas van en paralelo, en la sesión principal:
 | F | Comparar | §6.19, `OOXML.md` §6.9 | Hecha |
 | G | PDF a PowerPoint | `OOXML.md` §6.9.5 | Hecha |
 | H | Clic derecho en Windows | ADR-258 §12 | Hecha; falta verla en un Windows con el instalador puesto |
+| I | Editar un PDF, y más opciones al numerar, marcar y separar | [ADR-272](../adr/ADR-272-Editar-Un-PDF-Y-Mas-Opciones-De-Pagina.md), §6.11 y §6.18 | Hecha |
 
 Comprobado en la aplicación: nuestro LibreOffice escribe `.docx`, `.xlsx` y `.pptx` y conserva el texto (tanda D).
 

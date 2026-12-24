@@ -1,17 +1,18 @@
 /**
  * Las opciones de cada acción (ADR-257 §2 y §5, ADR-258 §5 y §10). Van en el
- * panel derecho, entre el título y el botón.
+ * panel derecho, entre el título y el botón. Las de numerar, marcar y separar
+ * están en `PageOptions.tsx`.
  */
 
 import type { ImagePdfOptions, OpenedFile } from "@anonly/anonymization-core";
 import { CheckIcon } from "lucide-react";
-import type { ReactNode } from "react";
 
 import { setPdfOptions } from "../../core-adapter/fileTools.js";
 import { useConvertStore } from "../../store/convert.store.js";
 import { Checkbox } from "../common/Checkbox.js";
 import { Select } from "../common/Select.js";
 
+import { SECONDARY } from "./buttons.js";
 import { CompareOptions } from "./CompareOptions.js";
 import {
   CLEANED,
@@ -23,10 +24,9 @@ import {
   type ConvertActionId,
 } from "./convertModel.js";
 import { FillOptions } from "./FillOptions.js";
-import { partsOf, WATERMARK_MAX_CHARS } from "./pageTools.js";
-
-const FIELD =
-  "mt-1.5 h-[38px] w-full rounded-lg border border-border bg-bg-primary px-3 text-sm font-normal text-text-primary focus:outline-none focus:ring-2 focus:ring-accent";
+import { InsertPagesButton } from "./InsertPagesButton.js";
+import { Choices, Field, FIELD, OptionText } from "./optionControls.js";
+import { Numbering, Split, Watermark } from "./PageOptions.js";
 
 export function ActionOptions({
   action,
@@ -47,6 +47,8 @@ export function ActionOptions({
       return <ExcelSheets />;
     case "pdf-to-images":
       return <ImageFormat />;
+    case "arrange-pages":
+      return <InsertPagesButton className={SECONDARY} />;
     case "split-pdf":
       return <Split />;
     case "crop-pages":
@@ -79,68 +81,6 @@ export function ActionOptions({
     default:
       return null;
   }
-}
-
-interface Choice<T extends string> {
-  readonly value: T;
-  readonly label: string;
-  readonly detail?: string;
-}
-
-function Choices<T extends string>({
-  legend,
-  choices,
-  value,
-  onChange,
-}: {
-  readonly legend: string;
-  readonly choices: ReadonlyArray<Choice<T>>;
-  readonly value: T;
-  readonly onChange: (value: T) => void;
-}) {
-  return (
-    <fieldset className="flex flex-col gap-3">
-      <legend className="sr-only">{legend}</legend>
-      {choices.map((choice) => (
-        <label key={choice.value} className="flex items-start gap-2.5 text-sm">
-          <input
-            type="radio"
-            name={legend}
-            checked={value === choice.value}
-            onChange={() => onChange(choice.value)}
-            className="mt-0.5 h-4 w-4 shrink-0 accent-accent"
-          />
-          <OptionText label={choice.label} detail={choice.detail} />
-        </label>
-      ))}
-    </fieldset>
-  );
-}
-
-function OptionText({
-  label,
-  detail,
-}: {
-  readonly label: string;
-  readonly detail?: string | undefined;
-}) {
-  return (
-    <span>
-      <span className="block font-medium text-text-primary">{label}</span>
-      {detail === undefined ? null : (
-        <span className="block text-[13px] leading-[18px] text-text-secondary">{detail}</span>
-      )}
-    </span>
-  );
-}
-
-function Field({ label, children }: { readonly label: string; readonly children: ReactNode }) {
-  return (
-    <label className="block text-sm font-medium text-text-primary">
-      {label}
-      {children}
-    </label>
-  );
 }
 
 function MergedName() {
@@ -378,70 +318,6 @@ function ImageFormat() {
   );
 }
 
-function Split() {
-  const { splitBy, cuts, splitMegas } = useConvertStore((state) => state.pdf);
-  const sizeCuts = useConvertStore((state) => state.sizeCuts);
-  const pageCount = useConvertStore((state) => state.pages.length);
-  const shown = splitBy === "size" ? sizeCuts : cuts;
-  const parts = shown === null ? null : partsOf(shown, pageCount);
-  return (
-    <>
-      <Choices
-        legend="Dónde separar"
-        choices={[
-          {
-            value: "cuts",
-            label: "Donde vos marques",
-            detail: "Tocá entre dos páginas para cortar ahí.",
-          },
-          { value: "page", label: "Una página por archivo" },
-          {
-            value: "size",
-            label: "Por peso",
-            detail: "Para un correo o una página que limita el tamaño.",
-          },
-        ]}
-        value={splitBy}
-        onChange={(value) => setPdfOptions({ splitBy: value })}
-      />
-      {splitBy === "size" ? (
-        <Field label="Megas por parte, como máximo">
-          <input
-            type="number"
-            min="0.1"
-            step="any"
-            value={splitMegas}
-            onChange={(event) => setPdfOptions({ splitMegas: event.target.value })}
-            className={FIELD}
-          />
-        </Field>
-      ) : null}
-      {splitBy === "page" ? null : (
-        <div className="text-sm" aria-live="polite">
-          <p className="font-semibold text-text-primary">
-            {parts === null
-              ? "Calculando las partes…"
-              : parts.length === 1
-                ? "Queda 1 parte"
-                : `Quedan ${parts.length} partes`}
-          </p>
-          <ul className="mt-1.5">
-            {(parts ?? []).map((part) => (
-              <li
-                key={part.number}
-                className="flex justify-between border-t border-border py-1.5 text-text-primary"
-              >
-                Parte {part.number}
-                <span className="text-text-secondary">{part.pages}</span>
-              </li>
-            ))}
-          </ul>
-        </div>
-      )}
-    </>
-  );
-}
-
 function Crop() {
   const { cropBy, cropMillimeters } = useConvertStore((state) => state.pdf);
   return (
@@ -473,43 +349,6 @@ function Crop() {
         </Field>
       ) : null}
     </>
-  );
-}
-
-function Numbering() {
-  const { numberAt, skipFirst } = useConvertStore((state) => state.pdf);
-  return (
-    <>
-      <Choices
-        legend="Dónde va el número"
-        choices={[
-          { value: "center", label: "Abajo, al centro" },
-          { value: "right", label: "Abajo, a la derecha" },
-        ]}
-        value={numberAt}
-        onChange={(value) => setPdfOptions({ numberAt: value })}
-      />
-      <Checkbox
-        checked={skipFirst}
-        onCheckedChange={(checked) => setPdfOptions({ skipFirst: checked })}
-        label={<OptionText label="Dejar la primera sin número" />}
-      />
-    </>
-  );
-}
-
-function Watermark() {
-  const watermark = useConvertStore((state) => state.pdf.watermark);
-  return (
-    <Field label="Texto">
-      <input
-        type="text"
-        maxLength={WATERMARK_MAX_CHARS}
-        value={watermark}
-        onChange={(event) => setPdfOptions({ watermark: event.target.value })}
-        className={FIELD}
-      />
-    </Field>
   );
 }
 

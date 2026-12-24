@@ -16,7 +16,7 @@ import {
   ArchiveIcon,
   ScanTextIcon,
   ShrinkIcon,
-  SignatureIcon,
+  SquarePenIcon,
   WrenchIcon,
   FileCodeIcon,
   FileDiffIcon,
@@ -76,6 +76,7 @@ import {
   type ActionGroup,
   type ConvertActionId,
 } from "./convertModel.js";
+import { InsertPagesButton } from "./InsertPagesButton.js";
 import { saveInFolder, saveOne, type NamedOutput } from "./saveOutputs.js";
 
 const ACTION_ICON: Readonly<
@@ -96,7 +97,7 @@ const ACTION_ICON: Readonly<
   "watermark-pdf": { Icon: DropletIcon },
   "protect-pdf": { Icon: LockIcon },
   "unprotect-pdf": { Icon: LockOpenIcon },
-  "fill-pdf": { Icon: SignatureIcon },
+  "fill-pdf": { Icon: SquarePenIcon },
   "clean-pdf": { Icon: EyeOffIcon },
   "make-searchable": { Icon: ScanTextIcon },
   "compress-pdf": { Icon: ShrinkIcon },
@@ -111,6 +112,9 @@ const GROUP_LAYOUT: Readonly<Record<ActionGroup["layout"], string>> = {
   pairs: "grid gap-px overflow-hidden rounded-[10px] border border-border bg-border sm:grid-cols-2",
   rows: "grid gap-px overflow-hidden rounded-[10px] border border-border bg-border",
 };
+// En una ventana baja los renglones son más chicos, para que el menú entre sin desplazarse.
+const MENU_BUTTON =
+  "flex min-h-11 w-full [@media(max-height:839px)]:min-h-9 items-center bg-bg-primary text-left text-sm text-text-primary transition-colors hover:bg-bg-tertiary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent";
 const PRIMARY = "anonly-button-primary min-h-10 w-full justify-center px-4";
 
 export function ConvertPanel() {
@@ -127,7 +131,7 @@ export function ConvertPanel() {
   return (
     <aside
       aria-label="Qué hacer"
-      className="flex min-h-0 flex-col gap-4 rounded-xl border border-border bg-bg-secondary p-5 lg:overflow-y-auto"
+      className="flex min-h-0 flex-col gap-4 rounded-xl [@media(max-height:839px)]:gap-3 border border-border bg-bg-secondary p-5 lg:overflow-y-auto"
     >
       {openingId !== null ? (
         <p role="status" className="text-sm font-medium text-text-primary">
@@ -205,6 +209,13 @@ function Menu({ groups }: { readonly groups: readonly ActionGroup[] }) {
                 <MenuButton action={action} layout={group.layout} />
               </li>
             ))}
+            {group.actions.includes("arrange-pages") ? (
+              <li className="sm:col-span-2">
+                <InsertPagesButton
+                  className={`${MENU_BUTTON} gap-3 px-3 font-medium focus-visible:ring-inset`}
+                />
+              </li>
+            ) : null}
           </ul>
         </section>
       ))}
@@ -228,7 +239,7 @@ function MenuButton({
       // «Word» solo no dice qué hace; en las demás, el nombre es el que se lee.
       aria-label={tile ? title : undefined}
       onClick={() => chooseAction(action)}
-      className={`flex min-h-11 w-full items-center bg-bg-primary text-left text-sm text-text-primary transition-colors hover:bg-bg-tertiary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
+      className={`${MENU_BUTTON} ${
         tile
           ? "gap-2 rounded-[10px] border border-border px-3 font-semibold hover:border-accent"
           : "gap-3 px-3 font-medium focus-visible:ring-inset"
@@ -371,7 +382,7 @@ function namedOutputs(action: ConvertActionId): readonly NamedOutput[] {
   const pages =
     action === "convert-images" ||
     (action === "pdf-to-images" && pdf.imagesOf === "pages") ||
-    (action === "split-pdf" && pdf.splitBy === "page");
+    (action === "split-pdf" && pdf.splitBy === "every" && Number(pdf.splitEvery) === 1);
   const word = pages ? "página" : action === "pdf-to-images" ? "imagen" : "parte";
   return outputs.map((output) => {
     const source = files.find((file) => file.id === output.fileIds[0])?.name ?? "";

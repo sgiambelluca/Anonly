@@ -251,8 +251,8 @@ export type PdfEdit =
   | { readonly tool: "arrange"; readonly pages: ReadonlyArray<{ readonly source: number; readonly pageIndex: number; readonly rotation: 0 | 90 | 180 | 270 }> }
   | { readonly tool: "split"; readonly split: PdfSplit }
   | { readonly tool: "crop"; readonly boxes: ReadonlyArray<BoundingBox> } // una por página, como se ve
-  | { readonly tool: "number"; readonly position: "center" | "right"; readonly skipFirst: boolean }
-  | { readonly tool: "watermark"; readonly text: string }
+  | { readonly tool: "number"; readonly numbering: PdfNumbering }
+  | { readonly tool: "watermark"; readonly watermark: PdfWatermark }
   | { readonly tool: "protect"; readonly password: string; readonly restrict: boolean }
   | { readonly tool: "unprotect" }
   | { readonly tool: "clean"; readonly removeHiddenText: boolean }                              // §6.13
@@ -684,16 +684,20 @@ queda como contenido de la página, y se quitan el campo, `Perms` y `SigFlags`.
 - **`arrange`**: el giro se suma al de la página, módulo 360.
 - **`crop`**: escribe `CropBox`, con la caja pasada del marco de la página vista al del PDF y sin salirse de la que ya
   tenía. `MediaBox` no cambia.
-- **`number`**: Helvetica de 10 pt, gris oscuro, con la línea de base a 24 pt del borde de abajo **que se ve**, con el
-  giro y el recorte de la página. `"right"` termina a 36 pt del borde. El número es el de la página en el archivo: con
-  `skipFirst`, la segunda lleva el 2.
-- **`watermark`**: Helvetica en negrita, gris y con 25 % de opacidad, encima del contenido, centrada y sobre la
-  diagonal. El cuerpo es el que hace que ocupe el 70 % de la diagonal, con 96 pt como máximo. Una letra que Helvetica
-  no puede escribir (fuera de WinAnsi) es `PDF_TOOL_FAILED` con `reason: "font"`.
+- **`number`**: qué página lleva qué texto sale de `pageNumbers`, y el lugar, de `numberOrigin` (`Contracts.md` §3.6.2), con el
+  giro y el recorte de la página.
+- **`watermark`**: el lugar, el tamaño y el ángulo salen de `watermarkPlacements`. Un texto va en Helvetica negrita, con
+  `aspect` = su ancho dividido por el cuerpo, `height` es el cuerpo, y la mitad de las mayúsculas (0,36 del cuerpo) queda en el centro.
+  Una imagen se incrusta una sola vez. Con `"below"` se dibuja antes que lo que ya tiene la página, sin cambiarle el estado gráfico.
+- **En las dos**: las páginas pedidas que el archivo no tiene se ignoran, y un valor fuera de lo que declara `Contracts.md` es
+  `InvalidInputError`. Una letra que la tipografía no puede escribir (fuera de WinAnsi) es `PDF_TOOL_FAILED` con `reason: "font"`.
 - **`protect`**: AES-256. Sin `restrict`, la contraseña abre el archivo. Con `restrict`, se abre sin contraseña, sin
   permiso de imprimir, copiar ni modificar, y la contraseña es la de permisos. El acceso para lectores de pantalla
   queda siempre permitido.
-- **`split`**: con `"size"`, corta en `splitPoints`. Una parte de una sola página que igual pasa el máximo sale con
+- **`split`**: con `"every"`, partes de `count` páginas y la última con las que queden; `count` es un entero desde 1. Con
+  `"ranges"`, una parte por rango, en el orden de la lista, o una sola con `join`; un rango vacío, invertido o fuera del
+  archivo, o una lista vacía, es `InvalidInputError`, y con `join`, más de `pdf.maxPageCount` páginas es
+  `reason: "pages"`. Con `"size"`, corta en `splitPoints`. Una parte de una sola página que igual pasa el máximo sale con
   `overLimit`.
 
 **La contraseña no se conserva sola.** `@cantoo/pdf-lib` abre un PDF cifrado y lo guarda sin cifrar, aunque queden
@@ -844,8 +848,16 @@ no entra a la aplicación.
 - **Casillas con el mismo nombre y valores distintos** («Sí» y «No») son una sola pregunta: se informan como opciones (`radio`), y
   al elegir una se marca solo esa. Con el mismo valor son la misma casilla repetida.
 - **Letra**: Helvetica. Un casillero sin tamaño declarado va a 12 puntos como máximo, igual que en la pantalla. Un texto con una letra fuera de WinAnsi es `reason: "font"`, antes de escribir nada.
-- **`text`**: sale en negro, desde el borde de arriba de su caja, con los renglones del usuario: la primera línea de
-  base a 0,95 del tamaño y las demás cada 1,2. No se corta ni se achica.
+- **`text`**: desde el borde de arriba de su caja, con los renglones del usuario: la primera línea de
+  base a 0,95 del tamaño (0,94 en Times y 0,87 en Courier, donde la pone la pantalla) y las demás cada 1,2. No se corta
+  ni se achica.
+- **Letra y color de `text`**: Helvetica, Times o Courier, normal o negrita; se incrusta solo la referencia a las que se usan.
+- **`highlight`**: la caja rellena con su color, al 50 % y con el modo de fusión `Multiply`: lo de abajo se lee.
+- **`rect` y `ellipse`**: solo el borde, centrado sobre el de la caja.
+- **`path`**: los puntos unidos con trazos rectos, con puntas y uniones redondas. Con `arrow`, la punta son dos trazos de
+  `8 + 3 × lineWidth` puntos, a 0,5 radianes del último tramo.
+- **Un color que no es `#rrggbb`, un grosor que no es positivo, un punto fuera de 0 a 1 o menos de dos puntos** es
+  `InvalidInputError`, antes de escribir nada.
 - **`check` y `cross`**: trazos, no una letra. **`image`**: entera y sin deformar en su caja, con su transparencia.
 - La página girada se tiene en cuenta: lo agregado sale derecho para quien lee.
 
@@ -1192,11 +1204,20 @@ datos inventados; los Word cifrados son los cuatro del árbol de LibreOffice.
 | `a deleted page leaves nothing in the file` | `pdf-edit.test.ts` | contract | §6.11, busca su contenido en los bytes ya descomprimidos |
 | `arrange inserts pages from another PDF` | `pdf-edit.test.ts` | unit | §6.11 |
 | `crop writes the visible box on rotated pages` | `pdf-edit.test.ts` | unit | §6.11 |
-| `numbers follow the visible edge and skip the first page` | `pdf-edit.test.ts` | unit | §6.11 |
-| `the watermark is centered and rejects letters without a glyph` | `pdf-edit.test.ts` | unit | §6.11 |
+| `numbers follow numberOrigin on a rotated and cropped page` | `pdf-edit.test.ts` | unit | §6.11 |
+| `numbers use the chosen font, color and pages` | `pdf-edit.test.ts` | unit | §6.11 |
+| `the watermark follows watermarkPlacements and rejects letters without a glyph` | `pdf-edit.test.ts` | unit | §6.11 |
+| `an image watermark is embedded once` | `pdf-edit.test.ts` | unit | §6.11 |
+| `a watermark below is drawn before the page content` | `pdf-edit.test.ts` | unit | §6.11 |
+| `marks on pages the file does not have are ignored` | `pdf-edit.test.ts` | edge | §6.11 |
+| `numbering and watermark options out of range are rejected` | `pdf-edit.test.ts` | contract | §6.11 |
 | `every edit keeps the password of its source` | `pdf-edit.test.ts` | contract | §6.11, de apertura y de permisos |
 | `protect and unprotect change who can open the file` | `pdf-edit.test.ts` | unit | §6.11 |
-| `split by cuts, by page and by size` | `pdf-edit.test.ts` | unit | §6.11 |
+| `split by cuts, by page and by size` | `pdf-edit.test.ts` | unit | §6.11; «by page» es `every` con 1 |
+| `split every few pages leaves the rest in the last part` | `pdf-edit.test.ts` | unit | §6.11 |
+| `split by ranges keeps the order and can join them` | `pdf-edit.test.ts` | unit | §6.11 |
+| `split rejects ranges outside the file` | `pdf-edit.test.ts` | contract | §6.11 |
+| `joining ranges over maxPageCount throws PDF_TOOL_FAILED with reason pages` | `edge.test.ts` | edge | §6.11 |
 | `splitPoints matches the parts that editPdf writes` | `pdf-edit.test.ts` | contract | §6.11 |
 | `a single page over the limit is marked` | `pdf-edit.test.ts` | edge | §6.11 |
 | `every edit removes the digital signature and keeps its stamp` | `pdf-edit.test.ts` | edge | §6.11 |
@@ -1239,6 +1260,9 @@ datos inventados; los Word cifrados son los cuatro del árbol de LibreOffice.
 | `fill writes the values and leaves no fields` | `pdf-fill.test.ts` | unit | §6.18 |
 | `boxes with one name and different values are options` | `pdf-fill.test.ts` | edge | §6.18 |
 | `fill draws text, marks and a signature on a rotated page` | `pdf-fill.test.ts` | unit | §6.18 |
+| `fill draws shapes, strokes and highlights with their color` | `pdf-fill.test.ts` | unit | §6.18 |
+| `fill writes each text with its font, weight and color` | `pdf-fill.test.ts` | unit | §6.18 |
+| `fill rejects a stamp with an invalid color, width or point` | `pdf-fill.test.ts` | contract | §6.18 |
 | `fill rejects a letter without a glyph before writing` | `pdf-fill.test.ts` | edge | §6.18 |
 | `compare ignores line and page breaks` | `compare.test.ts` | contract | §6.19 |
 | `compare reports added, removed and changed text` | `compare.test.ts` | unit | §6.19, con sus cajas |
@@ -1291,6 +1315,7 @@ Cobertura ≥ 85 % de líneas del paquete (R-13), con su glob en
 - [x] 24. Los formatos viejos (§6.20).
 - [x] 25. El plazo que se renueva (ADR-263) y los lienzos que se sueltan (ADR-261).
 - [x] 26. `keepOfficeOpen` (§6.4, ADR-260).
+- [x] 27. Numerar, marca de agua, separar por rangos y las formas de `fill` (§6.11 y §6.18, ADR-272).
 
 ---
 

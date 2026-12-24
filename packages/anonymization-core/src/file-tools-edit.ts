@@ -257,9 +257,10 @@ async function editOf<F extends OpenPdfFile>(
     case "crop-pages":
       return { tool: "crop", boxes: await host.cropBoxes(file, request.crop, signal) };
     case "number-pages":
-      return { tool: "number", position: request.position, skipFirst: request.skipFirst };
+      return { tool: "number", numbering: request.numbering };
     case "watermark-pdf":
-      return { tool: "watermark", text: request.text };
+      // La imagen de una marca tampoco: con varios archivos se usa una vez por cada uno.
+      return { tool: "watermark", watermark: request.watermark };
     case "protect-pdf":
       return { tool: "protect", password: request.password, restrict: request.restrict };
     case "unprotect-pdf":

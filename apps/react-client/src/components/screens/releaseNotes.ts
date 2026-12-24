@@ -63,7 +63,7 @@ export const RELEASE_NOTES: ReadonlyArray<ReleaseNotesEntry> = [
       },
       {
         kind: "new",
-        text: "Convertí, uní, separá o comprimí archivos desde Inicio, sin que salgan de tu equipo. Convertir no anonimiza.",
+        text: "Convertí, uní, separá, editá o firmá archivos desde Inicio, sin que salgan de tu equipo. Convertir no anonimiza.",
       },
       {
         kind: "fix",

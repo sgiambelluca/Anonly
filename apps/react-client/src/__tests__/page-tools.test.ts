@@ -8,12 +8,17 @@ import {
   isUntouched,
   megasToBytes,
   movePage,
+  nextRange,
   nextScale,
+  numberingFor,
   pagesOf,
-  partsOf,
+  parsePages,
+  partsByPage,
   rotatePage,
   SHEET_SCALES,
+  splitFor,
   toggleCut,
+  watermarkFor,
 } from "../components/convert/pageTools.js";
 
 const labels = (pages: ReturnType<typeof pagesOf>) => pages.map((page) => page.label);
@@ -69,16 +74,104 @@ describe("las páginas de «Ordenar, girar o borrar» (ADR-258 §10)", () => {
 });
 
 describe("las opciones de separar y recortar (ADR-258 §5)", () => {
-  it("cuenta las partes que dejan los cortes", () => {
-    const cuts = toggleCut(toggleCut([], 7), 3);
-    expect(cuts).toEqual([3, 7]);
-    expect(partsOf(cuts, 8)).toEqual([
-      { number: 1, pages: "páginas 1 a 3" },
-      { number: 2, pages: "páginas 4 a 7" },
-      { number: 3, pages: "página 8" },
-    ]);
-    expect(toggleCut(cuts, 3)).toEqual([7]);
-    expect(partsOf([], 4)).toEqual([{ number: 1, pages: "páginas 1 a 4" }]);
+  const split = (patch: Partial<typeof DEFAULT_PDF_OPTIONS>, pageCount = 5) =>
+    splitFor({ ...DEFAULT_PDF_OPTIONS, ...patch }, pageCount);
+
+  it("reparte las páginas entre los cortes", () => {
+    const cuts = toggleCut(toggleCut([], 4), 2);
+    expect(cuts).toEqual([2, 4]);
+    expect(toggleCut(cuts, 2)).toEqual([4]);
+    expect(split({ cuts: [] })).toBeNull();
+    expect(partsByPage(split({ cuts }), null, 5)).toEqual([[0], [0], [1], [1], [2]]);
+    const bySize = split({ splitBy: "size" });
+    expect(partsByPage(bySize, null, 2)).toEqual([[0], [0]]);
+    expect(partsByPage(bySize, [1], 2)).toEqual([[0], [1]]);
+  });
+
+  it("separa cada tantas páginas, y la última parte lleva las que quedan", () => {
+    const every = split({ splitBy: "every", splitEvery: "2" });
+    expect(every).toEqual({ by: "every", count: 2 });
+    expect(partsByPage(every, null, 5)).toEqual([[0], [0], [1], [1], [2]]);
+    for (const splitEvery of ["", "0", "-1", "1.5"]) {
+      expect(split({ splitBy: "every", splitEvery })).toBeNull();
+    }
+  });
+
+  it("saca los rangos pedidos y deja afuera lo demás", () => {
+    const ranges = [
+      { from: "4", to: "3" },
+      { from: "1", to: "1" },
+    ];
+    const asked = split({ splitBy: "ranges", ranges, joinRanges: true });
+    expect(asked).toEqual({
+      by: "ranges",
+      ranges: [
+        { from: 2, to: 3 },
+        { from: 0, to: 0 },
+      ],
+      join: true,
+    });
+    expect(partsByPage(asked, null, 5)).toEqual([[1], [], [0], [0], []]);
+    expect(nextRange(ranges, 9)).toEqual({ from: "5", to: "9" });
+    expect(nextRange([{ from: "1", to: "9" }], 9)).toEqual({ from: "9", to: "9" });
+    for (const range of [
+      { from: "", to: "2" },
+      { from: "0", to: "2" },
+      { from: "1", to: "6" },
+    ]) {
+      expect(split({ splitBy: "ranges", ranges: [...ranges, range] })).toBeNull();
+    }
+  });
+
+  it("entiende las páginas escritas", () => {
+    expect(parsePages("3, 1-2,8 ", 10)).toEqual([0, 1, 2, 7]);
+    expect(parsePages("5 - 4, 4,", 10)).toEqual([3, 4]);
+    expect(parsePages("2-999999999", 3)).toEqual([1, 2]);
+    for (const typed of ["", "a", "1-", "0", "1;2", "11"]) {
+      expect(parsePages(typed, 10)).toBeNull();
+    }
+  });
+
+  it("arma los números, y el doble faz solo si hay un lado de afuera", () => {
+    const numbering = (patch: Partial<typeof DEFAULT_PDF_OPTIONS>) =>
+      numberingFor({ ...DEFAULT_PDF_OPTIONS, ...patch }, 5);
+    expect(numbering({ facing: true })).toEqual({
+      vertical: "bottom",
+      horizontal: "center",
+      margin: 34,
+      template: "{n}",
+      first: 1,
+      facing: false,
+      style: { font: "helvetica", fontSize: 12, color: "#111827" },
+    });
+    const outside = { vertical: "top", horizontal: "right" } as const;
+    expect(
+      numbering({ numberAt: outside, facing: true, numberPages: "2-3", numberFirst: "7" }),
+    ).toMatchObject({ ...outside, facing: true, pages: [1, 2], first: 7 });
+    expect(numbering({ numberFirst: "" })).toBeNull();
+    expect(numbering({ numberPages: "" })).toBeNull();
+  });
+
+  it("arma la marca de agua con un texto o una imagen", () => {
+    const mark = (patch: Partial<typeof DEFAULT_PDF_OPTIONS>) =>
+      watermarkFor({ ...DEFAULT_PDF_OPTIONS, ...patch }, 5);
+    expect(mark({ markText: " COPIA " })).toEqual({
+      content: { kind: "text", text: "COPIA", color: "#6b7280" },
+      direction: "diagonal",
+      repeat: false,
+      size: 0.6,
+      opacity: 0.25,
+      layer: "above",
+    });
+    expect(mark({ markText: " " })).toBeNull();
+    expect(mark({ markWith: "image" })).toBeNull();
+    const image = { bytes: new ArrayBuffer(1), format: "png", widthPx: 2, heightPx: 1 } as const;
+    const markImage = { url: "blob:logo", image, name: "Logo.png" };
+    expect(mark({ markWith: "image", markImage, markText: "", markPages: "1" })).toMatchObject({
+      content: { kind: "image", image },
+      pages: [0],
+    });
+    expect(mark({ markPages: "9" })).toBeNull();
   });
 
   it("no acepta una medida vacía, negativa o que no es un número", () => {

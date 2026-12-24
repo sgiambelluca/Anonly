@@ -2155,7 +2155,12 @@ apps/react-client/src/components/
     ├── PageSheet.tsx           // una hoja, con lo que va a cambiar dibujado encima, y el lugar de corte
     ├── ConvertPanel.tsx        // menú, detalle, avance y resultado
     ├── ActionOptions.tsx       // las opciones de cada acción
-    ├── FillPages.tsx · FillOptions.tsx       // completar y firmar: las páginas y su panel
+    ├── PageOptions.tsx         // las de numerar, marcar y separar
+    ├── optionControls.tsx      // los controles con que se arman
+    ├── PageMarks.tsx           // el número o la marca sobre una hoja, como van a salir
+    ├── InsertPagesButton.tsx   // «Agregar páginas de otro PDF»
+    ├── drawStyle.ts · partColor.ts · pickedImage.ts   // colores, letras, grosores e imágenes
+    ├── FillPages.tsx · FillOptions.tsx       // editar y firmar: las páginas y su panel
     ├── fillTools.ts            // lo que se pone en la página (puro)
     ├── ComparePages.tsx · CompareOptions.tsx // comparar: los dos PDF y la lista
     ├── usePageImage.ts         // la imagen de una página, solo mientras está cerca
@@ -2172,7 +2177,8 @@ apps/react-client/src/components/
   Con varios, cada uno se abre en su fila y el panel espera a que termine el último.
 - **Medidas** (ADR-258 §10): la pantalla llega a 1440 px de ancho y el panel mide 456 px en todas las fases.
 - **El menú** sale de `menuFor`, en grupos: «Juntos», con varios PDF; «Pasar a», con un botón por formato;
-  «Páginas», «Completar y proteger» y «Archivo», de a dos por fila. Con varios PDF, las que se aplican a cada uno van en
+  «Páginas», «Editar y proteger» y «Archivo», de a dos por fila. En una ventana baja los renglones se achican para que entre sin
+  desplazarse. Con varios PDF, las que se aplican a cada uno van en
   «Cada archivo». Sin PDF, o con tipos mezclados, es una sola lista sin título.
 - **`AddFilesButton`**: debajo de la lista es una zona punteada como la de carga, que siempre queda a la vista;
   la que se desplaza es la lista. Soltar vale en toda la pantalla.
@@ -2188,13 +2194,19 @@ apps/react-client/src/components/
   al elegir una acción.
 - **Ordenar, girar o borrar**: se arrastra, o se mueve con las flechas. Cada cambio se deshace con Ctrl+Z, y borrar o
   insertar avisa con «Deshacer». Las páginas de otro PDF van al final, con borde azul y una letra («A1»).
-- **Agregar, con un solo PDF** (ADR-258 §13): el encabezado lleva `AddMenu` en su tono suave, con «Páginas de otro PDF» y
-  «Otros archivos». Es la única entrada (F-7). Al agregar páginas, se pasa a «Ordenar, girar o borrar» y la
-  grilla se desplaza hasta la primera página nueva. Si el PDF no se pudo abrir o no se puso la contraseña, nada cambia.
+- **Agregar, con un solo PDF** (ADR-272 §5): el encabezado lleva «Agregar archivos», que los suma a la lista. «Agregar páginas de
+  otro PDF» es una opción de «Páginas», y está también en «Ordenar, girar o borrar». Al agregar páginas se pasa a ordenarlas, y la
+  grilla se desplaza hasta la primera nueva. Si el PDF no se pudo abrir o no se puso la contraseña, nada cambia.
 - **Zoom de la grilla** (ADR-258 §13): «Achicar las páginas» y «Agrandar las páginas», en el encabezado. Los tamaños son 1, 1,5,
   2, 3 y 4 veces (`SHEET_SCALES`). Lo dibujado encima crece igual, la primera página a la vista sigue a la vista, y la imagen
   anterior queda hasta que llega la nítida. Vuelve a 1 al entrar a la pantalla o quitar el PDF.
-- **Separar**: el lugar entre dos páginas es un botón. Tocarlo con los cortes «Por peso» a la vista los pasa a mano.
+- **Separar** (ADR-272 §4): cada hoja lleva abajo el color de su parte, o de cada una si dos rangos la comparten, y el lector de pantalla dice en qué PDF sale. El lugar
+  entre dos páginas es un botón; tocarlo con otros cortes a la vista los pasa a mano. «Por rangos» no lleva esos botones, y apaga las
+  páginas que no salen. El panel dice cuántos PDF salen.
+- **Numerar y marca de agua** (ADR-272 §2, §3 y §6): se ven sobre las hojas como van a salir, con las mismas cuentas del motor. Al
+  entrar, la grilla pasa al tamaño 1,5 si estaba en 1. «Solo algunas» admite «1-3, 8», y con algo que no sirve el botón se
+  apaga. El doble faz se apaga en el centro, y al prenderlo ahí el número pasa a la derecha. Con «Debajo» y páginas escaneadas, avisa
+  que la marca no se va a ver.
 - **Limpiar datos ocultos**: una lista fija dice qué se saca (`CLEANED`), y no son casillas: siempre sale todo. La única
   casilla es el texto invisible de un escaneo, porque sacarlo quita la búsqueda, y se ve solo si hay alguno.
 - **Sacar las fotos** es una opción de «Pasar a imágenes», no otra acción del menú.
@@ -2208,10 +2220,13 @@ apps/react-client/src/components/
   ofrece «Intentar repararlo» y sigue hasta el resultado; con otros, el botón va en la fila. Mientras el archivo reparado
   siga abierto, «Guardar reparado» está en el menú.
 - **Actualizar el formato** se ofrece si toda la lista es de formatos viejos. El detalle nombra los que van a salir.
-- **Completar y firmar**: en lugar de la grilla, las páginas a tamaño de lectura con los casilleros encima. Texto, fecha, tilde,
-  cruz y firma se eligen en el panel y se ponen con un clic en la página; se arrastran, se estiran desde la esquina y se sacan con
-  «Deshacer». Con el teclado, flechas y Suprimir. Volver a entrar conserva lo escrito, y la firma dura mientras la pantalla está
-  abierta. De una foto queda solo el trazo.
+- **Editar y firmar** (ADR-272 §1): en lugar de la grilla, las páginas a tamaño de lectura con los casilleros encima.
+  - «Agregar» (texto, imagen, firma, fecha, tilde y cruz) se pone con un clic. «Dibujar y marcar» (resaltar, lápiz, línea, flecha,
+    recuadro y círculo) se arrastra, y la herramienta sigue elegida hasta tocarla de nuevo o apretar Escape.
+  - «Cómo sale» aparece solo si sirve: color, letra, tamaño, negrita o grosor. Cambia lo que está marcado y lo próximo.
+  - Todo se mueve, se estira desde la esquina y se saca con «Deshacer». Con el teclado, flechas y Suprimir. Un recuadro se agarra
+    del borde, así se puede tocar lo que tiene adentro.
+  - Volver a entrar conserva lo escrito, y la firma dura mientras la pantalla está abierta. De una foto queda solo el trazo.
 - **Comparar**: con un PDF, el botón es «Elegir el otro PDF»; con dos, se ve cuál es el original y se pueden intercambiar.
   El resultado son los dos lado a lado con cada diferencia marcada; tocar una en la lista lleva a los dos hasta ella.
 - **«Convertir con Anonly»**, el clic derecho de Windows, abre la pantalla con los archivos elegidos, o los suma a los que haya.

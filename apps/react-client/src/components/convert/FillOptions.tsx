@@ -1,35 +1,62 @@
-/** Qué agregar en la página, y la firma (ADR-258 §8). */
+/** Qué agregar o dibujar en la página, cómo sale, y la firma (ADR-258 §8 y ADR-272 §1). */
 
 import {
   CalendarIcon,
   CheckIcon,
+  CircleIcon,
+  HighlighterIcon,
   ImageIcon,
+  MoveUpRightIcon,
+  PencilIcon,
   SignatureIcon,
+  SlashIcon,
+  SquareIcon,
   TypeIcon,
   XIcon,
   type LucideIcon,
 } from "lucide-react";
 import { useRef, useState, type PointerEvent, type ReactNode } from "react";
 
-import { pickTool, signFromDrawing, signFromPhoto } from "../../core-adapter/formFill.js";
+import {
+  pickPicture,
+  pickTool,
+  setStampStyle,
+  signFromDrawing,
+  signFromPhoto,
+} from "../../core-adapter/formFill.js";
 import { useFillStore } from "../../store/fill.store.js";
 import { showToast } from "../common/toast.js";
 
 import { SECONDARY } from "./buttons.js";
-import type { StampTool } from "./fillTools.js";
+import { LINE_WIDTHS } from "./drawStyle.js";
+import { isDrawTool, type FillStamp, type StampStyle, type StampTool } from "./fillTools.js";
+import { ColorRow, FontRow, Heading, Row, Segments } from "./optionControls.js";
 
-const TOOLS: readonly {
+interface Tool {
   readonly tool: StampTool;
   readonly label: string;
   readonly Icon: LucideIcon;
-}[] = [
+}
+const PLACED: readonly Tool[] = [
   { tool: "text", label: "Texto", Icon: TypeIcon },
-  { tool: "date", label: "Fecha de hoy", Icon: CalendarIcon },
+  { tool: "image", label: "Imagen", Icon: ImageIcon },
+  { tool: "signature", label: "Tu firma", Icon: SignatureIcon },
+  { tool: "date", label: "Fecha", Icon: CalendarIcon },
   { tool: "check", label: "Tilde", Icon: CheckIcon },
   { tool: "cross", label: "Cruz", Icon: XIcon },
 ];
+const DRAWN: readonly Tool[] = [
+  { tool: "highlight", label: "Resaltar", Icon: HighlighterIcon },
+  { tool: "pen", label: "Lápiz", Icon: PencilIcon },
+  { tool: "line", label: "Línea", Icon: SlashIcon },
+  { tool: "arrow", label: "Flecha", Icon: MoveUpRightIcon },
+  { tool: "rect", label: "Recuadro", Icon: SquareIcon },
+  { tool: "ellipse", label: "Círculo", Icon: CircleIcon },
+];
 const PAIRS =
   "grid grid-cols-2 gap-px overflow-hidden rounded-[10px] border border-border bg-border";
+const TRIOS =
+  "grid grid-cols-3 gap-px overflow-hidden rounded-[10px] border border-border bg-border";
 const PAPER = "relative w-full overflow-hidden rounded-lg border border-border bg-white";
 /** El recuadro donde se dibuja, en sus propias unidades. */
 const PAD = { width: 414, height: 130 };
@@ -38,6 +65,7 @@ export function FillOptions() {
   const form = useFillStore((state) => state.form);
   const failed = useFillStore((state) => state.failed);
   const tool = useFillStore((state) => state.tool);
+  const signature = useFillStore((state) => state.signature);
   if (failed) {
     return (
       <p role="status" className="text-sm text-text-secondary">
@@ -55,27 +83,135 @@ export function FillOptions() {
   const fillable = form.fields.some((field) => !field.readOnly);
   return (
     <>
-      <p className="text-sm text-text-secondary">
-        {fillable
-          ? "Hacé clic en los casilleros celestes para llenarlos."
-          : "Este PDF no trae casilleros. Elegí qué agregar y hacé clic en la página."}
+      <p aria-live="polite" className="text-sm text-text-secondary">
+        {hint(tool, fillable, signature === null)}
       </p>
-      <section className="flex flex-col gap-2 text-sm">
-        <h3 className="font-semibold text-text-primary">Agregar en la página</h3>
-        <div className={PAIRS}>
-          {TOOLS.map(({ tool: own, label, Icon }) => (
-            <PairButton key={own} pressed={tool === own} onClick={() => pickTool(own)}>
-              <Icon className="h-[18px] w-[18px]" aria-hidden />
-              {label}
-            </PairButton>
-          ))}
-        </div>
-        <p aria-live="polite" className="min-h-5 text-text-secondary">
-          {tool === null ? null : "Hacé clic en la página donde va."}
-        </p>
-      </section>
-      <SignatureSection />
+      <ToolGroup title="Agregar" tools={PLACED} />
+      {tool === "signature" ? <SignatureSection /> : null}
+      <ToolGroup title="Dibujar y marcar" tools={DRAWN} />
+      <StyleSection />
     </>
+  );
+}
+
+function hint(tool: StampTool | null, fillable: boolean, unsigned: boolean): string {
+  if (tool === "signature" && unsigned)
+    return "Primero hacé tu firma, y después la ponés en la página.";
+  if (isDrawTool(tool)) return "Arrastrá sobre la página para dibujar.";
+  if (tool !== null) return "Hacé clic en la página donde va.";
+  return fillable
+    ? "Hacé clic en los casilleros celestes para llenarlos, o elegí qué agregar."
+    : "Elegí qué agregar. Lo que pongas queda fijo en el PDF nuevo.";
+}
+
+function ToolGroup({ title, tools }: { readonly title: string; readonly tools: readonly Tool[] }) {
+  const chosen = useFillStore((state) => state.tool);
+  const inputRef = useRef<HTMLInputElement>(null);
+
+  async function pick(file: File): Promise<void> {
+    if (await pickPicture(file)) return;
+    showToast({ title: `No se pudo leer ${file.name}`, tone: "error" });
+  }
+
+  return (
+    <section className="flex flex-col gap-2 text-sm">
+      <Heading>{title}</Heading>
+      <div className={TRIOS}>
+        {tools.map(({ tool, label, Icon }) => (
+          <PairButton
+            key={tool}
+            pressed={chosen === tool}
+            onClick={() =>
+              // Una imagen se elige primero; volver a tocar el botón la suelta.
+              tool === "image" && chosen !== "image" ? inputRef.current?.click() : pickTool(tool)
+            }
+          >
+            <Icon className="h-[18px] w-[18px]" aria-hidden />
+            {label}
+            {tool === "image" ? (
+              <input
+                ref={inputRef}
+                type="file"
+                accept="image/*"
+                data-page-image
+                className="hidden"
+                tabIndex={-1}
+                aria-hidden
+                onClick={(event) => event.stopPropagation()}
+                onChange={(event) => {
+                  const file = event.target.files?.[0];
+                  event.target.value = "";
+                  if (file !== undefined) void pick(file);
+                }}
+              />
+            ) : null}
+          </PairButton>
+        ))}
+      </div>
+    </section>
+  );
+}
+
+const STYLE_OF: Partial<Record<StampTool | FillStamp["kind"], "text" | "highlight" | "line">> = {
+  text: "text",
+  date: "text",
+  highlight: "highlight",
+  pen: "line",
+  line: "line",
+  arrow: "line",
+  rect: "line",
+  ellipse: "line",
+};
+
+/** De lo que está marcado o, si no, de lo próximo que se ponga. */
+function StyleSection() {
+  const tool = useFillStore((state) => state.tool);
+  const next = useFillStore((state) => state.style);
+  const stamp = useFillStore((state) => state.stamps.find(({ id }) => id === state.selected));
+  const kind = STYLE_OF[stamp?.kind ?? tool ?? "image"];
+  if (kind === undefined) return null;
+  const style: StampStyle = {
+    ...next,
+    ...(stamp !== undefined && "color" in stamp ? { ...stamp, highlight: stamp.color } : {}),
+  };
+  return (
+    <section className="flex flex-col gap-3 text-sm">
+      <Heading>Cómo sale</Heading>
+      {kind === "highlight" ? (
+        <ColorRow value={style.highlight} onChange={(highlight) => setStampStyle({ highlight })} />
+      ) : (
+        <ColorRow value={style.color} onChange={(color) => setStampStyle({ color })} />
+      )}
+      {kind === "text" ? (
+        <FontRow
+          font={style.font}
+          size={style.fontSize}
+          onFont={(font) => setStampStyle({ font })}
+          onSize={(fontSize) => setStampStyle({ fontSize })}
+        >
+          <button
+            type="button"
+            aria-label="Negrita"
+            title="Negrita"
+            aria-pressed={style.bold}
+            onClick={() => setStampStyle({ bold: !style.bold })}
+            className="inline-flex h-[34px] w-[34px] items-center justify-center rounded-md border border-border bg-bg-primary text-sm font-bold text-text-primary transition-colors hover:bg-bg-tertiary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent aria-pressed:border-accent aria-pressed:text-accent"
+          >
+            N
+          </button>
+        </FontRow>
+      ) : null}
+      {kind === "line" ? (
+        <Row label="Grosor">
+          <Segments
+            label="Grosor"
+            choices={LINE_WIDTHS}
+            value={style.lineWidth}
+            onChange={(lineWidth) => setStampStyle({ lineWidth })}
+          />
+        </Row>
+      ) : null}
+    </section>
   );
 }
 
@@ -93,7 +229,7 @@ function PairButton({
       type="button"
       aria-pressed={pressed}
       onClick={onClick}
-      className={`flex min-h-[42px] items-center gap-3 bg-bg-primary px-3 text-left font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent ${
+      className={`flex min-h-[42px] items-center gap-2 bg-bg-primary px-2.5 text-left font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent ${
         pressed
           ? "text-accent ring-2 ring-inset ring-accent"
           : "text-text-primary hover:bg-bg-tertiary"
@@ -126,8 +262,7 @@ function SignatureSection() {
   }
 
   return (
-    <section className="flex flex-col gap-2 text-sm">
-      <h3 className="font-semibold text-text-primary">Tu firma</h3>
+    <section aria-label="Tu firma" className="flex flex-col gap-2 text-sm">
       <input
         ref={inputRef}
         type="file"
@@ -149,14 +284,9 @@ function SignatureSection() {
           <div className={`${PAPER} flex h-[86px] items-center justify-center p-3`}>
             <img src={signature.url} alt="Tu firma" className="max-h-full max-w-full" />
           </div>
-          <div className="flex gap-2">
-            <button type="button" className={SECONDARY} onClick={() => setChanging(true)}>
-              Cambiarla
-            </button>
-            <button type="button" className={SECONDARY} onClick={() => pickTool("signature")}>
-              Ponerla en la página
-            </button>
-          </div>
+          <button type="button" className={SECONDARY} onClick={() => setChanging(true)}>
+            Cambiarla
+          </button>
         </>
       ) : (
         <div className={PAIRS}>

@@ -111,6 +111,8 @@ pantalla acepta. Abre «Convertir archivos» con lo elegido ya cargado.
 
 ### 8. Completar y firmar
 
+> **Ampliado por ADR-272 §1**: pasa a ser «Editar y firmar».
+
 Para el formulario que hoy se imprime, se llena a mano, se firma y se escanea.
 Con un solo PDF, el usuario puede:
 
@@ -162,7 +164,7 @@ El mantenedor aprobó el lienzo «Convertir archivos» con todas las acciones el
 2026-12-22, salvo el botón para agregar archivos, que se rehízo.
 
 - **El menú de un PDF** tiene cuatro grupos: «Pasar a», con un botón por formato;
-  «Páginas»; «Completar y proteger», y «Archivo». Van en dos columnas para que
+  «Páginas»; «Completar y proteger» («Editar y proteger» desde ADR-272), y «Archivo». Van en dos columnas para que
   entren sin desplazarse en una ventana de 720 px de alto.
 - **El panel derecho** pasa de 352 a 456 px, y la pantalla usa todo el ancho de la
   ventana. El menú y el detalle miden lo mismo, así que nada se mueve al elegir.
@@ -213,6 +215,8 @@ Es del shell; el Core no cambia.
 - **macOS y Linux** no tienen este menú en la 1.3.
 
 ### 13. Agregar páginas a la vista, y zoom (2026-12-24)
+
+> **Corregido por ADR-272 §5**: arriba vuelve «Agregar archivos», y las páginas de otro PDF van en el panel. El zoom queda.
 
 El mantenedor probó la pantalla: insertar páginas de otro PDF costaba de encontrar, porque estaba adentro de
 «Ordenar, girar o borrar», y en la grilla no se distinguían las páginas. Aprobó el lienzo «Agregar páginas y zoom».

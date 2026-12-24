@@ -131,7 +131,7 @@ export const ACTION_COPY: Readonly<Record<ConvertActionId, ActionCopy>> = {
     about: "El PDF nuevo se abre sin pedirla y se puede imprimir y copiar.",
     result: PDF_RESULT,
   },
-  "fill-pdf": { title: "Completar y firmar", button: "Terminar", result: PDF_RESULT },
+  "fill-pdf": { title: "Editar y firmar", button: "Guardar el PDF", result: PDF_RESULT },
   "clean-pdf": {
     title: "Limpiar datos ocultos",
     button: "Limpiar",
@@ -393,7 +393,7 @@ export function menuFor(files: readonly OpenedFile[]): readonly ActionGroup[] {
       : [
           { title: "Pasar a", layout: "tiles", actions: PDF_TO },
           { title: "Páginas", layout: "pairs", actions: PAGE_TOOLS },
-          { title: "Completar y proteger", layout: "pairs", actions: ["fill-pdf", ...protect] },
+          { title: "Editar y proteger", layout: "pairs", actions: ["fill-pdf", ...protect] },
           { title: "Archivo", layout: "pairs", actions: [...fileTools(files), "compare"] },
         ];
   }

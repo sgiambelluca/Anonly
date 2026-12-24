@@ -5,29 +5,42 @@
 
 import type { PageCrop } from "@anonly/anonymization-core";
 import { RotateCwIcon, ScissorsIcon, Trash2Icon } from "lucide-react";
-import type { CSSProperties } from "react";
+import type { ReactNode } from "react";
 
 import type { GridPage, SheetScale } from "./pageTools.js";
 import { usePageImage } from "./usePageImage.js";
 
 const BASE = { width: 92, height: 124 };
 
-export type SheetMark =
-  | { readonly kind: "crop"; readonly crop: PageCrop }
-  | { readonly kind: "number"; readonly text: string; readonly at: "center" | "right" }
-  | { readonly kind: "watermark"; readonly text: string };
+/** Un PDF en el que sale la página, al separar. */
+export interface SheetPart {
+  readonly number: number;
+  readonly color: string;
+}
+
+function whereItGoes(parts: readonly SheetPart[]): string {
+  if (parts.length === 0) return ", no sale";
+  const numbers = parts.map(({ number }) => number);
+  return numbers.length === 1
+    ? `, sale en el PDF ${numbers[0]}`
+    : `, sale en los PDF ${numbers.slice(0, -1).join(", ")} y ${numbers.at(-1)}`;
+}
 
 export function PageSheet({
   page,
   scale,
-  mark,
+  parts = null,
+  children,
   onTurn,
   onDelete,
   onNudge,
 }: {
   readonly page: GridPage;
   readonly scale: SheetScale;
-  readonly mark: SheetMark | null;
+  /** Vacía: no sale en ninguno. */
+  readonly parts?: readonly SheetPart[] | null;
+  /** Lo que se le va a hacer, dibujado encima. */
+  readonly children?: ReactNode;
   readonly onTurn?: (() => void) | undefined;
   readonly onDelete?: (() => void) | undefined;
   readonly onNudge?: ((by: -1 | 1) => void) | undefined;
@@ -49,7 +62,9 @@ export function PageSheet({
   const nudge = onNudge;
   return (
     <span
-      className="flex flex-col items-center text-[12.5px] text-text-secondary"
+      className={`flex flex-col items-center text-[12.5px] text-text-secondary transition-opacity ${
+        parts?.length === 0 ? "opacity-35" : ""
+      }`}
       style={{ width: sheet.width }}
     >
       <span
@@ -84,14 +99,22 @@ export function PageSheet({
           {image === null ? null : (
             <img src={image.url} alt="" draggable={false} className="h-full w-full" />
           )}
-          {mark === null ? null : (
-            <Mark mark={mark} scale={scale} width={size.width} height={size.height} />
+          {children}
+          {parts === null ? null : (
+            <span aria-hidden className="absolute inset-x-0 bottom-0 flex h-1.5">
+              {parts.map(({ number, color }) => (
+                <span key={number} className="flex-1" style={{ backgroundColor: color }} />
+              ))}
+            </span>
           )}
         </span>
       </span>
       {/* El mismo alto con botones y sin ellos: al elegir la acción nada se corre. */}
       {onTurn === undefined ? (
-        <span className="h-6 leading-6">{page.label}</span>
+        <span className="relative h-6 leading-6">
+          {page.label}
+          {parts === null ? null : <span className="sr-only">{whereItGoes(parts)}</span>}
+        </span>
       ) : (
         <span className="flex h-6 w-full items-center justify-between">
           <SheetButton label={`Girar la ${lower(page.name)}`} onClick={onTurn}>
@@ -131,57 +154,18 @@ function SheetButton({
 /** El azul no cambia con el tema: va sobre la hoja, que siempre es blanca. */
 const INK = "#2563eb";
 
-function Mark({
-  mark,
-  scale,
-  width,
-  height,
-}: {
-  readonly mark: SheetMark;
-  readonly scale: SheetScale;
-  readonly width: number;
-  readonly height: number;
-}) {
-  if (mark.kind === "number") {
-    return (
-      <span
-        aria-hidden
-        className={`absolute inset-x-[6%] bottom-[2.5%] font-bold leading-none ${
-          mark.at === "center" ? "text-center" : "text-right"
-        }`}
-        style={{ color: INK, fontSize: 8 * scale }}
-      >
-        {mark.text}
-      </span>
-    );
-  }
-  if (mark.kind === "watermark") {
-    const diagonal = Math.hypot(width, height);
-    const style: CSSProperties = {
-      color: INK,
-      fontSize: Math.min(20 * scale, (diagonal * 0.7) / Math.max(1, mark.text.length * 0.68)),
-      transform: `rotate(${-Math.atan2(height, width)}rad)`,
-    };
-    return (
-      <span
-        aria-hidden
-        className="absolute inset-0 flex items-center justify-center whitespace-nowrap font-bold opacity-60"
-        style={style}
-      >
-        {mark.text}
-      </span>
-    );
-  }
-  const { bbox, width: pageWidth, height: pageHeight } = mark.crop;
+/** Lo que queda a la vista al recortar. */
+export function CropMark({ crop }: { readonly crop: PageCrop }) {
+  const { bbox, width, height } = crop;
   return (
     <span
       aria-hidden
       className="absolute border border-dashed"
       style={{
-        left: `${(bbox.x / pageWidth) * 100}%`,
-        top: `${(bbox.y / pageHeight) * 100}%`,
-        width: `${(bbox.width / pageWidth) * 100}%`,
-        height: `${(bbox.height / pageHeight) * 100}%`,
+        left: `${(bbox.x / width) * 100}%`,
+        top: `${(bbox.y / height) * 100}%`,
+        width: `${(bbox.width / width) * 100}%`,
+        height: `${(bbox.height / height) * 100}%`,
         borderColor: INK,
         boxShadow: "0 0 0 1000px rgb(37 99 235 / 16%)",
       }}

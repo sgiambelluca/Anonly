@@ -873,8 +873,9 @@ pantalla. Lo escribe `core-adapter/fileTools.ts`, que abre los archivos de a uno
   calculó el Core para mostrarlo; `null` mientras se calcula, y un resultado viejo se descarta.
 - **Imágenes**: `images` es la hoja, la orientación y el margen al pasar a PDF, y `recodeTo`, el formato nuevo. El
   margen se manda en 0 si la hoja es la de la imagen, porque ahí no se ofrece.
-- **Completar y firmar** (ADR-258 §8) lleva `fill.store.ts`: el formulario, los valores, lo puesto en las páginas y la
-  firma. Lo escribe `core-adapter/formFill.ts`. La firma se olvida al salir de la pantalla.
+- **Numerar y marca de agua** (ADR-272 §6): `pageSizes` lleva la medida de cada página, para mostrar encima lo que va a salir.
+- **Editar y firmar** (ADR-258 §8 y ADR-272 §1) lleva `fill.store.ts`: el formulario, los valores, lo puesto o dibujado en las
+  páginas, la letra y el color, y la firma. Las imágenes elegidas están en memoria (`core-adapter/pickedImages.ts`). Lo escribe `core-adapter/formFill.ts`. La firma se olvida al salir de la pantalla.
 - **Comparar** lleva `compare.store.ts`: el resultado y la diferencia elegida.
 - **«Convertir con Anonly»** (ADR-258 §12): `core-adapter/convertRequests.ts` es el único que usa `window.anonlyShell`. Pide el
   contenido de a un archivo, y con un documento abierto o una conversión en curso deja los tokens esperando.

@@ -46,7 +46,9 @@ import {
   rgb,
   setFillingColor,
   setFontAndSize,
+  setGraphicsState,
   setLineCap,
+  setLineJoin,
   setLineWidth,
   setStrokingColor,
   setTextMatrix,
@@ -64,6 +66,14 @@ import {
 
 import { PdfToolFailedError } from "./convert.errors.js";
 import { cutLayersOff } from "./pdf-clean-tool.js";
+import {
+  BASELINE,
+  colorOfHex,
+  isFontFamily,
+  isHexColor,
+  standardFont,
+  writableBy,
+} from "./pdf-style.js";
 import {
   arrayAt,
   dictAt,
@@ -393,14 +403,47 @@ function assertStamp(stamp: PdfStamp, pageCount: number, documentId: string): vo
   if (!Number.isInteger(pageIndex) || pageIndex < 0 || pageIndex >= pageCount || !isBox(bbox)) {
     invalid();
   }
-  if (stamp.kind === "text") {
-    if (typeof stamp.text !== "string" || !(stamp.fontSize > 0 && stamp.fontSize < Infinity)) {
-      invalid();
+  if (!isDrawable(stamp)) invalid();
+}
+
+const isPositive = (value: number): boolean => value > 0 && value < Infinity;
+
+const isShare = (value: number): boolean => value >= 0 && value <= 1;
+
+/** Lo propio de cada forma, además de su página y su caja. */
+function isDrawable(stamp: PdfStamp): boolean {
+  switch (stamp.kind) {
+    case "text":
+      return (
+        typeof stamp.text === "string" &&
+        isPositive(stamp.fontSize) &&
+        isFontFamily(stamp.font) &&
+        typeof stamp.bold === "boolean" &&
+        isHexColor(stamp.color)
+      );
+    case "image": {
+      const { bytes, format } = stamp.image ?? {};
+      return bytes?.byteLength > 0 && (format === "png" || format === "jpeg");
     }
-  } else if (stamp.kind === "image") {
-    const { bytes, format } = stamp.image ?? {};
-    if (!(bytes?.byteLength > 0) || (format !== "png" && format !== "jpeg")) invalid();
-  } else if (stamp.kind !== "check" && stamp.kind !== "cross") invalid();
+    case "highlight":
+      return isHexColor(stamp.color);
+    case "rect":
+    case "ellipse":
+      return isHexColor(stamp.color) && isPositive(stamp.lineWidth);
+    case "path":
+      return (
+        isHexColor(stamp.color) &&
+        isPositive(stamp.lineWidth) &&
+        isList(stamp.points) &&
+        stamp.points.length >= 2 &&
+        stamp.points.every((point) => isShare(point?.x) && isShare(point?.y))
+      );
+    case "check":
+    case "cross":
+      return true;
+    default:
+      return false;
+  }
 }
 
 /** Los valores nuevos de cada campo pedido; los que no cambian nada quedan afuera. */
@@ -431,13 +474,6 @@ function changesOf(
     if (!same) changes.set(name, next);
   }
   return changes;
-}
-
-/** La letra es Helvetica: fuera de WinAnsi no se puede escribir. */
-function writableBy(font: PDFFont): (text: string) => boolean {
-  const glyphs = new Set(font.getCharacterSet());
-  return (text) =>
-    Array.from(text).every((char) => /[\n\r\t]/.test(char) || glyphs.has(char.codePointAt(0) ?? 0));
 }
 
 // ─── Dibujar un casillero ───
@@ -811,12 +847,124 @@ function drawToggle(
 
 // ─── Lo agregado encima ───
 
+/** Lo que se comparte entre agregados: cada imagen, letra y estado entra una vez. */
+interface Shared {
+  readonly images: Map<ArrayBuffer, PDFImage>;
+  readonly fonts: Map<StandardFonts, PDFFont>;
+  highlight?: PDFRef;
+}
+
+/** La elipse inscripta en la caja, con cuatro curvas. */
+function ellipse(width: number, height: number): PDFOperator[] {
+  const rx = width / 2;
+  const ry = height / 2;
+  const kx = rx * 0.5523;
+  const ky = ry * 0.5523;
+  return [
+    moveTo(width, ry),
+    appendBezierCurve(width, ry + ky, rx + kx, height, rx, height),
+    appendBezierCurve(rx - kx, height, 0, ry + ky, 0, ry),
+    appendBezierCurve(0, ry - ky, rx - kx, 0, rx, 0),
+    appendBezierCurve(rx + kx, 0, width, ry - ky, width, ry),
+    closePath(),
+  ];
+}
+
+/** Largo y apertura de cada trazo de la punta (§6.18). */
+const ARROW_LENGTH = (lineWidth: number): number => 8 + 3 * lineWidth;
+const ARROW_ANGLE = 0.5;
+
+/** Los puntos, de 0 a 1 en la caja vista, y la punta sobre el último tramo con largo. */
+function pathOf(
+  { points, lineWidth, arrow }: Extract<PdfStamp, { readonly kind: "path" }>,
+  width: number,
+  height: number,
+): PDFOperator[] {
+  const [first, ...rest] = points.map(({ x, y }) => [x * width, (1 - y) * height] as const);
+  if (first === undefined) return [];
+  const operators = [moveTo(...first), ...rest.map((point) => lineTo(...point))];
+  const tip = rest.at(-1) ?? first;
+  const before = [first, ...rest].reverse().find(([x, y]) => x !== tip[0] || y !== tip[1]);
+  if (arrow !== true || before === undefined) return operators;
+  const heading = Math.atan2(tip[1] - before[1], tip[0] - before[0]);
+  const length = ARROW_LENGTH(lineWidth);
+  const barb = (turn: number): [number, number] => [
+    tip[0] - length * Math.cos(heading + turn),
+    tip[1] - length * Math.sin(heading + turn),
+  ];
+  return [
+    ...operators,
+    moveTo(...barb(ARROW_ANGLE)),
+    lineTo(...tip),
+    lineTo(...barb(-ARROW_ANGLE)),
+  ];
+}
+
+/** Lo que se dibuja de un agregado, con el origen abajo a la izquierda de su caja. */
+async function contentOf(
+  doc: PDFDocument,
+  page: PDFPage,
+  stamp: Exclude<PdfStamp, { readonly kind: "image" }>,
+  shared: Shared,
+): Promise<PDFOperator[]> {
+  const { width, height } = stamp.bbox;
+  switch (stamp.kind) {
+    case "text": {
+      const family = standardFont(stamp.font, stamp.bold);
+      const font = shared.fonts.get(family) ?? (await doc.embedFont(family));
+      shared.fonts.set(family, font);
+      return writeLines(
+        page,
+        font,
+        stamp.fontSize,
+        colorOfHex(stamp.color),
+        newlines(stamp.text)
+          .split("\n")
+          .map((text, i) => ({
+            text,
+            x: 0,
+            y: height - stamp.fontSize * (BASELINE[stamp.font] + 1.2 * i),
+          })),
+      );
+    }
+    case "highlight": {
+      shared.highlight ??= doc.context.register(
+        doc.context.obj({ Type: "ExtGState", ca: 0.5, BM: "Multiply" }),
+      );
+      return [
+        setGraphicsState(page.node.newExtGState("GS", shared.highlight)),
+        setFillingColor(colorOfHex(stamp.color)),
+        rectangle(0, 0, width, height),
+        fill(),
+      ];
+    }
+    case "rect":
+    case "ellipse":
+      return [
+        setStrokingColor(colorOfHex(stamp.color)),
+        setLineWidth(stamp.lineWidth),
+        ...(stamp.kind === "rect" ? [rectangle(0, 0, width, height)] : ellipse(width, height)),
+        stroke(),
+      ];
+    case "path":
+      return [
+        setStrokingColor(colorOfHex(stamp.color)),
+        setLineWidth(stamp.lineWidth),
+        setLineCap(1),
+        setLineJoin(1),
+        ...pathOf(stamp, width, height),
+        stroke(),
+      ];
+    default:
+      return mark(stamp.kind, width, height);
+  }
+}
+
 async function drawStamp(
   doc: PDFDocument,
   page: PDFPage,
   stamp: PdfStamp,
-  font: PDFFont,
-  images: Map<ArrayBuffer, PDFImage>,
+  shared: Shared,
 ): Promise<void> {
   const frame = frameOf(page);
   const { x, y, width, height } = stamp.bbox;
@@ -827,9 +975,9 @@ async function drawStamp(
     // La misma firma en varias hojas entra una sola vez al archivo.
     const { bytes, format } = stamp.image;
     const image =
-      images.get(bytes) ??
+      shared.images.get(bytes) ??
       (format === "png" ? await doc.embedPng(bytes) : await doc.embedJpg(bytes));
-    images.set(bytes, image);
+    shared.images.set(bytes, image);
     const scale = Math.min(width / image.width, height / image.height);
     const w = image.width * scale;
     const h = image.height * scale;
@@ -843,18 +991,7 @@ async function drawStamp(
     );
     return;
   }
-  const content =
-    stamp.kind === "text"
-      ? writeLines(
-          page,
-          font,
-          stamp.fontSize,
-          grayscale(0),
-          newlines(stamp.text)
-            .split("\n")
-            .map((text, i) => ({ text, x: 0, y: height - stamp.fontSize * (0.95 + 1.2 * i) })),
-        )
-      : mark(stamp.kind, width, height);
+  const content = await contentOf(doc, page, stamp, shared);
   page.pushOperators(pushGraphicsState(), origin, ...content, popGraphicsState());
 }
 
@@ -1013,9 +1150,12 @@ export async function fillDocument(
     checkpoint,
   });
 
-  const images = new Map<ArrayBuffer, PDFImage>();
+  const shared: Shared = {
+    images: new Map(),
+    fonts: new Map([[StandardFonts.Helvetica, font]]),
+  };
   for (const stamp of stamps) {
     await checkpoint();
-    await drawStamp(doc, pages[stamp.pageIndex] as PDFPage, stamp, font, images);
+    await drawStamp(doc, pages[stamp.pageIndex] as PDFPage, stamp, shared);
   }
 }
