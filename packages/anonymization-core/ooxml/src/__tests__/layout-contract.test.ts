@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { buildDocxFromPages } from "../layout/docx/build.js";
 import { buildMarkdownFromPages } from "../layout/markdown.js";
 import { buildTextFromPages } from "../layout/plain-text.js";
+import { buildPptxFromPages } from "../layout/pptx/build.js";
 import { buildXlsxFromPages } from "../layout/xlsx.js";
 import { parseXml } from "../xml.js";
 import { readZip } from "../zip.js";
@@ -11,6 +12,7 @@ import {
   elements,
   grid,
   hLine,
+  ocrWord,
   page,
   part,
   parts,
@@ -136,6 +138,97 @@ describe("OOXML — contract: de las páginas a un archivo", () => {
     const document = await part(await buildDocxFromPages(pages), "word/document.xml");
     expect(wordText(document)).toBe("hola mundo 😀");
     expect(buildTextFromPages(pages)).toBe("hola mundo 😀\r\n");
+  });
+
+  it("two thousand alternating lines stay under two seconds", () => {
+    // Renglones pegados que van y vienen entre dos columnas.
+    const lines = (count: number, overlapped: boolean) => {
+      const runs = Array.from({ length: count }, (_, i) =>
+        textRun(`palabra ${i}`, i % 2 ? 320 : 60, 50 + i * 11),
+      );
+      // Al final, dos renglones pisados que tapan el pasillo: se recorre todo y se descarta.
+      if (overlapped) runs.push(textRun("x".repeat(100), 60, 50 + count * 11 - 5));
+      return page(runs, { height: 100 + count * 11 });
+    };
+    // El segundo caso es el peor: con menos renglones, para que no dependa de la máquina.
+    for (const input of [lines(2000, false), lines(1000, true)]) {
+      const started = performance.now();
+      buildTextFromPages([input]);
+      expect(performance.now() - started).toBeLessThan(2000);
+    }
+  });
+
+  it("a measure that is not a number does not reach the file", async () => {
+    const pages = [
+      page([textRun("sintamaño", 0, 0)], { width: 0, height: Number.NaN }),
+      page(
+        [
+          textRun("perdido", Number.NaN, Number.NaN, { angle: Number.NaN }),
+          textRun("infinito", 10, 100, { fontSize: Number.POSITIVE_INFINITY }),
+          textRun("sano", 100, 200),
+        ],
+        {
+          rules: [hLine(Number.NaN, 0, 10), vLine(5, 0, Number.POSITIVE_INFINITY)],
+          fills: [{ bbox: { x: Number.NaN, y: 0, width: 5, height: 5 }, color: "#ff0000" }],
+          images: [{ bbox: { x: 0, y: 0, width: Number.NaN, height: 5 }, image: PNG }],
+          drawings: [{ x: Number.NaN, y: 0, width: 5, height: 5 }],
+          links: [{ bbox: { x: Number.NaN, y: 0, width: 5, height: 5 }, url: "https://a.invalid" }],
+        },
+        { drawingImages: [PNG] },
+      ),
+      page(
+        [],
+        {},
+        { ocrWords: ["muy", "bien", "leída"].map((w, i) => ocrWord(w, Number.NaN, 50 + i * 20)) },
+      ),
+    ];
+    for (const build of [buildDocxFromPages, buildPptxFromPages]) {
+      const written = await parts(await build(pages));
+      for (const [name, xml] of written) {
+        if (name.endsWith(".xml")) expect(xml, name).not.toMatch(/NaN|Infinity/);
+      }
+      const all = [...written.values()].join("");
+      for (const text of ["sintamaño", "perdido", "infinito", "sano", "leída"]) {
+        expect(all).toContain(text);
+      }
+    }
+    const document = await part(await buildDocxFromPages(pages.slice(0, 1)), "word/document.xml");
+    expect(document).toContain('<w:pgSz w:w="11900" w:h="16840"/>');
+  });
+
+  it("no text is lost on random tables", () => {
+    let seed = 0;
+    const random = (): number => (seed = (seed * 48271) % 2147483647) / 2147483647;
+    for (let k = 1; k <= 300; k += 1) {
+      seed = k * 7919;
+      const xs = [50];
+      for (let i = Math.floor(random() * 5); i >= 0; i -= 1) {
+        xs.push((xs.at(-1) ?? 0) + 20 + random() * 110);
+      }
+      const ys = [100];
+      for (let i = Math.floor(random() * 6); i >= 0; i -= 1) {
+        ys.push((ys.at(-1) ?? 0) + 12 + random() * 30);
+      }
+      // Grillas a las que les faltan trazos, con textos que caen en cualquier lado.
+      const rules = [
+        ...ys.flatMap((y) =>
+          xs.slice(1).flatMap((x, c) => (random() < 0.85 ? [hLine(y, xs[c] ?? 0, x)] : [])),
+        ),
+        ...xs.flatMap((x) =>
+          ys.slice(1).flatMap((y, r) => (random() < 0.75 ? [vLine(x, ys[r] ?? 0, y)] : [])),
+        ),
+      ];
+      const runs = Array.from({ length: 5 + Math.floor(random() * 40) }, (_, i) =>
+        textRun(
+          `k${String(i).padStart(3, "0")}z`,
+          30 + random() * 450,
+          random() < 0.7 ? 95 + random() * 200 : 40 + random() * 750,
+          { fontSize: 6 + Math.floor(random() * 8), angle: random() < 0.05 ? 90 : 0 },
+        ),
+      );
+      const text = buildTextFromPages([page(runs, { rules })]);
+      for (const run of runs) expect(text.split(run.text), `página ${k}`).toHaveLength(2);
+    }
   });
 
   it("fifty thousand rules on a page stay under two seconds", async () => {

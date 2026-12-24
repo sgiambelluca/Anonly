@@ -1,14 +1,15 @@
 /** Las tablas de Word: ancho fijo, celdas unidas y borde solo donde hay trazo. */
 
-import type { Cell, Paragraph, Table } from "../model.js";
+import type { Cell, Paragraph, Span, Table } from "../model.js";
 
-import { paragraphXml, spacer, twips, type Margins, type Relationships } from "./xml.js";
+import { paragraphXml, runs, spacer, twips, type Margins, type Relationships } from "./xml.js";
 
 const SIDES = ["top", "left", "bottom", "right"] as const;
 
 const BORDER_WIDTH = 0.5; // pt
 const BORDER_ROOM = 2 * BORDER_WIDTH; // la línea de la celda también ocupa alto
 const MIN_LINE = 0.85; // de su interlineado
+const MAX_COLUMNS = 63; // Word no abre una tabla más ancha
 
 /**
  * Los párrafos de una celda con el espacio que va antes de cada uno. Si no entran
@@ -68,7 +69,40 @@ function cellXml(
   return `<w:tc><w:tcPr>${properties}</w:tcPr>${content || spacer()}</w:tc>`;
 }
 
+/** Las filas como renglones, con una tabulación hasta el borde de cada celda con texto. */
+function tabbedXml(table: Table, margins: Margins, rels: Relationships): string {
+  const first = table.edges[0] ?? 0;
+  return table.rows
+    .map((row) => {
+      const tabs: number[] = [];
+      const spans: Span[] = [];
+      for (const cell of row.cells) {
+        if (cell.merge === "continue" || cell.paragraphs.length === 0) continue;
+        const own = cell.paragraphs.flatMap((paragraph, i) =>
+          paragraph.spans.map((span, j) =>
+            i > 0 && j === 0 ? { ...span, text: ` ${span.text}` } : span,
+          ),
+        );
+        const [head, ...tail] = own;
+        if (!head) continue;
+        if (cell.column > 0) tabs.push(table.edges[cell.column] ?? first);
+        spans.push(cell.column > 0 ? { ...head, text: `\t${head.text}` } : head, ...tail);
+      }
+      const stops = tabs
+        .map((x) => `<w:tab w:val="left" w:pos="${twips(x - margins.left)}"/>`)
+        .join("");
+      return (
+        "<w:p><w:pPr>" +
+        (stops ? `<w:tabs>${stops}</w:tabs>` : "") +
+        `<w:spacing w:before="0" w:after="0" w:line="${twips(Math.max(1, row.height))}" w:lineRule="atLeast"/>` +
+        `<w:ind w:left="${twips(first - margins.left)}"/></w:pPr>${runs(spans, rels)}</w:p>`
+      );
+    })
+    .join("");
+}
+
 export function tableXml(table: Table, margins: Margins, rels: Relationships): string {
+  if (table.edges.length - 1 > MAX_COLUMNS) return tabbedXml(table, margins, rels);
   const first = table.edges[0] ?? 0;
   const width = (table.edges[table.edges.length - 1] ?? first) - first;
   const grid = table.edges

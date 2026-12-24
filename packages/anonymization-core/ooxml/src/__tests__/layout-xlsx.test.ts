@@ -6,6 +6,7 @@ import { buildXlsxFromPages } from "../layout/xlsx.js";
 
 import {
   elements,
+  grid,
   page,
   part,
   parts,
@@ -63,6 +64,8 @@ describe("OOXML — unit: el Excel de las páginas", () => {
       "20000000001",
       "12.05.2024",
       "1,2,3",
+      "+5491122334455",
+      "+3",
     ];
     const read = await column(values);
     expect(read.map((c) => [c.value, c.isText])).toEqual(values.map((v) => [v, true]));
@@ -135,5 +138,25 @@ describe("OOXML — unit: el Excel de las páginas", () => {
     const result = await buildXlsxFromPages([page([textRun("solo texto", 100, 100)])], "single");
     expect(result.tableCount).toBe(0);
     expect(result.bytes.byteLength).toBe(0);
+  });
+
+  it("a very long cell goes on in the rows below", async () => {
+    // El corte caería en medio del par: el carácter entero pasa a la fila siguiente.
+    const long = `${"a".repeat(32766)}\u{1F600}${"b".repeat(40000)}FIN`;
+    const input = page(
+      [
+        textRun(long, 55, 114, { width: 100 }),
+        textRun("al lado", 205, 114),
+        textRun("abajo", 55, 134),
+      ],
+      { rules: grid([50, 200, 350], [100, 120, 140]) },
+    );
+    const read = await cells([input]);
+    expect(read.map((c) => c.ref)).toEqual(["A1", "B1", "A2", "A3", "A4", "B4"]);
+    const column = read.filter((c) => c.ref.startsWith("A")).slice(0, 3);
+    expect(column.map((c) => c.value).join("")).toBe(long);
+    expect(column.every((c) => c.value.length <= 32767)).toBe(true);
+    expect(column[1]?.value.startsWith("\u{1F600}")).toBe(true);
+    expect(read.find((c) => c.ref === "A4")?.value).toBe("abajo");
   });
 });

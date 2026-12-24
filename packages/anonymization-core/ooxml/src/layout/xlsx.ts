@@ -24,7 +24,7 @@ export interface XlsxResult {
 const MAIN = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
 const RELS = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
 const TYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml";
-const MAX_CELL_TEXT = 32767; // el límite de Excel
+const MAX_CELL_TEXT = 32767; // el límite de Excel; lo que sigue va en filas debajo
 const POINTS_PER_CHARACTER = 5.25;
 
 /** Los estilos que van apareciendo: negrita, fondo y formato de número. */
@@ -103,9 +103,39 @@ function cellXml(
   const style = styles.index(cell.bold, cell.fill, number?.format ?? "General");
   if (number) return `<c r="${ref}" s="${style}"><v>${number.value}</v></c>`;
   if (!cell.text) return `<c r="${ref}" s="${style}"/>`;
-  // Siempre como cadena en línea: un texto que empieza con "=" no es una fórmula.
-  const text = escapeText(cell.text.slice(0, MAX_CELL_TEXT));
-  return `<c r="${ref}" s="${style}" t="inlineStr"><is><t xml:space="preserve">${text}</t></is></c>`;
+  return stringXml(cell.text, ref, style);
+}
+
+/** Siempre como cadena en línea: un texto que empieza con "=" no es una fórmula. */
+function stringXml(text: string, ref: string, style: number): string {
+  return `<c r="${ref}" s="${style}" t="inlineStr"><is><t xml:space="preserve">${escapeText(text)}</t></is></c>`;
+}
+
+/** Parte un texto en pedazos que entran en una celda, sin separar un par de un carácter. */
+function cellChunks(text: string): string[] {
+  const out: string[] = [];
+  let from = 0;
+  while (text.length - from > MAX_CELL_TEXT) {
+    let to = from + MAX_CELL_TEXT;
+    const last = text.charCodeAt(to - 1);
+    if (last >= 0xd800 && last <= 0xdbff) to -= 1;
+    out.push(text.slice(from, to));
+    from = to;
+  }
+  out.push(text.slice(from));
+  return out;
+}
+
+/** Cuántas filas se agregan debajo de cada una para lo que no entra en sus celdas. */
+function addedRows(table: SheetTable): ReadonlyArray<number> {
+  const added = Array.from({ length: table.rowCount }, () => 0);
+  for (const cell of table.cells) {
+    if (cell.text.length <= MAX_CELL_TEXT) continue;
+    // Debajo de la unión: adentro quedarían tapadas.
+    const last = cell.row + cell.rowSpan - 1;
+    added[last] = Math.max(added[last] ?? 0, cellChunks(cell.text).length - 1);
+  }
+  return added;
 }
 
 /** Una hoja con una o más tablas, separadas por una fila vacía. */
@@ -115,7 +145,7 @@ function sheetXml(
   styles: Styles,
 ): string {
   const widths: number[] = [];
-  const rows: string[][] = [];
+  const rows: Array<Array<{ readonly column: number; readonly xml: string }>> = [];
   const merges: string[] = [];
   let offset = 0;
   for (const table of tables) {
@@ -125,16 +155,37 @@ function sheetXml(
     const identifiers = new Set(
       table.cells.filter((c) => c.row === 0 && isIdentifierHeader(c.text)).map((c) => c.column),
     );
-    for (const cell of table.cells) {
-      const row = offset + cell.row;
-      const ref = `${columnName(cell.column)}${row + 1}`;
-      const xml = cellXml(cell, ref, identifiers.has(cell.column), decimal, styles);
-      (rows[row] ??= []).push(xml);
-      if (cell.rowSpan > 1 || cell.colSpan > 1) {
-        merges.push(`${ref}:${columnName(cell.column + cell.colSpan - 1)}${row + cell.rowSpan}`);
-      }
+    const added = addedRows(table);
+    // Dónde queda cada fila de la tabla, corrida por las agregadas arriba.
+    const at: number[] = [];
+    let end = offset;
+    for (const extra of added) {
+      at.push(end);
+      end += 1 + extra;
     }
-    offset += table.rowCount + 1;
+    for (const cell of table.cells) {
+      const row = at[cell.row] ?? offset + cell.row;
+      const lastIndex = cell.row + cell.rowSpan - 1;
+      const last = at[lastIndex] ?? offset + lastIndex;
+      const right = columnName(cell.column + cell.colSpan - 1);
+      const put = (into: number, xml: string): void => {
+        (rows[into] ??= []).push({ column: cell.column, xml });
+      };
+      const ref = `${columnName(cell.column)}${row + 1}`;
+      const [first = "", ...more] = cellChunks(cell.text);
+      put(
+        row,
+        cellXml({ ...cell, text: first }, ref, identifiers.has(cell.column), decimal, styles),
+      );
+      if (cell.rowSpan > 1 || cell.colSpan > 1) merges.push(`${ref}:${right}${last + 1}`);
+      more.forEach((text, i) => {
+        const line = last + 2 + i;
+        const below = `${columnName(cell.column)}${line}`;
+        put(line - 1, stringXml(text, below, styles.index(cell.bold, cell.fill, "General")));
+        if (cell.colSpan > 1) merges.push(`${below}:${right}${line}`);
+      });
+    }
+    offset = end + 1;
   }
   const cols = widths
     .map((width, i) => {
@@ -142,7 +193,12 @@ function sheetXml(
       return `<col min="${i + 1}" max="${i + 1}" width="${chars}" customWidth="1"/>`;
     })
     .join("");
-  const data = rows.map((cells, i) => `<row r="${i + 1}">${cells.join("")}</row>`).join("");
+  const data = rows
+    .map((cells, i) => {
+      const sorted = [...cells].sort((a, b) => a.column - b.column);
+      return `<row r="${i + 1}">${sorted.map((c) => c.xml).join("")}</row>`;
+    })
+    .join("");
   const merged = merges.map((ref) => `<mergeCell ref="${ref}"/>`).join("");
   return (
     `${XML_HEADER}<worksheet xmlns="${MAIN}"><cols>${cols}</cols><sheetData>${data}</sheetData>` +

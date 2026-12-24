@@ -28,7 +28,7 @@ export interface RunningText {
 interface Candidate {
   readonly page: number;
   readonly line: Line;
-  readonly numbers: ReadonlyArray<number>;
+  readonly numbers: ReadonlyArray<string>; // como están escritos: «007» no es «7»
 }
 
 interface RunningGroup {
@@ -50,12 +50,16 @@ function pageNumberSlots(
   const slots = new Set<number>();
   let offset: number | undefined;
   for (let slot = 0; slot < first.numbers.length; slot += 1) {
-    const value = first.numbers[slot] ?? 0;
+    const value = first.numbers[slot];
     if (group.every((c) => c.numbers[slot] === value)) continue;
-    const shift = value - (first.page + 1);
-    if (!group.every((c) => (c.numbers[slot] ?? 0) - (c.page + 1) === shift)) return undefined;
-    // Word no puede numerar desde un número negativo.
-    if (shift < -1 || (offset !== undefined && offset !== shift)) return undefined;
+    const shift = Number(value) - (first.page + 1);
+    // El número tiene que ser el de la página, escrito igual: un código que sube de a uno
+    // por hoja, o «007», no se puede reponer con un campo.
+    const follows = group.every((c) => c.numbers[slot] === String(c.page + 1 + shift));
+    if (!follows) return undefined;
+    // -1 es una portada sin número. Con otro desfase queda en el cuerpo.
+    if ((shift !== 0 && shift !== -1) || (offset !== undefined && offset !== shift))
+      return undefined;
     offset = shift;
     slots.add(slot);
   }
@@ -94,7 +98,7 @@ function candidates(pages: ReadonlyArray<PageLines>): Map<string, Candidate[]> {
       // El OCR lee distinto un signo de una hoja a otra: «n°», «n*».
       const same = page.scanned ? text.replace(/[^\p{L}\p{N}]+/gu, " ").trim() : text;
       const key = `${zone}|${same.replace(/\d+/g, "#")}`;
-      const numbers = (text.match(/\d+/g) ?? []).map(Number);
+      const numbers = text.match(/\d+/g) ?? [];
       const entry = { page: index, line, numbers };
       const list = byKey.get(key);
       if (list) list.push(entry);

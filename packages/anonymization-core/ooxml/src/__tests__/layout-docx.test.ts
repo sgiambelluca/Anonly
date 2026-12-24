@@ -4,12 +4,14 @@ import { buildDocxFromPages } from "../layout/docx/build.js";
 
 import {
   elements,
+  grid,
   hLine,
   page,
   part,
   parts,
   PNG,
   tablePage,
+  textOf,
   textRun,
   vLine,
   wordText,
@@ -295,5 +297,38 @@ describe("OOXML — unit: el Word de las páginas", () => {
     ]);
     const document = await part(docx, "word/document.xml");
     expect(elements(document, "a:prstGeom").map((n) => attr(n, "prst"))).toEqual(["line", "line"]);
+  });
+
+  it("a table over sixty three columns is written as tabbed lines", async () => {
+    const xs = Array.from({ length: 71 }, (_, i) => 20 + i * 8);
+    const cells = xs
+      .slice(0, 70)
+      .map((x, i) => textRun(String(i % 10), x + 2, 112, { fontSize: 6 }));
+    const wide = page(cells, { rules: grid(xs, [100, 120, 140]) });
+    const document = await part(await buildDocxFromPages([wide]), "word/document.xml");
+    expect(elements(document, "w:tbl")).toEqual([]);
+    const written = elements(document, "w:t").map(textOf);
+    expect(written.join("")).toBe(cells.map((c) => c.text).join(""));
+    // Las tabulaciones de los renglones, sin las que definen dónde paran.
+    expect(elements(document, "w:tab").filter((n) => n.attrs.length === 0)).toHaveLength(69);
+    const narrow = page(cells.slice(0, 63), { rules: grid(xs.slice(0, 64), [100, 120, 140]) });
+    const table = await part(await buildDocxFromPages([narrow]), "word/document.xml");
+    expect(elements(table, "w:gridCol")).toHaveLength(63);
+  });
+
+  it("a page over twenty two inches is limited to what Word opens", async () => {
+    const huge = page([textRun("plano", 100, 100), textRun("borde", 2900, 2300)], {
+      width: 3000,
+      height: 2400,
+    });
+    const document = await part(await buildDocxFromPages([huge]), "word/document.xml");
+    const size = elements(document, "w:pgSz")[0];
+    expect([attr(size, "w:w"), attr(size, "w:h")]).toEqual(["31680", "31680"]);
+    const margins = elements(document, "w:pgMar")[0];
+    for (const side of ["w:left", "w:right", "w:top", "w:bottom"]) {
+      expect(Number(attr(margins, side))).toBeGreaterThanOrEqual(0);
+      expect(Number(attr(margins, side))).toBeLessThanOrEqual(31680 / 2);
+    }
+    expect(wordText(document)).toContain("borde");
   });
 });

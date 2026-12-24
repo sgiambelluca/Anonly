@@ -2,6 +2,7 @@ import type { LayoutRun, Word } from "@anonly/shared";
 import { describe, expect, it } from "vitest";
 
 import type { Block, Paragraph, Table } from "../layout/model.js";
+import { buildTextFromPages } from "../layout/plain-text.js";
 import { readBlocks } from "../layout/read-blocks.js";
 
 import { grid, hLine, ocrWord, page, PNG, textRun, vLine } from "./fixtures/layout-fixtures.js";
@@ -602,5 +603,72 @@ describe("OOXML — unit: el modelo de las páginas", () => {
     };
     expect(size(scan)).toEqual([2, 2]);
     expect(size(digital)).toEqual([3, 3]);
+  });
+
+  it("text that starts left of its cell is kept", () => {
+    // La última fila no tiene líneas verticales y su primer dato sale por la izquierda.
+    const xs = [50, 150, 250, 350];
+    const rules = [
+      ...[100, 120, 140].map((y) => hLine(y, 50, 350)),
+      ...[50, 350].map((x) => vLine(x, 100, 140)),
+      ...[150, 250].map((x) => vLine(x, 100, 120)),
+    ];
+    for (const x of [52, 49.5, 48, 45]) {
+      const runs = [
+        ...["uno", "dos", "tres"].map((t, i) => textRun(t, (xs[i] ?? 0) + 4, 113)),
+        textRun("APELLIDO", x, 133),
+        textRun("30111222", 154, 133),
+        textRun("OTRO", 254, 133),
+      ];
+      const text = buildTextFromPages([page(runs, { rules })]);
+      for (const run of runs) expect(text.split(run.text), `x=${x}`).toHaveLength(2);
+    }
+  });
+
+  it("codes and zero padded numbers that differ are not a repeated line", () => {
+    const same = (values: ReadonlyArray<string>) =>
+      readBlocks(
+        values.map((value, i) =>
+          page(
+            [textRun(`cuerpo ${"abcd"[i] ?? ""}`, 100, 400), textRun(`Legajo ${value}`, 100, 740)],
+            { pageIndex: i },
+          ),
+        ),
+      );
+    const codes = [1, 2, 3, 4].map((i) => `0001234567890123450${i}`);
+    for (const values of [codes, ["7", "07", "007", "7"]]) {
+      const model = same(values);
+      expect(model.footer).toEqual([]);
+      model.pages.forEach((p, i) => {
+        expect(paragraphs(p.blocks).map(textOfParagraph)).toContain(`Legajo ${values[i] ?? ""}`);
+      });
+    }
+    // El campo de Word no conserva los ceros: «001» queda en el cuerpo, como está escrito.
+    expect(same(["001", "002", "003", "004"]).footer).toEqual([]);
+  });
+
+  it("a code that goes up on each sheet is not the page number", () => {
+    for (const codes of [
+      [4501, 4502, 4503, 4504].map((n) => `Comprobante 0001-0000${n}`),
+      [1, 2, 3, 4].map((n) => `Codigo 20240000000${n}`),
+      [45, 46, 47, 48].map((n) => `Folio ${n}`),
+    ]) {
+      const input = codes.map((code, i) =>
+        page([textRun(`cuerpo ${"abcd"[i] ?? ""}`, 100, 400), textRun(code, 100, 740)], {
+          pageIndex: i,
+        }),
+      );
+      const text = buildTextFromPages(input);
+      for (const code of codes) expect(text).toContain(code);
+    }
+  });
+
+  it("a word inside a longer number is not taken as repeated", () => {
+    const input = page(
+      [textRun("Expediente 2021", 60, 100)],
+      {},
+      { ocrWords: [ocrWord("20", 300, 300), ocrWord("2021", 340, 300)] },
+    );
+    expect(buildTextFromPages([input])).toBe("Expediente 2021\r\n\r\n20\r\n");
   });
 });

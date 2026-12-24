@@ -95,36 +95,104 @@ function toTable(
 const CLOSE_PITCH = 1.4; // en cuerpos
 const OVERLAPPED = 0.8; // más cerca que esto, dos renglones no van uno debajo del otro
 
-/** Los huecos que ningún tramo pisa, entre el primero y el último. */
-function gapsBetween(parts: ReadonlyArray<Line>, minimum: number): Corridor[] {
+interface Extent {
+  readonly x0: number;
+  readonly x1: number;
+}
+
+/** Los huecos que ningún tramo pisa, entre el primero y el último, de tramos ordenados por `x0`. */
+function gapsBetween(sorted: ReadonlyArray<Extent>, minimum: number): Corridor[] {
   const out: Corridor[] = [];
   let right = Number.POSITIVE_INFINITY;
-  for (const { x0, x1 } of [...parts].sort((p, q) => p.x0 - q.x0)) {
+  for (const { x0, x1 } of sorted) {
     if (x0 - right >= minimum) out.push({ from: right, to: x0 });
-    right = right === Number.POSITIVE_INFINITY ? x1 : Math.max(right, x1);
+    right = right === Number.POSITIVE_INFINITY || x1 > right ? x1 : right;
   }
   return out;
 }
 
+interface Entry {
+  readonly corridors: ReadonlyArray<Corridor>;
+  readonly end: number;
+  readonly overlapped: boolean;
+}
+
+interface Block {
+  readonly x0: number;
+  x1: number;
+}
+
+/** Suma un tramo a bloques ordenados que no se tocan; dice si cambió lo que ocupan. */
+function cover(blocks: Block[], { x0, x1 }: Line): boolean {
+  let at = lowerBound(blocks, x0, (b) => b.x0);
+  const before = blocks[at - 1];
+  let block: Block;
+  if (before && before.x1 >= x0) {
+    // Adentro de lo ya ocupado: nada cambia.
+    if (x1 <= before.x1) return false;
+    block = before;
+    block.x1 = Math.max(block.x1, x1);
+    at -= 1;
+  } else {
+    block = { x0, x1 };
+    blocks.splice(at, 0, block);
+  }
+  let next = at + 1;
+  for (let other = blocks[next]; other && other.x0 <= block.x1; other = blocks[++next]) {
+    block.x1 = Math.max(block.x1, other.x1);
+  }
+  if (next > at + 1) blocks.splice(at + 1, next - at - 1);
+  return true;
+}
+
 /** Los renglones que siguen pegados a uno: los de una misma fila con celdas de varios renglones. */
-function entryAt(rows: ReadonlyArray<Row>, start: number) {
-  const parts: Line[] = [...(rows[start]?.parts ?? [])];
-  let corridors: ReadonlyArray<Corridor> = gapsBetween(parts, 0);
+function entryAt(rows: ReadonlyArray<Row>, start: number): Entry {
+  const parts = rows[start]?.parts ?? [];
+  let corridors: ReadonlyArray<Corridor> = gapsBetween(
+    [...parts].sort((a, b) => a.x0 - b.x0),
+    0,
+  );
+  // Lo que ocupan los tramos vistos: cada renglón se suma sin recorrer de nuevo los anteriores.
+  const blocks: Block[] = [];
+  for (const part of parts) cover(blocks, part);
   let end = start + 1;
   let overlapped = false;
+  let measured = 0; // el hueco mínimo con el que se calcularon los pasillos
   for (; end < rows.length; end += 1) {
     const [row, previous] = [rows[end], rows[end - 1]];
     if (!row || !previous) break;
     const pitch = row.line.baseline - previous.line.baseline;
     const size = Math.min(row.line.size, previous.line.size);
     if (pitch > CLOSE_PITCH * size) break;
-    const next = gapsBetween([...parts, ...row.parts], WIDE_GAP * row.line.size);
-    if (next.length === 0) break;
-    corridors = next;
-    parts.push(...row.parts);
+    let changed = false;
+    for (const part of row.parts) changed = cover(blocks, part) || changed;
+    const minimum = WIDE_GAP * row.line.size;
+    if (changed || minimum !== measured) {
+      const next = gapsBetween(blocks, minimum);
+      if (next.length === 0) break;
+      corridors = next;
+      measured = minimum;
+    }
     overlapped ||= pitch < OVERLAPPED * size;
   }
   return { corridors, end, overlapped };
+}
+
+/**
+ * Desde qué renglones queda por delante alguno pisado por el anterior, antes de un
+ * blanco grande. Sin ninguno no puede salir una tabla y no hace falta recorrerlos.
+ */
+function overlapsAhead(rows: ReadonlyArray<Row>): ReadonlyArray<boolean> {
+  const ahead = rows.map(() => false);
+  for (let at = rows.length - 2; at >= 0; at -= 1) {
+    const [row, next] = [rows[at], rows[at + 1]];
+    if (!row || !next) continue;
+    const pitch = next.line.baseline - row.line.baseline;
+    if (pitch > MAX_PITCH * next.line.size) continue;
+    ahead[at] =
+      pitch < OVERLAPPED * Math.min(next.line.size, row.line.size) || (ahead[at + 1] ?? false);
+  }
+  return ahead;
 }
 
 /**
@@ -137,13 +205,14 @@ function overlappedTable(
   start: number,
   rules: ReadonlyArray<Segment>,
   right: number,
+  entryFrom: (at: number) => Entry,
 ): { readonly table: Table; readonly end: number } | undefined {
   const entries: Array<readonly [from: number, to: number]> = [];
   let corridors: ReadonlyArray<Corridor> = [];
   let accepted = 0;
   let acceptedCorridors = corridors;
   for (let at = start; at < rows.length;) {
-    const entry = entryAt(rows, at);
+    const entry = entryFrom(at);
     if (entry.corridors.length === 0) break;
     const size = rows[at]?.line.size ?? 10;
     const gap = (rows[at]?.line.baseline ?? 0) - (rows[at - 1]?.line.baseline ?? 0);
@@ -223,8 +292,16 @@ export function findUnruledTables(
   const { right } = linesBounds(rows.map((row) => row.line));
   const tables: Table[] = [];
   const rest: Row[] = [];
+  const ahead = overlapsAhead(rows);
+  // Lo que se pega a cada renglón no depende de desde dónde se llegó: se mira una vez.
+  const entries = new Map<number, Entry>();
+  const entryFrom = (at: number): Entry => {
+    const entry = entries.get(at) ?? entryAt(rows, at);
+    entries.set(at, entry);
+    return entry;
+  };
   for (let i = 0; i < rows.length;) {
-    const overlapped = overlappedTable(rows, i, rules, right);
+    const overlapped = ahead[i] ? overlappedTable(rows, i, rules, right, entryFrom) : undefined;
     if (overlapped) {
       tables.push(overlapped.table);
       i = overlapped.end;

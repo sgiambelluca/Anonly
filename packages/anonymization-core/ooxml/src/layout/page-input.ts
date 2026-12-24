@@ -66,6 +66,66 @@ const MIN_OCR_WORDS = 3;
 const SCAN_COVERAGE = 0.6;
 const BASELINE_OF_HEIGHT = 0.8;
 
+/** A4, para una página sin tamaño. */
+const DEFAULT_SIZE = { width: 595, height: 842 };
+
+const finite = (...values: ReadonlyArray<number>): boolean => values.every(Number.isFinite);
+const finiteBox = ({ x, y, width, height }: BoundingBox): boolean => finite(x, y, width, height);
+const or = (value: number, fallback: number): number => (Number.isFinite(value) ? value : fallback);
+
+/** Un texto no se descarta: la medida que no es un número toma una que sirva. */
+function measuredRun(run: LayoutRun): LayoutRun {
+  const { bbox } = run;
+  if (finiteBox(bbox) && finite(run.baseline, run.angle, run.fontSize)) return run;
+  const size = or(run.fontSize, 10);
+  const height = or(bbox.height, size);
+  const y = or(bbox.y, or(run.baseline, height) - height * BASELINE_OF_HEIGHT);
+  return {
+    ...run,
+    bbox: {
+      ...bbox,
+      x: or(bbox.x, 0),
+      y,
+      width: or(bbox.width, run.text.length * size * 0.5),
+      height,
+    },
+    baseline: or(run.baseline, y + height * BASELINE_OF_HEIGHT),
+    angle: or(run.angle, 0),
+    fontSize: size,
+  };
+}
+
+function measuredWord(word: Word): Word {
+  const { bbox } = word;
+  if (finiteBox(bbox)) return word;
+  const height = or(bbox.height, 10);
+  const width = or(bbox.width, word.text.length * height * 0.5);
+  return { ...word, bbox: { ...bbox, x: or(bbox.x, 0), y: or(bbox.y, 0), width, height } };
+}
+
+/** Sin `NaN` ni infinitos (§6.9.6): lo demás que los traiga se descarta. */
+function measured(page: LayoutPage): LayoutPage {
+  const { layout } = page;
+  const sized = finite(layout.width, layout.height) && layout.width > 0 && layout.height > 0;
+  // Cada dibujo va con su imagen: se descartan juntos.
+  const drawn = layout.drawings.map(finiteBox);
+  return {
+    ...page,
+    layout: {
+      ...layout,
+      ...(sized ? {} : DEFAULT_SIZE),
+      runs: layout.runs.map(measuredRun),
+      rules: layout.rules.filter((r) => finite(r.x1, r.y1, r.x2, r.y2, r.width)),
+      fills: layout.fills.filter((f) => finiteBox(f.bbox)),
+      images: layout.images.filter((i) => finiteBox(i.bbox)),
+      drawings: layout.drawings.filter(finiteBox),
+      links: layout.links.filter((l) => finiteBox(l.bbox)),
+    },
+    drawingImages: page.drawingImages.filter((_, i) => drawn[i] !== false),
+    ...(page.ocrWords === undefined ? {} : { ocrWords: page.ocrWords.map(measuredWord) }),
+  };
+}
+
 function normalizeAngle(angle: number): number {
   const out = ((angle % 360) + 360) % 360;
   return out > 357 || out < 3 ? 0 : out;
@@ -164,9 +224,11 @@ function wordsInImage(
   words: ReadonlyArray<Word>,
   page: LayoutPage["layout"],
 ): { readonly span: Span; readonly items: ReadonlyArray<Item> } | null {
-  const known = page.runs.map((run) => cleanText(run.text)).join(" ");
+  // Entre espacios, para comparar palabras enteras: «20» no está en «2021».
+  const spaced = (text: string): string => ` ${text.trim().split(/\s+/).join(" ")} `;
+  const known = spaced(page.runs.map((run) => cleanText(run.text)).join(" "));
   const items = onPage(readScan(words, page).items, page.pageIndex).filter(
-    (item) => !known.includes(item.text.trim()),
+    (item) => !known.includes(spaced(item.text)),
   );
   const [first] = items;
   if (first === undefined) return null;
@@ -180,7 +242,8 @@ function onPage(items: ReadonlyArray<Item>, pageIndex: number): Item[] {
   );
 }
 
-export function readPageInput(page: LayoutPage): PageInput {
+export function readPageInput(source: LayoutPage): PageInput {
+  const page = measured(source);
   const { layout } = page;
   const words = page.ocrWords?.filter((w) => cleanText(w.text).trim().length > 0);
   const useOcr = words !== undefined && words.length >= MIN_OCR_WORDS;

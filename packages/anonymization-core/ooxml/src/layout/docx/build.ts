@@ -33,6 +33,7 @@ const COLUMN_BREAK = '<w:r><w:br w:type="column"/></w:r>';
 
 const SLACK = 10; // lo que puede crecer una hoja sin pasar a otra
 const KEPT_GAP = 6; // un espacio no se achica más que esto
+const MAX_SIDE = 22 * 72; // la hoja más grande que abre Word
 
 interface PageMargins extends Margins {
   readonly top: number;
@@ -267,10 +268,17 @@ function sectionProperties(
   running: Running,
   first: boolean,
 ): string {
-  const { margins, width, height } = section;
+  const { margins } = section;
+  const width = Math.min(MAX_SIDE, section.width);
+  const height = Math.min(MAX_SIDE, section.height);
+  // En una hoja recortada los márgenes no pueden pasar de la mitad.
+  const inside = (value: number, side: number, full: number): number =>
+    side < full ? Math.max(0, Math.min(value, side / 2)) : value;
+  const across = (value: number): number => inside(value, width, section.width);
+  const down = (value: number): number => inside(value, height, section.height);
   const headerAt = model.header[0]?.top;
   const last = model.footer[model.footer.length - 1];
-  const footerAt = last ? (model.pages[0]?.height ?? height) - last.bottom : 0;
+  const footerAt = last ? (model.pages[0]?.height ?? section.height) - last.bottom : 0;
   const top = Math.max(margins.top, headerAt ?? 0);
   // Sin encabezado ni pie en la primera hoja, Word la deja sin ninguno.
   const titlePage = first && running.references !== "" && model.pages[0]?.hasRunningText === false;
@@ -290,8 +298,8 @@ function sectionProperties(
     `<w:sectPr>${running.references}` +
     (section.continuous ? '<w:type w:val="continuous"/>' : "") +
     `<w:pgSz w:w="${twips(width)}" w:h="${twips(height)}"${width > height ? ' w:orient="landscape"' : ""}/>` +
-    `<w:pgMar w:top="${twips(top)}" w:right="${twips(width - margins.right)}" w:bottom="${twips(margins.bottom)}" w:left="${twips(margins.left)}"` +
-    ` w:header="${twips(Math.max(0, headerAt ?? 0))}" w:footer="${twips(Math.max(0, footerAt))}" w:gutter="0"/>` +
+    `<w:pgMar w:top="${twips(down(top))}" w:right="${twips(across(width - margins.right))}" w:bottom="${twips(down(margins.bottom))}" w:left="${twips(across(margins.left))}"` +
+    ` w:header="${twips(down(Math.max(0, headerAt ?? 0)))}" w:footer="${twips(down(Math.max(0, footerAt)))}" w:gutter="0"/>` +
     (start === undefined ? "" : `<w:pgNumType w:start="${start}"/>`) +
     cols +
     (titlePage ? "<w:titlePg/>" : "") +

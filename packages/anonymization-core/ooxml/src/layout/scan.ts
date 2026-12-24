@@ -214,7 +214,8 @@ export function readScan(
     const own = usualSize(line);
     const size = Math.abs(own - usual) <= SAME_SIZE * usual ? usual : own;
     const baseline = median(line.map((w) => w.baseline));
-    return line.map((word) => item(word, size, baseline));
+    // De izquierda a derecha: vienen por el pie de cada una, y una coma lo corre.
+    return [...line].sort((a, b) => a.x0 - b.x0).map((word) => item(word, size, baseline));
   });
   return {
     items: [...out, ...turned.map(turnedItem)],

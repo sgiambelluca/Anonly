@@ -105,4 +105,14 @@ describe("OOXML — unit: las palabras para comparar", () => {
     expect(furniture.every((w) => w.pageIndex === 0)).toBe(true);
     expect(texts(body)).toEqual([10, 11, 12, 13].flatMap((n) => ["Cuerpo", "numero", String(n)]));
   });
+
+  it("a number with a comma keeps its place in the line", () => {
+    // Pocas palabras: la página queda como imagen y la cola de la coma corre el pie.
+    const input = page(
+      [],
+      {},
+      { ocrWords: [ocrWord("Total", 60, 100), ocrWord("1,000", 100, 100)] },
+    );
+    expect(texts(readPlainWords([input]).body)).toEqual(["Total", "1,000"]);
+  });
 });

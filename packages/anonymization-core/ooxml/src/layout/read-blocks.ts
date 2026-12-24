@@ -60,7 +60,7 @@ function placedFills(fills: PageInput["fills"], tables: ReadonlyArray<Table>): P
     .map(({ x0, x1, y0, y1, color }) => ({ x: x0, y: y0, width: x1 - x0, height: y1 - y0, color }));
 }
 
-const MAX_RULES = 400; // más trazos sueltos son un dibujo
+const MAX_RULES = 400; // con más trazos sueltos es un plano o un gráfico: ninguno
 const NEAR_TABLE = 14;
 
 /** Los trazos que ningún paso usó. Los que están en una tabla sin líneas ya son sus bordes. */

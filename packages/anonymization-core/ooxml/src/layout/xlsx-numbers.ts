@@ -52,7 +52,10 @@ function formatOf(decimals: number, grouped: boolean, parens: boolean, suffix: s
 }
 
 export function parseNumber(text: string, decimal: DecimalSeparator): NumberValue | undefined {
-  const match = NUMBER.exec(text.trim());
+  const trimmed = text.trim();
+  // Como un teléfono: el «+» se perdería.
+  if (trimmed.startsWith("+")) return undefined;
+  const match = NUMBER.exec(trimmed);
   if (!match) return undefined;
   const [, open, sign1, before, sign2, digits = "", after, close] = match;
   if (!open !== !close || (sign1 && sign2) || (before && after)) return undefined;

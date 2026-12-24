@@ -144,7 +144,8 @@ const NEXT_TO_EDGE = 8; // pt entre el borde de una columna y su texto
 
 /**
  * Una fila sin líneas verticales debajo de una que sí las tiene: cada dato va en
- * su columna si todos los textos empiezan junto a un borde y ninguno lo cruza.
+ * su columna si todos los textos empiezan junto a un borde y ninguno lo cruza, hacia
+ * ningún lado.
  */
 function splitByColumns(area: Region, items: ReadonlyArray<Item>, xs: ReadonlyArray<number>) {
   const whole = [{ area, items }];
@@ -168,7 +169,9 @@ function splitByColumns(area: Region, items: ReadonlyArray<Item>, xs: ReadonlyAr
     };
   });
   const crossed = parts.some((part) => part.items.some((item) => item.x1 > part.to + 1));
-  return crossed || parts.length < 2 ? whole : parts;
+  // Un texto que empieza antes de la primera zona no quedaría en ninguna.
+  const lost = parts.reduce((sum, part) => sum + part.items.length, 0) < items.length;
+  return crossed || lost || parts.length < 2 ? whole : parts;
 }
 
 function fillAt(fills: ReadonlyArray<Fill>, x: number, y: number): string | undefined {
