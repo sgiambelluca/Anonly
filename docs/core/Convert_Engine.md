@@ -696,7 +696,8 @@ queda como contenido de la página, y se quitan el campo, `Perms` y `SigFlags`.
   queda siempre permitido.
 - **`split`**: con `"every"`, partes de `count` páginas y la última con las que queden; `count` es un entero desde 1. Con
   `"ranges"`, una parte por rango, en el orden de la lista, o una sola con `join`; un rango vacío, invertido o fuera del
-  archivo, o una lista vacía, es `InvalidInputError`. Con `"size"`, corta en `splitPoints`. Una parte de una sola página que igual pasa el máximo sale con
+  archivo, o una lista vacía, es `InvalidInputError`, y con `join`, más de `pdf.maxPageCount` páginas es
+  `reason: "pages"`. Con `"size"`, corta en `splitPoints`. Una parte de una sola página que igual pasa el máximo sale con
   `overLimit`.
 
 **La contraseña no se conserva sola.** `@cantoo/pdf-lib` abre un PDF cifrado y lo guarda sin cifrar, aunque queden
@@ -848,7 +849,8 @@ no entra a la aplicación.
   al elegir una se marca solo esa. Con el mismo valor son la misma casilla repetida.
 - **Letra**: Helvetica. Un casillero sin tamaño declarado va a 12 puntos como máximo, igual que en la pantalla. Un texto con una letra fuera de WinAnsi es `reason: "font"`, antes de escribir nada.
 - **`text`**: desde el borde de arriba de su caja, con los renglones del usuario: la primera línea de
-  base a 0,95 del tamaño y las demás cada 1,2. No se corta ni se achica.
+  base a 0,95 del tamaño (0,94 en Times y 0,87 en Courier, donde la pone la pantalla) y las demás cada 1,2. No se corta
+  ni se achica.
 - **Letra y color de `text`**: Helvetica, Times o Courier, normal o negrita; se incrusta solo la referencia a las que se usan.
 - **`highlight`**: la caja rellena con su color, al 50 % y con el modo de fusión `Multiply`: lo de abajo se lee.
 - **`rect` y `ellipse`**: solo el borde, centrado sobre el de la caja.
@@ -1215,6 +1217,7 @@ datos inventados; los Word cifrados son los cuatro del árbol de LibreOffice.
 | `split every few pages leaves the rest in the last part` | `pdf-edit.test.ts` | unit | §6.11 |
 | `split by ranges keeps the order and can join them` | `pdf-edit.test.ts` | unit | §6.11 |
 | `split rejects ranges outside the file` | `pdf-edit.test.ts` | contract | §6.11 |
+| `joining ranges over maxPageCount throws PDF_TOOL_FAILED with reason pages` | `edge.test.ts` | edge | §6.11 |
 | `splitPoints matches the parts that editPdf writes` | `pdf-edit.test.ts` | contract | §6.11 |
 | `a single page over the limit is marked` | `pdf-edit.test.ts` | edge | §6.11 |
 | `every edit removes the digital signature and keeps its stamp` | `pdf-edit.test.ts` | edge | §6.11 |
