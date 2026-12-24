@@ -1,0 +1,15 @@
+---
+"@anonly/desktop-shell": minor
+"@anonly/react-client": minor
+"@anonly/anonymization-core": minor
+"@anonly/convert-engine": minor
+"@anonly/ooxml": minor
+---
+
+- Podés abrir varios documentos a la vez, cada uno en su pestaña. Mientras revisás el primero, Anonly analiza los siguientes, y podés pausar, reordenar o cancelar la espera.
+- «Convertir archivos», desde Inicio, pasa un PDF a Word, Excel, PowerPoint, imágenes, texto o Markdown, y un Office o una imagen a PDF. No anonimiza: el archivo sale con todo su contenido.
+- En la misma pantalla podés unir, separar, ordenar, recortar, numerar, comprimir, comparar, completar y firmar, limpiar, reparar, proteger con contraseña y pasar a PDF/A, y hacer que un escaneo se pueda buscar.
+- Un PDF escaneado con una marca de agua o un sello encima ahora se lee con OCR. Antes Anonly buscaba datos solo en la marca, y lo que estaba en la foto quedaba sin tapar. Si anonimizaste un documento así con una versión anterior, revisalo.
+- Un PDF con páginas giradas y texto ahora se puede anonimizar. Antes no se podía abrir.
+- En Windows, el clic derecho sobre un archivo suma «Convertir con Anonly».
+- Cambia la lectura de escaneos y la posición de algunos textos: el mismo documento puede dar un resultado distinto que en la versión anterior. Se corrigió un caso en que el tapado podía quedar corrido cuando un renglón estaba escrito en varios pedazos.
