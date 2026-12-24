@@ -584,7 +584,8 @@ ADR-258 §6. Una diapositiva por página, con todo en su lugar: acá nada corre 
   palabras de una página que quedó como imagen se ven en la imagen. Para no repetirlas en otro lado se comparan palabras
   enteras: «20» no está en «2021».
 - **Un encabezado o pie con un número que cambia y no sigue al de la página** («Total 7», «Total 3») queda en el
-  cuerpo. Si la portada no lleva número, se numera desde 0; con otro desfase, el pie queda en el cuerpo.
+  cuerpo. Si la portada no lleva número, se numera desde 0; con otro desfase, el pie queda en el cuerpo. También si el
+  número lleva ceros adelante («001»), porque el campo no los conserva.
 - **Un solo encabezado y un solo pie** por documento. Si la primera hoja no los tiene, Word la deja sin ellos.
 - **XML válido con cualquier entrada**: se quitan los caracteres que XML no admite.
 - **Determinismo**: las mismas entradas dan los mismos bytes.
@@ -658,6 +659,7 @@ ADR-258 §6. Una diapositiva por página, con todo en su lugar: acá nada corre 
 | `a measure that is not a number does not reach the file` | `layout-contract.test.ts` | edge |
 | `text that starts left of its cell is kept` | `layout-blocks.test.ts` | edge |
 | `codes and zero padded numbers that differ are not a repeated line` | `layout-blocks.test.ts` | edge |
+| `a code that goes up on each sheet is not the page number` | `layout-blocks.test.ts` | edge |
 | `a word inside a longer number is not taken as repeated` | `layout-blocks.test.ts` | edge |
 | `a table over sixty three columns is written as tabbed lines` | `layout-docx.test.ts` | edge |
 | `a page over twenty two inches is limited to what Word opens` | `layout-docx.test.ts` | edge |
