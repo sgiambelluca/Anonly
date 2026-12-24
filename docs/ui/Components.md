@@ -2161,6 +2161,7 @@ apps/react-client/src/components/
     ├── usePageImage.ts         // la imagen de una página, solo mientras está cerca
     ├── pageTools.ts            // orden, cortes y medidas (puro)
     ├── AddFilesButton.tsx · FileKindIcon.tsx
+    ├── addPages.ts             // sumar páginas de otro PDF, con su aviso
     ├── convertModel.ts         // qué se ofrece y todos los textos (puro)
     └── saveOutputs.ts          // guardar uno, o varios en una carpeta
 ```
@@ -2174,7 +2175,7 @@ apps/react-client/src/components/
   «Páginas», «Completar y proteger» y «Archivo», de a dos por fila. Con varios PDF, las que se aplican a cada uno van en
   «Cada archivo». Sin PDF, o con tipos mezclados, es una sola lista sin título.
 - **`AddFilesButton`**: debajo de la lista es una zona punteada como la de carga, que siempre queda a la vista;
-  la que se desplaza es la lista. En el encabezado de un PDF es un botón. Soltar vale en toda la pantalla.
+  la que se desplaza es la lista. Soltar vale en toda la pantalla.
 - **Avance de un escaneo**: «Leyendo el escaneo: página 3 de 20», con su barra. El renglón está siempre, vacío
   si no hay escaneo.
 - **La falla de un solo PDF** se lee en el panel, porque la izquierda muestra sus páginas y no una fila.
@@ -2187,6 +2188,13 @@ apps/react-client/src/components/
   al elegir una acción.
 - **Ordenar, girar o borrar**: se arrastra, o se mueve con las flechas. Cada cambio se deshace con Ctrl+Z, y borrar o
   insertar avisa con «Deshacer». Las páginas de otro PDF van al final, con borde azul y una letra («A1»).
+- **Agregar, con un solo PDF** (ADR-258 §13): el encabezado lleva `AddMenu` en su tono suave, con «Páginas de otro PDF» y
+  «Otros archivos». Después de la última página, una hoja punteada dice «Agregar páginas», en el menú y al ordenar. Al agregar,
+  se pasa a «Ordenar, girar o borrar» y la grilla se desplaza hasta la primera página nueva. Si el PDF no se pudo abrir o no
+  se puso la contraseña, nada cambia.
+- **Zoom de la grilla** (ADR-258 §13): «Achicar las páginas» y «Agrandar las páginas», en el encabezado. Los tamaños son 1, 1,5,
+  2, 3 y 4 veces (`SHEET_SCALES`). Lo dibujado encima crece igual, la primera página a la vista sigue a la vista, y la imagen
+  anterior queda hasta que llega la nítida. Vuelve a 1 al entrar a la pantalla o quitar el PDF.
 - **Separar**: el lugar entre dos páginas es un botón. Tocarlo con los cortes «Por peso» a la vista los pasa a mano.
 - **Limpiar datos ocultos**: una lista fija dice qué se saca (`CLEANED`), y no son casillas: siempre sale todo. La única
   casilla es el texto invisible de un escaneo, porque sacarlo quita la búsqueda, y se ve solo si hay alguno.

@@ -212,6 +212,18 @@ Es del shell; el Core no cambia.
   Quedan esperando en memoria, solo como tokens.
 - **macOS y Linux** no tienen este menú en la 1.3.
 
+### 13. Agregar páginas a la vista, y zoom (2026-12-24)
+
+El mantenedor probó la pantalla: insertar páginas de otro PDF costaba de encontrar, porque estaba adentro de
+«Ordenar, girar o borrar», y en la grilla no se distinguían las páginas. Aprobó el lienzo «Agregar páginas y zoom».
+Con un solo PDF:
+
+- **«Agregar ▾» reemplaza a «Agregar archivos»** en el encabezado (§10), con dos opciones: «Páginas de otro PDF» y
+  «Otros archivos».
+- **Después de la última página hay una hoja punteada, «Agregar páginas».** Se ve en el menú y al ordenar.
+- Las dos llevan a «Ordenar, girar o borrar» con las páginas nuevas a la vista. El botón de ese panel se va.
+- **Dos lupas agrandan y achican las hojas.** El tamaño de siempre es el mínimo, y hay cuatro más, hasta 4 veces.
+
 ## Consecuencias
 
 - No hay dependencias nuevas ni acceso a la red. PDF/A se valida con veraPDF, que es una herramienta de desarrollo.
