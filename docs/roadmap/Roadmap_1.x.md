@@ -484,7 +484,7 @@ La cola de varios documentos queda para la 1.3 (§6). La interfaz en inglés y l
 
 ## 6. 1.3 — Varios documentos
 
-[Plan de la 1.3](./Plan_1.3.md) · **Implementada, sin publicar** ([ADR-252](../adr/ADR-252-Documentos-En-Pestanas-Y-Analisis-En-Cola.md)).
+[Plan de la 1.3](./Plan_1.3.md) · **Publicada el 24 de diciembre de 2026** ([ADR-252](../adr/ADR-252-Documentos-En-Pestanas-Y-Analisis-En-Cola.md)).
 El mantenedor eligió pestañas independientes. Al terminar un análisis
 empieza el siguiente sin esperar la revisión, la exportación ni el cierre.
 
@@ -492,8 +492,12 @@ empieza el siguiente sin esperar la revisión, la exportación ni el cierre.
 
 1. Cerrar el [análisis multidocumento](./Plan_1.3.md#cierre-de-multidocumentos) y sumar la conversión de archivos. **Son la 1.3.**
 2. Terminar la selección automática entre CPU Q8 y GPU FP16, con retorno a CPU.
-3. Mejorar el procesamiento común a los dos modelos. Priorizar la reducción de sugerencias «?» inútiles sin perder datos sensibles. **Con el paso 2, es la 1.3.1.**
+3. Mejorar el procesamiento común a los dos modelos. Priorizar la reducción de sugerencias «?» inútiles sin perder datos sensibles. **Con el paso 2, es la 1.3.2.**
 4. Con los errores que queden, evaluar otros modelos y el ajuste fino de un modelo propio.
+
+**La 1.3.1** suma una sola función a «Convertir archivos»: revisar las palabras que un escaneo no dejó leer bien, con
+sugerencias. Anonly no corrige nada por su cuenta. El mantenedor la pidió el 24 de diciembre de 2026 y pasó a la 1.3.2 los
+pasos 2 y 3, que eran la 1.3.1. Cambiar el texto que un PDF ya trae queda para más adelante, sin versión.
 
 El [plan de detección](./Plan_Deteccion.md) detalla los pasos 2 a 4.
 La prioridad transversal es el determinismo. Para el mismo documento y
