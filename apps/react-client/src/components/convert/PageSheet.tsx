@@ -4,7 +4,7 @@
  */
 
 import type { PageCrop } from "@anonly/anonymization-core";
-import { PlusIcon, RotateCwIcon, ScissorsIcon, Trash2Icon } from "lucide-react";
+import { RotateCwIcon, ScissorsIcon, Trash2Icon } from "lucide-react";
 import type { CSSProperties } from "react";
 
 import type { GridPage, SheetScale } from "./pageTools.js";
@@ -227,27 +227,6 @@ export function CutMark({
           cut ? "" : "opacity-30 group-enabled:group-hover:opacity-100 group-disabled:opacity-0"
         }`}
       />
-    </button>
-  );
-}
-
-/** Después de la última página: suma las de otro PDF (ADR-258 §13). */
-export function AddPagesSheet({
-  scale,
-  onClick,
-}: {
-  readonly scale: SheetScale;
-  readonly onClick: () => void;
-}) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      style={{ width: BASE.width * scale, height: BASE.height * scale }}
-      className="flex shrink-0 flex-col items-center justify-center gap-2 rounded-md border-2 border-dashed border-text-secondary/50 text-[13px] font-semibold leading-[17px] text-text-secondary transition-colors hover:border-accent hover:bg-accent/10 hover:text-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
-    >
-      <PlusIcon className="h-5 w-5" aria-hidden />
-      Agregar páginas
     </button>
   );
 }

@@ -28,7 +28,7 @@ import { shortcutHint } from "../toolbar/shortcutHint.js";
 
 import { addPagesFrom } from "./addPages.js";
 import { pageCountLabel } from "./convertModel.js";
-import { AddPagesSheet, CutMark, PageSheet, type SheetMark } from "./PageSheet.js";
+import { CutMark, PageSheet, type SheetMark } from "./PageSheet.js";
 import { arrangedDetail, nextScale, type GridPage } from "./pageTools.js";
 import { PdfHeader } from "./PdfHeader.js";
 import { useUndoKey } from "./useUndoKey.js";
@@ -41,7 +41,7 @@ function removePage(page: GridPage): void {
   });
 }
 
-/** Los dos selectores de archivos y los dos lugares desde donde se agregan páginas. */
+/** Los dos selectores de archivos que abre «Agregar ▾». */
 function useAddInputs() {
   const pagesInput = useRef<HTMLInputElement>(null);
   const filesInput = useRef<HTMLInputElement>(null);
@@ -79,15 +79,14 @@ function useAddInputs() {
 
 /** Lo que tiene que quedar a la vista: las páginas nuevas, y al cambiar el zoom, las de antes. */
 function useKeepInView(pages: readonly GridPage[], scale: number, guestCount: number) {
-  const box = useRef<HTMLDivElement>(null);
   const list = useRef<HTMLOListElement>(null);
   const first = useRef<Element | null>(null);
   // `scrollIntoView` movería también la pantalla de afuera.
   function scrollTo(sheet: Element | null | undefined): void {
-    if (!sheet || box.current === null) return;
-    const gap = parseFloat(getComputedStyle(box.current).paddingTop);
-    box.current.scrollTop +=
-      sheet.getBoundingClientRect().top - box.current.getBoundingClientRect().top - gap;
+    if (!sheet || list.current === null) return;
+    const gap = parseFloat(getComputedStyle(list.current).paddingTop);
+    list.current.scrollTop +=
+      sheet.getBoundingClientRect().top - list.current.getBoundingClientRect().top - gap;
   }
   useLayoutEffect(() => {
     scrollTo(first.current);
@@ -103,13 +102,12 @@ function useKeepInView(pages: readonly GridPage[], scale: number, guestCount: nu
     guestsShown.current = guestCount;
   }, [guestCount, pages]);
   return {
-    box,
     list,
     /** Se llama justo antes de cambiar el zoom. Arriba de todo no hay nada que cuidar. */
     holdFirst: () => {
-      const top = box.current?.getBoundingClientRect().top ?? 0;
+      const top = list.current?.getBoundingClientRect().top ?? 0;
       first.current =
-        (box.current?.scrollTop ?? 0) === 0
+        (list.current?.scrollTop ?? 0) === 0
           ? null
           : (Array.from(list.current?.children ?? []).find(
               (sheet) => sheet.getBoundingClientRect().bottom > top,
@@ -128,7 +126,7 @@ export function PdfPageGrid({ file }: { readonly file: ConvertFile }) {
   const sizeCuts = useConvertStore((state) => state.sizeCuts);
   const scale = useConvertStore((state) => state.sheetScale);
   const { inputs, choosePages, chooseFiles } = useAddInputs();
-  const { box, list, holdFirst } = useKeepInView(pages, scale, guests.size);
+  const { list, holdFirst } = useKeepInView(pages, scale, guests.size);
   const { dragging, dragProps } = useDragReorder<GridPage>((page, target) =>
     dragPage(page.key, target.key),
   );
@@ -233,49 +231,45 @@ export function PdfPageGrid({ file }: { readonly file: ConvertFile }) {
           </>
         ) : null}
       </PdfHeader>
-      <div
-        ref={box}
+      <ol
+        ref={list}
+        aria-label="Páginas"
         className="flex min-h-0 flex-1 flex-wrap content-start gap-y-3.5 overflow-y-auto pb-4 pl-6 pt-5"
       >
-        <ol ref={list} aria-label="Páginas" className="contents">
-          {pages.map((page, index) => {
-            const drag = dragProps(page, arranging);
-            return (
-              <li
-                key={page.key}
-                {...drag}
-                onDragStart={(event) => {
-                  if (arranging) startPageDrag();
-                  drag.onDragStart(event);
-                }}
-                className={`flex ${dragging?.key === page.key ? "opacity-45" : ""}`}
-              >
-                <PageSheet
-                  page={page}
+        {pages.map((page, index) => {
+          const drag = dragProps(page, arranging);
+          return (
+            <li
+              key={page.key}
+              {...drag}
+              onDragStart={(event) => {
+                if (arranging) startPageDrag();
+                drag.onDragStart(event);
+              }}
+              className={`flex ${dragging?.key === page.key ? "opacity-45" : ""}`}
+            >
+              <PageSheet
+                page={page}
+                scale={scale}
+                mark={markOf(index)}
+                onTurn={arranging ? () => turnPage(page.key) : undefined}
+                onDelete={arranging && pages.length > 1 ? () => removePage(page) : undefined}
+                onNudge={arranging ? (by) => nudgePage(page.key, by) : undefined}
+              />
+              {splitting && index < pages.length - 1 ? (
+                <CutMark
+                  page={index + 1}
                   scale={scale}
-                  mark={markOf(index)}
-                  onTurn={arranging ? () => turnPage(page.key) : undefined}
-                  onDelete={arranging && pages.length > 1 ? () => removePage(page) : undefined}
-                  onNudge={arranging ? (by) => nudgePage(page.key, by) : undefined}
+                  cut={cuts.includes(index + 1)}
+                  onToggle={editable ? () => cutAfter(index + 1, cuts) : undefined}
                 />
-                {splitting && index < pages.length - 1 ? (
-                  <CutMark
-                    page={index + 1}
-                    scale={scale}
-                    cut={cuts.includes(index + 1)}
-                    onToggle={editable ? () => cutAfter(index + 1, cuts) : undefined}
-                  />
-                ) : (
-                  <span className="w-9" />
-                )}
-              </li>
-            );
-          })}
-        </ol>
-        {editable && (action === null || arranging) ? (
-          <AddPagesSheet scale={scale} onClick={choosePages} />
-        ) : null}
-      </div>
+              ) : (
+                <span className="w-9" />
+              )}
+            </li>
+          );
+        })}
+      </ol>
     </section>
   );
 }
