@@ -226,7 +226,7 @@ En **código de producción**, `as unknown as` tiene una única excepción (ADR-
 ## 11. Commits y PRs
 
 - Commits en formato **Conventional Commits** sin scope: `feat: ...`, `fix: ...`, `docs: ...`, `test: ...`, `refactor: ...`, `chore: ...`.
-- Un **commit** = un módulo. Nunca tocar dos motores en el mismo commit (R-1, ADR-124 §1; ver `ai/AI_Development_Guide.md`). Un PR de implementación sigue siendo de un solo módulo.
+- Un **commit** = un módulo. Nunca tocar dos motores en el mismo commit (R-1, ADR-124 §1; ver `ai/AI_Development_Guide.md`). Un PR puede llevar commits de varios módulos.
 - Título del PR: `<tipo>: <motor> — <cambio>`. Ej: `feat: grouping-engine — soporte de alias manuales`.
 - El PR debe pasar todos los gates ejecutables antes de merge. La tabla canónica de gates vive en `architecture/07_Performance_Strategy.md` §11.4 (única fuente de verdad; no se duplica acá).
 
@@ -237,7 +237,7 @@ En **código de producción**, `as unknown as` tiene una única excepción (ADR-
 | # | Regla |
 |---|---|
 | P-1 | El Core **nunca** importa de `apps/react-client` ni de `react`, `react-dom`, `react/jsx-runtime`. |
-| P-2 | Un motor **nunca** importa directamente de otro motor. Comunicación solo por eventos y tipos de `@anonly/shared`. Un **paquete puro** que no es motor puede importarse desde un motor: `@anonly/ooxml` (ADR-243 §2, `core/OOXML.md`), que no emite eventos, no recibe `ctx` y no hace E/S. Un paquete puro nunca importa un motor. |
+| P-2 | Un motor **nunca** importa directamente de otro motor. Comunicación solo por eventos y tipos de `@anonly/shared`. Un **paquete puro** que no es motor puede importarse desde un motor: `@anonly/ooxml` (ADR-243 §2, `core/OOXML.md`) y `@anonly/pdf-text` (`core/PDF_Text.md`), que no emiten eventos, no reciben `ctx` y no hacen E/S. Un paquete puro nunca importa un motor. |
 | P-3 | **Nunca** `any` ni `@ts-ignore` sin issue asociado. |
 | P-4 | **Nunca** `console.*` en `packages/`. |
 | P-5 | **Nunca** mutar props de entrada en funciones públicas del Core. |

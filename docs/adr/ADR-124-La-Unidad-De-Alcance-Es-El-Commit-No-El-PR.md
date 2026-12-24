@@ -42,6 +42,8 @@ La excepción tiene un alcance nombrado, no es una puerta abierta: vale para una
 
 **Y la campaña se declara por adelantado**, en el documento de roadmap o en el commit que abre la branch. Sin eso, la etiqueta es una defensa que se elige después de que alguien objeta — que es exactamente como se estrenó esta: el revisor marcó el incumplimiento de R-1 sobre una branch de 99 commits y recién ahí se nombró la excepción. Declararla antes la convierte en un compromiso, y el costo es una línea.
 
+> **Enmienda del 2026-12-22, decisión del mantenedor.** El único límite es **un módulo por commit**, para que no queden cosas mezcladas. Cualquier PR puede tocar varios módulos si cada commit toca uno, también el que implementa un motor desde su spec. La branch de campaña deja de ser una excepción y ya no hace falta declararla. No cambia nada del commit de contrato, que sigue abajo, ni de §2 y §3.
+
 **El commit que cambia un contrato es la excepción de la excepción**: por definición toca todos los motores que consumen ese tipo. Se acepta explícitamente, con dos condiciones — que exista el ADR que lo autoriza (R-2, que no se toca) y que el commit lleve **el cambio de tipo más la adaptación mecánica de sus consumidores, y nada más**: ningún comportamiento nuevo viaja ahí.
 
 La segunda condición decía antes "que el commit no lleve nada más que ese cambio", y así no se podía aplicar. Los cuatro commits de contrato de esta branch, contando **solo fuente** —sin tests ni docs—:

@@ -121,3 +121,42 @@ describe("uno-adapter", () => {
     expect(uno.log.at(-1)).toBe("close:false");
   });
 });
+
+describe("adaptador UNO — el camino fiel (§6.8)", () => {
+  it("shows or hides tracked changes through the document property", () => {
+    for (const show of [true, false]) {
+      const uno = createFakeUno({ redlines: 2 });
+      createUnoLibreOffice(uno.thread).loadHidden("/tmp/input.docx")?.showTrackedChanges(show);
+      expect(uno.properties.get("ShowChanges")).toBe(show);
+      expect(uno.log.some((entry) => entry.startsWith("dispatch"))).toBe(false);
+    }
+  });
+
+  it("fails when LibreOffice does not apply hiding the tracked changes", () => {
+    const uno = createFakeUno({ redlines: 2, ignoresRedlineDisplay: true });
+    const doc = createUnoLibreOffice(uno.thread).loadHidden("/tmp/input.docx");
+    expect(() => doc?.showTrackedChanges(false)).toThrow("no aplicó");
+  });
+
+  it("an untrusted load disables macros and link updates; a plain one only hides", () => {
+    const uno = createFakeUno();
+    const api = createUnoLibreOffice(uno.thread);
+    api.loadHidden("/tmp/input.docx");
+    api.loadHidden("/tmp/input.docx", { untrusted: true });
+    expect(uno.log.filter((entry) => entry.startsWith("load:"))).toEqual([
+      "load:file:///tmp/input.docx:_blank:0:Hidden",
+      "load:file:///tmp/input.docx:_blank:0:Hidden,MacroExecutionMode,UpdateDocMode",
+    ]);
+  });
+});
+
+describe("adaptador UNO — Excel al ancho (§6.8)", () => {
+  it("fits every page style to one page wide and as many tall as needed", () => {
+    const uno = createFakeUno();
+    createUnoLibreOffice(uno.thread).loadHidden("/tmp/input.xlsx")?.fitSheetsToWidth();
+    const writes = uno.log.filter((entry) => entry.startsWith("style:"));
+    expect(writes).toHaveLength(uno.pageStyles.size * 2);
+    expect(writes.some((entry) => entry.includes("ScaleToPagesX"))).toBe(true);
+    expect(writes.some((entry) => entry.includes("ScaleToPagesY"))).toBe(true);
+  });
+});

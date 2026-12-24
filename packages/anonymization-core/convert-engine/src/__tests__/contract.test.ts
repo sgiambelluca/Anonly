@@ -11,6 +11,7 @@ import {
   EngineErrorCode,
   EngineEvents,
   EventChannel,
+  InvalidInputError,
   type EngineContext,
   type EngineError,
 } from "@anonly/shared";
@@ -18,8 +19,14 @@ import { PDFDocument } from "@cantoo/pdf-lib";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ConvertEngine } from "../convert.engine.js";
-import { decodeConvertOutput } from "../decode-output.js";
+import type { LayoutTarget } from "../convert.types.js";
+import {
+  decodeConvertOutput,
+  decodeInspectPdfOutput,
+  decodeLayoutToFileOutput,
+} from "../decode-output.js";
 import type { OfficeHostConversion } from "../office-host-port.js";
+import { createNativeRecoder } from "../recode-native.js";
 
 import { blankPdf, buildWord, installRecoder, wordsFor } from "./fixtures/docx-fixture.js";
 import {
@@ -32,6 +39,7 @@ import {
   buildWebp,
   solidPixels,
 } from "./fixtures/image-fixtures.js";
+import { tableLayoutPage } from "./fixtures/layout-page.js";
 import {
   ENCRYPTED_FIXTURES,
   OFFICE_PASSWORD,
@@ -40,6 +48,7 @@ import {
   zipEntryNames,
 } from "./fixtures/office-fixtures.js";
 import { hostMock, installFakeHost } from "./fixtures/office-test-helpers.js";
+import { PDF_OWNER_PASSWORD, buildPdf } from "./fixtures/pdf-tool-fixtures.js";
 import { createConvertContext, decoded, inspectPdf, nativeMock } from "./fixtures/test-helpers.js";
 
 vi.mock("../decode-native.js", () => ({
@@ -414,5 +423,143 @@ describe("ConvertEngine — el Word limpio (ADR-243)", () => {
     );
     expect(new TextDecoder().decode(small?.data)).toContain("Cuadro de texto: ");
     expect(new TextDecoder().decode(small?.data)).toContain("Cuadro invisible");
+  });
+});
+
+describe("ConvertEngine — contrato de «Convertir archivos» (ADR-257)", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  const OPTIONS = {
+    wordComments: true,
+    wordTrackedChanges: true,
+    excelFit: "none" as const,
+    powerPointNotes: false,
+  };
+
+  it("officeToPdf sends the original package without cleaning it", async () => {
+    // Si `cleanDocx` corriera, pediría el recodificador y sacaría `docProps/core.xml`.
+    installRecoder();
+    const ctx = createConvertContext();
+    const engine = await createEngine(ctx);
+    const original = await buildWord();
+    const sent: OfficeHostConversion[] = [];
+    const host = installFakeHost((conversion) => {
+      sent.push(conversion);
+      return blankPdf(2);
+    });
+
+    const out = await engine.officeToPdf(
+      { documentId: "f", buffer: original.slice(0), sourceFormat: "docx", options: OPTIONS },
+      ctx,
+    );
+
+    expect(new Uint8Array(sent[0]?.bytes ?? new ArrayBuffer(0))).toEqual(new Uint8Array(original));
+    expect(sent[0]?.faithful).toEqual(OPTIONS);
+    expect(createNativeRecoder).not.toHaveBeenCalled();
+    expect(out.pageCount).toBe(2);
+    expect(out).not.toHaveProperty("cleanPackage");
+    expect(host.terminate).not.toHaveBeenCalled();
+    await engine.dispose();
+    expect(host.terminate).toHaveBeenCalledTimes(1);
+  });
+
+  it("inspectPdf returns the page count and detects a signature and encryption", async () => {
+    const ctx = createConvertContext();
+    const engine = await createEngine(ctx);
+    const inspect = async (buffer: ArrayBuffer, password?: string) =>
+      decodeInspectPdfOutput(
+        await engine.inspectPdf(
+          { tool: "inspect", documentId: "f", buffer, ...(password ? { password } : {}) },
+          ctx,
+        ),
+      );
+
+    const plain = await buildPdf({ pages: [{ size: [200, 300] }, { size: [300, 200] }] });
+    expect(await inspect(plain)).toEqual({
+      pageCount: 2,
+      signed: false,
+      encrypted: false,
+      textlessPages: 0,
+      hiddenTextPages: 0,
+    });
+    expect(await inspect(await buildPdf({ signature: true }))).toEqual({
+      pageCount: 1,
+      signed: true,
+      encrypted: false,
+      textlessPages: 0,
+      hiddenTextPages: 0,
+    });
+    const restricted = await buildPdf({ encrypt: { userPassword: "", modifying: false } });
+    expect(await inspect(restricted, PDF_OWNER_PASSWORD)).toEqual({
+      pageCount: 1,
+      signed: false,
+      encrypted: true,
+      textlessPages: 0,
+      hiddenTextPages: 0,
+    });
+    // Cifrado que no restringe la edición: se abre sin contraseña.
+    const open = await buildPdf({ encrypt: { userPassword: "", modifying: true } });
+    expect(await inspect(open)).toEqual({
+      pageCount: 1,
+      signed: false,
+      encrypted: true,
+      textlessPages: 0,
+      hiddenTextPages: 0,
+    });
+  });
+
+  it("mergePdfs keeps the order, size and rotation of every page", async () => {
+    const ctx = createConvertContext();
+    const engine = await createEngine(ctx);
+    const first = await buildPdf({ pages: [{ size: [200, 300], rotation: 90 }] });
+    const second = await buildPdf({
+      pages: [{ size: [400, 100] }, { size: [120, 130], rotation: 270 }],
+    });
+
+    const out = await engine.mergePdfs(
+      { tool: "merge", documentId: "a", sources: [{ buffer: first }, { buffer: second }] },
+      ctx,
+    );
+
+    expect(out.pageCount).toBe(3);
+    const pages = (await PDFDocument.load(out.pdf)).getPages();
+    expect(
+      pages.map((p) => [p.getSize().width, p.getSize().height, p.getRotation().angle]),
+    ).toEqual([
+      [200, 300, 90],
+      [400, 100, 0],
+      [120, 130, 270],
+    ]);
+  });
+
+  it("layoutToFile writes each format without opening LibreOffice", async () => {
+    const ctx = createConvertContext();
+    const engine = await createEngine(ctx);
+    const write = async (target: LayoutTarget) => {
+      const out = await engine.layoutToFile(
+        { documentId: "f", pages: [tableLayoutPage()], target },
+        ctx,
+      );
+      return new Uint8Array(decodeLayoutToFileOutput(out).bytes);
+    };
+
+    for (const target of [{ format: "docx" }, { format: "xlsx", sheets: "single" }] as const) {
+      expect([...(await write(target)).subarray(0, 2)]).toEqual([0x50, 0x4b]); // un ZIP
+    }
+    const md = await write({ format: "md" });
+    expect(md[0]).not.toBe(0xef);
+    expect(new TextDecoder().decode(md)).toContain("| Nombre | Monto |");
+    const txt = await write({ format: "txt" });
+    expect([...txt.subarray(0, 3)]).toEqual([0xef, 0xbb, 0xbf]);
+    expect(new TextDecoder().decode(txt)).toContain("Nombre");
+    expect(hostMock.create).not.toHaveBeenCalled();
+    expect(() => decodeLayoutToFileOutput({ bytes: new ArrayBuffer(0) })).toThrow(
+      InvalidInputError,
+    );
+    await expect(
+      engine.layoutToFile({ documentId: "f", pages: [], target: { format: "odt" as "md" } }, ctx),
+    ).rejects.toThrow(InvalidInputError);
   });
 });

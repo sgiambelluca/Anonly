@@ -5,7 +5,7 @@
  * archivo de test debe declarar su propio `vi.mock` en su propio módulo. Este
  * archivo solo unifica los helpers de construcción de mocks (ADR-020, Fase 3).
  */
-import { OPS, type getDocument } from "pdfjs-dist";
+import { OPS, type getDocument, type PDFPageProxy } from "pdfjs-dist";
 import { vi } from "vitest";
 
 import type { PdfEngineInput } from "../../pdf.types.js";
@@ -23,7 +23,7 @@ export {
 } from "@anonly/test-utils";
 
 /**
- * Cast de frontera contra pdfjs-dist — ÚNICO lugar del paquete donde se
+ * Cast de frontera contra pdfjs-dist — los de este archivo son los ÚNICOS donde se
  * permite `as unknown as` (Code_Standards.md §10; ADR-019, nota 2026-07-09):
  * getDocument() devuelve un PDFDocumentLoadingTask, una clase con decenas de
  * miembros que un mock estructural no puede satisfacer honestamente. Los tests
@@ -32,6 +32,21 @@ export {
  */
 function asLoadingTask(promise: Promise<unknown>): ReturnType<typeof getDocument> {
   return { promise } as unknown as ReturnType<typeof getDocument>;
+}
+
+/**
+ * Página con solo el depósito de objetos (`objs`/`commonObjs`), lo único que leen
+ * las imágenes de `readLayout`. `PDFPageProxy` es una clase: mismo cast de frontera.
+ */
+export function mockObjectStorePage(objects: Readonly<Record<string, unknown>>): PDFPageProxy {
+  const store = {
+    has: (id: string) => id in objects && !id.startsWith("later"),
+    get: (id: string, callback?: (value: unknown) => void) => {
+      if (callback) callback(objects[id]);
+      return objects[id];
+    },
+  };
+  return { objs: store, commonObjs: store } as unknown as PDFPageProxy;
 }
 
 export function mockGetDocumentResult(
@@ -85,7 +100,13 @@ export function createValidInput(documentId: string, password?: string): PdfEngi
   combined.set(body, pdfHeader.length);
 
   if (password !== undefined) {
-    return { documentId, buffer: combined.buffer, password, sourceFormat: "pdf", readHiddenLayer: false };
+    return {
+      documentId,
+      buffer: combined.buffer,
+      password,
+      sourceFormat: "pdf",
+      readHiddenLayer: false,
+    };
   }
   return { documentId, buffer: combined.buffer, sourceFormat: "pdf", readHiddenLayer: false };
 }
@@ -251,19 +272,42 @@ export function buildMockOperatorList(
   const argsArray: unknown[] = [];
 
   const emit = (op: MockAnnotationInnerOp): void => {
-    if (op.kind === "save") { fnArray.push(OPS.save); argsArray.push([]); }
-    else if (op.kind === "restore") { fnArray.push(OPS.restore); argsArray.push([]); }
-    else if (op.kind === "transform") { fnArray.push(OPS.transform); argsArray.push(op.matrix); }
-    else if (op.kind === "beginText") { fnArray.push(OPS.beginText); argsArray.push([]); }
-    else if (op.kind === "setFont") { fnArray.push(OPS.setFont); argsArray.push(["g_d0_f4", op.size]); }
-    else if (op.kind === "moveText") { fnArray.push(OPS.moveText); argsArray.push([op.tx, op.ty]); }
-    else if (op.kind === "showText") { fnArray.push(OPS.showText); argsArray.push([op.glyphs]); }
-    else if (op.kind === "setWordSpacing") { fnArray.push(OPS.setWordSpacing); argsArray.push([op.value]); }
-    else if (op.kind === "setTextMatrix") { fnArray.push(OPS.setTextMatrix); argsArray.push(op.matrix); }
-    else if (op.kind === "textRun") {
-      fnArray.push(OPS.setTextMatrix); argsArray.push(op.textMatrix);
-      fnArray.push(OPS.showText); argsArray.push([op.glyphs]);
-    } else { fnArray.push(OPS.paintImageXObject); argsArray.push(["img", 1, 1]); }
+    if (op.kind === "save") {
+      fnArray.push(OPS.save);
+      argsArray.push([]);
+    } else if (op.kind === "restore") {
+      fnArray.push(OPS.restore);
+      argsArray.push([]);
+    } else if (op.kind === "transform") {
+      fnArray.push(OPS.transform);
+      argsArray.push(op.matrix);
+    } else if (op.kind === "beginText") {
+      fnArray.push(OPS.beginText);
+      argsArray.push([]);
+    } else if (op.kind === "setFont") {
+      fnArray.push(OPS.setFont);
+      argsArray.push(["g_d0_f4", op.size]);
+    } else if (op.kind === "moveText") {
+      fnArray.push(OPS.moveText);
+      argsArray.push([op.tx, op.ty]);
+    } else if (op.kind === "showText") {
+      fnArray.push(OPS.showText);
+      argsArray.push([op.glyphs]);
+    } else if (op.kind === "setWordSpacing") {
+      fnArray.push(OPS.setWordSpacing);
+      argsArray.push([op.value]);
+    } else if (op.kind === "setTextMatrix") {
+      fnArray.push(OPS.setTextMatrix);
+      argsArray.push(op.matrix);
+    } else if (op.kind === "textRun") {
+      fnArray.push(OPS.setTextMatrix);
+      argsArray.push(op.textMatrix);
+      fnArray.push(OPS.showText);
+      argsArray.push([op.glyphs]);
+    } else {
+      fnArray.push(OPS.paintImageXObject);
+      argsArray.push(["img", 1, 1]);
+    }
   };
 
   for (const op of pageTextOps) emit(op);

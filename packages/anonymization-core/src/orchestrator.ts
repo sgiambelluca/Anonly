@@ -27,6 +27,7 @@ import type {
   AlignDocxInput,
   ConvertImageInput,
   ConvertOfficeInput,
+  ConvertOfficeOutput,
   DecryptOfficeInput,
 } from "@anonly/convert-engine";
 import { buildPageReplacements } from "@anonly/export-engine";
@@ -110,6 +111,8 @@ import {
   type Word,
   type WorkerJobTimeout,
   type WorkerPoolSaturated,
+  WORD_BATCH_MAX_FILE_BYTES,
+  WORD_BATCH_MAX_FILES,
 } from "@anonly/shared";
 
 import { AbortRegistry } from "./abort-registry.js";
@@ -132,7 +135,9 @@ import type {
   IPipelineOrchestrator,
   ManualEntityResult,
   PageOverview,
+  WaitingWord,
 } from "./types.js";
+import { WordBatchStore, type PreparedWord } from "./word-batch.js";
 import { WorkerPoolManager, type ManagedPoolKey } from "./worker-pool.js";
 
 const OCR_WORDS_PREFIX = "ocr-words:";
@@ -400,6 +405,8 @@ export class PipelineOrchestrator implements IPipelineOrchestrator {
       readonly figureText: boolean;
     }
   >();
+  // ADR-260: los Word convertidos por adelantado, hasta el `importDocument` de cada uno.
+  private readonly wordBatch = new WordBatchStore();
   // ADR-242 §3: los Office cifrados que esperan `retryWithPassword`, todavía en
   // `Importing`. Lo retenido de ellos son los bytes cifrados y nunca la contraseña.
   private readonly awaitingOfficePassword = new Set<string>();
@@ -411,9 +418,14 @@ export class PipelineOrchestrator implements IPipelineOrchestrator {
   // se recomputan; reanalyze las lee para la unión de páginas a re-escanear
   // (§13 caso 20).
   private readonly ocrRegionsByDocument = new Map<string, ReadonlyArray<OcrRegion>>();
+  private readonly suspendedPreviews = new Set<string>();
   private readonly renderLoadedDocuments = new Set<string>();
   private readonly exportQueues = new Map<string, ExportOptions[]>();
   private readonly exportInProgress = new Set<string>();
+  // Caso 9: documentos con un export cancelado cuya llamada todavía no terminó.
+  private readonly cancelledExports = new Set<string>();
+  // Caso 67: documentos cuya última orden sobre el preview fue restaurarlo.
+  private readonly wantedPreviews = new Set<string>();
   // Config efectiva por documento (ADR-038 §1): inicializada al `config` de
   // la instancia en `importDocument`, actualizada por `reanalyze` mergeando
   // el patch. Única excepción a la inmutabilidad de EngineConfig por sesión
@@ -480,6 +492,7 @@ export class PipelineOrchestrator implements IPipelineOrchestrator {
     { readonly total: number; readonly current: number }
   >();
   private activeDocumentId: string | undefined;
+  private analysisPause: { wait: Promise<void>; resume: () => void } | undefined;
   private disposed = false;
 
   constructor(options: PipelineOrchestratorOptions) {
@@ -519,11 +532,35 @@ export class PipelineOrchestrator implements IPipelineOrchestrator {
 
   // ─── IPipelineOrchestrator ───
 
-  async importDocument(input: ImportDocumentInput): Promise<void> {
-    this.assertNotDisposed();
-    this.validateImportInput(input);
+  setAnalysisPaused(documentId: string, paused: boolean): boolean {
+    if (this.disposed || documentId !== this.activeDocumentId) return false;
+    if (!paused) {
+      this.resumeAnalysis();
+    } else if (!this.analysisPause) {
+      let resume = (): void => {};
+      const wait = new Promise<void>((resolve) => {
+        resume = resolve;
+      });
+      this.analysisPause = { wait, resume };
+    }
+    return true;
+  }
 
+  private resumeAnalysis(): void {
+    this.analysisPause?.resume();
+    this.analysisPause = undefined;
+  }
+
+  async importDocument(request: ImportDocumentInput): Promise<void> {
+    this.assertNotDisposed();
+    this.validateImportInput(request);
+
+    // ADR-260: los que esperan no entran a `retainedInputs`.
+    const { waitingWords, ...own } = request;
+    let input: ImportDocumentInput = own;
     const { documentId } = input;
+    const prepared = this.wordBatch.take(documentId);
+    if (input.deferPreview) this.suspendedPreviews.add(documentId);
     this.activeDocumentId = documentId;
     this.documents.delete(documentId);
     this.retainedInputs.set(documentId, input);
@@ -542,11 +579,18 @@ export class PipelineOrchestrator implements IPipelineOrchestrator {
     });
     this.setStage(documentId, PipelineStage.Importing);
 
+    if (prepared !== undefined) {
+      await this.importPreparedWord(documentId, input, prepared, ctx);
+      return;
+    }
+
     // ADR-238 §2: el formato se reconoce por el contenido, después de
     // DOCUMENT_IMPORTED y antes de Extracting. Un archivo que no entra termina
     // igual que PDF_INVALID (caso 4bis): PIPELINE_FAILED inmediato, sin despachar
     // nada al pool pdf.
     const recognized = await this.recognizeSourceFormat(input.buffer);
+    const pause = ctx.waitForResume?.();
+    if (pause) await pause;
     if (ctx.abortSignal.aborted || !this.state.has(documentId)) return;
     if (recognized instanceof UnsupportedFormatError) {
       this.failPipeline(documentId, recognized);
@@ -575,7 +619,13 @@ export class PipelineOrchestrator implements IPipelineOrchestrator {
       input = pipelineInput;
       if (ctx.abortSignal.aborted || !this.state.has(documentId)) return;
     } else if (isOfficeSourceFormat(recognized)) {
-      const converted = await this.convertOfficeToIntermediate(documentId, input, recognized, ctx);
+      const converted = await this.convertOfficeToIntermediate(
+        documentId,
+        input,
+        recognized,
+        ctx,
+        waitingWords,
+      );
       if (converted === undefined) return;
       pipelineInput = converted;
       input = converted;
@@ -590,33 +640,45 @@ export class PipelineOrchestrator implements IPipelineOrchestrator {
   /**
    * ADR-240 §2 y §7 (`Orchestrator.md` §2, caso 4quater): despacha
    * `convert-office` al pool `convert`, con una copia del buffer, y decodifica
-   * con `decodeConvertOfficeOutput`. El progreso va de 0 a 1: LibreOffice
-   * convierte el documento entero de una vez. Con éxito, con error o
-   * cancelado, **termina el pool**, que se lleva el conversor y su memoria
+   * con `decodeConvertOfficeOutput`. El progreso va de 0 a 1 (con lote, de 0 a
+   * su cantidad): LibreOffice convierte el documento entero de una vez. Con
+   * éxito, con error o cancelado, **termina el pool**, que se lleva el conversor y su memoria
    * (ADR-240 §2). Lo retenido pasa a ser el PDF intermedio: el `.docx`,
    * `.xlsx` o `.pptx` se suelta. Devuelve `undefined` si el documento falló o
    * se canceló (ya resuelto acá: sin despachar nada al pool `pdf`).
+   *
+   * Con `waitingWords` y un Word de poco peso, convierte además los que esperan
+   * sin cerrar LibreOffice (ADR-260, caso 63), y termina el pool siempre: el
+   * `align-docx` del turno corre en uno nuevo.
    */
   private async convertOfficeToIntermediate(
     documentId: string,
     input: ImportDocumentInput,
     sourceFormat: OfficeSourceFormat,
     ctx: EngineContext,
+    waitingWords?: ReadonlyArray<WaitingWord>,
   ): Promise<ImportDocumentInput | undefined> {
-    const payload: ConvertOfficeInput = { documentId, buffer: input.buffer.slice(0), sourceFormat };
-    this.emitProgress(documentId, 0, 1);
+    const batch =
+      waitingWords !== undefined &&
+      sourceFormat === "docx" &&
+      input.buffer.byteLength <= WORD_BATCH_MAX_FILE_BYTES
+        ? this.wordBatch.plan(
+            documentId,
+            waitingWords,
+            (id) => this.state.has(id) || this.documents.has(id),
+          )
+        : undefined;
+    const payload: ConvertOfficeInput = {
+      documentId,
+      buffer: input.buffer.slice(0),
+      sourceFormat,
+      ...(batch !== undefined ? { keepOfficeOpen: true } : {}),
+    };
+    const total = batch === undefined ? 1 : Math.min(WORD_BATCH_MAX_FILES, 1 + batch.words.length);
+    this.emitProgress(documentId, 0, total);
     let keepPool = false;
     try {
-      const raw = await this.pools.getPool("convert").dispatch<unknown>({
-        run: () => this.engines.convert.convertOffice(payload, ctx),
-        signal: ctx.abortSignal,
-        priority: 100,
-        payload,
-        jobType: "convert-office",
-        transferList: [payload.buffer],
-      });
-      const converted = decodeConvertOfficeOutput(raw);
-      this.emitProgress(documentId, 1, 1);
+      const converted = await this.dispatchConvertOffice(payload, ctx);
       const intermediate: ImportDocumentInput = {
         documentId,
         name: input.name,
@@ -630,7 +692,17 @@ export class PipelineOrchestrator implements IPipelineOrchestrator {
           textLength: converted.docxTextLength ?? 0,
           figureText: converted.docxFigureText === true,
         });
-        keepPool = true;
+        keepPool = batch === undefined;
+      }
+      if (batch === undefined) {
+        this.emitProgress(documentId, 1, 1);
+      } else {
+        await this.wordBatch.run({
+          batch,
+          ctx,
+          convert: (next) => this.dispatchConvertOffice(next, ctx),
+          onProgress: (current, size) => this.emitProgress(documentId, current, size),
+        });
       }
       return intermediate;
     } catch (err: unknown) {
@@ -640,6 +712,52 @@ export class PipelineOrchestrator implements IPipelineOrchestrator {
     } finally {
       if (!keepPool) this.pools.disposePool("convert");
     }
+  }
+
+  /** Despacha `convert-office` al pool `convert` y decodifica el resultado. */
+  private async dispatchConvertOffice(
+    payload: ConvertOfficeInput,
+    ctx: EngineContext,
+  ): Promise<ConvertOfficeOutput> {
+    const raw = await this.pools.getPool("convert").dispatch<unknown>({
+      run: () => this.engines.convert.convertOffice(payload, ctx),
+      signal: ctx.abortSignal,
+      priority: 100,
+      payload,
+      jobType: "convert-office",
+      transferList: [payload.buffer],
+    });
+    return decodeConvertOfficeOutput(raw);
+  }
+
+  /**
+   * ADR-260 (caso 64): un Word que ya se convirtió en un lote entra sin
+   * `convert-office`. El resto es como cualquier Word, incluido `align-docx`.
+   */
+  private async importPreparedWord(
+    documentId: string,
+    input: ImportDocumentInput,
+    prepared: PreparedWord,
+    ctx: EngineContext,
+  ): Promise<void> {
+    const pipelineInput: ImportDocumentInput = {
+      documentId,
+      name: input.name,
+      buffer: prepared.pdf,
+    };
+    this.sourceFormatByDocument.set(documentId, "docx");
+    this.retainedInputs.set(documentId, pipelineInput);
+    this.wordByDocument.set(documentId, {
+      cleanPackage: prepared.cleanPackage,
+      textLength: prepared.textLength,
+      figureText: prepared.figureText,
+    });
+    const pause = ctx.waitForResume?.();
+    if (pause) await pause;
+    if (ctx.abortSignal.aborted || !this.state.has(documentId)) return;
+
+    this.setStage(documentId, PipelineStage.Extracting);
+    await this.runPipelineFrom(documentId, pipelineInput, ctx);
   }
 
   /**
@@ -934,6 +1052,13 @@ export class PipelineOrchestrator implements IPipelineOrchestrator {
         `reanalyze requiere stage Ready, Done o Failed para ${documentId} (actual: ${state?.stage ?? "inexistente"}).`,
         { documentId, stage: state?.stage },
       );
+    }
+
+    if ((this.exportQueues.get(documentId)?.length ?? 0) > 0) {
+      // Caso 21: espera a que se cierre uno cancelado y arrancaría a mitad del reanálisis.
+      throw new InvalidInputError(`reanalyze con un export en espera para ${documentId}.`, {
+        documentId,
+      });
     }
 
     validateReanalyzePatch(patch);
@@ -1359,6 +1484,10 @@ export class PipelineOrchestrator implements IPipelineOrchestrator {
     if (this.reanalyzeInFlight.has(documentId)) {
       return this.cancelReanalyze(documentId);
     }
+    if (this.exportInProgress.has(documentId)) {
+      this.cancelExport(documentId);
+      return Promise.resolve();
+    }
 
     this.abortRegistry.abort(documentId);
     this.state.update(documentId, { stage: PipelineStage.Cancelled, cancelRequested: true });
@@ -1395,6 +1524,25 @@ export class PipelineOrchestrator implements IPipelineOrchestrator {
     this.abortRegistry.release(documentId);
     this.abortRegistry.create(documentId);
 
+    this.bus.emit(EventChannel.Pipeline, EngineEvents.PIPELINE_CANCELLED, {
+      documentId,
+      reason: "user_requested",
+    });
+  }
+
+  /**
+   * Cancelación de un export en curso (caso 9 del spec): la revisión sigue
+   * intacta, así que el documento vuelve a la etapa que tenía y se puede volver
+   * a exportar. Los exports que esperaban detrás se descartan. La llamada en
+   * curso puede terminar igual: hasta que se cierra, sus eventos no cuentan.
+   */
+  private cancelExport(documentId: string): void {
+    this.cancelledExports.add(documentId);
+    this.exportQueues.delete(documentId);
+    this.abortRegistry.abort(documentId);
+    this.abortRegistry.release(documentId);
+    this.abortRegistry.create(documentId);
+    this.returnFromExport(documentId);
     this.bus.emit(EventChannel.Pipeline, EngineEvents.PIPELINE_CANCELLED, {
       documentId,
       reason: "user_requested",
@@ -1479,7 +1627,10 @@ export class PipelineOrchestrator implements IPipelineOrchestrator {
         : [];
     const flipOff =
       change.readHiddenLayer === false
-        ? document.pages.filter((page) => page.hiddenLayer !== undefined).map((p) => p.index)
+        ? document.pages
+            // ADR-270 §3: un escaneo con poco texto se lee con OCR también con la opción apagada.
+            .filter((page) => page.hiddenLayer !== undefined && page.hiddenLayer.sparse !== true)
+            .map((p) => p.index)
         : [];
     const flipped = new Set<number>([...flipOn, ...flipOff]);
     const byIndex = (a: number, b: number): number => a - b;
@@ -1680,7 +1831,49 @@ export class PipelineOrchestrator implements IPipelineOrchestrator {
     await this.engines.grouping.finishSession(documentId);
   }
 
+  /** ADR-253. Solo libera recursos gráficos. El análisis conserva su sesión. */
+  async suspendPreview(documentId: string): Promise<void> {
+    this.assertNotDisposed();
+    const stage = this.state.get(documentId)?.stage;
+    if (
+      (stage !== PipelineStage.Ready && stage !== PipelineStage.Done) ||
+      this.exportInProgress.has(documentId)
+    )
+      return;
+    this.suspendedPreviews.add(documentId);
+    this.wantedPreviews.delete(documentId);
+    this.mediatedPreviewControllers.get(documentId)?.abort();
+    this.mediatedPreviewControllers.delete(documentId);
+    this.blobTracker.revokeByPrefix(previewPrefixFor(documentId));
+    await this.unloadRenderIfLoaded(documentId);
+  }
+
+  private async unloadRenderIfLoaded(documentId: string): Promise<void> {
+    // La marca se suelta antes de esperar: un `resumePreview` en el medio vuelve a cargar.
+    if (this.renderLoadedDocuments.delete(documentId)) {
+      await this.engines.render.unloadDocument(documentId);
+    }
+  }
+
+  async resumePreview(documentId: string): Promise<void> {
+    this.assertNotDisposed();
+    if (!this.suspendedPreviews.has(documentId)) return;
+    this.wantedPreviews.add(documentId);
+    await this.ensureRenderDocumentLoaded(documentId);
+    // Caso 67: se suspendió o se cerró mientras se cargaba.
+    if (!this.wantedPreviews.has(documentId)) {
+      await this.unloadRenderIfLoaded(documentId);
+      return;
+    }
+    // El visor recién se monta después de preparar los reemplazos vigentes.
+    this.seedAnonymizedPreview(documentId, false);
+    this.prewarmedDocuments.add(documentId);
+    this.suspendedPreviews.delete(documentId);
+  }
+
   async closeDocument(documentId: string): Promise<void> {
+    // ADR-260 §5: antes del corte de abajo, porque uno solo preparado no tiene estado.
+    this.wordBatch.release(documentId);
     // Idempotente: closeDocument() se auto-dispara de nuevo vía la suscripción
     // a DOCUMENT_CLOSED que él mismo emite al final (para que Grouping, que
     // limpia su sesión por suscripción propia, también reciba el evento).
@@ -1692,6 +1885,8 @@ export class PipelineOrchestrator implements IPipelineOrchestrator {
     // hay liberación por documento que invocarle (releaseDocument eliminado).
     await this.engines.render.unloadDocument(documentId);
 
+    this.suspendedPreviews.delete(documentId);
+    this.wantedPreviews.delete(documentId);
     this.renderLoadedDocuments.delete(documentId);
     this.documents.delete(documentId);
     this.retainedInputs.delete(documentId);
@@ -1704,6 +1899,7 @@ export class PipelineOrchestrator implements IPipelineOrchestrator {
     this.ocrRegionsByDocument.delete(documentId);
     this.exportQueues.delete(documentId);
     this.exportInProgress.delete(documentId);
+    this.cancelledExports.delete(documentId);
     this.progressByDocument.delete(documentId);
     this.effectiveConfigByDocument.delete(documentId);
     this.reanalyzeInFlight.delete(documentId);
@@ -1745,6 +1941,7 @@ export class PipelineOrchestrator implements IPipelineOrchestrator {
     this.disposed = true;
 
     this.abortRegistry.clear();
+    this.resumeAnalysis();
     this.cache.deleteByPrefix(OCR_WORDS_PREFIX);
     this.pools.disposeAll();
     this.blobTracker.revokeAll();
@@ -1753,11 +1950,15 @@ export class PipelineOrchestrator implements IPipelineOrchestrator {
     this.retainedInputs.clear();
     this.sourceFormatByDocument.clear();
     this.wordByDocument.clear();
+    this.wordBatch.clear();
     this.awaitingOfficePassword.clear();
     this.ocrRegionsByDocument.clear();
+    this.suspendedPreviews.clear();
+    this.wantedPreviews.clear();
     this.renderLoadedDocuments.clear();
     this.exportQueues.clear();
     this.exportInProgress.clear();
+    this.cancelledExports.clear();
     this.progressByDocument.clear();
     this.effectiveConfigByDocument.clear();
     this.reanalyzeInFlight.clear();
@@ -1807,6 +2008,9 @@ export class PipelineOrchestrator implements IPipelineOrchestrator {
       });
     }
     try {
+      const pause = ctx.waitForResume?.();
+      if (pause) await pause;
+      if (ctx.abortSignal.aborted) throw new CancelledError(documentId);
       // v1.2.1 (bug #6, Orchestrator.md nota de cabecera / §12 / caso 23): el
       // motor puede dejar detached el buffer que recibe (pdfjs-dist lo
       // transfiere a su worker interno) — se entrega siempre una copia, el
@@ -1861,6 +2065,11 @@ export class PipelineOrchestrator implements IPipelineOrchestrator {
           payload: pdfParsePayload,
         }),
       );
+      // Si se cancela en esta espera también hay que liberar el conversor
+      // que Word conserva hasta la alineación.
+      const afterExtraction = ctx.waitForResume?.();
+      if (afterExtraction) await afterExtraction;
+      if (ctx.abortSignal.aborted) throw new CancelledError(documentId);
     } catch (err: unknown) {
       // El Word que falla acá ya no llega a `align-docx`: el pool `convert` se termina.
       this.pools.disposePool("convert");
@@ -1890,13 +2099,16 @@ export class PipelineOrchestrator implements IPipelineOrchestrator {
     if (pdfOutput.textlessPages.length > 0 || pdfOutput.ocrRegions.length > 0) {
       this.setStage(documentId, PipelineStage.OCRing);
       try {
+        const beforeOcr = ctx.waitForResume?.();
+        if (beforeOcr) await beforeOcr;
+        if (ctx.abortSignal.aborted) return;
         await this.runOcrStage(documentId, pdfOutput.textlessPages, pdfOutput.ocrRegions, ctx);
       } catch (err: unknown) {
         if (this.handleCancellationIfAny(documentId, err)) return;
         this.failPipeline(documentId, err);
         return;
       }
-    } else {
+    } else if (!this.suspendedPreviews.has(documentId)) {
       // v1.4.1 (caso 25, nota de cabecera del spec — visor en blanco para
       // documentos con texto nativo): sin páginas OCR, el documento igual se
       // carga en Render acá, simétrico a la rama de arriba, ANTES de
@@ -1924,6 +2136,9 @@ export class PipelineOrchestrator implements IPipelineOrchestrator {
     // no bloqueante).
 
     this.setStage(documentId, PipelineStage.Detecting);
+    const beforeDetection = ctx.waitForResume?.();
+    if (beforeDetection) await beforeDetection;
+    if (ctx.abortSignal.aborted) return;
     this.engines.grouping.startSession(documentId);
 
     try {
@@ -2183,6 +2398,7 @@ export class PipelineOrchestrator implements IPipelineOrchestrator {
       await this.runExport(documentId, options);
     } finally {
       this.exportInProgress.delete(documentId);
+      this.cancelledExports.delete(documentId);
     }
     const queue = this.exportQueues.get(documentId);
     const next = queue?.shift();
@@ -2268,6 +2484,8 @@ export class PipelineOrchestrator implements IPipelineOrchestrator {
         ],
       };
 
+      // Cancelado mientras se preparaba: ya volvió a su etapa.
+      if (ctx.abortSignal.aborted) return;
       this.stageBeforeExport.set(
         documentId,
         this.state.get(documentId)?.stage ?? PipelineStage.Ready,
@@ -2276,7 +2494,7 @@ export class PipelineOrchestrator implements IPipelineOrchestrator {
 
       await this.engines.export.export(exportInput, ctx);
     } catch (err: unknown) {
-      if (err instanceof CancelledError) return; // caso 9: se descarta, sin más acción.
+      if (err instanceof CancelledError || ctx.abortSignal.aborted) return; // caso 9: cancelExport ya lo devolvió a su etapa.
       // ADR-243 §9, punto 8: un Word limpio que no sale no traba el documento.
       if (this.isReturnableExportError(err)) {
         this.returnFromExport(documentId);
@@ -2686,7 +2904,8 @@ export class PipelineOrchestrator implements IPipelineOrchestrator {
     // ADR-044 §3, caso 26: el seed del preview anonimizado corre siempre acá,
     // incluida la vía suprimida por cancelación de reanalyze (ver el early
     // return de abajo) — ADR-038 §6.
-    this.seedAnonymizedPreview(payload.documentId);
+    if (!this.suspendedPreviews.has(payload.documentId))
+      this.seedAnonymizedPreview(payload.documentId);
 
     if (state.cancelRequested) {
       // ADR-038 §6, caso 22: GROUPING_FINISHED disparado por el
@@ -2697,6 +2916,8 @@ export class PipelineOrchestrator implements IPipelineOrchestrator {
       return;
     }
     this.state.update(payload.documentId, { stage: PipelineStage.Ready, progress: 100 });
+    // ADR-252: termina el turno de análisis. La sesión sigue viva hasta su cierre.
+    this.releaseActiveDocument(payload.documentId);
     this.bus.emit(EventChannel.Pipeline, EngineEvents.PIPELINE_READY, {
       documentId: payload.documentId,
       groupCount: payload.groupCount,
@@ -2711,7 +2932,10 @@ export class PipelineOrchestrator implements IPipelineOrchestrator {
     // restaurar) no repite el precalentado; el preview mediado de ADR-044
     // (`seedAnonymizedPreview`, ya invocado arriba) sigue actualizando las
     // páginas afectadas en cada uno de esos casos.
-    if (!this.prewarmedDocuments.has(payload.documentId)) {
+    if (
+      !this.suspendedPreviews.has(payload.documentId) &&
+      !this.prewarmedDocuments.has(payload.documentId)
+    ) {
       this.prewarmedDocuments.add(payload.documentId);
       this.prewarmFirstPagePreview(payload.documentId);
     }
@@ -2787,6 +3011,7 @@ export class PipelineOrchestrator implements IPipelineOrchestrator {
   }
 
   private flushDirtyPages(documentId: string): void {
+    if (this.suspendedPreviews.has(documentId)) return;
     const dirty = this.dirtyPagesByDocument.get(documentId);
     if (dirty === undefined || dirty.size === 0) return;
     this.dirtyPagesByDocument.delete(documentId);
@@ -2820,7 +3045,7 @@ export class PipelineOrchestrator implements IPipelineOrchestrator {
    * la señal del documento ya está abortada — de ahí que use una señal propia
    * (`mediatedPreviewCtx`, v1.5.1) y no la de `abortRegistry`.
    */
-  private seedAnonymizedPreview(documentId: string): void {
+  private seedAnonymizedPreview(documentId: string, rasterize = true): void {
     const document = this.documents.get(documentId);
     if (document === undefined) return;
     // El barrido completo del snapshot cubre cualquier página que haya
@@ -2838,7 +3063,7 @@ export class PipelineOrchestrator implements IPipelineOrchestrator {
       // Seed metadata for every page, but rasterize only pages that have work
       // or were already requested/materialized. Refreshing an in-flight page
       // bumps its scheduler generation before its older raster can settle.
-      if (replacements.length > 0 || hadPreviewRequest) {
+      if (rasterize && (replacements.length > 0 || hadPreviewRequest)) {
         this.renderMediatedPreviewInput(input, ctx);
       }
     }
@@ -2980,12 +3205,15 @@ export class PipelineOrchestrator implements IPipelineOrchestrator {
    * true` y se registra normal (lo barre el `revokeByPrefix` de después).
    */
   private handlePreviewUpdated(payload: PreviewUpdated): void {
-    if (!this.state.has(payload.documentId)) {
+    if (!this.state.has(payload.documentId) || this.suspendedPreviews.has(payload.documentId)) {
       URL.revokeObjectURL(payload.canvasBlobUrl);
-      this.logger.warn("PREVIEW_UPDATED tardío para un documento ya cerrado; blob URL revocado.", {
-        documentId: payload.documentId,
-        pageIndex: payload.pageIndex,
-      });
+      this.logger.warn(
+        "PREVIEW_UPDATED tardío para un documento cerrado o suspendido; blob URL revocado.",
+        {
+          documentId: payload.documentId,
+          pageIndex: payload.pageIndex,
+        },
+      );
       return;
     }
     this.blobTracker.set(
@@ -3025,6 +3253,13 @@ export class PipelineOrchestrator implements IPipelineOrchestrator {
       });
       return;
     }
+    if (this.cancelledExports.has(payload.documentId)) {
+      URL.revokeObjectURL(payload.blobUrl);
+      this.logger.warn("EXPORT_FINISHED de un export cancelado; blob URL revocado.", {
+        documentId: payload.documentId,
+      });
+      return;
+    }
     this.blobTracker.set(exportBlobKey(payload.documentId), payload.blobUrl);
     // `setStage` y no `state.update`: la transición a `Done` que pide el spec
     // (`Orchestrator.md` §8, fila `EXPORT_FINISHED`) tiene que **emitirse**,
@@ -3059,7 +3294,8 @@ export class PipelineOrchestrator implements IPipelineOrchestrator {
   }
 
   private handleExportFailed(payload: ExportFailed): void {
-    if (!this.state.has(payload.documentId)) return;
+    if (!this.state.has(payload.documentId) || this.cancelledExports.has(payload.documentId))
+      return;
     // ADR-243 §9, punto 8: el documento vuelve a su etapa; la UI lee el error del payload.
     if (this.isReturnableExportError(payload.error)) {
       this.returnFromExport(payload.documentId);
@@ -3114,8 +3350,18 @@ export class PipelineOrchestrator implements IPipelineOrchestrator {
     }
   }
 
+  private async waitWhilePaused(documentId: string): Promise<void> {
+    while (this.activeDocumentId === documentId && this.analysisPause) {
+      await this.analysisPause.wait;
+    }
+  }
+
   private ctxFor(signal: AbortSignal, documentId: string): EngineContext {
     return {
+      waitForResume: () =>
+        this.analysisPause && this.activeDocumentId === documentId
+          ? this.waitWhilePaused(documentId)
+          : undefined,
       bus: this.bus,
       logger: this.logger,
       cache: this.cache,
@@ -3198,7 +3444,9 @@ export class PipelineOrchestrator implements IPipelineOrchestrator {
   }
 
   private releaseActiveDocument(documentId: string): void {
-    if (this.activeDocumentId === documentId) this.activeDocumentId = undefined;
+    if (this.activeDocumentId !== documentId) return;
+    this.resumeAnalysis();
+    this.activeDocumentId = undefined;
   }
 
   /** Idempotente: si ya está en Failed, no vuelve a emitir PIPELINE_FAILED. */
@@ -3278,7 +3526,7 @@ export class PipelineOrchestrator implements IPipelineOrchestrator {
     }
     if (this.activeDocumentId !== undefined && this.activeDocumentId !== input.documentId) {
       throw new InvalidInputError(
-        `Ya hay un documento activo (${this.activeDocumentId}); cerralo antes de importar otro (MVP, caso 12).`,
+        `Todavía se está analizando el documento ${this.activeDocumentId}.`,
         { documentId: input.documentId, activeDocumentId: this.activeDocumentId },
       );
     }

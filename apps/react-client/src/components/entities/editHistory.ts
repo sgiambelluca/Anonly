@@ -18,9 +18,10 @@
 
 import { useHistoryStore } from "../../core-adapter/history.js";
 import { dismissEditToast, type ToastAction, type ToastInput } from "../common/toast.js";
+import { shortcutHint } from "../toolbar/shortcutHint.js";
 
 /** La pista del atajo en el botón del toast (ADR-172 §3). */
-export const UNDO_SHORTCUT_HINT = "Ctrl+Z";
+export const UNDO_SHORTCUT_HINT = shortcutHint("undo");
 
 export function recordEdit(label: string): boolean {
   const recorded = useHistoryStore.getState().record(label);

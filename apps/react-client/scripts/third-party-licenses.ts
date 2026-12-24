@@ -933,7 +933,7 @@ export const EMBEDDING_HOSTS: ReadonlyArray<EmbeddingHost> = [
     // worker.min.js (el asset espejado `tesseract-worker`): su mapa de fuentes
     // lista nueve paquetes; su worker.min.js.LICENSE.txt solo nombra cuatro.
     name: "tesseract.js",
-    version: "6.0.1",
+    version: "7.0.0",
     from: "packages/anonymization-core/ocr-engine",
     artifactNotices: ["dist/worker.min.js.LICENSE.txt"],
     embedded: [

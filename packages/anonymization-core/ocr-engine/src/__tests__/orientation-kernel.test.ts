@@ -54,7 +54,9 @@ describe("orientation kernel — OSD compartido por instancia", () => {
       await expect(kernel.detect(payload(), new AbortController().signal)).resolves.toEqual({
         orientation: 90,
         inkRatio: 1,
+        darkRatio: 1,
         osdHadVerdict: true,
+        confidence: 17,
       });
       expect(createWorker).toHaveBeenCalledTimes(1);
       expect(createWorker).toHaveBeenCalledWith(
@@ -71,6 +73,28 @@ describe("orientation kernel — OSD compartido por instancia", () => {
     }
   });
 
+  it("only a verdict carries its confidence", async () => {
+    for (const [confidence, expected] of [
+      [2.5, { orientation: 180, osdHadVerdict: true, confidence: 2.5 }],
+      [0.9, { orientation: 0, osdHadVerdict: false }],
+    ] as const) {
+      const detect = vi.fn(() => Promise.resolve(mockDetectData(180, confidence)));
+      vi.mocked(createWorker).mockResolvedValue(
+        mockTesseractWorker({ confidence: 90, blocks: [] }, { detect }),
+      );
+      const kernel = createOrientationKernel();
+      try {
+        await expect(kernel.detect(payload(), new AbortController().signal)).resolves.toEqual({
+          inkRatio: 1,
+          darkRatio: 1,
+          ...expected,
+        });
+      } finally {
+        await kernel.dispose();
+      }
+    }
+  });
+
   it("does not treat a non-finite OSD confidence as a verdict", async () => {
     const detect = vi.fn(() => Promise.resolve(mockDetectData(90, Number.POSITIVE_INFINITY)));
     vi.mocked(createWorker).mockResolvedValue(
@@ -81,6 +105,7 @@ describe("orientation kernel — OSD compartido por instancia", () => {
       await expect(kernel.detect(payload(), new AbortController().signal)).resolves.toEqual({
         orientation: 0,
         inkRatio: 1,
+        darkRatio: 1,
         osdHadVerdict: false,
       });
     } finally {
@@ -156,10 +181,37 @@ describe("orientation kernel — OSD compartido por instancia", () => {
       await expect(kernel.detect(payload(), new AbortController().signal)).resolves.toEqual({
         orientation: 0,
         inkRatio: 0.5,
+        darkRatio: 0.5,
         osdHadVerdict: true,
+        confidence: 17,
       });
     } finally {
       await kernel.dispose();
+    }
+  });
+
+  it("the dark share ignores the paper tone and survives a failed detection", async () => {
+    const detect = vi.fn(() => Promise.reject(new Error("Too few characters. Skipping this page")));
+    vi.mocked(createWorker).mockResolvedValue(
+      mockTesseractWorker({ confidence: 0, blocks: [] }, { detect }),
+    );
+    const gray = (tone: number) => [tone, tone, tone, 255] as const;
+    // Papel gris de 200; 145 es el límite, y no cuenta. Lo transparente es papel.
+    const sheets = [
+      [(x: number) => (x < 50 ? gray(144) : x < 80 ? gray(145) : gray(200)), 0.25],
+      [(x: number) => (x < 50 ? ([255, 0, 0, 255] as const) : gray(255)), 0.25],
+      [(x: number) => (x < 50 ? ([0, 0, 0, 0] as const) : gray(255)), 0],
+    ] as const;
+    for (const [paint, darkRatio] of sheets) {
+      setStubDecodedPixelPainterSequence([paint]);
+      const kernel = createOrientationKernel();
+      try {
+        await expect(kernel.detect(payload(), new AbortController().signal)).resolves.toMatchObject(
+          { osdHadVerdict: false, darkRatio },
+        );
+      } finally {
+        await kernel.dispose();
+      }
     }
   });
 
@@ -179,6 +231,7 @@ describe("orientation kernel — OSD compartido por instancia", () => {
         await expect(kernel.detect(payload(), new AbortController().signal)).resolves.toEqual({
           orientation: 0,
           inkRatio,
+          darkRatio: inkRatio,
           osdHadVerdict: false,
         });
       } finally {
@@ -225,14 +278,18 @@ describe("orientation kernel — OSD compartido por instancia", () => {
       ).resolves.toEqual({
         orientation: 90,
         inkRatio: 1,
+        darkRatio: 1,
         osdHadVerdict: true,
+        confidence: 17,
       });
       await expect(
         kernelB.detect(payload({ documentId: "B" }), new AbortController().signal),
       ).resolves.toEqual({
         orientation: 270,
         inkRatio: 1,
+        darkRatio: 1,
         osdHadVerdict: true,
+        confidence: 17,
       });
       await kernelA.dispose();
       expect(terminateA).toHaveBeenCalledTimes(1);
@@ -241,7 +298,9 @@ describe("orientation kernel — OSD compartido por instancia", () => {
       ).resolves.toEqual({
         orientation: 270,
         inkRatio: 1,
+        darkRatio: 1,
         osdHadVerdict: true,
+        confidence: 17,
       });
       expect(detectB).toHaveBeenCalledTimes(2);
       expect(terminateA).toHaveBeenCalledTimes(1);
@@ -260,6 +319,7 @@ describe("orientation kernel — OSD compartido por instancia", () => {
     await expect(kernel.detect(payload(), new AbortController().signal)).resolves.toEqual({
       orientation: 0,
       inkRatio: 1,
+      darkRatio: 1,
       osdHadVerdict: false,
     });
     await kernel.dispose();
@@ -337,7 +397,9 @@ describe("orientation kernel — OSD compartido por instancia", () => {
     ).resolves.toEqual({
       orientation: 0,
       inkRatio: 1,
+      darkRatio: 1,
       osdHadVerdict: true,
+      confidence: 17,
     });
     expect(createWorker).toHaveBeenCalledTimes(2);
 

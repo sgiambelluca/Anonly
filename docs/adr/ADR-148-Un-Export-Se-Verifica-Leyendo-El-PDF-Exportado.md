@@ -117,7 +117,7 @@ modifica código de producción para producirlo.
 | PDF nativo sin rotación | objetivos en el original, ausentes en el export, vecinos conservados |
 | Escaneo sintético | se ejercita el camino OCR real, no la capa textual del PDF de entrada |
 | Página mixta | se cubren datos nativos y de región OCR |
-| `/Rotate` 90/180/270 | texto nativo: **rechazo explícito** mientras exista el guard de ADR-140; escaneo sin capa nativa: export alineado. El cambio a export nativo requiere retirar el guard después de la verificación de ADR-141 §6 |
+| `/Rotate` 90/180/270 | export alineado, con texto nativo de costado, texto nativo derecho y escaneo sin capa nativa (desde ADR-271; antes, el texto nativo se rechazaba) |
 | Sello / identificador de causa | regresión específica de H-02, con datos ficticios |
 | PNG/JPEG y escalas acordadas | no confundir artefacto de compresión con ausencia de texto |
 | Modo de reemplazo | los modos que pintan distinto según spec; redacción sólida como control básico |
@@ -155,9 +155,8 @@ este ADR no lo reemplaza.
 - Un OCR de verificación tiene su propia tasa de error, y **puede producir
   falsos rojos**. Se prefiere ese riesgo al inverso; cada rojo se revisa mirando
   el artefacto adjunto.
-- Mientras el guard de ADR-140 esté puesto, la fila de `/Rotate` verifica un
-  rechazo, no una alineación. Es una fila que cambia de significado, y hay que
-  cambiarla cuando ADR-141 aterrice.
+- Mientras estuvo el rechazo de ADR-140, la fila de `/Rotate` verificó eso y no
+  una alineación. Cambió con ADR-271.
 
 **Lo que no toca**: los tests estructurales existentes —que se conservan tal
 cual—, el runtime del Core, ni `Contracts.md`.

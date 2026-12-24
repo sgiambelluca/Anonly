@@ -5,8 +5,50 @@
 > Ejecuta OCR sobre las páginas sin texto del PDF. Solo corre si `PdfEngineOutput.textlessPages.length > 0`. Devuelve `Word[]` con `BoundingBox` y `confidence` que el PDF Engine fusiona.
 
 **EngineId**: `ocr`
-**Versión del spec**: 1.18.0
-**Última actualización**: 2026-10-10
+**Versión del spec**: 1.27.1
+**Última actualización**: 2026-12-24
+
+> **Nota (v1.27.1, enmienda de ADR-264 y ADR-255, 2026-12-24):** un párrafo claro
+> también se lee (caso 53), ninguna hoja espera sin plazo a una lectura vieja (caso
+> 65) y la pausa se mira justo antes de pedir cada imagen (caso 66).
+
+> **Nota (v1.27.0, ADR-265 §6, 2026-12-24):** una hoja cargada que se lee mal en el
+> ángulo del OSD tantea los que faltan (caso 64).
+
+> **Nota (v1.26.0, enmiendas de ADR-190 y ADR-265, 2026-12-24):** para que una
+> lectura sea segura hacen falta palabras con letras. Los números no cuentan: una
+> tabla patas para arriba también se lee como números (caso 52).
+
+> **Nota (v1.25.0, ADR-269, 2026-12-24):** si el OSD
+> da 180° con poca seguridad, la hoja se lee primero a 0° (caso 63). Item 46 de
+> §15.
+
+> **Nota (v1.24.0, ADR-268, 2026-12-24):** con
+> `OcrPageRequest.skipPhotoTurns`, una foto no se prueba en los otros ángulos
+> (caso 62). Lo pide «Convertir archivos»; la anonimización no. Item 45 de §15.
+
+> **Nota (v1.23.0, ADR-266, 2026-12-23):** la hoja de
+> adelanto de ADR-164 vale con cualquier cantidad de lectores, no solo con dos
+> (caso 36). Una prueba de §14 e item 44 de §15.
+
+> **Nota (v1.22.0, ADR-265, 2026-12-23):** una lectura
+> con texto de verdad también es segura (caso 52), y una hoja muy cargada tantea
+> los otros ángulos con un recorte (casos 59 a 61). Item 43 de §15.
+
+> **Nota (v1.21.0, ADR-264, 2026-12-23):** después de
+> elegir el ángulo hay una segunda lectura, solo de la tinta que faltó: los
+> renglones muy claros y lo que va de costado en los márgenes. Reemplaza las
+> franjas de ADR-121 y las compuertas de ADR-162 y ADR-165 (las notas v1.8.0,
+> v1.13.0 y v1.17.0 quedan como historia). Casos 16 y 53 a 58, sus pruebas de
+> §14 e item 42 de §15.
+
+> **Nota (v1.20.0, ADR-262, 2026-12-23):** `tesseract.js` y su core pasan a 7.0.0, que suma
+> la compilación «relaxed SIMD»: un 30 % menos por hoja, con el mismo texto. El motor no
+> cambia; `assets.lock.json` fija seis cores en lugar de cuatro. Item 41 de §15.
+
+> **Nota (v1.19.0, enmienda de ADR-190 del 2026-12-23):** una primera lectura
+> segura no prueba otros ángulos (caso 52). Dos pruebas de §14 e item 40 de §15.
+> La v1.19.1 suma que un ángulo seguro corta los intentos que faltan, con una prueba más.
 
 > **Nota (v1.18.0, enmienda RC de ADR-190, aceptada el 2026-10-10;
 > código y pruebas focalizadas implementados; validación integral pendiente):** una página entera sin veredicto OSD, cuya
@@ -273,6 +315,7 @@ export interface OcrPageRequest {
   // transportado aflojaría el presupuesto de ADR-143 entre diez y treinta
   // veces sin que nadie lo hubiera decidido.
   readonly estimatedBytes: number;  // bytes RGBA estimados, ANTES de producir
+  readonly skipPhotoTurns?: boolean; // ADR-268: ausente ≡ false (caso 62)
 }
 
 // ADR-143 §1/§3 + ADR-158 §2: produce la imagen CODIFICADA de un descriptor. Nunca cruza un
@@ -329,12 +372,12 @@ ni trabajo admitido de sesión aún produciendo o esperando (§13 caso 37);
 
 Semántica del despacho **de reconocimiento**, posterior a orientación (ADR-045 §2 y ADR-164): `processPage` envía **solo el reconocimiento** por el puerto — `dispatch({ jobType: "ocr-page", payload: OcrPagePayload, run: () => kernel, signal, maxRetriesOverride: 0 })`. El retry vive únicamente en el loop del motor (la distinción `OcrTimeoutError`-reintenta / resto-no de §11 no cambia); todo timeout que emerja del despacho se normaliza a `OcrTimeoutError` antes del loop. El depósito en `ctx.cache` y la emisión de `OCR_PAGE_FINISHED` ocurren en el host, **en ese orden**, al resolver el despacho. `processSession` (ADR-143 §3) llama a `processPage` internamente por cada descriptor —después de reservar presupuesto y producir la imagen—, así que esta secuencia no cambia por página; lo único nuevo es de dónde sale el `ImageData` que se le pasa.
 
-**Ventana de trabajo (ADR-164 §2.3)**: con puerto LSTM inyectado y
-`ocrPoolSize === 2`, `C = min(3, requests.length)`; en los demás casos se
+**Ventana de trabajo (ADR-164 §2.3, ADR-266)**: con puerto LSTM inyectado,
+`C = min(ocrPoolSize + 1, requests.length)`; sin él se
 conserva `C = min(ocrPoolSize, requests.length)`. Sesión vacía no produce
 imágenes. No mutar/clonar config con un tamaño ficticio ni crear un tercer
-reconocedor. El tercer consumidor puede producir, orientar y esperar un LSTM
-mientras los otros dos reconocen. No hay cola adicional ni cache de ángulos.
+reconocedor. El consumidor de más puede producir, orientar y esperar un LSTM
+mientras los otros reconocen. No hay cola adicional ni cache de ángulos.
 La regla aplica a `processPages` a través de `processSession`, conservando
 `estimatedBytes: 0` para imágenes que el caller ya materializó.
 
@@ -402,6 +445,7 @@ OcrPageRequest {
   dpi: number;
   languages: ReadonlyArray<string>;
   estimatedBytes: number;    // bytes RGBA estimados por dimensiones × escala, ANTES de producir
+  skipPhotoTurns?: boolean;  // ADR-268: ausente ≡ false
 }
 ```
 
@@ -467,20 +511,16 @@ OcrPageOutput {
 - **El OSD decodifica reducido** (ADR-160 §2): la imagen de `detect()` se produce
   con `createImageBitmap(blob, { resizeWidth, resizeHeight })` a `OSD_SCALE`,
   nunca construyendo la página entera para achicarla después.
-- **Las franjas de ADR-121 decodifican su franja** (ADR-160 §3):
-  `createImageBitmap(blob, sx, sy, sw, sh)` en vez de decodificar la página y
-  recortarla. La rotación 90°/270° sigue siendo aritmética de píxeles nuestra —
-  el `angle` de `SetImageFile` **no sirve** para esto (ADR-160 §4 del Contexto).
+- **La segunda lectura decodifica la hoja en grises** (ADR-264 §2): un byte por
+  píxel, leyendo el lienzo de a 256 filas. Los pedazos van a Tesseract en PGM,
+  sin lienzo ni PNG de por medio.
 - **Camino lento, declarado**: con orientación ≠ 0 el enderezado de ADR-120
   necesita la página entera en píxeles y se decodifica completa, igual que antes
   de ADR-160. Es el ~1 % de las páginas.
-- **Pasadas de Tesseract por página** (ADR-162): son entre **dos y seis** — una
-  de OSD, una principal y cero/dos/cuatro de franjas según haya cero/una/dos
-  franjas activas. Una franja evita sus dos pasadas únicamente cuando todos sus
-  píxeles son transparentes o RGB blanco puro; cualquier señal visible conserva
-  el comportamiento de ADR-121. Cada `SetImageFile` evitado deja de copiar esa
-  franja dentro del heap de WASM. En conteo de `recognize` —OSD usa `detect`— los
-  totales son 1/3/5.
+- **Lecturas de Tesseract por página** (ADR-264): una de OSD, una por ángulo
+  que pruebe la cadena de ADR-190 (en una hoja cargada, de un recorte: ADR-265), y de cero a cinco pedazos en la segunda
+  lectura: los renglones claros, y los grupos de costado chicos y grandes a 90°
+  y a 270°. Sin tinta de sobra son cero.
 - **Instancias de Tesseract vivas** (ADR-164, objetivo T-5): una LSTM por
   OcrWorker más **un OSD por Core**. Con `ocrPoolSize: 2` son tres; el control
   previo tiene cuatro. El wrapper OSD adicional no contiene otro LSTM.
@@ -513,7 +553,7 @@ OcrPageOutput {
 14. **`user_defined_dpi`** (ADR-090 §2): se aplica una vez por instancia y solo se repite si el `dpi` del payload cambió. Un `setParameters` que rechaza es best-effort: se sigue reconociendo con la estimación de Tesseract.
 15. **`tessedit_pageseg_mode`** (ADR-112 §1): fijo en `PSM.SPARSE_TEXT`, aplicado **una vez por instancia** de worker — no por página, porque no es un valor que viaje por payload sino una constante. Una instancia nueva (cambio de idiomas, ADR-045 §3) lo vuelve a aplicar. Un `setParameters` que rechaza es best-effort, igual que el caso 14: se reconoce con el default de Tesseract, que es el camino previo al ADR. El texto **rotado dentro de una página derecha** (un sello a 90° en el margen) no lo lee ninguno de los dos modos —ADR-090 endereza la *página*, no un run adentro de ella—; lo cierra el caso 16.
 
-16. **Franjas de margen rotadas** (ADR-121): después de la pasada derecha se recorta una franja de `MARGIN_STRIP_RATIO` del ancho a cada lado del raster enderezado y se reconoce cada una a 90° y 270°. Una candidata entra solo si **no solapa** ninguna palabra de la pasada derecha (`intersectionRatio > 0` la descarta) y su confianza llega a `ROTATED_MIN_CONFIDENCE`. Las que entran salen con `bbox.rotation` compuesta (§10) y mapeadas al espacio de la página original, en puntos. Sobre una página **sin** texto rotado el aporte es **0 palabras**: es el caso normal, y el que permite que no haya interruptor. Una franja que falla se saltea sin error ni evento —el texto derecho ya está reconocido—, pero una `CancelledError` sí se propaga: la cancelación se chequea entre pasadas. **El recorte va adentro de ese guard**, y `cropImageData` trunca las dimensiones a entero antes de indexar filas: `viewport.width` de pdf.js es un float y nada en el tipo `ImageData` lo prohíbe, y sin truncar el `set()` de la última fila se pasa del buffer y tira `RangeError` — que, con el recorte afuera del guard, costaba **la página entera**.
+16. **Texto de costado en los márgenes** (ADR-121, ADR-264): lo busca la segunda lectura, en el 20 % de cada lado de la hoja enderezada (caso 54). Las palabras que entran salen con `bbox.rotation` compuesta (§10) y en puntos de la página original.
 
 17. **`estimatedBytes` de un `OcrPageRequest` supera `ocr.maxLiveImageBytes` por sí solo** (ADR-143 §4): `processSession` falla esa página con `OcrPageFailedError`/`OCR_PAGE_FAILED` **sin llamar a `produce`** — nunca baja el DPI ni recorta la página en silencio. La sesión continúa con los demás descriptores; `OCR_STARTED`/`OCR_FINISHED` no cambian.
 
@@ -521,51 +561,14 @@ OcrPageOutput {
 
 19. **`releaseIdleWorkers()` con el pool ocioso** (ADR-157 §1bis): termina los `WorkerLike` vivos del pool interno. No es `dispose()` — el motor sigue usable, y el próximo `processPage`/`processSession` reconstruye el worker perezoso (ADR-080), pagando la recarga del modelo de Tesseract. **Con el pool NO ocioso** (un job todavía en vuelo): no hace nada (guarda de `WorkerPool.releaseIdleWorkers()`, `§1ter` del ADR) — `terminate()` no dispara `error`, así que matar un worker con un job pendiente dejaría esa promesa colgada para siempre. Sin `workerFactory` (fallback in-process): no hay ningún `WorkerLike` que terminar, así que es un no-op inocuo en los dos casos.
 
-20. **Página con orientación 0 y márgenes que no requieren píxeles** (ADR-160, el camino común): `kernelRecognize` **no construye ningún `OffscreenCanvas` de página completa ni obtiene un `ImageData` de página**. El reconocimiento principal recibe un `Blob` sobre `image.bytes`; el OSD recibe un bitmap ya reducido a `OSD_SCALE`; cada franja de ADR-121 se obtiene con recorte en la propia decodificación. Las cajas se mapean con `image.widthPx`/`image.heightPx` (las dimensiones autoritativas de ADR-158 §4), **no** con las de un `ImageData` decodificado. El resultado —palabras, `confidence`, orden de lectura, `bbox.rotation`— es idéntico al previo al ADR: PNG es sin pérdida y lo que llega al core son los mismos bytes que hoy produce el `convertToBlob()` de tesseract.js.
+20. **Página con orientación 0 y márgenes que no requieren píxeles** (ADR-160, el camino común): `kernelRecognize` **no construye ningún `OffscreenCanvas` de página completa ni obtiene un `ImageData` de página**. El reconocimiento principal recibe un `Blob` sobre `image.bytes`; el OSD recibe un bitmap ya reducido a `OSD_SCALE`; la segunda lectura mira los grises de a 256 filas (ADR-264). Las cajas se mapean con `image.widthPx`/`image.heightPx` (las dimensiones autoritativas de ADR-158 §4), **no** con las de un `ImageData` decodificado. El resultado —palabras, `confidence`, orden de lectura, `bbox.rotation`— es idéntico al previo al ADR: PNG es sin pérdida y lo que llega al core son los mismos bytes que hoy produce el `convertToBlob()` de tesseract.js.
 
 21. **Página con orientación ≠ 0** (ADR-160 §4): camino lento, declarado. Se decodifica la página completa y el enderezado de ADR-120 opera sobre sus píxeles, exactamente como antes de ADR-160. No es una degradación: es el único camino posible, porque la rotación ortogonal del core no es alcanzable (`angle` va a `pixRotate` con `L_ROTATE_AREA_MAP` y salida clavada al tamaño de entrada; `exif` no es un parámetro de la API). **No reintentar por esa vía.**
 
-22. **`createImageBitmap` no disponible o que rechaza** (ADR-160): mismo tratamiento que el resto de los fallos de página de este motor — `OcrPageFailedError`/`OCR_PAGE_FAILED`, nunca un `ReferenceError` crudo (mismo criterio que el caso de `OffscreenCanvas` del item 28 de §15). Un fallo al decodificar la **franja** se saltea sin voltear la página, igual que hoy (caso 16).
+22. **`createImageBitmap` no disponible o que rechaza** (ADR-160): mismo tratamiento que el resto de los fallos de página de este motor — `OcrPageFailedError`/`OCR_PAGE_FAILED`, nunca un `ReferenceError` crudo (mismo criterio que el caso de `OffscreenCanvas` del item 28 de §15). Un fallo al decodificar para la **segunda lectura** no cuesta la página (caso 57).
 
-23. **Franja visualmente blanca** (ADR-162): si todos sus píxeles tienen
-    `alpha = 0` o RGB `(255,255,255)`, la franja no se rota ni se entrega a
-    Tesseract; sus dos llamadas de margen a `recognize` no ocurren. La decisión
-    es independiente para izquierda y derecha. Con las dos blancas queda una
-    sola llamada a `recognize` —la principal— más el `detect` de OSD.
-
-24. **Cualquier señal visible o incertidumbre** (ADR-162): un único píxel con
-    `alpha > 0` y algún canal RGB `< 255` activa la franja completa. Incluye un
-    píxel `(254,255,255,255)` y uno `(0,0,0,1)`. Fondo gris, ruido y artefactos
-    también activan: reconocer de más es el lado seguro. Si el predicado no se
-    puede evaluar o lanza, se intentan las dos pasadas — nunca se interpreta el
-    fallo como “vacío”.
-
-25. **Una franja blanca y la otra activa** (ADR-162): se ejecutan exactamente
-    dos llamadas de margen a `recognize`, ambas sobre la franja activa a
-    90°/270°. Las palabras, confianza, cajas y regla de fusión de esa franja son
-    idénticas a ADR-121; la compuerta no participa en qué candidata entra.
-
-39. **Franja cuya tinta está enteramente explicada** (ADR-165): todos sus
-    píxeles presentes caen dentro de alguna caja de palabra de la pasada
-    derecha dilatada 1 px. **Cero llamadas a `recognize` para esa franja**; la
-    página conserva sus palabras derechas y sus eventos. No es un fallo ni
-    produce evento propio, igual que el caso 23.
-
-40. **Un píxel presente fuera de toda caja dilatada** (ADR-165): la franja
-    **se reconoce**, con sus dos pasadas, como antes de este ADR. La tolerancia
-    es exactamente 1 px, no "un poco": un píxel a distancia 2 de toda caja
-    obliga a leer.
-
-41. **Fallo al proyectar o al inspeccionar** (ADR-165): dimensiones
-    incoherentes, lectura de píxeles que tira, proyección imposible. **Se
-    ejecutan las pasadas**, sin evento ni error, heredando el fail-open de
-    ADR-162. Nunca se saltea por no haber podido comprobar.
-
-42. **La franja que se reconoce recibe sus píxeles originales** (ADR-165): el
-    enmascarado existe solo para decidir. A `recognize` nunca le llega una
-    imagen con regiones tapadas.
-
----
+Los casos 23 a 25 (ADR-162) y 39 a 42 (ADR-165) describían cuándo se salteaba
+una franja del margen. Los reemplazan los casos 53 a 58 (ADR-264).
 
 ### Casos 26–33: OSD compartido (ADR-164)
 
@@ -601,8 +604,8 @@ OcrPageOutput {
     producción espera. Se conserva la reserva tras OSD, durante espera LSTM y
     retry; fallo/cancelación la liberan exactamente una vez. Un request grande
     mantiene caso 17. Mezclar tamaños y regiones sin cambiar su estimación.
-36. **Compatibilidad**: pool size 1 no gana adelanto; sin puerto LSTM no aumenta
-    el límite previo; otros tamaños conservan su límite. processPages mantiene
+36. **Otros tamaños** (ADR-266): con puerto LSTM hay siempre una hoja de adelanto,
+    sea cual sea el tamaño del pool. Sin él no aumenta el límite previo. processPages mantiene
     estimatedBytes 0 y outputs por índice. Sesiones de cero/una/dos requests no
     producen trabajo ficticio ni cambian la cardinalidad de eventos.
 37. **Adelanto cancelado o en producción**: releaseIdleWorkers no actúa mientras
@@ -621,7 +624,7 @@ OcrPageOutput {
 44. **Ángulo del OSD distinto de 0, y lectura débil (ADR-190 §2)**: si la página tiene tinta (caso 46) y el OSD da un ángulo distinto de 0, **siempre** se reconoce también a 0° y se entrega la mejor de las dos lecturas: más palabras con confianza ≥ 60, y ante empate la de mayor confianza media. Esto corre aunque la primera lectura parezca fiable, porque un ángulo equivocado puede devolver basura con confianza ≥ 60. Se considera fiable una lectura con al menos una palabra de confianza ≥ 60 (`ROTATED_MIN_CONFIDENCE`); el criterio es provisional hasta la medición de ADR-190 §7. Si ninguna de las dos lecturas es fiable y la página tiene tinta, se prueban los ángulos restantes de {0, 90, 180, 270}. Se conserva el conjunto de ángulos intentados, incluido el del OSD, aunque cambie la mejor lectura o falle un intento: cada ángulo se intenta una sola vez antes del upscale. El caso de OSD **sin veredicto** y primera lectura confiable se trata en el caso 48.
 45. **Lectura débil por debajo de 300 dpi (ADR-190 §2 paso 4)**: si después del caso 44 no hay lectura fiable, la página tiene tinta y su `dpi` efectivo es menor que 300, se reconoce una vez más en el mejor ángulo con `upscale = 300 / dpi`. El kernel agranda la imagen decodificada y convierte las coordenadas con `dpi × upscale`: el `bbox` sigue en puntos de página (ADR-064). Las regiones no pasan por este paso.
 46. **Tinta presente y página ilegible (ADR-190 §3, §4)**: el kernel del OSD devuelve `inkRatio` (fracción de píxeles presentes con el predicado de ADR-162) sobre la misma imagen reducida. Con `inkRatio < INK_PRESENT_RATIO = 0.002` no hay reintentos de los casos 44–45 ni `unreadableInk`; el caso 48 puede verificar una primera lectura aparentemente confiable aun debajo de ese umbral y, desde RC, una lectura vacía con tinta positiva (caso 49). Si una **página entera** con tinta termina la cadena sin lectura fiable, `OCR_PAGE_FINISHED` lleva `unreadableInk: true`, se entregan las palabras de la mejor lectura (pueden ser cero) y no se emite `OCR_PAGE_FAILED`. Las regiones nunca llevan `unreadableInk`.
-47. **Costo y fallos de la cadena (ADR-190 §2)**: una página con veredicto OSD 0° y primera lectura fiable no hace despachos extra. Una página con tinta que el OSD da como girada hace siempre un reconocimiento más (a 0°). En el peor caso la cadena suma cuatro reconocimientos adicionales; el caso 48 suma como máximo tres. Cada paso es un despacho normal, con timeout, cancelación y reserva de imagen. Un `CancelledError` corta la cadena y se propaga. Cualquier otro error en un paso posterior al primero, incluido un modelo ausente, no hace fallar la página: se entrega la mejor lectura obtenida hasta ahí. El fallo del primer paso conserva su tratamiento actual.
+47. **Costo y fallos de la cadena (ADR-190 §2)**: una página con veredicto OSD 0° y primera lectura fiable no hace despachos extra. Una página con tinta que el OSD da como girada hace siempre un reconocimiento más (a 0°). En el peor caso la cadena suma cuatro reconocimientos adicionales; el caso 48 suma como máximo tres; una lectura segura (caso 52), ninguno. Cada paso es un despacho normal, con timeout, cancelación y reserva de imagen. Un `CancelledError` corta la cadena y se propaga. Cualquier otro error en un paso posterior al primero, incluido un modelo ausente, no hace fallar la página: se entrega la mejor lectura obtenida hasta ahí. El fallo del primer paso conserva su tratamiento actual.
 48. **OSD sin veredicto con primera lectura confiable, tinta presente o lectura vacía con tinta positiva (enmiendas ADR-190 del 2026-09-28 y RC del 2026-10-10)**: `OcrOrientationResult.osdHadVerdict` es `true` solo para un ángulo válido detectado con confianza ≥ 1 y `false` para el fallback 0°; el host valida el booleano. Si es `false`, se trata de una página entera y la primera lectura tiene al menos una palabra con confianza ≥ 0,60 **o** `inkRatio ≥ 0.002` **o** (`words.length === 0` **y** `inkRatio > 0`), reconocer también a 90°, 180° y 270° con la misma imagen y DPI. Entre las lecturas que tienen alguna palabra confiable, comparar primero la confianza de página devuelta por el kernel y después la cantidad de palabras confiables; si ninguna es confiable conservar la primera y ante empate exacto conservar la primera. No recalcular la confianza de página con palabras de las pasadas de margen. No hacer upscale en este camino y no ejecutar después la cadena general para la misma página. Una lectura vacía con tinta cero, una no vacía sin palabra confiable debajo del umbral y los recortes de región siguen sus reglas anteriores. La excepción de error/cancelación del caso 47 rige para cada intento. La cadena y el ranking general del caso 44 no cambian cuando `osdHadVerdict` es `true`. Los controles de figuras con tinta deben terminar con `unreadableInk`, sin aceptar el falso `>` del upscale viejo; confirmar esto en el pipeline real.
 
 49. **RC recupera una página casi vacía**: página entera, sin veredicto,
@@ -644,7 +647,91 @@ OcrPageOutput {
     ángulos faltantes según el caso 47. Tras éxito, cache contiene las palabras
     recuperadas antes de un único `OCR_PAGE_FINISHED`, sin `OCR_PAGE_FAILED`.
     La reserva de imagen cubre toda la cadena y se libera al asentarse.
+52. **Lectura segura (ADR-190, enmienda del 2026-12-23)**: si la primera
+    lectura de una **página entera** tiene confianza de página ≥
+    `SURE_PAGE_CONFIDENCE = 0.8`, al menos `SURE_MIN_WORDS = 20` palabras de
+    confianza ≥ 0,60 y `SURE_TEXT_WORDS = 10` con letras, es la que se entrega: no corren los casos 44 y 48. Vale
+    con veredicto del OSD o sin él. Una página con menos palabras, o con menos
+    confianza, sigue la regla que le tocaba. En el caso 48, el primer ángulo con
+    una lectura segura es el último que se prueba. También es segura, con menos
+    confianza de página, la que tiene esas palabras con letras si son el 35 % o más
+    de las de confianza ≥ 0,60 (ADR-265 §1). Una palabra **con letras** tiene
+    confianza ≥ 0,80 y tres letras o más: los números no cuentan, porque una tabla
+    patas para arriba también se lee como números. Una hoja solo de números nunca
+    es segura y sigue la regla que le tocaba.
 
+### Casos 53–58: la segunda lectura (ADR-264)
+
+53. **Renglón muy claro**: tinta más clara que el corte de la hoja, en celdas de
+    0,08 pulgadas sin nada oscuro, agrupada en algo más ancho que alto. Con más
+    de cinco celdas de alto es un párrafo si la tinta se corta en renglones: en
+    tajos de media pulgada de ancho, la mayoría de los que tienen tinta muestran
+    dos renglones o más, cada uno de no más de cinco celdas y separados por filas
+    sin tinta. Si no, es una foto o una mancha, y no se lee. Se leen todos juntos,
+    por zonas. Entra una palabra con confianza de 80 o más.
+54. **Tinta de costado en un margen**: grupos más altos que anchos. Los chicos
+    (hasta 0,64 pulgadas de ancho o 4 pulgadas cuadradas) se leen por zonas; los
+    grandes, con el corte único. A 90° y a 270°, y entra una palabra con
+    confianza de 60 o más.
+55. **Palabras que se pisan**: de dos nuevas queda la más segura. Una nueva no
+    entra sobre una ya leída con 60 o más, y saca a una ya leída con menos si le
+    tapa la mitad o más. Si apenas la toca, quedan las dos.
+56. **Sin tinta de sobra**: cero lecturas. Con `inkRatio = 0` ni se despacha.
+57. **Fallo de la segunda lectura**, entera o de un pedazo: queda lo que ya se
+    leyó, también lo de los otros pedazos, sin error ni evento. Cancelar sí corta
+    la hoja.
+58. **La cadena no la ve**: corre una vez, en el ángulo que ganó y sin
+    `upscale`, y no cambia el ángulo ni la `confidence` de la hoja.
+    `unreadableInk` sí se decide con las palabras finales. La hoja siguiente
+    vuelve al corte único.
+
+### Casos 59–61: el tanteo de una hoja cargada (ADR-265)
+
+59. **Hoja cargada sin lectura segura ni veredicto del OSD**: con
+    `DENSE_PAGE_WORDS = 100` palabras o más en la primera lectura, los otros tres
+    ángulos se despachan con `sample`. Se lee entero solo el que gana, y compite
+    con la primera como en el caso 48. Con menos palabras rige el caso 48.
+60. **Quién gana el tanteo**: el recorte con confianza de página mayor que la de
+    la primera lectura por 0,05 o más y cinco palabras de confianza ≥ 0,60. Entre
+    varios, el de más palabras de esas. Si no hay ninguno, o fallan, queda la
+    primera lectura. Cancelar corta la hoja.
+61. **El recorte**: la ventana del 35 % del ancho y del alto con más bordes entre
+    tinta y papel, contados por celdas con un tope para que una mancha no gane.
+    Las palabras vuelven con su caja en puntos de la hoja, y no se depositan.
+
+### Caso 62: una foto no se gira (ADR-268)
+
+62. **Con `skipPhotoTurns`**, una página entera sin lectura segura ni veredicto
+    del OSD no se prueba en otros ángulos, ni enteros ni con recorte, si
+    `darkRatio > 0,25` y la primera lectura tiene dos palabras o menos de las del
+    texto (confianza ≥ 0,80 y tres letras o números). La segunda lectura corre
+    igual. Sin la opción, sin `darkRatio`, con veredicto o en una región rige lo
+    de siempre. `darkRatio` se mide junto con `inkRatio`: papel es el tono claro
+    (≥ 150, por el canal más oscuro) más repetido, y cuenta lo que está más de 55
+    tonos por debajo. Lo transparente es papel. Sobrevive a un fallo de `detect`,
+    que es lo común en una foto.
+
+### Caso 63: un «al revés» dudoso (ADR-269)
+
+63. **El OSD da 180° con `confidence < DOUBTFUL_TURN_CONFIDENCE = 3`**, en una
+    página entera con `inkRatio ≥ INK_PRESENT_RATIO`: la primera lectura es a 0°.
+    Si es segura (caso 52), termina. Si no, sigue el caso 44 con los dos ángulos
+    en ese orden: se lee a 180° y queda la mejor. Con más seguridad, sin
+    `confidence`, a 90° o 270°, en una región o con menos tinta, la primera
+    lectura es la del ángulo del OSD.
+64. **El OSD eligió un ángulo y la hoja se lee mal** (ADR-265 §6): 100 palabras o
+    más y confianza de página menor que 0,5, después de comparar con 0°. Los ángulos
+    que faltan se tantean con un recorte (caso 60) y solo el ganador se lee entero.
+    No vale para una región.
+65. **Cambiar el modo de lectura** (ADR-264, enmienda): tiene el mismo plazo y la
+    misma cancelación que una lectura. Si se abandona, el modo aplicado se da por
+    desconocido y la hoja siguiente lo vuelve a poner. Ninguna hoja espera sin
+    plazo a una lectura vieja.
+66. **La pausa del análisis** (ADR-255): `ctx.waitForResume` se mira justo antes de
+    producir cada imagen, también después de esperar memoria. Lo ya despachado
+    termina.
+
+---
 
 ## 14. Casos de prueba
 
@@ -652,6 +739,7 @@ OcrPageOutput {
 |---|---|---|---|
 | `orients the third request while two recognitions are blocked without producing a fourth` | `t5-shared-osd.test.ts` | unit | caso 34; falla contra ventana de dos consumidores; pool físico 2 y detect serial |
 | `keeps lookahead under the decoded image budget through recognition and retries` | `t5-shared-osd.test.ts` | unit/edge | caso 35; capacidades de una/dos/tres imágenes y liberación por fallo/abort |
+| `prepares one page ahead of <n> readers, and no more` | `t5-shared-osd.test.ts` | unit | caso 36 (ADR-266): con 1, 4 y 6 lectores |
 | `preserves low-resource fallback and pre-materialized input behavior` | `t5-shared-osd.test.ts` | contract | caso 36; sin cambios de presets, configuración ni firma |
 | `does not release services while producing and cancels the pending lookahead` | `t5-shared-osd.test.ts` | edge | caso 37; producción diferida y trabajo real aún pendiente |
 | `recreates services in a second OCR session and preserves repeated-region identity` | `t5-shared-osd.test.ts` | integration | caso 38; no sustituir segunda sesión por un llamado a dispose |
@@ -706,24 +794,9 @@ OcrPageOutput {
 | `rotates clockwise: the top-left pixel lands on the top-right corner` | `kernel.test.ts` | unit | ADR-090 §3 — el sentido de giro; al revés daría el texto invertido |
 | `four 90° turns return the original, pixel by pixel` | `kernel.test.ts` | unit | ADR-090 §3 |
 | `unrotateBbox brings the box back inside the original raster, on the three angles` | `kernel.test.ts` | unit | ADR-090 §3 — que la caja no se salga de la página ni se deforme |
-| `a margin word on a 90 deg rotated page lands on its real page position` | `unit.test.ts` | unit | v1.16.1 — discriminante de la errata: contra el mapeo viejo tiene que **fallar**, o no mide nada |
-| `a margin word on a 270 deg rotated page lands on its real page position` | `unit.test.ts` | unit | v1.16.1 — el otro ángulo con intercambio de dimensiones |
-| `a margin word on a 180 deg rotated page keeps its position` | `unit.test.ts` | unit | v1.16.1 — control: 180 no intercambia dimensiones y ya era correcto, no puede regresionar |
-| `a strip whose ink is fully explained runs zero recognize passes` | `unit.test.ts` | unit | ADR-165 — caso 39 |
-| `a strip with one present pixel outside every dilated box still runs both passes` | `unit.test.ts` | unit | ADR-165 — **discriminante**: contra una implementación que saltee siempre tiene que fallar |
-| `a pixel two px away from every box forces the passes` | `unit.test.ts` | unit | ADR-165 §2.2 — fija que la tolerancia es 1, no "un poco" |
-| `a failure while projecting or inspecting runs the passes` | `unit.test.ts` | unit | ADR-165 §2.5 — fail-open, caso 41 |
-| `the recognized strip receives untouched pixels` | `unit.test.ts` | unit | ADR-165 §2.4 — caso 42 |
 | `applies sparse-text segmentation once per worker instance` | `unit.test.ts` | unit | caso 15 — el modo es constante, no viaja por payload |
 | `re-applies the mode when the worker is recreated for a different language set` | `unit.test.ts` | unit | caso 15 — una instancia nueva no lo tiene aplicado (ADR-045 §3) |
 | `a rejecting setParameters does not fail the page` | `unit.test.ts` | unit | caso 15 — best-effort, mismo criterio que el dpi |
-| `recovers rotated text that the upright pass cannot see` | `unit.test.ts` | unit | caso 16 — el mecanismo: 5 pasadas (1 derecha + 4 de franja) y la palabra rotada entra etiquetada con `bbox.rotation`, que es lo que la manda por la rama de ADR-067 §4 |
-| `adds nothing on a page with no rotated text (ADR-121, el caso normal)` | `unit.test.ts` | unit | caso 16 — **el número que permite dejarlo siempre encendido**: sin texto rotado las cuatro pasadas aportan 0 |
-| `discards a rotated candidate that overlaps a word already read upright` | `unit.test.ts` | unit | caso 16 — la mitad de la regla de fusión; sin ella, 33 sobrantes en vez de 18. Ojo con la geometría: la franja derecha mapea lejos de la izquierda, así que una candidata repetida en las cuatro pasadas deja **dos** sobrevivientes, no cero |
-| `discards a rotated candidate below the confidence floor` | `unit.test.ts` | unit | caso 16 — la otra mitad: de 18 sobrantes a 6 |
-| `does not fail the page when a margin pass throws` | `unit.test.ts` | unit | caso 16 — perder el texto derecho por un extra sería peor que no tener el extra |
-| `crops a strip of full height, keeping the right columns` | `kernel.test.ts` | unit | caso 16 — el recorte, con un valor distinto por columna para afirmar **cuáles** quedaron |
-| `does not throw on a raster whose width is not an integer` | `kernel.test.ts` | unit | caso 16 — el `RangeError` que costaba la página; la otra mitad (que el recorte esté adentro del guard) la mide `tests/integration/ocr-pdf-fusion.test.ts` |
 | `the mode is the tesseract.js PSM enum member, not a hardcoded number` | `unit.test.ts` | unit | caso 15 — contrasta el doble contra el enum REAL; si tesseract.js renumera, esto falla en vez de dejar la suite verde con el número viejo |
 | `processSession() before init() throws EngineNotInitializedError` | `contract.test.ts` | contract | ADR-143 §1 — misma guarda que `processPage`/`processPages` |
 | `emits OCR_STARTED once and OCR_FINISHED once for the whole session, not per descriptor` | `contract.test.ts` | contract | ADR-143 §2 |
@@ -739,18 +812,9 @@ OcrPageOutput {
 | `hands the encoded bytes to recognize(), not a canvas` | `unit.test.ts` | unit | ADR-160 §1 — el doble de `recognize` recibe un `Blob`/`Uint8Array`, nunca un `OffscreenCanvas` |
 | `maps bboxes with image.widthPx/heightPx, not with a decoded ImageData` | `unit.test.ts` | unit | ADR-160 §1 — las dimensiones autoritativas son las del payload (ADR-158 §4). Con un `widthPx` distinto del real del PNG, las cajas tienen que seguir al payload |
 | `OSD receives an image already reduced to OSD_SCALE, never a full-page one` | `unit.test.ts` | unit | ADR-160 §2 — `createImageBitmap` se llama con `resizeWidth`/`resizeHeight`; la página entera no se materializa en este camino |
-| `margin strips decode only their strip, not the whole page` | `unit.test.ts` | unit | ADR-160 §3 — `createImageBitmap` con rectángulo de origen (`sx`,`sy`,`sw`,`sh`) del ancho de `MARGIN_STRIP_RATIO` |
-| `ADR-121 fusion rule is unchanged: same overlap threshold, same ROTATED_MIN_CONFIDENCE, same per-strip guard` | `unit.test.ts` | unit | ADR-160 §3 — **regresión**: este ADR cambia de dónde salen los píxeles, no qué palabra entra |
 | `orientation !== 0 still decodes the full page (slow path)` | `edge.test.ts` | edge | caso 21 — ADR-120 necesita la página entera; el camino se conserva a propósito |
 | `createImageBitmap missing or rejecting fails the page as OcrPageFailedError, not a raw ReferenceError` | `edge.test.ts` | edge | caso 22 — mismo criterio que la guarda de `OffscreenCanvas` (item 28 de §15) |
-| `a strip that fails to decode is skipped without costing the upright text` | `edge.test.ts` | edge | caso 22 — el guard de ADR-121 sigue valiendo para el nuevo camino de recorte |
 | `words and confidence are identical to the pre-ADR kernel for the same PNG` | `snapshot.test.ts` | snapshot | ADR-160 §1 — PNG es sin pérdida y los bytes que llegan al core son los mismos: **cualquier diferencia es un defecto de la conversión, no una degradación aceptable** |
-| `opaque white and transparent colored strips skip both margin recognizes` | `unit.test.ts` | unit | caso 23 — cuenta llamadas de margen (0), no palabras; un assert solo sobre `words = []` pasaría también antes del cambio y viola ADR-149 §2 |
-| `one near-white opaque pixel keeps both margin recognizes` | `unit.test.ts` | unit | caso 24 — `(254,255,255,255)` fija que no existe umbral de luminancia oculto |
-| `one almost-transparent black pixel keeps both margin recognizes` | `unit.test.ts` | unit | caso 24 — `(0,0,0,1)` fija el sesgo conservador de ADR-162 |
-| `one white strip and one active strip run exactly two margin recognizes` | `unit.test.ts` | unit | caso 25 — discriminante por franja; `recognize` total = 3 contando la principal, operaciones Tesseract = 4 contando OSD |
-| `ink-gate uncertainty fails open and preserves both margin recognizes` | `edge.test.ts` | edge | caso 24 — una excepción al inspeccionar la franja no se convierte en falso vacío |
-| `active strips preserve ADR-121 words, confidence, bboxes and fusion` | `snapshot.test.ts` | snapshot | caso 25 — la compuerta decide si entra; una vez adentro, la salida es bit-idéntica al camino anterior |
 | `osd input is scaled to a fixed long side` | `unit.test.ts` | unit | caso 43, ADR-190 §1 |
 | `a wrong osd angle is corrected by recognizing upright` | `unit.test.ts` | unit | caso 44, ADR-190 §2: OSD falso con 180 y confianza 1 sobre una página derecha |
 | `a rotated osd verdict always compares against upright even when the first reading looks reliable` | `unit.test.ts` | unit | caso 44, enmienda de ADR-190 §2 |
@@ -781,7 +845,54 @@ OcrPageOutput {
 | `RC preserves retries for valid verdicts regions and nonempty weak readings` | `edge.test.ts` | edge | caso 50: parametrizado sobre las tres exclusiones y frontera inkRatio=0.002 ya cubierta por el camino anterior |
 | `RC cancellation aborts before the next recovery dispatch` | `edge.test.ts` | edge | caso 51: abort después de primera lectura vacía; sin trabajo/evento de éxito posterior |
 | `RC retry failures keep the best recovered reading` | `edge.test.ts` | edge | caso 51: recuperar lectura, fallo posterior y mejor lectura retenida, sin perder la página |
+| `a sure first reading skips the other angles` | `edge.test.ts` | edge | caso 52: sin veredicto y con veredicto de 90°, un solo reconocimiento |
+| `a sure angle ends the recovery without trying the rest` | `edge.test.ts` | edge | caso 52: sin veredicto, 90° da una lectura segura; 180° y 270° no se prueban |
+| `a confident reading with few words or a long one with low confidence still tries every angle` | `edge.test.ts` | edge | caso 52: 9 palabras con 0,95, y 29 con 0,79; cuatro reconocimientos |
+| `numbers alone never make a reading sure` | `edge.test.ts` | edge | caso 52: una tabla de números con 0,95 prueba otros ángulos, con veredicto y sin él |
 | `RC deposits its recovered words before emitting one page-finished event` | `contract.test.ts` | contract | caso 51: frontera host, cache→evento y cardinalidad; misma firma pública |
+| `reads the paper as the usual light shade and cuts between ink and paper` | `leftover-ink.test.ts` | unit | caso 53 |
+| `turns pixels into shades, with a transparent one as white` | `leftover-ink.test.ts` | unit | caso 53 |
+| `finds a faint row and not the edges of dark letters nor a faint photo` | `leftover-ink.test.ts` | unit | caso 53 |
+| `a faint paragraph is read and a faint photo is not` | `leftover-ink.test.ts` | unit | caso 53: 3, 4 y 6 renglones con cuerpo 8, 10 y 12, derechos y con 1° de inclinación |
+| `finds sideways ink in the margins, small and large apart, and not in the middle` | `leftover-ink.test.ts` | unit | caso 54 |
+| `erased words leave no ink, and a box that is not finite erases nothing` | `leftover-ink.test.ts` | unit | caso 55 |
+| `a box in the joined image goes back to its place on the page` | `leftover-ink.test.ts` | unit | casos 53 y 54 |
+| `turning is the inverse of unrotateBbox` | `leftover-ink.test.ts` | unit | caso 54 |
+| `recovers the upright box at <ángulo>°` | `kernel.test.ts` | unit | caso 55: de la hoja original a la enderezada, en los cuatro ángulos |
+| `a faint line is read by zones and lands in its place` | `second-reading.test.ts` | unit | caso 53 |
+| `sideways ink on a page turned <ángulo> is read around its ink and lands in its place` | `second-reading.test.ts` | unit | caso 54: los cuatro ángulos de la hoja, con la rotación compuesta |
+| `sideways words keep the lower floor of ADR-121` | `second-reading.test.ts` | unit | caso 54: 60 entra y 59 no |
+| `a word under the floor is dropped, and a sure one replaces the doubtful word below it` | `second-reading.test.ts` | unit | casos 53 y 55 |
+| `a page whose ink is all read pays no second recognition` | `second-reading.test.ts` | unit | caso 56 |
+| `a page without ink pays no second reading` | `second-reading.test.ts` | unit | caso 56 |
+| `a second reading that fails keeps what was read` | `second-reading.test.ts` | edge | caso 57 |
+| `a doubtful word stays when the new one barely touches it` | `second-reading.test.ts` | edge | caso 55 |
+| `a page after a cancelled second reading keeps its deadline and its cancel` | `second-reading.test.ts` | edge | caso 65 |
+| `a pause set while waiting for memory asks for no more images` | `edge.test.ts` | edge | caso 66 |
+| `cancelling during the second reading cancels the page` | `second-reading.test.ts` | edge | caso 57 |
+| `a page with whole lines of real text is sure even with low page confidence` | `sample.test.ts` | unit | caso 52 (ADR-265 §1) |
+| `a few real words among noise, or short ones, do not make a reading sure` | `sample.test.ts` | edge | caso 52 (ADR-265 §1) |
+| `a dense page reads whole only the angle that wins on a sample` | `sample.test.ts` | unit | casos 59 y 60 |
+| `keeps the first reading when no sample beats it` | `sample.test.ts` | edge | caso 60: poca ventaja, pocas palabras y un recorte que falla |
+| `a page below the dense threshold still reads every angle whole` | `sample.test.ts` | edge | caso 59 |
+| `cancelling during a sample cancels the page` | `sample.test.ts` | edge | caso 60 |
+| `a sample keeps its words in the place of the page, at <ángulo>` | `sample.test.ts` | unit | caso 61: en los cuatro ángulos |
+| `the window lands on the text and not on a solid blot` | `busiest-window.test.ts` | unit | caso 61 |
+| `a dense screen of dots does not outweigh a larger area of text` | `busiest-window.test.ts` | edge | caso 61 |
+| `stays inside a page that is not a whole number of cells, or smaller than one` | `busiest-window.test.ts` | edge | caso 61 |
+| `the second reading runs once, at the angle that won, with the words of that reading` | `second-reading.test.ts` | unit | caso 58 |
+| `the next page goes back to a single cut` | `second-reading.test.ts` | unit | caso 58 |
+| `a photo is not tried at other angles when asked` | `photo-turns.test.ts` | unit | caso 62: una lectura entera y la segunda |
+| `a photo is tried at every angle unless asked` | `photo-turns.test.ts` | contract | caso 62: sin la opción, como la anonimización |
+| `anything short of a photo is still tried at other angles` | `photo-turns.test.ts` | edge | caso 62: tres palabras claras, 0,25 justo, sin `darkRatio`, una región y con veredicto |
+| `the dark share ignores the paper tone and survives a failed detection` | `orientation-kernel.test.ts` | unit | caso 62 |
+| `rejects orientation results whose darkRatio is outside [0,1]` | `edge.test.ts` | edge | caso 62, Contracts §7.2 y ADR-055 |
+| `a doubtful upside-down page is read upright first, and a sure reading ends there` | `doubtful-turn.test.ts` | unit | caso 63 |
+| `a doubtful upside-down page that is upside down still wins at 180` | `doubtful-turn.test.ts` | unit | caso 63: las dos lecturas, y la segunda lectura a 180° |
+| `anything but a doubtful upside-down page is read first at the angle of the verdict` | `doubtful-turn.test.ts` | edge | caso 63: seguridad 3 justa o ausente, 90°, una región y poca tinta |
+| `a crowded page that reads badly at the angle of the verdict samples the others` | `doubtful-turn.test.ts` | edge | caso 64: los ángulos tanteados, 99 palabras, confianza 0,5 justa y una región |
+| `only a verdict carries its confidence` | `orientation-kernel.test.ts` | unit | caso 63 |
+| `rejects orientation results whose confidence is not a finite number` | `edge.test.ts` | edge | caso 63, Contracts §7.2 y ADR-055 |
 
 **Fixtures y mocks (ADR-021 §5)**: los tests **unit / contract / edge** (Hito 3) mockean la frontera `tesseract.js` — deterministas, sin wasm ni descargas; el cast de frontera va en un helper único de `__tests__/fixtures/` (Code_Standards §10, precedente `mockGetDocumentResult` del pdf-engine). Los tests **stress / cancel / integration** son Hito 11 y usan `tests/fixtures/scanned-10p.pdf` (rasterizado a `ImageData` por el host), imagen blanca e imagen con texto pequeño.
 
@@ -914,6 +1025,16 @@ OcrPageOutput {
   el humano lo difirió el 2026-10-10 hasta disponer de más documentos/
   escaneos, aceptando el riesgo residual para esta actualización.
   [Evidencia y retoma](../roadmap/ocr/Orientacion_SV_CP_Retoma_2026-10-10.md).
+
+- [x] 40. (ADR-190, enmienda del 2026-12-23) Lectura segura (caso 52), con sus tres pruebas de §14.
+- [x] 41. (ADR-262) `tesseract.js` 7.0.0 y sus seis cores en `assets.lock.json`.
+- [x] 42. (ADR-264) La segunda lectura: `worker/leftover-ink.ts`, y `known` en `kernelRecognize`. Reemplaza las franjas de los items 26, 31 y 36.
+- [x] 43. (ADR-265) Lectura segura por texto y tanteo con recorte: `worker/busiest-window.ts`, y `sample` en `kernelRecognize`.
+- [x] 44. (ADR-266) La hoja de adelanto, con cualquier tamaño de pool.
+- [x] 45. (ADR-268) `darkRatio` en el kernel de orientación y `skipPhotoTurns` en la cadena (caso 62).
+- [x] 46. (ADR-269) `confidence` en el resultado de orientación y el orden de las dos lecturas (caso 63).
+- [x] 47. (ADR-265 §6) El tanteo cuando el OSD eligió mal (caso 64).
+- [x] 48. (ADR-264, enmienda, y ADR-255) El párrafo claro, el plazo de cada cambio de modo y la pausa antes de la imagen (casos 53, 65 y 66).
 
 ---
 

@@ -4,12 +4,8 @@
  * Lee `pipeline.store` (sin props) y muestra icono + texto según `stage`
  * (`ui/UX_Guidelines.md` §7.1), delegando el texto a `pipelineStageLabel.ts`.
  *
- * Decisión de estructura (indicada por el planificador para este PR): el
- * banner de `stage === Failed` que `ui/Components.md` §2.1 dibuja a nivel
- * `Toolbar` se implementa **acá adentro** en vez de en `Toolbar.tsx` — mismo
- * resultado visual (`Toolbar` solo renderiza `<PipelineStatus />` cuando
- * `stage !== Idle` y delega, sin lógica propia, `ui/Components.md` §2.1
- * "Acciones: ninguna directa; delega en hijos"). El mapeo de errores usa
+ * El error de un documento ya revisado va en el botón de estado de la barra
+ * (`StatusBubble`, ADR-256 §2). El mapeo de errores usa
  * `pipelineErrorPresentation.ts` (ver ese archivo para el porqué de un único
  * banner en vez de banner+toasts separados).
  *
@@ -21,7 +17,7 @@
  * (ADR-038 §1) y no hay `orchestrator.retry()`. Implementar "Reintentar" como
  * un nuevo `importDocument` arriesga descartar la sesión de edición que
  * ADR-038 existe justamente para preservar. Se implementa solo lo inequívoco:
- * el mensaje de error + "Cerrar documento" (`actions.closeDocument`).
+ * el mensaje de error + "Cerrar documento", que pregunta igual que la ×.
  *
  * **`NER_MODEL_MISSING` ya no ofrece continuar** (ADR-126 §2). Hasta acá el
  * banner traía "Seguir sin detectar nombres", que reanalizaba con NER apagado
@@ -36,11 +32,11 @@
 import { PipelineStage } from "@anonly/anonymization-core";
 import { CircleCheckIcon } from "lucide-react";
 
-import { actions } from "../../core-adapter/actions.js";
 import { useDocumentStore } from "../../store/document.store.js";
 import { usePipelineStore } from "../../store/pipeline.store.js";
-import { Banner } from "../common/Banner.js";
 import { Button } from "../common/Button.js";
+import { requestClose } from "../documents/closeDocument.js";
+import { useVisibleDocument } from "../documents/useOpenDocuments.js";
 import { scannerTextPages } from "../viewer/pageLabels.js";
 
 import {
@@ -53,6 +49,7 @@ import { getIncompleteAnalysisNotice } from "./incompleteAnalysisNotice.js";
 import { getPipelineErrorPresentation } from "./pipelineErrorPresentation.js";
 import { getPipelineStageLabel } from "./pipelineStageLabel.js";
 import { useSkippedFormatsNotice } from "./SkippedFormatsNotice.js";
+import { StatusBubble } from "./StatusBubble.js";
 
 /** Stages en los que el pipeline ya no reporta progreso (ADR-087 §7.1). */
 const TERMINAL_STAGES: ReadonlySet<PipelineStage> = new Set([
@@ -61,7 +58,12 @@ const TERMINAL_STAGES: ReadonlySet<PipelineStage> = new Set([
   PipelineStage.Cancelled,
 ]);
 
-export function PipelineStatus() {
+export interface PipelineStatusProps {
+  /** ADR-256 §2: en una ventana angosta solo se ve lo que pide atención. */
+  readonly compact?: boolean;
+}
+
+export function PipelineStatus({ compact = false }: PipelineStatusProps = {}) {
   const stage = usePipelineStore((state) => state.stage);
   const progress = usePipelineStore((state) => state.progress);
   const current = usePipelineStore((state) => state.current);
@@ -73,22 +75,22 @@ export function PipelineStatus() {
   const skippedNotice = useSkippedFormatsNotice();
   const overview = useDocumentStore((state) => state.overview);
 
+  const visible = useVisibleDocument();
+
   const errorPresentation = getPipelineErrorPresentation(stage, error);
 
   if (errorPresentation) {
     return (
-      <Banner
-        variant="error"
-        actions={
-          <>
-            <Button variant="danger" size="sm" onClick={() => actions.closeDocument()}>
+      <StatusBubble label="El análisis falló" tone="error" title="Error del análisis">
+        <div className="flex flex-col gap-2.5">
+          <p>{errorPresentation.message}</p>
+          <div className="flex justify-end">
+            <Button variant="danger" size="sm" onClick={() => visible && requestClose(visible)}>
               Cerrar documento
             </Button>
-          </>
-        }
-      >
-        {errorPresentation.message}
-      </Banner>
+          </div>
+        </div>
+      </StatusBubble>
     );
   }
 
@@ -136,7 +138,11 @@ export function PipelineStatus() {
     modelLoading,
     exportProgress,
   });
-  const label = stage === PipelineStage.Ready ? ANALYSIS_COMPLETE_LABEL : stageLabel;
+  // «Exportado» lo dice la pestaña: acá sigue valiendo que el análisis terminó.
+  const label =
+    stage === PipelineStage.Ready || stage === PipelineStage.Done
+      ? ANALYSIS_COMPLETE_LABEL
+      : stageLabel;
   const percent = Math.round(Math.min(1, Math.max(0, progress)) * 100);
   // ADR-087, Contexto §1 hallazgo 4: hasta acá la barra se renderizaba en todo
   // stage no-`Idle`, así que en `Ready` quedaba en `width: 0%` con el texto
@@ -144,6 +150,8 @@ export function PipelineStatus() {
   // mientras el texto decía "terminado". Una barra sin progreso que reportar
   // no se dibuja.
   const showProgressBar = !TERMINAL_STAGES.has(stage);
+  if (compact && !showProgressBar) return null;
+  const complete = stage === PipelineStage.Ready || stage === PipelineStage.Done;
 
   return (
     // Sin `min-w` fijo (ADR-087 §7.1): los 220 px anteriores truncaban el
@@ -151,11 +159,12 @@ export function PipelineStatus() {
     // tapada por el botón "Exportar".
     <div className="flex min-w-0 flex-col gap-1" role="status" aria-live="polite">
       {/* Components.md §2.3: ícono y texto. Terminado bien, una tilde verde. */}
-      <span className="flex min-w-0 items-center gap-1.5 text-sm font-medium text-text-primary">
-        {stage === PipelineStage.Ready || stage === PipelineStage.Done ? (
-          <CircleCheckIcon className="h-4 w-4 shrink-0 text-success" aria-hidden />
-        ) : null}
-        <span className="truncate">{label}</span>
+      <span
+        title={complete ? label : undefined}
+        className={`flex min-w-0 items-center gap-1.5 text-[13px] ${complete ? "text-success-strong" : "text-text-primary"}`}
+      >
+        {complete ? <CircleCheckIcon className="h-4 w-4 shrink-0" aria-hidden /> : null}
+        <span className={complete ? "truncate max-[1239px]:sr-only" : "truncate"}>{label}</span>
       </span>
       {showProgressBar ? (
         <div className="h-1.5 w-full overflow-hidden rounded-full bg-bg-tertiary">

@@ -10,6 +10,7 @@
 import { useEffect } from "react";
 
 import { useHistoryStore } from "../../core-adapter/history.js";
+import { useDocumentTabs } from "../../store/documentTabs.js";
 import { usePipelineStore } from "../../store/pipeline.store.js";
 import { dismissToast } from "../common/toast.js";
 
@@ -30,6 +31,8 @@ function isDialogOpen(): boolean {
 export function useHistoryShortcuts(): void {
   useEffect(() => {
     function onKeydown(event: KeyboardEvent): void {
+      // ADR-256 §8: la vista de este documento todavía se está rearmando.
+      if (useDocumentTabs.getState().restoring !== null) return;
       const target = event.target instanceof HTMLElement ? event.target : null;
       const command = resolveHistoryShortcut(event, {
         stage: usePipelineStore.getState().stage,

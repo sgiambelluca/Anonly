@@ -166,10 +166,7 @@ export function createMockPdfPage(
   textItems: ReadonlyArray<MockTextItem>,
   images: ReadonlyArray<MockImageRect> = [],
   annotations: ReadonlyArray<MockSignatureAnnotation> = [],
-  // ADR-140 §2: `PDFPageProxy.rotate` real nunca es `undefined` — default 0
-  // (sin rotación). Sin esto, `pageProxy.rotate !== 0` de `parsePage`
-  // rechaza con `PdfPageRotatedError` cualquier página con texto nativo (no
-  // aplica a una página escaneada sin texto, que es justo el caso de B-5).
+  // `PDFPageProxy.rotate` real nunca es `undefined`: 0 es sin rotación.
   rotate = 0,
   // Tamaño de página SIN rotar (espacio de usuario PDF) — default A4, mismo
   // valor que el resto de este archivo usaba hardcodeado.

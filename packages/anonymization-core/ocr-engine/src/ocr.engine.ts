@@ -93,7 +93,7 @@ const LOW_CONFIDENCE_THRESHOLD = 0.5;
 const DISPATCH_PRIORITY = 90;
 
 // ADR-190 §2: "lectura fiable" es la que tiene al menos una palabra con
-// confianza ≥ 60 — el mismo umbral que `ROTATED_MIN_CONFIDENCE` de
+// confianza ≥ 60 — el mismo umbral que `SIDEWAYS_MIN_CONFIDENCE` de
 // `worker/kernel.ts`, pero normalizado a [0,1] (acá `Word.confidence` ya
 // viene normalizado, no en la escala 0-100 cruda de Tesseract). Duplicado a
 // propósito y no importado: `worker/kernel.ts` se carga perezosamente
@@ -105,6 +105,28 @@ const RELIABLE_WORD_CONFIDENCE = 0.6;
 // `RELIABLE_WORD_CONFIDENCE` — ese módulo también se importa dinámicamente
 // (`this.orientationKernelPromise`) para no cargar tesseract.js de entrada.
 const INK_PRESENT_RATIO = 0.002;
+
+const SURE_PAGE_CONFIDENCE = 0.8;
+const SURE_MIN_WORDS = 20;
+/** ADR-265 §1: cuántas palabras de verdad, y qué parte de las fiables, hacen segura una lectura. */
+const SURE_TEXT_WORDS = 10;
+const SURE_TEXT_RATIO = 0.35;
+const TEXT_WORD_CONFIDENCE = 0.8;
+const TEXT_WORD_LETTERS = 3;
+/** ADR-265 §2: desde cuántas palabras una hoja se tantea con un recorte en lugar de leerla entera. */
+const DENSE_PAGE_WORDS = 100;
+const SAMPLE_MIN_WORDS = 5;
+const SAMPLE_MIN_GAIN = 0.05;
+/** ADR-268 §1: qué parte oscura tiene una foto, y cuántas palabras de verdad puede traer. */
+const PHOTO_DARK_RATIO = 0.25;
+const PHOTO_MAX_TEXT_WORDS = 2;
+/** ADR-269 §1: por debajo, un «al revés» del OSD casi siempre es un error. */
+const DOUBTFUL_TURN_CONFIDENCE = 3;
+
+/** `orientation` es la del OSD; la de la lectura está en `reading`. */
+interface FirstPass extends OcrOrientationResult {
+  readonly reading: PageReading;
+}
 
 function cacheKey(documentId: string, pageIndex: number): string {
   return `ocr-words:${documentId}:${pageIndex}`;
@@ -459,6 +481,53 @@ function countReliableWords(words: ReadonlyArray<Word>): number {
 }
 
 /**
+ * Caso 52 (ADR-190, enmienda del 2026-12-23): una hoja mal girada no llega a
+ * esto. Hace falta el mínimo de palabras: con una o dos sí llega. Una hoja
+ * derecha con manchas tiene poca confianza y renglones enteros bien leídos
+ * (ADR-265 §1); una mal girada, palabras sueltas de una o dos letras. Los
+ * números no alcanzan: una tabla patas para arriba también se lee como números.
+ */
+function isSureReading({ words, confidence }: PageReading): boolean {
+  const lettered = words.filter(isLetteredWord).length;
+  if (lettered < SURE_TEXT_WORDS) return false;
+  const reliable = countReliableWords(words);
+  if (confidence >= SURE_PAGE_CONFIDENCE && reliable >= SURE_MIN_WORDS) return true;
+  return lettered >= reliable * SURE_TEXT_RATIO;
+}
+
+/** Caso 63 (ADR-269 §1): el ángulo de la primera lectura. */
+function firstAngle({ orientation, confidence, inkRatio }: OcrOrientationResult): OcrOrientation {
+  const doubtful =
+    orientation === 180 &&
+    confidence !== undefined &&
+    confidence < DOUBTFUL_TURN_CONFIDENCE &&
+    inkRatio >= INK_PRESENT_RATIO;
+  return doubtful ? 0 : orientation;
+}
+
+/** Caso 62 (ADR-268 §1). */
+function looksLikePhoto({ osdHadVerdict, darkRatio = 0, reading }: FirstPass): boolean {
+  return (
+    !osdHadVerdict &&
+    darkRatio > PHOTO_DARK_RATIO &&
+    reading.words.filter(isTextWord).length <= PHOTO_MAX_TEXT_WORDS
+  );
+}
+
+function isLetteredWord({ text, confidence }: Word): boolean {
+  return (
+    confidence >= TEXT_WORD_CONFIDENCE && (text.match(/\p{L}/gu)?.length ?? 0) >= TEXT_WORD_LETTERS
+  );
+}
+
+function isTextWord({ text, confidence }: Word): boolean {
+  return (
+    confidence >= TEXT_WORD_CONFIDENCE &&
+    (text.match(/[\p{L}\p{N}]/gu)?.length ?? 0) >= TEXT_WORD_LETTERS
+  );
+}
+
+/**
  * ADR-190 §2: "entre dos lecturas gana la que tiene más palabras con
  * confianza ≥ 60; si empatan, la de mayor confianza media." `confidence` de
  * `KernelOcrResult`/`PageReading` YA es el promedio de la página (OCR_Engine.md
@@ -545,11 +614,12 @@ export class OcrEngine implements IEngine {
     input: OcrPageInput,
     ctx: EngineContext,
     isRegion: boolean,
+    skipPhotoTurns: boolean | undefined,
   ): Promise<OcrPageOutput> {
     this.activeProcessPages += 1;
     try {
       await this.awaitCleanup();
-      return await this.processPageInternal(input, ctx, isRegion);
+      return await this.processPageInternal(input, ctx, isRegion, skipPhotoTurns);
     } finally {
       this.activeProcessPages -= 1;
       this.resolveActiveDrains();
@@ -568,7 +638,8 @@ export class OcrEngine implements IEngine {
     timeoutMs: number,
     orientationTimeoutMs: number,
     maxRetries: number,
-  ): Promise<{ reading: PageReading; inkRatio: number; osdHadVerdict: boolean }> {
+    isRegion: boolean,
+  ): Promise<FirstPass> {
     const { documentId, pageIndex, image, languages } = basePayload;
     let lastError: unknown = null;
 
@@ -600,7 +671,8 @@ export class OcrEngine implements IEngine {
           maxRetriesOverride: 0,
         });
         const decoded = this.decodeOrientationResult(orientationResult);
-        const payload: OcrPagePayload = { ...basePayload, orientation: decoded.orientation };
+        const orientation = isRegion ? decoded.orientation : firstAngle(decoded);
+        const payload: OcrPagePayload = { ...basePayload, orientation };
         // ADR-045 §2: solo el reconocimiento cruza el puerto.
         // `maxRetriesOverride: 0` — el pool nunca reintenta un `ocr-page`; el
         // único loop de retry es este.
@@ -645,13 +717,12 @@ export class OcrEngine implements IEngine {
         this.modelWarm = true;
 
         return {
+          ...decoded,
           reading: {
             words: result.words,
             confidence: result.confidence,
-            orientation: decoded.orientation,
+            orientation,
           },
-          inkRatio: decoded.inkRatio,
-          osdHadVerdict: decoded.osdHadVerdict,
         };
       } catch (err: unknown) {
         if (err instanceof CancelledError) throw err;
@@ -697,16 +768,12 @@ export class OcrEngine implements IEngine {
     basePayload: Omit<OcrPagePayload, "orientation">,
     ctx: EngineContext,
     timeoutMs: number,
-    upscale?: number,
+    extra: Pick<OcrPagePayload, "upscale" | "known" | "sample"> = {},
   ): Promise<PageReading | null> {
     const { documentId } = basePayload;
     if (ctx.abortSignal.aborted) throw new CancelledError(documentId);
 
-    const payload: OcrPagePayload = {
-      ...basePayload,
-      orientation,
-      ...(upscale !== undefined ? { upscale } : {}),
-    };
+    const payload: OcrPagePayload = { ...basePayload, orientation, ...extra };
     try {
       const dispatchResult = await this.pool.dispatch({
         run: async () =>
@@ -729,10 +796,35 @@ export class OcrEngine implements IEngine {
     }
   }
 
+  /**
+   * ADR-265 §2 y §3: en una hoja cargada, el ángulo que mejor se lee en un
+   * recorte, o `null` si ninguno le gana a la lectura que ya hay.
+   */
+  private async sampleOtherAngles(
+    { confidence }: PageReading,
+    angles: ReadonlyArray<OcrOrientation>,
+    basePayload: Omit<OcrPagePayload, "orientation">,
+    ctx: EngineContext,
+    timeoutMs: number,
+  ): Promise<OcrOrientation | null> {
+    let best: { readonly orientation: OcrOrientation; readonly reliable: number } | null = null;
+    for (const angle of angles) {
+      const sample = await this.tryRecognizeAt(angle, basePayload, ctx, timeoutMs, {
+        sample: true,
+      });
+      if (sample === null || sample.confidence < confidence + SAMPLE_MIN_GAIN) continue;
+      const reliable = countReliableWords(sample.words);
+      if (reliable < SAMPLE_MIN_WORDS || reliable <= (best?.reliable ?? 0)) continue;
+      best = { orientation: angle, reliable };
+    }
+    return best?.orientation ?? null;
+  }
+
   private async processPageInternal(
     input: OcrPageInput,
     ctx: EngineContext,
     isRegion: boolean,
+    skipPhotoTurns = false,
   ): Promise<OcrPageOutput> {
     this.assertNotDisposed();
     this.assertInitialized();
@@ -808,7 +900,7 @@ export class OcrEngine implements IEngine {
     // Si se agotan los reintentos, `recognizeFirstPass` ya emitió
     // OCR_PAGE_FAILED (vía `toPageFailure`) y lanza — comportamiento idéntico
     // al previo al ADR. ──
-    let firstPass: { reading: PageReading; inkRatio: number; osdHadVerdict: boolean };
+    let firstPass: FirstPass;
     try {
       firstPass = await this.recognizeFirstPass(
         basePayload,
@@ -816,6 +908,7 @@ export class OcrEngine implements IEngine {
         timeoutMs,
         orientationTimeoutMs,
         maxRetries,
+        isRegion,
       );
     } catch (err: unknown) {
       if (err instanceof OcrPageFailedError) {
@@ -836,7 +929,11 @@ export class OcrEngine implements IEngine {
     // positiva y sin veredicto OSD. Blanco exacto y ruido bajo umbral con
     // lectura no vacía siguen sin activar RC. Las regiones (ADR-065) siguen
     // la cadena general, pero nunca hacen upscale. ──
-    if (
+    if (!isRegion && isSureReading(reading)) {
+      // Caso 52: otro ángulo no la va a mejorar.
+    } else if (skipPhotoTurns && !isRegion && looksLikePhoto(firstPass)) {
+      // Caso 62: una foto no tiene un sentido de lectura.
+    } else if (
       !isRegion &&
       !firstPass.osdHadVerdict &&
       (isReliableReading(reading.words) ||
@@ -847,18 +944,43 @@ export class OcrEngine implements IEngine {
       // puede ser basura de las franjas; una lectura vacía con tinta positiva
       // también merece recuperación. Ensayar los tres giros con el mismo
       // ráster/DPI y priorizar confianza de página para no premiar márgenes.
-      for (const angle of [90, 180, 270] as const) {
+      let angles: ReadonlyArray<OcrOrientation> = [90, 180, 270];
+      if (reading.words.length >= DENSE_PAGE_WORDS) {
+        // Caso 59: leerla entera tres veces más es lo que más tarda del documento.
+        const angle = await this.sampleOtherAngles(reading, angles, basePayload, ctx, timeoutMs);
+        angles = angle === null ? [] : [angle];
+      }
+      for (const angle of angles) {
         const attempt = await this.tryRecognizeAt(angle, basePayload, ctx, timeoutMs);
         reading = pickBestOsdRecoveryReading(reading, attempt);
+        if (isSureReading(reading)) break; // caso 52
       }
     } else if (inkRatio >= INK_PRESENT_RATIO) {
       const tried = new Set<OcrOrientation>([reading.orientation]);
-      if (reading.orientation !== 0) {
-        // Paso 2: siempre comparar con 0°, también ante basura que supera
-        // el umbral de confianza (enmienda de ADR-190 §2).
-        tried.add(0);
-        const attempt = await this.tryRecognizeAt(0, basePayload, ctx, timeoutMs);
+      // Paso 2: el ángulo del OSD y 0° se comparan siempre, también ante basura
+      // que supera el umbral de confianza (enmienda de ADR-190 §2). El caso 63
+      // empieza por 0°.
+      const other = reading.orientation === 0 ? firstPass.orientation : 0;
+      if (!tried.has(other)) {
+        tried.add(other);
+        const attempt = await this.tryRecognizeAt(other, basePayload, ctx, timeoutMs);
         reading = pickBestReading(reading, attempt);
+      }
+
+      if (
+        !isRegion &&
+        reading.words.length >= DENSE_PAGE_WORDS &&
+        reading.confidence < LOW_CONFIDENCE_THRESHOLD
+      ) {
+        // Caso 64: el OSD también se equivoca, y en una hoja cargada siempre hay
+        // alguna palabra suelta que parece bien leída.
+        const untried = ([0, 90, 180, 270] as const).filter((angle) => !tried.has(angle));
+        const angle = await this.sampleOtherAngles(reading, untried, basePayload, ctx, timeoutMs);
+        if (angle !== null) {
+          tried.add(angle);
+          const attempt = await this.tryRecognizeAt(angle, basePayload, ctx, timeoutMs);
+          reading = pickBestOsdRecoveryReading(reading, attempt);
+        }
       }
 
       if (!isReliableReading(reading.words)) {
@@ -882,13 +1004,22 @@ export class OcrEngine implements IEngine {
           basePayload,
           ctx,
           timeoutMs,
-          upscale,
+          { upscale },
         );
         reading = pickBestReading(reading, attempt);
       }
     }
 
-    const { words, confidence } = reading;
+    // ADR-264: la segunda lectura va una sola vez, en el ángulo que ganó. No
+    // participa de la cadena, y si falla queda lo que ya se leyó.
+    const complete =
+      inkRatio > 0
+        ? await this.tryRecognizeAt(reading.orientation, basePayload, ctx, timeoutMs, {
+            known: reading.words,
+          })
+        : null;
+    const words = complete?.words ?? reading.words;
+    const { confidence } = reading;
     const durationMs = Date.now() - startedAt;
 
     // Caso 3 (§13): páginas con texto detectado pero de baja calidad. Las
@@ -978,10 +1109,10 @@ export class OcrEngine implements IEngine {
      */
     const budget = new LiveImageBudget(ctx.config.ocr.maxLiveImageBytes);
     const configuredPoolSize = ctx.config.workerPool.ocrPoolSize;
-    const concurrency =
-      this.hasInjectedRecognitionPool && configuredPoolSize === 2
-        ? Math.min(3, requests.length)
-        : Math.min(configuredPoolSize, requests.length);
+    // ADR-266: con un pool de verdad, una hoja más de las que se leen a la vez.
+    // Se dibuja y se orienta mientras las otras se leen, y ningún lector espera.
+    const ahead = this.hasInjectedRecognitionPool ? 1 : 0;
+    const concurrency = Math.min(configuredPoolSize + ahead, requests.length);
     // Por índice, no por orden de llegada: con varios descriptores en vuelo
     // terminan desordenados, y `outputs` tiene que respetar el orden recibido.
     const slots: (OcrPageOutput | undefined)[] = new Array<OcrPageOutput | undefined>(
@@ -995,6 +1126,8 @@ export class OcrEngine implements IEngine {
         nextIndex += 1;
         const request = requests[index];
         if (request === undefined) return;
+        const pause = ctx.waitForResume?.();
+        if (pause) await pause;
         // ADR-143 §6: al abortar, se deja de pedir descriptores nuevos.
         if (ctx.abortSignal.aborted) {
           throw new CancelledError(documentId);
@@ -1062,6 +1195,11 @@ export class OcrEngine implements IEngine {
     // asienta (éxito, fallo definitivo o cancelación) — nunca antes.
     await budget.reserve(request.estimatedBytes, request.documentId, ctx.abortSignal);
     try {
+      // ADR-255: la pausa pudo llegar mientras se esperaba memoria.
+      const pause = ctx.waitForResume?.();
+      if (pause) await pause;
+      if (ctx.abortSignal.aborted) throw new CancelledError(request.documentId);
+
       let image: EncodedPageImage;
       try {
         image = await produce(request, ctx.abortSignal);
@@ -1090,7 +1228,12 @@ export class OcrEngine implements IEngine {
         // ADR-190 §2: `request.region` (ADR-065) le dice a la cadena de
         // verificación que este descriptor es un recorte — sin el paso 4 y
         // sin `unreadableInk` (regiones nunca pasan por esa marca).
-        return await this.processPageForSession(input, ctx, request.region !== undefined);
+        return await this.processPageForSession(
+          input,
+          ctx,
+          request.region !== undefined,
+          request.skipPhotoTurns,
+        );
       } catch (err: unknown) {
         if (err instanceof CancelledError || err instanceof OcrModelMissingError) {
           throw err;
@@ -1325,6 +1468,8 @@ export class OcrEngine implements IEngine {
       readonly orientation: unknown;
       readonly inkRatio?: unknown;
       readonly osdHadVerdict?: unknown;
+      readonly darkRatio?: unknown;
+      readonly confidence?: unknown;
     };
     const orientation = record.orientation;
     if (orientation !== 0 && orientation !== 90 && orientation !== 180 && orientation !== 270) {
@@ -1361,7 +1506,32 @@ export class OcrEngine implements IEngine {
         { engineId: EngineId.Ocr, orientation, osdHadVerdict: record.osdHadVerdict },
       );
     }
-    return { orientation, inkRatio, osdHadVerdict: record.osdHadVerdict };
+    const { osdHadVerdict, darkRatio, confidence } = record;
+    if (
+      darkRatio !== undefined &&
+      (typeof darkRatio !== "number" || !(darkRatio >= 0 && darkRatio <= 1))
+    ) {
+      throw new InvalidInputError("darkRatio inválido en el resultado de orientación.", {
+        engineId: EngineId.Ocr,
+        darkRatio,
+      });
+    }
+    if (
+      confidence !== undefined &&
+      (typeof confidence !== "number" || !Number.isFinite(confidence))
+    ) {
+      throw new InvalidInputError("confidence inválido en el resultado de orientación.", {
+        engineId: EngineId.Ocr,
+        confidence,
+      });
+    }
+    return {
+      orientation,
+      inkRatio,
+      osdHadVerdict,
+      ...(darkRatio === undefined ? {} : { darkRatio }),
+      ...(confidence === undefined ? {} : { confidence }),
+    };
   }
 
   private assertLanguagesRequestable(

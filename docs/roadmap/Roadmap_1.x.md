@@ -1,4 +1,4 @@
-<!-- CONTEXT: scope=roadmap-1.x | dependencias=roadmap/Plan_1.2.md,roadmap/formatos/Cierre_1.2_2026-12-19.md,roadmap/Plan_1.1.md,adr/ADR-238-El-Formato-De-Origen-Se-Reconoce-Por-El-Contenido-Y-La-Salida-Se-Elige-Al-Exportar.md,adr/ADR-239-Una-Imagen-Suelta-Entra-Como-Un-PDF-Armado-Por-Un-Motor-Nuevo.md,adr/ADR-240-Word-Excel-Y-PowerPoint-Entran-Por-Un-LibreOffice-Compilado-Por-Nosotros.md,adr/ADR-242-Un-Office-Con-Contrasena-Se-Descifra-Antes-De-Convertir.md,adr/ADR-243-El-Word-Se-Limpia-Al-Entrar-Y-El-Word-Limpio-Sale-De-Ese-Paquete.md,adr/ADR-244-El-PDF-Con-Texto-Lleva-Solo-El-Texto-Que-Se-Ve.md,adr/ADR-245-Un-Escaneo-Con-Capa-Invisible-Se-Lee-Con-OCR-Al-Importar.md,adr/ADR-246-PDF-A-Sale-Del-Fork-De-Pdf-Lib-Que-Reemplaza-Al-Original.md,adr/ADR-247-La-Interfaz-De-La-1.2-Carga-Revisa-Y-Exporta-Otros-Formatos.md,adr/ADR-250-La-Interfaz-Sin-Ruido-Saca-Lo-Que-No-Suma.md,adr/ADR-251-Iniciales-Es-Un-Modo-De-Reemplazo-Solo-Para-Personas.md,adr/ADR-219-Un-Tipo-De-Entidad-Puede-Ser-Del-Usuario.md,adr/ADR-220-Un-Formato-Se-Arma-Con-Piezas-Y-Se-Recorre-En-Tiempo-Lineal.md,adr/ADR-221-Los-Formatos-Base-Salen-De-Un-Catalogo-Por-Pais.md,adr/ADR-222-Dos-Formatos-Que-Se-Pisan-Van-Al-Panel-De-Conflicto.md,adr/ADR-223-Los-Formatos-Se-Configuran-Desde-Inicio-Y-Viajan-En-Un-Archivo.md,adr/ADR-224-Lo-Que-La-1.1-Cambia-En-El-Panel-De-Entidades-Y-El-Visor.md,adr/ADR-237-Los-Paises-Y-La-Interfaz-En-Ingles-Quedan-Sin-Version.md,roadmap/Version_1.0.md,roadmap/Version_2.0.md,roadmap/Future_Ideas.md,roadmap/hitos/Post_Hito10.8_Pendientes.md,RELEASING.md,00_Project_Vision.md,architecture/08_Security_Model.md,adr/ADR-009-Export-Strategy.md,adr/ADR-059-Leyenda-Opcional-De-Marcadores.md,adr/ADR-148-Un-Export-Se-Verifica-Leyendo-El-PDF-Exportado.md,adr/ADR-190-Una-Pagina-Con-Tinta-No-Sale-Vacia-En-Silencio.md,roadmap/hardening/Export_Verificado_ADR148_Plan.md,roadmap/hardening/ADR148_Revision_2026-10-05.md,roadmap/hardening/ADR148_Revision_Sol61_2026-10-05.md,roadmap/ocr/Regiones_Pequenas_Investigacion_Plan.md,adr/ADR-202-El-Minimo-De-Region-OCR-Se-Prueba-A-25pt-Antes-De-Adoptarlo.md,roadmap/ocr/Regiones_Pequenas_25pt_Experimento_Plan.md,roadmap/interaccion/Mejoras_Interaccion_2026-10-05.md,adr/ADR-204-La-Interaccion-Anonimizada-Usa-La-Geometria-Visible.md,adr/ADR-205-El-Resultado-Exportado-Pertenece-A-Una-Revision.md,adr/ADR-206-Una-Busqueda-Omitida-No-Confirma-La-Version.md,roadmap/interaccion/Revision_ADR204_2026-10-07.md,roadmap/hardening/Confianza_1.0.x_Plan.md,roadmap/hardening/Confianza_Cierre_2026-10-08.md,adr/ADR-217-Una-Direccion-Con-Palabra-Clave-Es-Un-Patron.md,roadmap/mediciones/ner/Direcciones_Con_Palabra_Clave_2026-10-08.md,adr/ADR-210-El-Repintado-De-Linea-Desplaza-Los-Pixeles-Del-Renglon.md,adr/ADR-211-El-Email-Tolera-La-Arroba-Leida-Como-Q-En-Texto-De-OCR.md,adr/ADR-212-La-Direccion-Incluye-La-Altura-Que-La-Sigue.md,adr/ADR-213-Cambiar-De-Vista-No-Muestra-Una-Imagen-A-Otra-Escala.md,adr/ADR-214-La-Que-Pierde-Un-Conflicto-No-Se-Descarta-Si-Cubre-Mas-Texto.md,roadmap/mediciones/ocr/Emails_DPI_Nativo_2026-10-07.md,roadmap/mediciones/ner/Altura_De_Direcciones_2026-10-07.md,roadmap/distribucion/SignPath_Postulacion.md,architecture/08_Security_Model.md | audiencia=humanos+IA | fase=12 -->
+<!-- CONTEXT: scope=roadmap-1.x | dependencias=roadmap/Plan_1.3.md,roadmap/Plan_1.2.md,roadmap/formatos/Cierre_1.2_2026-12-19.md,roadmap/Plan_1.1.md,adr/ADR-238-El-Formato-De-Origen-Se-Reconoce-Por-El-Contenido-Y-La-Salida-Se-Elige-Al-Exportar.md,adr/ADR-239-Una-Imagen-Suelta-Entra-Como-Un-PDF-Armado-Por-Un-Motor-Nuevo.md,adr/ADR-240-Word-Excel-Y-PowerPoint-Entran-Por-Un-LibreOffice-Compilado-Por-Nosotros.md,adr/ADR-242-Un-Office-Con-Contrasena-Se-Descifra-Antes-De-Convertir.md,adr/ADR-243-El-Word-Se-Limpia-Al-Entrar-Y-El-Word-Limpio-Sale-De-Ese-Paquete.md,adr/ADR-244-El-PDF-Con-Texto-Lleva-Solo-El-Texto-Que-Se-Ve.md,adr/ADR-245-Un-Escaneo-Con-Capa-Invisible-Se-Lee-Con-OCR-Al-Importar.md,adr/ADR-246-PDF-A-Sale-Del-Fork-De-Pdf-Lib-Que-Reemplaza-Al-Original.md,adr/ADR-247-La-Interfaz-De-La-1.2-Carga-Revisa-Y-Exporta-Otros-Formatos.md,adr/ADR-250-La-Interfaz-Sin-Ruido-Saca-Lo-Que-No-Suma.md,adr/ADR-251-Iniciales-Es-Un-Modo-De-Reemplazo-Solo-Para-Personas.md,adr/ADR-219-Un-Tipo-De-Entidad-Puede-Ser-Del-Usuario.md,adr/ADR-220-Un-Formato-Se-Arma-Con-Piezas-Y-Se-Recorre-En-Tiempo-Lineal.md,adr/ADR-221-Los-Formatos-Base-Salen-De-Un-Catalogo-Por-Pais.md,adr/ADR-222-Dos-Formatos-Que-Se-Pisan-Van-Al-Panel-De-Conflicto.md,adr/ADR-223-Los-Formatos-Se-Configuran-Desde-Inicio-Y-Viajan-En-Un-Archivo.md,adr/ADR-224-Lo-Que-La-1.1-Cambia-En-El-Panel-De-Entidades-Y-El-Visor.md,adr/ADR-237-Los-Paises-Y-La-Interfaz-En-Ingles-Quedan-Sin-Version.md,roadmap/Version_1.0.md,roadmap/Version_2.0.md,roadmap/Future_Ideas.md,roadmap/hitos/Post_Hito10.8_Pendientes.md,RELEASING.md,00_Project_Vision.md,architecture/08_Security_Model.md,adr/ADR-009-Export-Strategy.md,adr/ADR-059-Leyenda-Opcional-De-Marcadores.md,adr/ADR-148-Un-Export-Se-Verifica-Leyendo-El-PDF-Exportado.md,adr/ADR-190-Una-Pagina-Con-Tinta-No-Sale-Vacia-En-Silencio.md,roadmap/hardening/Export_Verificado_ADR148_Plan.md,roadmap/hardening/ADR148_Revision_2026-10-05.md,roadmap/hardening/ADR148_Revision_Sol61_2026-10-05.md,roadmap/ocr/Regiones_Pequenas_Investigacion_Plan.md,adr/ADR-202-El-Minimo-De-Region-OCR-Se-Prueba-A-25pt-Antes-De-Adoptarlo.md,roadmap/ocr/Regiones_Pequenas_25pt_Experimento_Plan.md,roadmap/interaccion/Mejoras_Interaccion_2026-10-05.md,adr/ADR-204-La-Interaccion-Anonimizada-Usa-La-Geometria-Visible.md,adr/ADR-205-El-Resultado-Exportado-Pertenece-A-Una-Revision.md,adr/ADR-206-Una-Busqueda-Omitida-No-Confirma-La-Version.md,roadmap/interaccion/Revision_ADR204_2026-10-07.md,roadmap/hardening/Confianza_1.0.x_Plan.md,roadmap/hardening/Confianza_Cierre_2026-10-08.md,adr/ADR-217-Una-Direccion-Con-Palabra-Clave-Es-Un-Patron.md,roadmap/mediciones/ner/Direcciones_Con_Palabra_Clave_2026-10-08.md,adr/ADR-210-El-Repintado-De-Linea-Desplaza-Los-Pixeles-Del-Renglon.md,adr/ADR-211-El-Email-Tolera-La-Arroba-Leida-Como-Q-En-Texto-De-OCR.md,adr/ADR-212-La-Direccion-Incluye-La-Altura-Que-La-Sigue.md,adr/ADR-213-Cambiar-De-Vista-No-Muestra-Una-Imagen-A-Otra-Escala.md,adr/ADR-214-La-Que-Pierde-Un-Conflicto-No-Se-Descarta-Si-Cubre-Mas-Texto.md,roadmap/mediciones/ocr/Emails_DPI_Nativo_2026-10-07.md,roadmap/mediciones/ner/Altura_De_Direcciones_2026-10-07.md,roadmap/distribucion/SignPath_Postulacion.md,architecture/08_Security_Model.md | audiencia=humanos+IA | fase=12 -->
 
 # Anonly — Roadmap 1.x
 
@@ -484,25 +484,54 @@ La cola de varios documentos queda para la 1.3 (§6). La interfaz en inglés y l
 
 ## 6. 1.3 — Varios documentos
 
+[Plan de la 1.3](./Plan_1.3.md) · **Implementada, sin publicar** ([ADR-252](../adr/ADR-252-Documentos-En-Pestanas-Y-Analisis-En-Cola.md)).
+El mantenedor eligió pestañas independientes. Al terminar un análisis
+empieza el siguiente sin esperar la revisión, la exportación ni el cierre.
+
+**Orden acordado el 22 de diciembre de 2026**
+
+1. Cerrar el [análisis multidocumento](./Plan_1.3.md#cierre-de-multidocumentos) y sumar la conversión de archivos. **Son la 1.3.**
+2. Terminar la selección automática entre CPU Q8 y GPU FP16, con retorno a CPU.
+3. Mejorar el procesamiento común a los dos modelos. Priorizar la reducción de sugerencias «?» inútiles sin perder datos sensibles. **Con el paso 2, es la 1.3.1.**
+4. Con los errores que queden, evaluar otros modelos y el ajuste fino de un modelo propio.
+
+El [plan de detección](./Plan_Deteccion.md) detalla los pasos 2 a 4.
+La prioridad transversal es el determinismo. Para el mismo documento y
+los mismos ajustes, repetir el análisis o cambiar de equipo debería conservar
+las entidades, su categoría y las palabras protegidas. Antes de habilitar
+un motor se compararán su estabilidad, su concordancia con el otro y los
+errores de ambos frente a una referencia independiente.
+El mantenedor repartió así los pasos 1 a 3 el 22 de diciembre de 2026. El
+paso 4 sigue sin versión. Los ensayos de GPU ya realizados sirven de
+referencia y la aplicación sigue usando CPU por defecto.
+
 > **Pasó de la 1.2 a la 1.3 el 2026-11-23**, por decisión del mantenedor:
 > primero van los otros formatos (§5).
 
+- **Convertir archivos**, en una pantalla propia que se abre desde Inicio.
+  Pasa un archivo de un tipo a otro sin anonimizarlo. El lienzo se aprobó el
+  2026-12-22. Las acciones están en
+  [ADR-257](../adr/ADR-257-Convertir-Archivos-Es-Una-Pantalla-Propia.md) y
+  [ADR-258](../adr/ADR-258-Convertir-Archivos-Suma-Comparar-Limpiar-Y-El-Clic-Derecho.md),
+  que fija el orden.
+  PDF a Word es parte de la 1.3.
 - **Cola de varios documentos**, procesados de a uno. Desde la 1.2 ya no
   son solo PDF.
-- **Pausa y reanudación** del análisis.
-- **Prueba de WebGPU para el modelo de NER.** Es una campaña de medición: se
-  adopta solo si los números lo justifican, con respaldo en WASM.
-- **Recall y precisión de NER como gate**, en la misma campaña de medición.
-  Recall es qué porcentaje de las entidades reales detecta el modelo;
-  precisión, qué porcentaje de lo que detecta es correcto. Como gate, una
-  versión no se publica si baja de un umbral. Hoy se mide y se informa, sin
-  bloquear.
+- **Pausa y reanudación** entre documentos y dentro del turno actual.
+  El [ADR-255](../adr/ADR-255-Pausa-Del-Analisis.md) describe los puntos de espera.
+- **Idiomas del OCR compartidos** en toda la cola. La 1.3 no incorpora
+  configuración de idiomas por pestaña.
+- **Calidad de la detección**. La prueba de regresión compara resultados
+  con CPU Q8. Para fijar umbrales de precisión y exhaustividad que puedan
+  impedir una publicación hace falta una referencia anotada más amplia.
 
-**Para decidir al llegar**
+**Decisiones de la cola**
 
 - Qué se conserva en memoria de cada documento de la cola, y cómo convive con
   los techos por perfil (ADR-192, ADR-194).
-- Cómo conviven en una misma cola documentos de formatos distintos (§5).
+- Los documentos de distintos formatos comparten la cola. Una imagen
+  se convierte al iniciar su turno. Los Word que esperan se convierten en
+  lote ([ADR-260](../adr/ADR-260-Los-Word-De-La-Cola-Se-Convierten-En-Lote.md)).
 - **Cuándo se convierte cada Office de la cola.** En la 1.2 el conversor
   usa ~1,2 GB mientras convierte y se cierra antes de que empiece el
   análisis, así que no se suma al pico (`roadmap/Plan_1.2.md` §8.1). Con
@@ -517,25 +546,16 @@ La cola de varios documentos queda para la 1.3 (§6). La interfaz en inglés y l
     spike, entre 13 KB y 334 KB.
   - Las imágenes no necesitan esa ventana: se convierten cuando les toca,
     porque un PDF intermedio de una foto puede pesar 25 MB.
+  - **Decidido el 2026-12-22**: el primero se convierte solo y el resto,
+    en un lote. La [medición](./mediciones/transversal/Multidocumentos_2026-12-22.md)
+    dio entre un 18 % y un 61 % menos de tiempo total, sin demorar el primero.
+    Los Word llenos de fotos quedan fuera del lote, por un tope de peso.
+    Cancelaciones, errores y aislamiento, verificados.
   - Falta decidir qué pasa si el usuario suma documentos con la cola ya
     andando: se vuelve a abrir el conversor, o se espera al final.
-- **El escaneo que ya trae una capa de texto invisible, con varios
-  documentos.** En el PDF con texto, esas páginas no pueden usar su capa
-  (ADR-244 §4). Las salidas seguras son leerlas con OCR al exportar o
-  dejarlas sin texto. El mantenedor pidió medir las dos en tiempo, memoria y
-  calidad de detección, y decidir el camino de fondo al diseñar esta
-  versión: con varios documentos en memoria, volver a cargar el OCR al
-  exportar puede no ser eficiente (2026-11-25, `roadmap/Plan_1.2.md` §3).
-- Cómo se revisa y se exporta cada documento de la cola: de a uno, o todos
-  con la misma configuración.
-- Qué significa pausar en cada etapa. Hoy cancelar conserva las ediciones
-  (ADR-038); pausar es otra cosa.
-- El gate de NER necesita un conjunto de referencia que lo sostenga: el
-  actual tiene 78 entidades en 26 documentos sintéticos. Hay que decidir el
-  umbral y si el conjunto alcanza.
-- WebGPU: la medición de hilos de NER dio resultados opuestos en macOS y en
-  Windows (`mediciones/ner/Hilos_NER_Medicion.md`). La de WebGPU también
-  puede depender del equipo, y tocaría los perfiles.
+- **Escaneos con texto invisible.** Se conserva la exportación de esas
+  páginas como imagen (ADR-244 §4). El ensayo de OCR sobre la imagen ya
+  anonimizada queda para una [campaña posterior](./Plan_1.3.md#pendiente-de-investigación).
 - **C-2b, posible optimización de la cola.** Con la cola, el documento
   siguiente arranca con el modelo de NER del anterior cargado: es el caso
   caliente. C-2 (ADR-231) suelta el modelo al empezar el OCR. La variante C-2b
@@ -544,7 +564,9 @@ La cola de varios documentos queda para la 1.3 (§6). La interfaz en inglés y l
     no sumó nada medible.
   - Por eso no se adoptó
     (`memoria/Reduccion_De_Pico_Nube_2026-11.md` §6.2 y §6.4).
-  - Se vuelve a medir con la cola real, sobre el brazo `c2b` del arnés de pico.
+  - En diciembre se probó la cola en Windows con 16 GB. En tres pares
+    de corridas, el pico mediano de RSS sumado pasó de 2.270 a 2.359 MiB
+    al adelantar la liberación. Se mantiene la liberación al entrar en OCR.
 
 ## 7. 1.4 — Trabajo con IA
 
@@ -552,6 +574,9 @@ Pensado para quien usa el documento anonimizado con un asistente de IA y
 después necesita volver a los nombres reales.
 
 ### 7.1 Export a `.md`
+
+> La 1.3 suma pasar un PDF a Markdown sin anonimizar (ADR-258). Lo de acá es la
+> salida ya anonimizada.
 
 Solo el texto, con los reemplazos aplicados. Para que la IA no tenga que leer
 una imagen escaneada.

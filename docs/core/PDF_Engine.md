@@ -5,14 +5,16 @@
 > Extrae texto y posiciones de cada página del PDF. Marca las páginas sin texto para que OCR las procese. Descarta metadata sensible.
 
 **EngineId**: `pdf` (valor del enum `EngineId`)
-**Versión del spec**: 1.23.0 (ADR-244 y ADR-245: la relectura del PDF exportado y el escaneo con capa invisible)
+**Versión del spec**: 1.26.1 (ADR-259, enmienda: casos 93 a 99, de posición; antes ADR-271: una página girada con texto se lee, y la foto de un escaneo con sello dentro de un Word va como región; antes ADR-270: un escaneo con un sello encima va al OCR; antes ADR-261: los lienzos de `readLayout` y de las miniaturas van en memoria común y se sueltan apenas se usan; ADR-258 §9, paso 2: `readLayout`; antes ADR-244 y ADR-245: la relectura del PDF exportado y el escaneo con capa invisible)
+
+> **Nota (v1.24.0, ADR-257 §5 y ADR-258 §9, 2026-12-22 — la forma de una página)**: el motor gana `readLayout`, para pasar un PDF a otro formato desde «Convertir archivos». Es un camino aparte: no arma un `Document`, no emite eventos y no cambia nada de `process`. Ver §6.1.
 
 > **Nota (v1.23.0, ADR-245 §2-§3 y ADR-244 §7, 2026-12-03 — el escaneo con capa invisible y la relectura del PDF con texto)**: en el mismo recorrido del operator list, `parsePage` reconoce un escaneo con capa invisible: una imagen que cubre al menos el 60 % de la página y al menos un carácter que no se ve por cómo está escrito. `PdfEngineInput` gana `readHiddenLayer`, que el Orchestrator pasa desde la config efectiva. Prendida, la página va al OCR de página entera, con la capa en `Page.hiddenLayer`; apagada, queda como hasta la 1.1 y lleva `Page.hiddenLayerInWords`. La función pura nueva `applyHiddenLayerOption` hace ese paso en los dos sentidos, para el parseo y para `reanalyze`, y `fuseOcrPage` conserva `hiddenLayer`. Además, el motor gana `readExportedText`, que relee el PDF que armó el Export Engine para su verificación, sin eventos. Ver §6, §9, §10, §12, §13 casos 73 a 84, §14 y §15 ítems 37 y 38.
 
 > **Nota (v1.22.0, ADR-243 §9, 2026-11-24 — el Word limpio)**: `PdfEngineInput` gana `pageIndexOffset` y `pageOrigin`, para leer las páginas del texto que LibreOffice no dibuja: numera desde el offset, les pone `origin: "unseen-text"` y no emite `DOCUMENT_PARSED`. `PdfEngineOutput` gana `drawnImages`, solo con `sourceFormat: "docx"`: por cada imagen que dibuja una página, su caja, su matriz y una miniatura de 16×16, leída de `pageProxy.objs` **antes** del `cleanup()` de ADR-230. Sin errores ni configuración nuevos. Ver §6, §10 y §14.
 
 > **Nota (v1.21.0, ADR-230, 2026-11-05 — el parseo suelta las imágenes de cada página al terminar de leerla)**: `parsePage` llama a `pageProxy.cleanup()` apenas termina de recibir `getOperatorList()`, antes de recorrerlo. En pdfjs-dist 4.10.38 armar el operator list de una página escaneada decodifica su imagen, que queda en `pageProxy.objs`, y `PDFDocumentProxy` conserva cada página en `#pageCache` hasta `destroy()`: el parseo acumulaba las imágenes de **todas** las páginas escaneadas. Medido con A/B intercalado (P2 sin NER, Linux): −620 MB de pico del parseo, el mismo texto de OCR y los mismos grupos (`roadmap/memoria/Reduccion_De_Pico_Nube_2026-11.md`). El recorrido del operator list no usa `objs`, y `rotate`/viewport siguen disponibles. Sin cambios de `Page`, eventos, errores ni configuración. Corrige §13 caso 2, que suponía que pdf.js descartaba las páginas procesadas.
-**Última actualización**: 2026-12-03
+**Última actualización**: 2026-12-24
 
 > **Nota (v1.20.0, ADR-203):** el experimento local ADR-202 terminó con H2
 > refutada. El workspace vuelve a **100 pt por ambos lados del bbox
@@ -37,7 +39,7 @@
 
 > **Nota (v1.17.0, ADR-141, 2026-09-09 — la geometría se entrega en la página que se ve)**: `parsePage` producía posiciones en el marco **crudo** de PDF (`item.transform` sin componer) y dimensiones (`Page.width`/`Page.height`) en el **presentado** (`getViewport()`, con `/Rotate` ya aplicado) — la contradicción que ADR-063 §7 registró y que ADR-140 midió (130-268 pt de error a 90°/180°/270°, cero exacto en 0°). El marco presentado ya es el de `RenderEngine`, OCR, el preview y el export; este ADR no elige una convención nueva, hace verdadera la garantía que `Render_Engine.md` §13 ya declaraba. **Definición normativa** (va también a `03_Data_Model.md` §6, junto a `BoundingBox`): origen arriba-izquierda de la página tal como se ve, `x` a la derecha, `y` hacia abajo, en puntos PDF a `scale: 1`, `0 ≤ x ≤ Page.width`, `0 ≤ y ≤ Page.height` (ya intercambiados a 90°/270°); `CropBox`/`MediaBox` los resuelve `getViewport()`, nunca se compensan a mano. `viewport.transform` se compone, exactamente una vez, sobre el origen de cada `TextItem`, la parte lineal (de donde salen `dir`/`up` de ADR-063 §1), las posiciones del flujo de glifos de ADR-102 y los orígenes corregidos de ADR-068, y los rectángulos de imagen de ADR-065/ADR-066 §1. El volteo `y = pageHeight − yMax` de ADR-063 §2 **desaparece**: `viewport.transform` ya lo incluye. `bbox.rotation` **no cambia de definición** (la fijó ADR-090 §4 para OCR: 90 ⇒ el texto avanza hacia arriba en pantalla, 270 ⇒ hacia abajo) — cambia respecto de qué página se mide. La fórmula: `deriveRotation` mide el ángulo **visual** del `dir` compuesto, `atan2(−dir.y, dir.x)` — la negación es obligatoria porque la parte lineal del viewport ya volteó el eje `y` (`[1,0,0,−1]` en `rotate: 0`), y omitirla intercambia las etiquetas 90↔270 sin que ningún test de página sin rotar lo detecte (el snapshot y la posición/tamaño de las cuatro cajas siguen dando bien; solo las etiquetas quedan invertidas — de ahí el control discriminante de un run vertical en una página `/Rotate 0`, que tiene que seguir etiquetando 90, `unit.test.ts` describe "Rotation field on BoundingBox"). Con `rotate === 0` la matriz compuesta es exactamente el volteo actual: ningún documento sin rotación se mueve, verificado por `snapshot.test.ts`. `advanceStartOf`/`advanceEndOf`/`compareAlongAdvance`/`crossAxisOf` (ADR-067), `toUprightFrame`, el pintado rotado de ADR-066 §7 y el `bbox.rotation` que puebla OCR **no cambian una línea** — misma convención, solo la fuente de `dir` cambió de crudo a compuesto. El guard de ADR-140 **sigue puesto**: se retira en un commit posterior, después de verificar original, preview anonimizado y PDF exportado, con al menos dos escalas de preview, y solo para los ángulos verificados (ADR-141 §6) — este commit es solo el productor (`pdf-engine`), con la composición y el corpus de los cuatro ángulos (`/Rotate` × dirección cruda horizontal/vertical). Ver §10, §13 casos 64-65, §14.
 
-> **Nota (v1.16.0, ADR-140, 2026-09-09 — una página rotada bloquea el documento)**: `ADR-063 §7` dejó registrada la contradicción: Render afirma que las cajas están en coordenadas de página ya rotada, mientras `parsePage` usaba `item.transform` crudo, sin componer la transformación del viewport. Medido con un fixture sintético de cuatro PDFs que solo difieren en `/Rotate` (0/90/180/270): en 0° el error es exactamente cero, y a 90°/180°/270° va de 130 a 268 pt en una página de 200×300 pt — no una caja corrida, una caja en otra parte de la hoja, y a 90°/270° directamente fuera de página (`y = −60`). La causa es que `viewport.width`/`viewport.height` (que van a `Page.width`/`Page.height`) salen de `getViewport({ scale: 1 })`, que ya aplicó `/Rotate`, mientras las posiciones salen de `item.transform`, que no; el volteo `pageHeight - y` usa entonces la altura del marco equivocado. `parsePage` pasa a rechazar con `PDF_PAGE_ROTATED` (`PdfPageRotatedError`, no retryable) toda página cuyo `pageProxy.rotate` —que ya llega resuelto y normalizado por pdf.js, heredado del árbol de páginas— sea distinto de 0 **y** produzca al menos una palabra nativa (content stream o anotación, ADR-066 §1). Una página rotada **sin** texto nativo no entra: va entera por OCR, cuyo `rasterizePage` también usa `getViewport()`, así que el ráster que recibe Tesseract ya está rotado y sus cajas viven en el mismo marco que `Page.width`/`Page.height` — ese camino es consistente y no se toca. Se rechaza el **documento completo**, no solo la página: un expediente "anonimizado" al que le falta la hoja que trae el sello o la carátula es exactamente el resultado con cara de éxito que ADR-126 §2 prohíbe. **Contención, no solución**: ADR-141 es la que retira este guard, por ángulo y solo para los que su corpus deja verificados de punta a punta. Ver §12, §13 casos 62-63, §14, §15 ítem 33.
+> **Nota (v1.16.0, ADR-140, 2026-09-09 — una página rotada bloquea el documento; retirado por ADR-271)**: `ADR-063 §7` dejó registrada la contradicción: Render afirma que las cajas están en coordenadas de página ya rotada, mientras `parsePage` usaba `item.transform` crudo, sin componer la transformación del viewport. Medido con un fixture sintético de cuatro PDFs que solo difieren en `/Rotate` (0/90/180/270): en 0° el error es exactamente cero, y a 90°/180°/270° va de 130 a 268 pt en una página de 200×300 pt — no una caja corrida, una caja en otra parte de la hoja, y a 90°/270° directamente fuera de página (`y = −60`). La causa es que `viewport.width`/`viewport.height` (que van a `Page.width`/`Page.height`) salen de `getViewport({ scale: 1 })`, que ya aplicó `/Rotate`, mientras las posiciones salen de `item.transform`, que no; el volteo `pageHeight - y` usa entonces la altura del marco equivocado. `parsePage` pasa a rechazar con `PDF_PAGE_ROTATED` (`PdfPageRotatedError`, no retryable) toda página cuyo `pageProxy.rotate` —que ya llega resuelto y normalizado por pdf.js, heredado del árbol de páginas— sea distinto de 0 **y** produzca al menos una palabra nativa (content stream o anotación, ADR-066 §1). Una página rotada **sin** texto nativo no entra: va entera por OCR, cuyo `rasterizePage` también usa `getViewport()`, así que el ráster que recibe Tesseract ya está rotado y sus cajas viven en el mismo marco que `Page.width`/`Page.height` — ese camino es consistente y no se toca. Se rechaza el **documento completo**, no solo la página: un expediente "anonimizado" al que le falta la hoja que trae el sello o la carátula es exactamente el resultado con cara de éxito que ADR-126 §2 prohíbe. **Contención, no solución**: ADR-141 es la que retira este guard, por ángulo y solo para los que su corpus deja verificados de punta a punta. Ver §12, §13 casos 62-63, §14, §15 ítem 33.
 
 > **Nota (v1.15.0, ADR-142, 2026-09-09 — una palabra partida entre dos items sigue siendo una palabra)**: `Post_Hito10.8_Pendientes.md` §24 atribuía la fuga de los 8 items del sello de notificación electrónica a un origen mal reportado por `getTextContent()`. Reproducido contra el motor real con PDFs sintéticos escritos a mano (`pdf-lib` no genera la forma), el origen estaba bien: un kerning grande dentro de un mismo `TJ` —el efecto tipográfico de un sello o una carátula— hace que el extractor de pdf.js corte el item en dos **sin insertar ningún espacio** (`compareWithLastPosition` → `flushTextContentItem`, medido contra `pdfjs-dist@4.10.38`). `convertTextItemsToWords` tokenizaba cada item por separado y no tenía ninguna noción de continuidad entre uno y el siguiente: el nombre del caso motivador llegaba al motor como `"N"` y `"otificado"`, dos `Word` en vez de uno, y ningún detector reconocía ninguno de los dos fragmentos. El flujo de glifos continuo de ADR-102 ya tenía la respuesta: incluye los glifos de espacio (`appendRunGlyphs` no filtra nada), así que el motor ya sabe con exactitud si entre el último glifo de un item y el primero del siguiente hay algo. El último token del item A y el primero del item B se empalman en una sola palabra cuando los dos alinearon contra el flujo (ADR-102 §2), el primer glifo de B es exactamente el siguiente del último de A en el flujo (un glifo en el medio cancela el empalme), ninguno de los dos strings termina/empieza en espacio, comparten el mismo versor de avance y de ascenso, el desplazamiento transversal es ≤ 1 pt (`SAME_LINE_TOLERANCE`, el del orden de lectura) y el hueco a lo largo del avance es menor que `0,102 × height` (`TRACKING_SPACE_FACTOR`, la misma constante con la que pdf.js decide que un hueco no es un espacio). El texto resultante concatena sin separador y normaliza NFC **después** de concatenar; el bbox es la envolvente axis-aligned de las cajas de tinta (ADR-109) de los fragmentos. La regla es transitiva —se pliega de a pares— y **no** es simétrica: el caso espejo (dos palabras que pdf.js fusionó comiéndose el espacio real) queda deliberadamente sin resolver, porque cortar en cada glifo en blanco del flujo rompería los runs con `Tw` bajo (ADR-108 §1: 96 espacios en el flujo, 7 con word spacing). El peor caso aceptado es fusionar dos palabras distintas separadas por el mismo kerning y sin espacio real —el dato del archivo no distingue ese caso de una palabra partida—, que tapa de más, nunca de menos. Medido con los cinco casos sintéticos de ADR-142, Contexto §2: el motivador (`"N"` + `"otificado a JUAN PEREZ"`, kerning −4,8 pt) reconstituye `"Notificado"`, un kerning chico que pdf.js no corta (−0,72 pt) sigue igual que antes, y las dos filas de control (kerning positivo, que pdf.js ya resuelve con un espacio sintetizado; e items en líneas distintas) no se empalman. Ver §12, §13 casos 58-61, §14, §15 ítem 32.
 
@@ -167,7 +169,16 @@ export class PdfEngine implements IEngine {
   // eventos, sin compuertas de OCR, sin la regla del escaneo con capa y sin
   // anotaciones. El buffer llega clonado. Ver la semántica abajo.
   readExportedText(buffer: ArrayBuffer, ctx: EngineContext): Promise<ReadonlyArray<ReadonlyArray<Word>>>;
+  // ADR-257 §5: la forma de cada página, para pasar el PDF a otro formato (§6.1).
+  readLayout(input: ReadLayoutInput, ctx: EngineContext): Promise<ReadonlyArray<PageLayout>>;
   dispose(): Promise<void>;
+}
+
+export interface ReadLayoutInput {
+  readonly documentId: string;          // el fileId de Contracts.md §3.6
+  readonly buffer: ArrayBuffer;         // una copia; se transfiere
+  readonly password?: string;
+  readonly images: boolean;             // false para Excel, Markdown y texto: images y drawings salen vacíos
 }
 
 // ADR-245 §3 y §5: función pura y síncrona, del mismo perfil que fuseOcrPage
@@ -179,7 +190,8 @@ export class PdfEngine implements IEngine {
 //   - readHiddenLayer false sobre una página con hiddenLayer: hiddenLayer
 //     vuelve a words y text, se descartan las palabras del OCR,
 //     requiresOCR = false, ocrCompleted = false, sin dpi ni ocrDpiCap, y
-//     hiddenLayerInWords = true.
+//     hiddenLayerInWords = true. Con hiddenLayer.sparse (ADR-270) la página no
+//     cambia: va al OCR con cualquier valor.
 //   - Si la página ya está en el estado pedido, devuelve el mismo Document.
 // Lanza InvalidInputError si pageIndex no existe o si la página no tiene
 // ninguno de los dos campos: no es una página reconocida, y llamarla es un bug
@@ -221,8 +233,9 @@ export function fuseOcrPage(
 //      único lugar que conoce esa traslación — por eso recibe `region`.
 //   3. CONCATENA en vez de reemplazar: las palabras nativas se conservan, las
 //      de OCR se suman, y se reordena por orden de lectura recalculando
-//      Page.text. Seguro sin dedupe: la región es, por construcción de la
-//      compuerta 2 (§12), área sin una sola palabra nativa encima.
+//      Page.text. En una región de la compuerta 2 (§12) no hay una sola
+//      palabra nativa encima. En la foto entera de un Word (ADR-270 §4) sí
+//      puede haber: ahí no se repite la que ya está escrita (caso 92).
 // Marca ocrCompleted = true dejando requiresOCR intacto en false (ADR-065 §7:
 // el invariante de 03_Data_Model.md §4 se relajó para admitir este caso).
 export function fuseOcrRegion(
@@ -256,6 +269,10 @@ export function decodePdfEngineOutput(value: unknown): PdfEngineOutput;
 // página, sin recorrer las palabras. Ante otra forma lanza InvalidInputError
 // con details.receivedShape; nunca devuelve un default.
 export function decodeExportedText(value: unknown): ReadonlyArray<ReadonlyArray<Word>>;
+
+// El decoder del resultado de readLayout: un arreglo de páginas, cada una con
+// sus medidas y sus listas, sin recorrerlas. Mismo criterio que los de arriba.
+export function decodePageLayouts(value: unknown): ReadonlyArray<PageLayout>;
 ```
 
 Semántica de `readExportedText` (ADR-244 §7, la relectura del PDF con texto):
@@ -266,6 +283,105 @@ Semántica de `readExportedText` (ADR-244 §7, la relectura del PDF con texto):
 - **El buffer llega clonado**: el Export Engine lo tiene que entregar después. Se lee con `getDocument` sin contraseña; el motor lo descarta con `destroy()` al terminar, también si falla.
 - **Transporte**: en el PdfPool, como un job `pdf-parse` con su propio payload, `ReadExportedTextPayload` (`03_Data_Model.md` §18), que el entry-point del PdfWorker distingue por forma. Sin `WorkerJobType` nuevo. El plazo es `timeouts["pdf-parse"]` por página leída.
 - **Si falla**, lanza el error de pdfjs como `PdfCorruptedError`, sin emitir `PDF_INVALID`: no es el documento del usuario. El Export Engine lo convierte en `EXPORT_FAILED` (`core/Export_Engine.md` §10.2, paso 6).
+
+### 6.1 `readLayout`: la forma de una página
+
+ADR-257 §5. Lee lo que hace falta para rearmar el documento en otro formato. Los tipos están en
+`Contracts.md` §3.6.1. Corre como un trabajo `pdf-layout` del PdfWorker, y devuelve una entrada por página, en orden.
+
+**Regla general: solo pasa lo que se ve.** Un texto que en la página no se ve no puede aparecer en el archivo nuevo.
+
+1. **Textos** (`runs`). Salen de `getTextContent`, con el espacio que separa dos palabras, y toman el color, la
+   opacidad y el modo de dibujo del operator list, con el emparejamiento por glifo que ya usa el motor. Un texto
+   transparente toma el color que se ve, mezclado con su fondo: una marca de agua sale clara. No entra un texto:
+   - con modo de dibujo 3 o 7, u opacidad 0;
+   - fuera de la página o del recorte vigente;
+   - del mismo color que su fondo: el último relleno liso que lo contiene, o blanco si no hay ninguno. «Del mismo
+     color» es un contraste menor a 1,1. Sobre una imagen no se decide: el texto queda;
+   - tapado por imágenes o rellenos opacos dibujados después. Se decide por carácter: está tapado si lo está su
+     centro, aunque sobresalga un borde y aunque lo cubran varios rectángulos entre todos. Un trazo recto opaco de
+     2,5 pt o más también tapa, como la raya de un marcador. Un dato tachado a mano no puede volver a aparecer.
+2. **Tipografía**: el nombre real de la fuente, que está en `commonObjs`. De ahí salen `bold`, `italic` y la familia,
+   y si el nombre no lo dice, de las marcas de la fuente. Un glifo de viñeta de Symbol o Wingdings pasa a su signo
+   Unicode (`•`, `▪`, `✓`).
+3. **Trazos** (`rules`): cada segmento recto horizontal o vertical, y cada rectángulo de menos de 2,5 pt de alto o de
+   ancho. Un rectángulo con borde da sus cuatro lados. Un trazo invisible o blanco sobre blanco no entra. Uno repetido
+   en el mismo lugar y del mismo color, como el lado que comparten dos celdas, entra al menos una vez.
+4. **Rellenos** (`fills`): los rectángulos lisos que no son blancos sobre blanco y no son un trazo.
+5. **Imágenes** (`images`): se dibujan con su matriz en un `OffscreenCanvas`, así que salen derechas, y se recortan
+   al rectángulo de recorte vigente. Hasta 220 ppp en el tamaño en que se ven. PNG si tienen transparencia o pocos
+   colores (256 o menos); si no, JPEG de calidad 0,9. Una imagen de menos de 6 pt de lado no entra. La máscara de un
+   color (`paintImageMaskXObject`) es una imagen con transparencia. La codificación va detrás de un puerto interno,
+   para poder probarla en Node. **Lo opaco dibujado encima de una imagen** se conserva, si tapa más de 1 pt² de ella:
+   - rellenos rectangulares o redondeados, marcos y trazos rectos se pintan sobre la imagen al extraerla, redondeados
+     hacia afuera al píxel entero;
+   - con cualquier otra cosa encima (una forma irregular, una curva, un degradé, otra imagen), la caja de la imagen
+     va a `drawings` y el façade la dibuja como se ve.
+
+   Tapada del todo, no entra. Un texto encima no cuenta.
+6. **Dibujos** (`drawings`): zonas que no se pueden rearmar como texto y se conservan como imagen. El motor solo da la
+   caja; la imagen la hace el façade con el Render Engine. Son:
+   - un grupo de trazos con curvas, o de más de 12 segmentos que no forman una grilla, de más de 12 pt de lado: un
+     logo, un gráfico;
+   - un código QR o de barras hecho con recuadros: 20 o más que se tocan, sin texto adentro, y con menos de 60 pt² de
+     superficie por recuadro. Las celdas de una tabla son mucho más grandes;
+   - un texto con una tipografía de código de barras o QR, o cuyos caracteres son en su mayoría de uso privado.
+
+   El texto que cae entero en un dibujo queda en la imagen y sale de `runs`. Si el dibujo contiene más de 20
+   palabras, o corta un renglón que sigue afuera, no es un dibujo: es un fondo, y el texto manda. **Un plano** es la
+   excepción: 10 curvas o más en el 15 % de la página o más, con rótulos de 3,5 palabras en promedio. Sus calles no se
+   pueden rearmar, y sin ellas los rótulos no dicen nada. Un recuadro con
+   puntas redondeadas y texto adentro (un botón, una etiqueta: 2 trazados o menos) tampoco es un dibujo: su relleno va
+   a `fills` y su borde a `rules`, con la forma de su caja. Si el dibujo es una imagen tapada con más de 20 palabras
+   encima, sigue siendo un dibujo y el texto queda además en `runs`: repetir texto es mejor que destapar la imagen.
+7. **Vínculos** (`links`): las anotaciones `Link` con una dirección `http`, `https` o `mailto`. Las demás se ignoran.
+8. **Campos de formulario y anotaciones**: el valor que se ve de un campo entra como un texto más, con la caja del
+   campo, o la parte que ocupa el texto si es un solo renglón; su fondo y su borde, como relleno y trazos. Pasa también lo que dibujan `FreeText` y `Stamp`, que se ve en la
+   página, y el sello de una firma digital (`Sig`), un texto por renglón. Una anotación que tapa cuenta como lo que tapa. Las notas (`Text`, `Popup`) no pasan.
+9. **`needsOcr`**: `true` si la página no tiene ningún texto visible y dibuja algo, o si una imagen cubre el 60 % de la
+   página o más y tiene menos de 200 caracteres visibles. Una página en blanco da `false`. La capa invisible de un
+   escaneo no cuenta como texto: es el criterio de ADR-245.
+
+- **Páginas giradas**: funcionan, porque todo sale en el marco de la página que se ve.
+- **Memoria**: una página por vez, con `cleanup()` al terminar cada una. No retiene nada: el documento se cierra con
+  `destroy()`, también si falla o se cancela.
+- **Con `images: false`** no se decodifica ninguna imagen ni se arma `drawings`, y el texto de un código de barras
+  igual se deja afuera. `needsOcr` da lo mismo que con `true`.
+- **Errores**: `PdfInvalidError`, `PdfCorruptedError`, `PdfPasswordRequiredError` y `PdfTimeoutError` (por página, con
+  `timeouts["pdf-layout"]`), sin emitir ningún evento.
+
+| Nombre | Archivo | Tipo |
+|---|---|---|
+| `readLayout returns one entry per page without events` | `layout.test.ts` | contract |
+| `runs carry font, size, style, color and baseline` | `layout.test.ts` | unit |
+| `text that is not visible never reaches the layout` | `layout.test.ts` | unit |
+| `white text over a dark fill is kept` | `layout.test.ts` | unit |
+| `text covered later by an opaque box is dropped` | `layout.test.ts` | unit |
+| `a box short by a few points or split in parts still hides the text` | `layout.test.ts` | edge |
+| `an image keeps what was painted over it` | `layout.test.ts` | contract |
+| `an image under an odd shape becomes a drawing` | `layout.test.ts` | contract |
+| `a thick stroke hides the text under it` | `layout.test.ts` | edge |
+| `a rounded label keeps its text editable` | `layout.test.ts` | unit |
+| `free text and stamps pass and notes do not` | `layout.test.ts` | unit |
+| `a signature stamp keeps its lines` | `layout.test.ts` | unit |
+| `readLayout asks for the password` | `layout.test.ts` | edge |
+| `rules come from lines, thin rectangles and borders` | `layout.test.ts` | unit |
+| `a rule drawn twice is kept once` | `layout.test.ts` | edge |
+| `faded text takes the color that is seen` | `layout.test.ts` | unit |
+| `a one line field value takes the width of its text` | `layout.test.ts` | unit |
+| `a plan with many labels is a drawing` | `layout.test.ts` | unit |
+| `a code made of small boxes is a drawing and a table is not` | `layout.test.ts` | unit |
+| `fills skip white on white` | `layout.test.ts` | unit |
+| `images are clipped, upright and capped in resolution` | `layout.test.ts` | unit |
+| `a vector drawing and a barcode font become drawings` | `layout.test.ts` | unit |
+| `a background with a paragraph over it is not a drawing` | `layout.test.ts` | edge |
+| `a rotated page is read in the frame that is seen` | `layout.test.ts` | unit |
+| `slanted and vertical text keeps its angle` | `layout.test.ts` | unit |
+| `needsOcr covers scans and outlined text but not a blank page` | `layout.test.ts` | unit |
+| `links keep only web and mail addresses` | `layout.test.ts` | unit |
+| `with images false no image is decoded` | `layout.test.ts` | unit |
+| `readLayout destroys the document on failure and on cancel` | `layout.test.ts` | edge |
+| `decodePageLayouts rejects malformed values` | `layout.test.ts` | edge |
 
 ---
 
@@ -354,7 +470,6 @@ PdfEngineOutput {
 | `PDF_PASSWORD_REQUIRED` | `PdfPasswordRequiredError` | PDF protegido sin password o password incorrecto | sí | UI pide password, reintentar con `password` |
 | `PDF_INVALID` | `PdfInvalidError` | no es PDF, header inválido, corrupto a nivel de documento (incl. `maxPageCount` excedido y errores desconocidos de `getDocument()`, ver ADR-020 §4) | no | abortar pipeline, informar al usuario |
 | `PDF_CORRUPTED` | `PdfCorruptedError` | PDF.js lanza error de parseo en una página interna (`getPage`/`getTextContent`); aplica solo a este caso, nunca a fallos a nivel de documento (ADR-020 §4) | no | abortar pipeline |
-| `PDF_PAGE_ROTATED` | `PdfPageRotatedError` | `pageProxy.rotate !== 0` y la página produce al menos una palabra nativa (content stream o anotación, ADR-066 §1) — el PDF es válido, es una limitación de esta versión (ADR-140) | no | abortar pipeline; UI informa la limitación sin decir que el archivo está dañado (tarea separada) |
 | `PDF_TIMEOUT` | `PdfTimeoutError` | timeout por página excedido | sí (reintentar) | Hito 2 (inline): no reintenta, se propaga directo. Hito 9: retry es responsabilidad del `WorkerPool` (`maxRetries["pdf-parse"]`, ADR-020 §5); si persiste → `PDF_INVALID` |
 | `ENGINE_NOT_INITIALIZED` | `EngineNotInitializedError` | `process` llamado antes de `init` | no | bug del caller |
 | `ENGINE_DISPOSED` | `EngineDisposedError` | `process` llamado tras `dispose` | no | bug del caller |
@@ -377,7 +492,7 @@ PdfEngineOutput {
 - Tamaño de lote recomendado: 1 página por job (granularidad de cancelación óptima). El pool despacha en paralelo respetando `pdfPoolSize` (aplica desde Hito 9; en Hito 2 el procesamiento es secuencial por página con checkpoint).
 - El `PDFDocumentProxy` se destruye al finalizar cada `process()` (ADR-020 §8; reemplaza el hint de reuse por `documentId` que documentaba esta sección — obsoleto en el modelo inline, nunca implementado, y descartado por riesgo de leak sin beneficio).
 - Los `TextItem` que devuelve PDF.js se dividen por whitespace en `Word`s individuales. El desplazamiento y el ancho de cada token salen del **flujo continuo de glifos de la página** (ADR-102 §1), alineado carácter a carácter contra `item.str` desde el glifo que coincide con el origen reportado (ADR-102 §2). Cuando la alineación no llega hasta el final, el avance se **prorratea linealmente** por longitud de caracteres respecto del `TextItem` original (ADR-020 §1, camino de reserva de ADR-102 §4). En los dos casos el desplazamiento corre sobre el **eje de avance** del run, no sobre `x` (ADR-063 §3): para texto horizontal las dos formulaciones son idénticas.
-- **Avance de un glifo del flujo (ADR-097 §1, `Tw` por ADR-108 §1)**: `((ancho/1000)·Tfs + Tc + (glyph.isSpace ? Tw : 0))·Th`, con `Tfs`/`Tc`/`Tw`/`Th` el estado gráfico vigente y el resultado escalado a unidades de página por la matriz compuesta. En un documento con `Tw = 0` el término vale cero y no cambia una sola coordenada, que es lo que hace seguro el cambio para todo lo que ya estaba bien.
+- **Avance de un glifo del flujo (ADR-097 §1, `Tw` por ADR-108 §1)**: `((ancho·escala)·Tfs + Tc + (glyph.isSpace ? Tw : 0))·Th`, con `escala` la de la fuente (1/1000, o la de su `FontMatrix` en una Type3: ADR-259, enmienda §3), `Tfs`/`Tc`/`Tw`/`Th` el estado gráfico vigente y el resultado escalado a unidades de página por la matriz compuesta. En un documento con `Tw = 0` el término vale cero y no cambia una sola coordenada, que es lo que hace seguro el cambio para todo lo que ya estaba bien.
   - **Quién lleva `Tw` lo decide `glyph.isSpace`, no `unicode === " "`.** PDF 32000-1 §9.3.3 lo restringe al código de **un byte** 32: en una fuente compuesta, el espacio de dos bytes no lo lleva. pdf.js ya resuelve esa distinción y **su propio renderer decide con esa bandera** (`(glyph.isSpace ? wordSpacing : 0) + charSpacing`), así que espejarla es usar la misma línea que dibuja la tinta contra la que se mide. Medido: el run de la fecha de la pericia tiene **96 espacios y solo 7 con `isSpace`**; tratarlos por igual corría la caja **58,3 pt** y la dejaba sobre papel en blanco, con el dato entero a la vista (ADR-108 §3).
   - Omitir `Tw` del todo corría el flujo **~1,2 pt por espacio, acumulativo dentro del run y reseteado en el run siguiente**: sobre el encabezado de una pericia, la primera palabra caía +0,9 pt y la séptima +9,0. **ADR-097 §4 queda superseded**; su §1 (esta aritmética), §3 (el prorrateo como reserva) y §5 (la instrumentación del empalme) siguen.
   - Nunca se aplica al espacio que pdf.js **sintetiza** cuando el productor separa palabras moviendo el cursor: ese no es un glifo del flujo. Es correcto por definición, y significa que dos documentos con el mismo texto y distinta técnica de separación no comparten camino.
@@ -388,7 +503,7 @@ PdfEngineOutput {
 - El texto rotado no es un caso exótico: los sellos de firma digital, marcas de agua y folios laterales de expedientes judiciales se dibujan a 90° sobre el margen, y aparecen en **todas** las páginas del documento (ADR-063, Contexto §3). El `BoundingBox` de esos words lleva `rotation` (ADR-066 §6): el ángulo sale de los mismos versores que ya calcula la geometría, y solo se puebla para 0/90/180/270 — en un ángulo arbitrario queda ausente y el pintado es horizontal (ADR-066 §8).
 - **Texto de anotaciones (ADR-066 §1-§4)**, del mismo operator list de la compuerta 1:
   - Se extraen los runs `showText`/`showSpacedText` que caen entre `beginAnnotation` y `endAnnotation`, reconstruyendo el string desde el campo `unicode` de cada glifo. Los `Word` llevan `source: "pdf"` (es texto nativo) y se suman a los de `getTextContent()`. **No hay duplicado**: `getTextContent()` no lee appearance streams, así que las dos fuentes son disjuntas por construcción.
-  - **La cadena de composición es `textMatrix × transformInterno × beginAnnotation.transform × CTM`.** El tercer argumento de `beginAnnotation` es la transformación que ubica la anotación en la página y **no** llega como op `transform`; ignorarla manda todo el texto al origen de la página (verificado: los cinco runs de la firma medida caen en `y = 0` en vez de dentro de su rect).
+  - **La cadena de composición es `textMatrix × transformInterno × matrix × beginAnnotation.transform × matriz base de la página`** (`matrix`, el cuarto argumento, es la `/Matrix` de la apariencia: ADR-259 §3; la matriz base y no la CTM vigente: ADR-259, enmienda §2)**.** El tercer argumento de `beginAnnotation` es la transformación que ubica la anotación en la página y **no** llega como op `transform`; ignorarla manda todo el texto al origen de la página (verificado: los cinco runs de la firma medida caen en `y = 0` en vez de dentro de su rect).
   - **`textMatrix` NO se puebla solo desde `setTextMatrix`** (ADR-066 §2, corrección). La regla completa es `Trm = [Tfs·Th, 0, 0, Tfs, 0, Ts] × Tm × CTM` (PDF 32000-1 §9.4.4): `Tm` se mantiene desde `setTextMatrix` **y** desde los operadores de posicionamiento (`Td`, `TD`, `T*` con su interlineado `TL`), y el cuerpo (`Tfs`, de `Tf`) y el escalado horizontal (`Th`, de `Tz`) se aplican como factores sobre las magnitudes. `Tfs`/`Th` son estado gráfico: `save`/`restore` los preservan. Un appearance stream **aplanado** trae el cuerpo en la escala de `Tm` (`setTextMatrix [8,0,0,8,…]` + `setFont [f,1]`); el idioma **normal** lo trae en `Tf` y la posición en `Td` (`setFont [f,8]` + `moveText [0,42.66]`, sin ningún `Tm`). Soportar solo la primera forma deja al documento real con cuerpo 1, avances 8 veces cortos y todos los runs apilados en el mismo origen — medido: los 26 words de la firma en `x = 59,0` con 1 pt de ancho, contra `x = 9,3…48,4` con cuerpo 8.
   - **La pila de `beginAnnotation` es independiente de la de `save`/`restore`.** Las dos anidaciones no están balanceadas entre sí; compartir una sola pila desincroniza el CTM (verificado: produce `x = -679`, fuera de la página).
   - **El `rect` del segundo argumento de `beginAnnotation` es el oráculo**, y la prueba es de **solapamiento, no de contención estricta**: la intersección del bbox del word con el `rect` debe ser **≥ 50% del área del word**. El que no llega, se **descarta con `warn`** — si la composición falló, la posición no es confiable, y una caja negra mal puesta destruye contenido y esconde el error (ADR-066 §3). **La contención estricta NO sirve**: el versor de ascenso extiende la caja del glifo más allá de la línea de base, y el `rect` está ajustado a la tinta visible, así que un word legítimo se sale una fracción de punto (medido: 0,66 pt sobre la firma real, que con contención estricta se descartaba entera). El word real solapa 91,8%; los dos modos de falla de composición dan 0% o marginal.
@@ -431,6 +546,7 @@ PdfEngineOutput {
   La regla no usa la prueba de visibilidad de ADR-244 ni ningún dibujo de la página. **No reconoce**, y quedan como hasta la 1.1 (ADR-245 §2): el texto blanco escrito encima de la foto, una imagen de menos del 60 % o partida en tiras, y el texto en Type3, con máscaras suaves o con patrones de mosaico, que no se probaron. Las anotaciones (ADR-066) no cuentan para la regla.
 
   **Qué hace con la página reconocida**: la arma como hasta la 1.1 y le pone `hiddenLayerInWords: true`. Con `PdfEngineInput.readHiddenLayer` prendida, además le aplica el mismo paso que `applyHiddenLayerOption` (§6): la capa pasa a `hiddenLayer` y la página queda `requiresOCR`, en `textlessPages` y sin región de OCR, porque los dos caminos de OCR son disjuntos (ADR-065 §4). `ocrDpiCap` sigue la regla de ADR-163, como en cualquier página `requiresOCR`. Con la opción apagada, la página sigue su camino de siempre, compuertas de región incluidas.
+- **Escaneo con poco texto (ADR-270)**, dentro de `parsePage` y antes de la regla de arriba. Una página con palabras nativas cuyo contenido tiene menos de `SPARSE_SCAN_MAX_CHARS` (200) caracteres, sin contar espacios ni anotaciones, y una imagen de al menos `HIDDEN_LAYER_MIN_IMAGE_COVERAGE` de la página, es una foto con un sello o una marca encima. Va al OCR de página entera con todas sus palabras nativas en `hiddenLayer`, que lleva `sparse: true`, con cualquier valor de `readHiddenLayer` y sin región de OCR. No se aplica con `sourceFormat: "docx"` ni en una página con `origin`. `applyHiddenLayerOption` la devuelve tal cual.
 - **Preparación para Hito 9 (normativa)**: `parsePage(pdfDoc, documentId, pageIndex, timeoutMs)` es una función pura a nivel de módulo, sin supuestos host/worker. Devuelve `ParsePageResult { page: Page; ocrRegionBbox?: BoundingBox }` desde ADR-065: las compuertas corren adentro (necesitan el `pageProxy` que la función ya obtuvo **y** las `Word` que acaba de construir, así que separarlas en un helper obligaría a exponer el proxy o a pagar un `getPage` de más). **`ParsePageResult` es interno**: no se exporta ni aparece en §6 — la superficie pública que este spec fija es la de esa sección, y ahí `PdfEngineOutput` es lo que cambia. Lo que el mandato de ADR-013 §6 exige de `parsePage` es pureza y portabilidad host/worker, no un tipo de retorno literal; las dos se conservan (Hito 9 la envuelve en un job del worker sin modificarla). La emisión de eventos (`PAGE_PARSED`, `DOCUMENT_PARSED`) queda en el engine (host), no en el worker. No buildar lógica de `Transferable.consume()` en Hito 2.
 
 ---
@@ -466,7 +582,7 @@ PdfEngineOutput {
 27. **`fuseOcrRegion` sobre página con `requiresOCR === true`**: lanza `InvalidInputError`. Esa página va por `fuseOcrPage` (página entera); invocar la función equivocada es un bug de wiring (ADR-065 §6, espejo del caso 14).
 28. **Anotación con texto** (p. ej. un `Widget`/`Sig` de firma digital): produce `Word`s con `source: "pdf"`, sumados a los de `getTextContent()` sin duplicarse. Es el caso que motivó ADR-066: el nombre y la fecha del firmante salían en claro en el export.
 29. **Anotación cuyo `transform` de `beginAnnotation` se ignora**: los words caen en el origen de la página, fuera del `rect`, y el guard del caso 31 los descarta. Es el modo de falla que ADR-066, Contexto §3 documenta como ya ocurrido dos veces al medir.
-30. **Anotación con `save`/`restore` desbalanceados respecto de `beginAnnotation`/`endAnnotation`**: no corrompe el CTM del resto de la página — las dos pilas son independientes (ADR-066 §2).
+30. **Anotación con `save`/`restore` desbalanceados respecto de `beginAnnotation`/`endAnnotation`**: no corrompe el CTM del resto de la página — las dos pilas son independientes (ADR-066 §2). Se comprueba en una imagen pintada después de la anotación.
 31. **Word extraído cuyo solapamiento con el `rect` es < 50% de su área**: se descarta con `warn`; no entra en `Page.words` y no se recorta al rect (ADR-066 §3). **Un word que se sale una fracción de punto NO se descarta**: la caja del glifo se extiende desde la línea de base por el ascenso y el `rect` está ajustado a la tinta, así que el texto real de la firma medida se sale 0,66 pt y solapa 91,8% — con contención estricta se perdían los cinco runs.
 32. **Anotación con flag `Hidden` o `NoView`**: no produce words. Lo que no se dibuja no puede filtrarse por el export (ADR-066 §4).
 33. **Imagen dentro de una anotación**: la compuerta 1 la ubica aplicando el `transform` de `beginAnnotation` (ADR-066 §5). Sin eso quedaría en coordenadas de página y la compuerta 2 la evaluaría contra el área equivocada.
@@ -498,7 +614,7 @@ PdfEngineOutput {
 59. **Tres o más items partiendo la misma palabra**: la regla se pliega de a pares — empalmar A con B y el resultado con C da la misma palabra completa que empalmar los tres a la vez (ADR-142 §1, transitividad).
 60. **Dos items glifo-adyacentes en renglones distintos** (mismo `TJ`... salvo por un `Td`/`Tm` de por medio que los separa más de 1 pt en el eje transversal): no se empalman, aunque el índice de glifo sea consecutivo — la condición 5 de ADR-142 corta antes de llegar a la 6.
 61. **Dos palabras distintas separadas por el mismo tipo de kerning grande, sin espacio real entre ellas** (`[(JUAN) 400 (PEREZ)]`): se empalman en `"JUANPEREZ"` aunque sean dos palabras — el dato del archivo no distingue este caso de una palabra partida, y el peor caso aceptado es tapar de más (ADR-142, Consecuencias).
-62. **Página con `/Rotate` 90/180/270 (heredado o propio) y al menos una palabra nativa** (content stream o anotación): `parsePage` lanza `PdfPageRotatedError` antes de construir la `Page` — el documento entero se rechaza, no solo esa página (ADR-140 §2/§3).
+62. **Página con `/Rotate` 90/180/270 (heredado o propio) y al menos una palabra nativa** (content stream o anotación): se lee como cualquier otra, con las posiciones en la página que se ve (ADR-141, ADR-271). Hasta la 1.2 se rechazaba el documento entero (ADR-140).
 63. **Página con `/Rotate` distinto de 0 y SIN texto nativo** (un escaneo cuyo scanner declaró la rotación): no lanza. Va entera por OCR — `requiresOCR = true`, `words = []`, se agrega a `textlessPages` — porque `rasterizePage` ya rota el ráster con el mismo `getViewport()` (ADR-140 §3). Es el control que decide si el guard debía ser por documento entero o solo por el camino nativo.
 64. **Texto crudo horizontal sobre una página con `/Rotate` genuino ("doble rotación", ADR-141 §2/§3)**: la composición produce una palabra cuyo `bbox` queda vertical y con `rotation` poblada — un run que en el content stream es horizontal (`dir` crudo `(1,0)`) sale, tras componer con `viewport.transform` de una página `/Rotate 90`, etiquetado `270` (tabla medida de ADR-141 §3). Antes de ADR-141 esto era imposible de producir: ningún código leía la rotación de la página para una palabra de texto nativo.
 65. **Run vertical en una página `/Rotate 0`** (control discriminante de ADR-141 §3/Consecuencias): tiene que seguir etiquetando `rotation: 90`, igual que antes de ADR-141. Es el caso que una implementación de `deriveRotation` sin la negación del eje `y` NO detecta — posición y tamaño de la caja siguen saliendo bien y el snapshot pasa, solo la etiqueta queda invertida (90↔270) — así que este caso es el que efectivamente prueba la fórmula, no los de página sin rotar.
@@ -523,7 +639,7 @@ PdfEngineOutput {
 73. **Escaneo con capa en modo invisible** (ADR-245 §2): una imagen a página completa y la capa en `Tr 3`. Con `readHiddenLayer: true`: `requiresOCR`, `words: []`, la capa en `hiddenLayer`, en `textlessPages`, `sourceKind` `"scanned"` si es la única página. Con `false`: las palabras en `words` y `hiddenLayerInWords: true`.
 74. **La capa escrita de otras formas**: `Tr 7`, opacidad de relleno 0, opacidad de trazo 0 con `Tr 1`, y el texto dibujado antes de la imagen que tapa su origen. Las cuatro se reconocen.
 75. **La imagen al 60, 70 y 79 % de la página**, y la capa en media página: se reconocen. Con la imagen al 59 %, no.
-76. **Lo que no se reconoce** (ADR-245 §2): un fondo a página completa con texto visible, una foto grande con texto visible, un escaneo sin capa con un sello tipeado, y el texto blanco escrito encima de la foto. Quedan sin ninguno de los dos campos.
+76. **Lo que no se reconoce** (ADR-245 §2): un fondo a página completa con texto visible, una foto grande con texto visible y el texto blanco escrito encima de la foto, con 200 caracteres o más (con menos, caso 88). Quedan sin ninguno de los dos campos.
 77. **Una palabra escondida a propósito sobre una imagen** en una página nativa: se reconoce, y está bien, porque hay texto que no se ve sobre una imagen.
 78. **Un espacio invisible no cuenta**: una página con la imagen al 80 % cuyo único glifo con `Tr 3` es un espacio no se reconoce.
 79. **El texto dibujado antes de una imagen chica** (menos del 50 % de la página) que tapa su origen no cuenta para la condición 2.
@@ -532,6 +648,21 @@ PdfEngineOutput {
 82. **`fuseOcrPage` sobre una página con `hiddenLayer`**: reemplaza `words` y `text` con las del OCR y conserva `hiddenLayer` tal cual.
 83. **`readExportedText`**: sobre un PDF de tres páginas, una con capa de texto, una sin texto y una con texto girado, devuelve tres entradas en orden, con las palabras en su lugar, y no emite ningún evento.
 84. **`readExportedText` sobre bytes que no son un PDF**: lanza `PdfCorruptedError` y no emite `PDF_INVALID`.
+85. **Un renglón escrito en varios `Tj`** (ADR-259 §1): cada palabra queda sobre su tinta, también si el corte cae en medio de una palabra, si cambia el color entre medio, si un `T*` baja de renglón después, o dentro de una anotación.
+86. **Un Form con `/Matrix`** (ADR-259 §2): sus palabras y sus imágenes quedan donde se dibujan, y lo que sigue al Form no se corre.
+87. **Una anotación con `/Matrix`** (ADR-259 §3): sus palabras quedan donde se dibujan y no se descartan por caer fuera del `rect`.
+88. **Un escaneo con un sello encima** (ADR-270 §1): una imagen a página completa y dos palabras a la vista. `requiresOCR`, `words: []`, las dos palabras en `hiddenLayer` con `sparse: true`, en `textlessPages` y sin región de OCR.
+89. **El poco texto es invisible, o la opción está apagada**: igual que el caso 88, sin `hiddenLayerInWords`.
+90. **Los bordes de la regla**: con 199 caracteres sí y con 200 no; con la imagen al 60 % sí y al 59 % no; sin imagen no; con `sourceFormat: "docx"` va por el caso 92.
+91. **`applyHiddenLayerOption` sobre un escaneo con poco texto**: devuelve el mismo `Document` con cualquier valor.
+92. **Un escaneo con poco texto dentro de un Word** (ADR-270 §4): las palabras nativas quedan en `Page.words` y la foto entera, recortada a la página, va en `ocrRegions` aunque la marca no deje un hueco del 40 %. `fuseOcrRegion` no suma una palabra igual a una nativa que ocupa el mismo lugar: la caja nativa no tiene más de `HIDDEN_LAYER_FUSION_MAX_AREA_RATIO` (4) veces el área de la del OCR, y las dos se pisan en al menos `HIDDEN_LAYER_FUSION_MIN_OVERLAP` de la más chica. Ante la duda se conservan las dos: si la foto tiene «Perez» bajo una marca en diagonal que también dice «Perez», quedan las dos apariciones.
+93. **El espaciado no pasa a una anotación** (ADR-259, enmienda §1): si la página o la anotación anterior terminan con `Tc` o `Tw` distintos de cero, las palabras de la anotación quedan sobre su tinta.
+94. **Una anotación parte de la matriz base de la página** (ADR-259, enmienda §2): si el contenido de la página deja un `cm` sin cerrar con `q`/`Q`, las palabras de la anotación quedan donde se dibujan y no se descartan.
+95. **Una fuente con otra escala de anchos** (ADR-259, enmienda §3): con una Type3 de `FontMatrix` 0,01, cada palabra de un renglón de varias queda sobre su tinta, y lo que sigue en el renglón también.
+96. **`/UserUnit` distinto de 1** (ADR-259, enmienda §4): la caja de cada palabra cubre todo el alto y el ancho del texto, en `process` y en `readLayout`.
+97. **Texto elevado con `Ts`** (ADR-259, enmienda §5): cada palabra queda sobre su tinta, con el corrimiento vertical aplicado, y lo que sigue en el renglón no se corre.
+98. **Una anotación con su propio espaciado** (ADR-259, enmienda §6): con `Tc`, `Tw` o ajustes de `TJ` adentro de la anotación, cada palabra cubre toda su tinta. La posición sale del avance de cada glifo, no de repartir el ancho del renglón. El interlineado (`TL`) empieza en cero.
+99. **Una palabra con ajustes adentro o con las letras apretadas** (ADR-259, enmienda §7): la caja va del borde izquierdo de su primer glifo al borde derecho del último, en la página y en las anotaciones. Suma los ajustes de `TJ` que caen dentro de la palabra, y un `Tc` negativo no achica la última letra.
 
 ---
 
@@ -658,11 +789,9 @@ PdfEngineOutput {
 | `cuando pdf.js ya sintetiza el espacio real (kerning positivo), no hay empalme que hacer` | `split-word-merge.test.ts` | unit | 11 | control: un solo item, ya separado por el camino existente |
 | `dos items glifo-adyacentes en líneas distintas no se empalman (condición 5)` | `split-word-merge.test.ts` | unit | 11 | caso 60 (ADR-142 §1, condición 5) |
 | `un espacio real entre dos items (item en blanco) no se confunde con una palabra partida` | `split-word-merge.test.ts` | unit | 11 | control: `Td` normal entre dos palabras |
-| `rechaza una página con /Rotate 90/180/270 y texto nativo` | `page-rotation-guard.test.ts` | unit | 11 | caso 62 (ADR-140 §2): `PdfPageRotatedError`, `code`/`retryable`/`details` exactos |
-| `no rechaza una página con rotate === 0 y texto nativo normal` | `page-rotation-guard.test.ts` | unit | 11 | no regresión |
-| `no rechaza una página rotada SIN texto nativo — va entera por OCR` | `page-rotation-guard.test.ts` | unit | 11 | caso 63 (ADR-140 §3): `requiresOCR`, `textlessPages` |
-| `rechaza una página rotada cuyo único texto nativo viene de una anotación` | `page-rotation-guard.test.ts` | unit | 11 | ADR-140 §2: "content stream o anotación" |
-| `una página rotada en cualquier posición aborta la extracción completa del documento` | `page-rotation-guard.test.ts` | unit | 11 | ADR-140 §3: documento entero, no solo la página |
+| `lee una página con /Rotate 90/180/270 y texto nativo` | `page-rotation.test.ts` | unit | 1.3 | caso 62 (ADR-271) |
+| `una página rotada sin texto nativo va entera por OCR` | `page-rotation.test.ts` | unit | 11 | caso 63 (ADR-140 §3): `requiresOCR`, `textlessPages` |
+| `lee una página rotada cuyo único texto nativo viene de una anotación` | `page-rotation.test.ts` | unit | 1.3 | caso 62 (ADR-271) |
 | `raw horizontal text on a /Rotate 90 page composes to a 270°-labeled vertical bbox` | `unit.test.ts` | unit | 11 | caso 64 (ADR-141 §2/§3): página `/Rotate` genuino simulada vía `viewport.transform`, guard de ADR-140 aislado a propósito (ver comentario del describe) |
 | `bbox rotation is populated only for right angles` (caso `Rot90`, `dir` crudo vertical sobre página `rotate: 0`) | `unit.test.ts` | unit | 11 | caso 65 (ADR-141 §3, control discriminante): sin la negación de `deriveRotation`, este caso da `270` en vez de `90` |
 | `el bbox fusionado por OCR cae dentro del marco rotado (300×200), y el render full dibuja el reemplazo en ese mismo marco` | `tests/integration/scanned-rotated-export.test.ts` | integration | ADR-140 §2, §15 ítem 35: humo de fusión y render `full` sobre una página escaneada con `/Rotate 90` |
@@ -683,9 +812,24 @@ PdfEngineOutput {
 | `a hidden space or text under a small image does not count (ADR-245)` | `hidden-layer.test.ts` | edge | 1.2 | casos 78 y 79 |
 | `a recognized page with the option on has no OCR region (ADR-245)` | `hidden-layer.test.ts` | edge | 1.2 | caso 80: invariante de ADR-065 §4 |
 | `applyHiddenLayerOption moves the layer both ways (ADR-245)` | `hidden-layer.test.ts` | unit | 1.2 | caso 81, con los dos `InvalidInputError` |
+| `a scan with only a stamp on top goes to OCR with the stamp aside (ADR-270)` | `hidden-layer.test.ts` | unit | 1.3 | casos 88 y 89 |
+| `a page with enough text, a small image or a Word source is not a sparse scan (ADR-270)` | `hidden-layer.test.ts` | edge | 1.3 | caso 90 |
+| `applyHiddenLayerOption leaves a sparse scan as it is (ADR-270)` | `hidden-layer.test.ts` | unit | 1.3 | caso 91 |
+| `the photo of a sparse scan inside a Word is read as a region (ADR-270)` | `hidden-layer.test.ts` | unit | 1.3 | caso 92 |
+| `a word under a diagonal mark with the same text is kept (ADR-270)` | `hidden-layer.test.ts` | unit | 1.3 | caso 92 |
 | `fuseOcrPage keeps the hidden layer (ADR-245)` | `contract.test.ts` | contract | 1.2 | caso 82 |
 | `readExportedText rereads every page without events (ADR-244)` | `contract.test.ts` | contract | 1.2 | caso 83, pdfjs real |
 | `readExportedText on bytes that are not a PDF throws without PDF_INVALID (ADR-244)` | `edge.test.ts` | edge | 1.2 | caso 84 |
+| `a line written in several Tj keeps every word over its ink (ADR-259)` | `text-position.test.ts` | unit | 1.3 | caso 85, pdfjs real, contra el mismo renglón en un solo `Tj` |
+| `a Form with a matrix places its words and images (ADR-259)` | `text-position.test.ts` | unit | 1.3 | caso 86, pdfjs real |
+| `an annotation with a matrix keeps its words in place (ADR-259)` | `text-position.test.ts` | unit | 1.3 | caso 87, pdfjs real |
+| `the spacing left by the page does not reach an annotation (ADR-259)` | `text-position.test.ts` | unit | 1.3 | caso 93, pdfjs real, con `Tc` y con `Tw` |
+| `an annotation starts from the base matrix of the page (ADR-259)` | `text-position.test.ts` | unit | 1.3 | caso 94, pdfjs real |
+| `a Type3 font with its own scale keeps every word over its ink (ADR-259)` | `text-position.test.ts` | unit | 1.3 | caso 95, pdfjs real |
+| `a page with UserUnit keeps the whole word inside its box (ADR-259)` | `text-position.test.ts` | unit | 1.3 | caso 96, pdfjs real, en `process` y en `readLayout` |
+| `raised text keeps every word over its ink (ADR-259)` | `text-position.test.ts` | unit | 1.3 | caso 97, pdfjs real |
+| `an annotation with its own spacing keeps every word over its ink (ADR-259)` | `text-position.test.ts` | unit | 1.3 | caso 98, pdfjs real, con `Tc`, `Tw` y `TJ` |
+| `a word reaches the ink of its last letter (ADR-259)` | `text-position.test.ts` | unit | 1.3 | caso 99, pdfjs real, con un `TJ` grande adentro de la palabra y con `Tc` negativo |
 | `hoja escaneada con /Rotate 90: la censura cae sobre la entidad y el texto vecino sobrevive (ADR-140 §2, PDF_Engine.md item 35)` | `tests/e2e/scanned-rotated-export.spec.ts` | e2e | ADR-140 §2, §15 ítem 35: export real leído píxel a píxel, con control sobre el original |
 
 **Fixtures**: los binarios `.pdf` siguen el patrón definido en `tests/fixtures/README.md` (source of truth: PDFs < 5 MB commiteados en `tests/fixtures/`, ≥ 5 MB a Git LFS en Hito 11; `generate.ts` ya commiteado en Hito 1). Estado actual en Hito 2: commiteados `text-10p.pdf`, `empty.pdf`, `corrupt.pdf` (generados por `generate.ts`); `protected.pdf` pendiente (Hito 2b, requiere `qpdf`); `huge-1000p.pdf` y resto pendientes Hito 11. Los tests **unit / contract / edge / snapshot** (Hito 2) mockean la frontera `pdfjs-dist` (deterministas, sin wasm, sin dependencia de binarios físicos — consistente con `tests/fixtures/README.md`). Los tests **stress / cancel / perf** (Hito 11) usarán PDFs reales generados por `generate.ts`. `generate.ts` debe saber producir: `text-10p`, `scanned-10p`, `protected` (password "test1234"), `corrupt`, `empty`, `text-50p`, `huge-1000p`, `mixed-30p`.
@@ -743,7 +887,7 @@ PdfEngineOutput {
 - [ ] 30. (Hito 11 — ADR-110) `sortWordsByReadingOrder`: la rama **horizontal** deja de ordenarse con un comparador y pasa a agrupar en renglones (pre-orden total por centro vertical, banda `|centro − medianaCentro| < LINE_BAND_RATIO × medianaAlto`) y a ordenar por `x` dentro de cada renglón. `compareByBaseline` **desaparece** con el mecanismo (ADR-109 §3 superseded); `compareByReadingOrder` **se conserva** para el ancla de los runs rotados. **No** segmentar en columnas: descartado por medición (ADR-110 §3). **No** tocar la rama rotada de ADR-067, ni `ocr-engine`, ni `fuseOcrPage`/`fuseOcrRegion`. El snapshot **no se regenera**: el orden del texto nativo es idéntico, verificado sobre 109 páginas antes de implementar. Casos 52-54 de §13 y cinco filas nuevas en §14.
 - [ ] 29. (Hito 11 — ADR-109, hueco de cobertura) El fixture de `snapshot.test.ts` no declara `styles`, así que el camino de la caja de tinta no queda cubierto por ninguna snapshot. Hacer que lo declare y regenerar. **Va en su propio PR**: mezclar el rediseño del fixture con el cambio que se está verificando deja sin oráculo a los dos.
 - [x] 32. (Hito 11 — ADR-142) `convertTextItemsToWords`: la alineación contra el flujo de glifos se calcula para **todo** item, no solo los de más de un token (§3 del ADR: sin eso el empalme no se dispara nunca en el caso motivador, un item de un solo carácter). Se agrega el empalme de la cola de un item con la cabeza del siguiente cuando las seis condiciones de ADR-142 §1 se cumplen; el resultado concatena texto (NFC después de concatenar) y toma la envolvente de las cajas de tinta. **No** tocar `Contracts.md` (sin tipo/evento/código nuevo), el camino de reserva de ADR-020 §1 ni la alineación de ADR-102, que se reusa tal cual. Instrumentación nueva (`joinStats.merged`) logueada en `debug` junto a la de ADR-097 §5. Casos 58-61 de §13 y nueve filas nuevas en §14 (`split-word-merge.test.ts`, PDFs sintéticos escritos a mano — `pdf-lib` no genera la forma que dispara el corte).
-- [x] 33. (Hito 11 — ADR-140) `PdfPageRotatedError` en `pdf.errors.ts` (`code: PDF_PAGE_ROTATED`, `engineId: Pdf`, `retryable: false`, `details: { documentId, pageIndex, rotation }`). En `parsePage`, después de calcular `contentWords`/`annotationWords` y antes de construir `sortedWords`/`Page`: si `pageProxy.rotate !== 0` y `(contentWords.length > 0 || annotationWords.length > 0)`, lanza. **No** dispara sobre una página rotada sin texto nativo (§13 caso 63: va entera por OCR). El commit del contrato (`Contracts.md` §4, `shared/src/enums.ts`, la fila de este §11) fue **aparte**, con el ADR (R-2/R-19). Casos 62-63 de §13 y cinco filas nuevas en §14 (`page-rotation-guard.test.ts`, siete tests — la primera fila cubre los tres ángulos parametrizados).
+- [x] 33. (Hito 11 — ADR-140, retirado por ADR-271) El rechazo de una página girada con texto nativo.
 - [x] 34. (Hito 11 — ADR-141) `viewport.transform` se compone, exactamente una vez, en `convertTextItemsToWords` (origen y parte lineal de `item.transform`, vía `composeMatrix`/`composeVector` nuevos), en el flujo de glifos (ADR-102), en los orígenes corregidos (ADR-068) y en los rectángulos de imagen (ADR-065/ADR-066 §1). El volteo `pageHeight − yMax` de ADR-063 §2 se retira: `viewport.transform` ya lo incluye. `deriveRotation` mide `atan2(−dir.y, dir.x)` sobre el `dir` YA compuesto — la negación es la línea que hace que la etiqueta sea el ángulo visual de ADR-090 §4 y no su opuesto; es la **única** función que puebla `rotation` (vía `boundingBoxFromParallelogram`), así que el arreglo no se replica. **No** toca `advanceStartOf`/`advanceEndOf`/`compareAlongAdvance`/`crossAxisOf` (ADR-067), `toUprightFrame`, el pintado rotado de ADR-066 §7, `bbox.rotation` de OCR, ni el guard de ADR-140 (sigue lanzando, sin condicionarlo a esta composición). Casos 64-65 de §13, dos filas nuevas en §14, y `03_Data_Model.md` §6 gana la definición normativa del marco de coordenadas.
 
 - [x] 35. (ADR-140 §2, revisión de la ronda A, B-5) Verificar el export de una **hoja escaneada con `/Rotate 90`** sobre el producto: escenario E2E en Electron con `tests/e2e/support/scannedPdf.ts` más `setRotation(degrees(90))`, export y comprobación de los píxeles del PDF exportado sobre la entidad (tapada, en su lugar, con el texto vecino intacto). Si sale rojo, el guard se ensancha según ADR-140 §2, con decisión del planificador. El test de integración `scanned-rotated-export.test.ts` cubre la fusión y el render `full`, pero no reemplaza esta verificación. Verde el 2026-09-27 (`tests/e2e/scanned-rotated-export.spec.ts`). Queda sin cubrir la variante inversa, la más común en escáneres: imagen almacenada de costado y `/Rotate` que la endereza (revisión de la ronda A, N-8).
@@ -753,6 +897,11 @@ PdfEngineOutput {
 - [x] 38. (1.2, frente 6 — **ADR-244 §7**) `readExportedText` (§6), con su `ReadExportedTextPayload` en `@anonly/shared` y su caso en el entry-point del PdfWorker. Casos 83-84 y sus filas de §14.
 - [x] 39. (1.2, frente 1 — **ADR-238 §3**) `PdfEngineInput.sourceFormat`, copiado a `Document.sourceFormat` y a `DocumentParsed.sourceFormat`; sin `pdfVersion` cuando no es `"pdf"`. Sus filas de §14.
 - [x] 40. (1.2, frente 4 — **ADR-243 §9**) `pageIndexOffset`, `pageOrigin` y `drawnImages` (§6 y §10), con la miniatura leída antes del `cleanup()` de ADR-230. Sus filas de §14.
+- [x] 42. (1.3 — **ADR-259**) En el recorrido de `parsePage`: `Tm` avanza con cada `showText`, `paintFormXObjectBegin` aplica la matriz del Form, y `beginAnnotation` compone la suya. Casos 85 a 87.
+- [x] 43. (1.3 — **ADR-270**) El escaneo con poco texto en `parsePage`: `hiddenLayer.sparse`. Casos 88 a 91.
+- [x] 44. (1.3 — **ADR-271** y ADR-270 §4) Las páginas giradas con texto se leen, y la foto de un escaneo con sello dentro de un Word va como región. Casos 62 y 92.
+- [x] 45. (1.3 — **ADR-259, enmienda**) Una anotación empieza sin espaciado y con la matriz base; los anchos usan la escala de cada fuente, `UserUnit` y `Ts`. Casos 93 a 99.
+- [x] 41. (1.3 — **ADR-258 §9, paso 2**) `readLayout` y `decodePageLayouts` (§6.1), en un archivo propio, y el trabajo `pdf-layout` en el entry-point del PdfWorker. Tests de la tabla de §6.1.
 
 ---
 

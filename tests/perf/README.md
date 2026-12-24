@@ -4,11 +4,90 @@
 
 Dos instrumentos, un mismo arnés (`tests/e2e/support/electronApp.ts`): `pipeline-timing.spec.ts` mide tiempos (H-07, ADR-149) y `memory.spec.ts` mide memoria M1/M2 (H-10, ADR-146). `memory-attribution.spec.ts` son corridas de atribución del exceso encontrado en P2 — no forman parte de la caracterización base.
 
+## Validación de multidocumentos
+
+`pnpm test:tab-validation` prepara los recursos, compila para pruebas y ejecuta
+una cola de Electron con un solo proceso de pruebas, sin reintentos. Con el
+build de pruebas ya actualizado se puede ejecutar directamente
+`node --import tsx tests/perf/run-tab-validation.ts`. La salida por ejecución
+queda bajo `.measure/tab-validation/`. El proceso falla si falla cualquier tanda.
+
+- `tab-office-batch.spec.ts` alterna el orden de las dos modalidades por ronda
+  (`ANONLY_OFFICE_ROUNDS`, 3 por defecto). Solo el ensayo de lote entrega
+  `INIT` al worker, mantiene abierto el conversor y adelanta los dos DOCX
+  siguientes. Se verifica si se abrió el host en cada conversión. Comprueba
+  el texto de todas las páginas y la disponibilidad de la salida Word.
+  `ANONLY_OFFICE_ARMS` elige las modalidades (`turn`, `first`, `batch`,
+  `batch4`) y `ANONLY_OFFICE_SCENARIOS`, las colas (`uniforme`, `mixta`,
+  `cortos`, `fotos`), separadas por comas. `ANONLY_OFFICE_RESULTS` es la
+  carpeta de salida. La tanda completa con fotos lleva unos 26 minutos.
+- `tab-office-state.spec.ts` no mide tiempos de la cola: comprueba que un
+  lote dé los mismos PDF que cada Word solo, que un archivo roto o cancelado no
+  afecte a los demás y que el conversor aguante `ANONLY_OFFICE_REPEATS`
+  conversiones seguidas (40 por defecto). Se corre por archivo explícito.
+- `tab-stress.spec.ts` reutiliza la ventana durante cinco tandas por defecto
+  (`ANONLY_STRESS_CYCLES`). Revisa las salidas con texto, las ediciones, el
+  orden de los eventos, los cierres, las URL y la memoria. El registro
+  `seen` cuenta pestañas, documentos y buffers, en ese orden. `live` indica
+  cuántas referencias siguen vivas tras la recolección. Un caso separado
+  rasteriza seis páginas para verificar la pausa durante el OCR.
+- `document-tabs.spec.ts` repite tres veces los escenarios de la interfaz
+  existente, incluidos error, contraseña, exportación simultánea y Word.
+
+Los documentos son sintéticos. Los perfiles de densidad están en
+`support/tabPdf.ts`. La campaña de memoria por cantidad de pestañas sigue en
+`pnpm test:tab-memory`.
+
 ## Qué corre `pnpm test:perf`
 
 **Solo `tests/perf/pipeline-timing.spec.ts`** (decisión del humano, 2026-09-29; `07_Performance_Strategy.md` §11.4). Todo lo demás de este directorio son campañas y arneses de medición que se corren **por archivo explícito** —con sus `run-*.sh` o con `pnpm exec playwright test --config=playwright.perf.config.ts <archivo>`— y no forman parte del gate. Ningún `run-*.sh` invoca `pnpm test:perf`; si uno lo hiciera, su archivo se sumaría a `pipeline-timing.spec.ts` en vez de reemplazarlo.
 
 `pipeline-timing.spec.ts` **siempre** exige que el pipeline llegue a `Ready` y que se haya medido un tiempo positivo, y reporta cada tiempo. Los umbrales (8 s nativo, 60 s escaneado y la primera fila de ADR-151 §3) se aplican **solo** con `ANONLY_PERF_ENFORCE_BUDGET=1`, antes de cada release y en el hardware de referencia; la decisión vive en `support/pipelineTiming.ts`, con test. En CI el job mide y reporta sin umbral.
+
+## Memoria de las pestañas de la 1.3
+
+En otra computadora, desde la raíz de la rama, instalá las dependencias
+y ejecutá la campaña. El segundo comando prepara los modelos y el conversor,
+compila el cliente de prueba y el shell, y corre las siete tandas en serie.
+
+```sh
+pnpm install --frozen-lockfile
+pnpm test:tab-memory
+```
+
+Si ya tenés los assets y el build de Electron de pruebas actualizados
+(`VITE_E2E=1` para el cliente), podés ejecutar la cola directamente.
+
+```sh
+node --import tsx tests/perf/run-tab-memory.ts
+```
+
+Cada caso abre una instancia nueva con el perfil Intermedio. El orden es
+`dense`, `control`, `variable`, `long`, `word`, `image` y `scan`. El control
+repite los PDF densos con todas las vistas activas en el motor. Para repetir
+solo la comparación agregá `dense control` al comando. La variable
+`ANONLY_TAB_LIMIT` admite 1, 3, 5, 10 o 20 y por defecto llega a 20.
+
+Para validar la exportación durante otro análisis, ejecutá
+`node --import tsx tests/perf/run-tab-memory.ts overlap`. Este caso optativo
+también se puede agregar al final de una lista de casos. Siempre usa dos
+documentos y conserva la campaña original de siete casos para compararla
+entre equipos. Empieza a exportar el PDF de cinco páginas cuando el OCR ya
+procesó una página del escaneo de veinte. Verifica los id, el nombre y el
+número de páginas del PDF descargado, y el cierre sin URL vivas.
+`overlapMs` mide desde `EXPORT_STARTED` hasta el primero entre
+`EXPORT_FINISHED` y `OCR_FINISHED`. `overlapPeakMiB` es el mayor RSS sumado
+observado en ese intervalo y queda en `null` si no hubo muestras.
+
+Antes de cada tanda se exige una muestra de CPU de hasta 35 % y al menos
+4.000 MiB disponibles. Si la carga persiste durante cinco minutos se detiene
+la cola. Los fallos de una prueba quedan registrados y permiten continuar
+con la siguiente. El script devuelve un código distinto de cero si falla
+alguna o si se interrumpe la cola por carga.
+
+Cada ejecución deja `results.json` y un log por caso en
+`.measure/tab-memory/<fecha-UTC>/`. El informe se actualiza al terminar
+cada caso. Ver [resultados y método de la primera campaña](../../docs/roadmap/mediciones/transversal/Memoria_Pestanas_2026-12-20.md).
 
 ## Memoria del conversor de la 1.2
 
@@ -38,6 +117,40 @@ PDF, DOCX, XLSX o PPTX como contraste. La app recibe nombres neutros.
 Usá la configuración de rendimiento sin trazas, capturas ni video. Los
 informes solo deben identificar los casos por su ID. La prueba de Node
 `docx-memory.ts` mide el paquete OOXML por separado y simula el PDF intermedio.
+
+## Convertir archivos
+
+`convert-files.spec.ts` mide cuánto tarda y cuánta memoria pide pasar un
+escaneo a Word y después, sin cerrarlo, a texto. Cada vuelta usa una app nueva.
+El informe queda en `.measure/convert-files/<fecha>/results.json` y trae, por
+tramo, el tiempo, el pico de memoria de todos los procesos, el trabajo de cada
+pool y una huella del texto obtenido. Las lecturas del OCR (`ocr-page`) salen además
+repartidas en `lectura-primera`, `lectura-otra` (otro ángulo), `lectura-muestra` y
+`lectura-segunda`.
+
+Los documentos entran por `ANONLY_REAL_DOC_C1`, `ANONLY_REAL_DOC_C2`,
+etc. La app los recibe con ese nombre, y el informe solo lleva el ID, el peso y
+la cantidad de páginas.
+
+```bash
+VITE_E2E=1 pnpm --filter @anonly/react-client build
+pnpm --filter @anonly/desktop-shell build
+ANONLY_REAL_DOC_C1=/ruta/absoluta/C1.pdf \
+  caffeinate -i pnpm playwright test --config=playwright.perf.config.ts convert-files.spec.ts
+```
+
+| Variable                    | Qué hace                                                       | Sin valor |
+| --------------------------- | -------------------------------------------------------------- | --------- |
+| `ANONLY_CONVERT_ROUNDS`     | Vueltas por documento, de 1 a 10                               | 3         |
+| `ANONLY_CONVERT_REST_S`     | Segundos de descanso entre corridas, para que el equipo enfríe | 60        |
+| `ANONLY_CONVERT_PRESETS`    | Perfiles a medir, separados por coma                           | `medium`  |
+| `ANONLY_CONVERT_ONLY`       | Solo algunos documentos, como `C1,C3`                          | todos     |
+| `ANONLY_CONVERT_OUTPUT_DIR` | Guarda los archivos convertidos; tiene que estar fuera del repo | no guarda |
+| `ANONLY_CONVERT_CHECK`      | Con `1`, usa dos escaneos sintéticos de `.measure/fixtures`    | no        |
+
+`ANONLY_CONVERT_CHECK=1` solo sirve para comprobar que el medidor funciona:
+esos números no son punto de partida de ninguna comparación. Los tiempos solo
+se comparan entre corridas de la misma máquina.
 
 ## Por qué Electron y no un servidor de desarrollo
 

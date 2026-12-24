@@ -15,6 +15,7 @@
       "@anonly/event-system": ["../packages/anonymization-core/event-system/src/index.ts"],
       "@anonly/export-engine": ["../packages/anonymization-core/export-engine/src/index.ts"],
       "@anonly/ooxml": ["../packages/anonymization-core/ooxml/src/index.ts"],
+      "@anonly/pdf-text": ["../packages/anonymization-core/pdf-text/src/index.ts"],
       "@anonly/convert-engine": ["../packages/anonymization-core/convert-engine/src/index.ts"],
       "@anonly/regex-engine": ["../packages/anonymization-core/regex-engine/src/index.ts"],
       "@anonly/ner-engine": ["../packages/anonymization-core/ner-engine/src/index.ts"],

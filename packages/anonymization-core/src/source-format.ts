@@ -11,12 +11,17 @@
  * regla de transición de ADR-238 §6) no se decide acá.
  */
 
-import type { SourceFormat, UnsupportedFormatReason } from "@anonly/shared";
+import type { LegacyOfficeFormat, SourceFormat, UnsupportedFormatReason } from "@anonly/shared";
 
 /** Resultado del reconocimiento. */
 export type SourceFormatDetection =
   | { readonly kind: "supported"; readonly format: SourceFormat }
-  | { readonly kind: "unsupported"; readonly reason: UnsupportedFormatReason }
+  | {
+      readonly kind: "unsupported";
+      readonly reason: UnsupportedFormatReason;
+      /** Un formato viejo de Office (ADR-258 §7): solo `files.open` lo mira. */
+      readonly legacy?: LegacyOfficeFormat;
+    }
   // ADR-238 §2.2: contenedor OLE con EncryptionInfo y EncryptedPackage. No se
   // sabe si es Word, Excel o PowerPoint hasta descifrarlo.
   | { readonly kind: "encrypted-office" };
@@ -67,11 +72,18 @@ const OFFICE_VARIANTS: ReadonlySet<string> = new Set([
 ]);
 const OPENDOCUMENT_MIME_PREFIX = "application/vnd.oasis.opendocument.";
 
-const OLE_LEGACY_STREAMS: ReadonlySet<string> = new Set([
-  "WordDocument",
-  "Workbook",
-  "Book",
-  "PowerPoint Document",
+const OLE_LEGACY_STREAMS: ReadonlyMap<string, LegacyOfficeFormat> = new Map([
+  ["WordDocument", "doc"],
+  ["Workbook", "xls"],
+  ["Book", "xls"],
+  ["PowerPoint Document", "ppt"],
+]);
+
+/** Sin plantillas ni dibujos: esos OpenDocument no se abren en ningún lado. */
+const OPENDOCUMENT_FORMATS: ReadonlyMap<string, LegacyOfficeFormat> = new Map([
+  ["text", "odt"],
+  ["spreadsheet", "ods"],
+  ["presentation", "odp"],
 ]);
 
 /**
@@ -336,9 +348,9 @@ function detectOpenDocument(bytes: Uint8Array): SourceFormatDetection {
   const start = 30 + nameLength + extraLength;
   const end = Math.min(start + compressedSize, bytes.byteLength);
   const mime = ascii(bytes, start, end - start);
-  return mime.startsWith(OPENDOCUMENT_MIME_PREFIX)
-    ? { kind: "unsupported", reason: "opendocument" }
-    : UNKNOWN;
+  if (!mime.startsWith(OPENDOCUMENT_MIME_PREFIX)) return UNKNOWN;
+  const legacy = OPENDOCUMENT_FORMATS.get(mime.slice(OPENDOCUMENT_MIME_PREFIX.length));
+  return { kind: "unsupported", reason: "opendocument", ...(legacy && { legacy }) };
 }
 
 // ─── Contenedor OLE (ADR-238 §2.2, MS-CFB) ───
@@ -355,7 +367,8 @@ function detectOle(bytes: Uint8Array): SourceFormatDetection {
       return { kind: "encrypted-office" };
     }
     for (const name of names) {
-      if (OLE_LEGACY_STREAMS.has(name)) return { kind: "unsupported", reason: "office-legacy" };
+      const legacy = OLE_LEGACY_STREAMS.get(name);
+      if (legacy !== undefined) return { kind: "unsupported", reason: "office-legacy", legacy };
     }
     return UNKNOWN;
   } catch {

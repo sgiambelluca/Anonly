@@ -6,6 +6,35 @@ El versionado sigue [Semantic Versioning](https://semver.org/lang/es/).
 
 Acá se resumen los cambios para quienes usan Anonly. Al correr `pnpm run version`, [Changesets](./.changeset/README.md) genera el historial técnico en el `CHANGELOG.md` de cada paquete.
 
+## 1.3.0
+
+### Varios documentos a la vez
+
+- Abrí varios documentos juntos, cada uno en su pestaña. Mientras revisás el primero, Anonly analiza los siguientes. Podés pausar, cambiar el orden o sacar uno de la espera.
+- La barra del documento ahora es una sola, y deja más lugar para leer.
+
+### Convertir archivos
+
+- Desde Inicio, **Convertir archivos** pasa un PDF a Word, Excel, PowerPoint, imágenes, texto o Markdown, y un archivo de Office o una imagen a PDF. Todo se hace en tu equipo.
+- En la misma pantalla podés unir, separar, ordenar, recortar, numerar, comprimir, comparar, completar y firmar, limpiar, reparar, poner o sacar la contraseña, pasar a PDF/A y hacer que un escaneo se pueda buscar.
+- En Windows, el clic derecho sobre un archivo suma **Convertir con Anonly**.
+- **Convertir no anonimiza**: el archivo sale con todo su contenido.
+
+### Cambios en la detección
+
+- **Un escaneo con un sello o una marca de agua encima ahora se lee entero.** Antes Anonly buscaba datos solo en el sello, y los de la hoja quedaban sin tapar. Si anonimizaste un documento así con una versión anterior, revisá la copia.
+- Se corrigieron casos en que el tapado podía quedar corrido: renglones escritos en varios pedazos, texto subido o bajado, letras con espaciado propio, y sellos o anotaciones con su propia medida.
+- Cancelar una exportación ya no puede dejar un archivo que se confunda con el de la exportación siguiente.
+- Ahora se puede anonimizar un PDF con páginas giradas y texto, que antes no se abría.
+- El mismo documento puede dar un resultado distinto que en la versión anterior.
+
+### Limitaciones conocidas
+
+- Revisá la copia antes de compartirla. El reconocimiento puede omitir datos en imágenes borrosas.
+- Una página escaneada que ya trae 200 letras o más de texto, o que viene cortada en tiras, puede leerse solo por ese texto y no por la foto. Consultá [las limitaciones](./README.md#limitaciones-conocidas).
+- **Hacer que se pueda buscar** se ofrece solo para páginas sin ningún texto: no alcanza a un escaneo con un sello.
+- Un PDF pasado a Word, Excel o PowerPoint se rearma a partir de la página. Puede necesitar retoques, sobre todo si es un escaneo.
+
 ## 1.2.0
 
 ### Más formatos para abrir y compartir
@@ -42,6 +71,7 @@ Consultá la [guía con capturas](./README.md#cómo-funciona) y los [instaladore
 | `@anonly/event-system`       | Event Bus tipado                                  | [`event-system/CHANGELOG.md`](./packages/anonymization-core/event-system/CHANGELOG.md)                   |
 | `@anonly/convert-engine`     | Importación de imágenes y documentos de Office     | [`convert-engine/CHANGELOG.md`](./packages/anonymization-core/convert-engine/CHANGELOG.md)                |
 | `@anonly/ooxml`              | Lectura, limpieza y verificación de Word           | [`ooxml/CHANGELOG.md`](./packages/anonymization-core/ooxml/CHANGELOG.md)                                  |
+| `@anonly/pdf-text`           | Capa de texto invisible de un PDF                 | [`pdf-text/CHANGELOG.md`](./packages/anonymization-core/pdf-text/CHANGELOG.md)                           |
 | `@anonly/pdf-engine`         | Extracción de PDF                                 | [`pdf-engine/CHANGELOG.md`](./packages/anonymization-core/pdf-engine/CHANGELOG.md)                       |
 | `@anonly/ocr-engine`         | OCR con Tesseract.js                              | [`ocr-engine/CHANGELOG.md`](./packages/anonymization-core/ocr-engine/CHANGELOG.md)                       |
 | `@anonly/regex-engine`       | Patrones determinísticos                          | [`regex-engine/CHANGELOG.md`](./packages/anonymization-core/regex-engine/CHANGELOG.md)                   |

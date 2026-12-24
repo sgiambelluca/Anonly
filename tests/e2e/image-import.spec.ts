@@ -38,6 +38,9 @@ for (const scan of ["sin capa", "con capa", "con capa y lectura de imagen"] as c
     const sheet = pdf.addPage([600, 240]);
     if (scan !== "sin capa") {
       sheet.drawText("CAPAFALSA de prueba del archivo", { x: 47.5, y: 177.5, size: 24.5 });
+      // Una capa con menos de 200 caracteres es un sello, y la foto se lee siempre (ADR-270).
+      for (let y = 20; y < 100; y += 10)
+        sheet.drawText("Renglón inventado de la capa del escáner", { x: 47.5, y, size: 8 });
       if (!readImage) sheet.drawText("DNI " + DNI, { x: 47.5, y: 120, size: 24.5 });
     }
     sheet.drawImage(image, { x: 0, y: 0, width: 600, height: 240 });

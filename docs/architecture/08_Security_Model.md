@@ -308,10 +308,10 @@ Nada de eso sale del documento original. Lo verifica `pdfa-xmp-only-app-fields` 
 
 1. PDF Engine detecta protección → emite `PDF_PASSWORD_REQUIRED`.
 2. UI pide password al usuario.
-3. El password viaja **solo en RAM**, en exactamente **dos** payloads del transporte (enmendado por ADR-050 §3): el job `pdf-parse` (PdfWorker) y el control broadcast `load-document` (RenderWorkers, `LoadDocumentPayload.password`). En ningún otro mensaje, payload ni evento.
+3. El password viaja **solo en RAM**. Al anonimizar un PDF va en exactamente **dos** payloads del transporte (enmendado por ADR-050 §3): el job `pdf-parse` (PdfWorker) y el control broadcast `load-document` (RenderWorkers, `LoadDocumentPayload.password`). El de un Office va en `decrypt-office` (ADR-242). «Convertir archivos» (ADR-257, ADR-258) suma `pdf-tool` y `pdf-layout`, en sus workers propios. En ningún otro mensaje, payload ni evento.
 4. Cada worker lo usa para abrir el PDF con PDF.js y lo **descarta de su scope**: ni el PdfWorker ni el RenderWorker lo guardan en su estado (una vez abierto el `PDFDocumentProxy`, no se vuelve a necesitar en el worker).
 5. No se loguea (regla R-9 + regla específica de logger).
-6. **No se persiste fuera de RAM** (ADR-050 §3): ni disco, ni IndexedDB, ni `localStorage`, ni logs, ni eventos. En RAM se retiene **host-side** mientras el documento esté abierto — en `retainedInputs` del Orchestrator (para re-correr el pipeline) y junto a `{ buffer, pageCount }` del `RenderEngine` host (para re-primear workers nuevos o reemplazados, ADR-043 §5) — y se borra en `DOCUMENT_CLOSED`/`unloadDocument`/`dispose`.
+6. **No se persiste fuera de RAM** (ADR-050 §3): ni disco, ni IndexedDB, ni `localStorage`, ni logs, ni eventos. En RAM se retiene **host-side** mientras el documento esté abierto — en `retainedInputs` del Orchestrator (para re-correr el pipeline) y junto a `{ buffer, pageCount }` del `RenderEngine` host (para re-primear workers nuevos o reemplazados, ADR-043 §5) — y se borra en `DOCUMENT_CLOSED`/`unloadDocument`/`dispose`. «Convertir archivos» lo retiene en el puerto `files` del façade mientras el archivo esté abierto, y lo suelta en `files.close` o en `dispose`. La contraseña nueva de «Proteger» no se retiene: viaja en el pedido.
 
 > **Por qué la retención host-side** (ADR-050, alternativa C descartada): sin ella, un RenderWorker reemplazado tras crash no puede recargar un documento protegido y el preview queda muerto en silencio hasta que el usuario reabra el archivo. La exposición adicional es nula en la práctica: es la misma RAM del mismo proceso donde ya vive el buffer del documento, en una app 100% local sin backend (ADR-002).
 
@@ -327,7 +327,10 @@ Nada de eso sale del documento original. Lo verifica `pdfa-xmp-only-app-fields` 
   - `pdf-engine`: `pdf.types.ts`, `pdf.engine.ts`, `worker/entry.ts`.
   - `render-engine`: `render.engine.ts` (`RetainedDocument.password`, host-side), `worker/kernel.ts` (lo pasa a `getDocument`, no lo retiene), `worker/entry.ts`.
   - `shared/src/types.ts`: `LoadDocumentPayload.password`.
+  - `shared/src/file-tools.ts`: los pedidos de «Convertir archivos» (ADR-257, ADR-258).
+  - `convert-engine`: `office-crypto.ts` (ADR-242), `convert.types.ts`, `convert.engine.ts`, `pdf-tools.ts`, `pdf-edit.ts` y `pdf-fill.ts`.
   - `src/orchestrator.ts`: `retainedInputs`, `retryWithPassword`.
+  - `src/file-tools.ts`, `src/file-tools-edit.ts` y `src/file-tools-final.ts`: la retención hasta `close` y los dos trabajos de §6.1.
   - **`src/types.ts`**: `ImportDocumentInput.password` y la firma de `retryWithPassword` en `IPipelineOrchestrator`. *(Hueco de la lista original: es el tipo público por el que el password entra al Core, así que no puede faltar en la enumeración — sin él, el primer grep real da un hallazgo falso.)*
 
   **Nota sobre el filtro**: la versión original (`grep -v "PDF_PASSWORD_REQUIRED\|errors.ts"`) no cubría los identificadores PascalCase (`PdfPasswordRequiredError`, `PdfPasswordRequired`), que aparecen en `pdf-engine/src/index.ts`, `pdf.errors.ts`, `shared/src/events.ts`, `shared/src/index.ts` y en un comentario de `src/worker-pool.ts`. Son el **nombre** del error, no el secreto; el filtro tiene que descartarlos por nombre, no por archivo.
@@ -439,6 +442,13 @@ Para evitar reidentificación por patrones:
 >
 > «Borrar datos locales» (§10.1) sigue borrando solo los caches de modelos y WASM. Los formatos son configuración, como los settings.
 - `IndexedDB`: solo modelos y wasm cacheados. Nunca documentos.
+
+> **«Convertir con Anonly» (ADR-258 §12, 1.3).** Es la única entrada por la que el shell lee un archivo del usuario sin su
+> diálogo. Lo acotan cuatro reglas: solo lo que sigue a `--convert`, solo extensiones de la lista, solo cuando el renderer lo
+> pide con un token de un solo uso, y la ruta nunca llega al renderer ni a un log. Los archivos no se guardan.
+>
+> **La firma de «Completar y firmar» (ADR-258 §8)** vive en la memoria del renderer mientras la pantalla está abierta. No va a
+> `localStorage`, a `IndexedDB` ni al disco.
 
 > **Memoria de reclasificación (ADR-085)**: cuando el usuario corrige el tipo de una entidad, el motor lo recuerda para que la corrección se propague a las ocurrencias que aparezcan después. Esa memoria incluye el **valor** corregido (`normalizedValue`), o sea contenido del documento — y por eso vive **solo en RAM, en la sesión de Grouping, por documento**, y se borra en `DOCUMENT_CLOSED`. **No** va a `localStorage` ni a `IndexedDB`: una lista de correcciones es un índice destilado de las entidades de la pericia (nombres de personas, organizaciones, direcciones), lo más sensible que se podría persistir. El costo aceptado es que reabrir el documento obliga a re-corregir (ADR-085, Consecuencias).
 

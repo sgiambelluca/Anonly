@@ -1011,6 +1011,8 @@ export class NerEngine implements IEngine {
     const spans: NerKernelSpan[] = [];
 
     for (const chunk of chunks) {
+      const pause = ctx.waitForResume?.();
+      if (pause) await pause;
       // Checkpoint de cancelación entre batches de inferencia (spec §12).
       if (ctx.abortSignal.aborted) {
         throw new CancelledError(input.documentId);

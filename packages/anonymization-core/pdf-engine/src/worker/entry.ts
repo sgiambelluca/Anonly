@@ -61,7 +61,7 @@ import { GlobalWorkerOptions } from "pdfjs-dist";
 import pdfWorkerUrl from "pdfjs-dist/build/pdf.worker.min.mjs?url";
 
 import { PdfEngine } from "../pdf.engine.js";
-import type { PdfEngineInput } from "../pdf.types.js";
+import type { PdfEngineInput, ReadLayoutInput } from "../pdf.types.js";
 
 /**
  * `pdfjs-dist` spawnea su propio Worker interno para `getDocument()` salvo
@@ -111,6 +111,12 @@ function buildLocalDefaultConfig(): EngineConfig {
         "convert-office": 120_000,
         "decrypt-office": 60_000,
         "align-docx": 60_000,
+        "office-to-pdf": 120_000,
+        "pdf-tool": 120_000,
+        "pdf-layout": 30_000,
+        "layout-to-file": 120_000,
+        "recode-image": 30_000,
+        "compare-files": 120_000,
       },
       maxRetries: {
         "pdf-parse": 1,
@@ -123,6 +129,12 @@ function buildLocalDefaultConfig(): EngineConfig {
         "convert-office": 0,
         "decrypt-office": 0,
         "align-docx": 0,
+        "office-to-pdf": 0,
+        "pdf-tool": 0,
+        "pdf-layout": 0,
+        "layout-to-file": 0,
+        "recode-image": 0,
+        "compare-files": 0,
       },
       baseRetryDelayMs: 250,
       maxRetryDelayMs: 2000,
@@ -255,6 +267,8 @@ let engineInitialized: Promise<void> = engine.init(buildInitContext());
 startWorkerEntry({
   workerId: "pdf",
   jobType: "pdf-parse",
+  // ADR-257 §5: la forma de las páginas, en la instancia del pool "file-tools-pdf".
+  extraJobTypes: ["pdf-layout"],
   capabilities: WORKER_CAPABILITIES,
 
   /*
@@ -276,6 +290,17 @@ startWorkerEntry({
 
   async run(payload, ctx) {
     await engineInitialized;
+
+    // PDF_Engine.md §6.1: el trabajo "pdf-layout" lleva un ReadLayoutInput.
+    if (ctx.jobType === "pdf-layout") {
+      return engine.readLayout(payload as ReadLayoutInput, {
+        bus: bridgeBus,
+        logger: bridgeLogger,
+        cache: localCache,
+        abortSignal: ctx.abortSignal,
+        config: engineConfig,
+      });
+    }
 
     // ADR-244 §7: la relectura del PDF con texto viaja bajo el mismo jobType
     // "pdf-parse" y se distingue por forma (tiene `readExportedText`).

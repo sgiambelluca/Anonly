@@ -3,6 +3,7 @@
 # ADR-164 — Un OSD compartido por Core
 
 - **Estado**: Accepted, implementado y validado; T5 cerrada el 2026-09-15. Ver `roadmap/ocr/T5_OSD_Compartido_Cierre_Final.md` para aceptación, datos y límites. ImageData se evalúa por separado.
+- **Enmendado en la 1.3** (2026-12-24): [ADR-266](ADR-266-La-Hoja-Siguiente-Se-Prepara-En-Todos-Los-Perfiles.md) prepara la hoja siguiente en todos los perfiles.
 - **Fecha**: 2026-09-13.
 - **Decidido por**: el humano autoriza documentar, implementar con un subagente Luna y comparar el diseño actual con dos reconocedores que comparten OSD.
 - **Parte de**: T-5, campaña de optimización de memoria. Autoriza una campaña de varios módulos, separados por responsabilidad (ADR-124); no autoriza commits ni push.

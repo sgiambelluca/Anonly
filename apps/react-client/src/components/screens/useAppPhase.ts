@@ -9,7 +9,8 @@
  *
  * ADR-168 §4: si la salida es un fallo de importación (`resolveScanExit` →
  * `"load"`), en vez de latchear ②b cierra el documento y deja el error para
- * la `DropZone` de ①.
+ * la `DropZone` de ①. Un análisis cancelado hace lo mismo sin error (ADR-256
+ * §6).
  */
 
 import { PipelineStage } from "@anonly/anonymization-core";
@@ -92,10 +93,13 @@ export function useAppPhase(): AppPhase {
         setAdvancedForDocumentId(documentId);
       } else if (exit === "load") {
         // ADR-168 §4: el fallo de importación vuelve a ① por el mismo camino
-        // que `CloseDocumentButton` (`DOCUMENT_CLOSED`), y la `DropZone` se
-        // monta en estado de error con el nombre del archivo y el motivo.
-        const pipeline = usePipelineStore.getState();
-        recordImportFailure(describeImportFailure(documentName, pipeline.error));
+        // que cerrar el documento (`DOCUMENT_CLOSED`), y la `DropZone` se
+        // monta en estado de error con el nombre del archivo y el motivo. Un
+        // análisis cancelado vuelve igual, pero no hay error que contar.
+        if (stage === PipelineStage.Failed) {
+          const pipeline = usePipelineStore.getState();
+          recordImportFailure(describeImportFailure(documentName, pipeline.error));
+        }
         actions.closeDocument();
       }
     }

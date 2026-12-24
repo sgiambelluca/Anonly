@@ -53,6 +53,25 @@ export interface ReleaseNotesEntry {
 /** Más nueva primero. */
 export const RELEASE_NOTES: ReadonlyArray<ReleaseNotesEntry> = [
   {
+    version: "1.3.0",
+    date: "2026-12-24",
+    summary: "Trabajá con varios documentos a la vez y convertí archivos.",
+    notes: [
+      {
+        kind: "new",
+        text: "Abrí varios documentos, cada uno en su pestaña: mientras revisás uno, Anonly analiza los siguientes.",
+      },
+      {
+        kind: "new",
+        text: "Convertí, uní, separá o comprimí archivos desde Inicio, sin que salgan de tu equipo. Convertir no anonimiza.",
+      },
+      {
+        kind: "fix",
+        text: "Un escaneo con un sello encima ahora se lee entero. Cambió la detección: revisá las copias que ya hiciste.",
+      },
+    ],
+  },
+  {
     version: "1.2.0",
     date: "2026-12-19",
     summary: "Ahora podés abrir Word, Excel, PowerPoint e imágenes.",

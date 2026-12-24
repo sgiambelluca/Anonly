@@ -32,6 +32,8 @@ export interface FakeUnoOptions {
   readonly slides?: ReadonlyArray<number>;
   readonly noFrame?: boolean;
   readonly noDispatch?: boolean;
+  /** `RedlineDisplayType` no da error, pero tampoco se aplica. */
+  readonly ignoresRedlineDisplay?: boolean;
   readonly opens?: boolean;
   /** Lanza una excepción UNO (un valor opaco) en `storeToURL`. */
   readonly storeThrows?: boolean;
@@ -43,7 +45,7 @@ export interface FakeUno {
   readonly thread: UnoThreadContext;
   readonly log: string[];
   readonly stores: Array<{ readonly url: string; readonly args: readonly unknown[] }>;
-  readonly pageStyles: Map<string, boolean>;
+  readonly pageStyles: Map<string, unknown>;
   readonly properties: Map<string, unknown>;
   readonly comments: { readonly sheets: UnoComment[][]; slides: number[] };
 }
@@ -61,11 +63,18 @@ export class FakeUnoException extends Error {
   readonly uno = true;
 }
 
+class Any {
+  constructor(
+    readonly type: unknown,
+    readonly value: unknown,
+  ) {}
+}
+
 export function createFakeUno(options: FakeUnoOptions = {}): FakeUno {
   const log: string[] = [];
   const stores: FakeUno["stores"] = [];
   const properties = new Map<string, unknown>();
-  const pageStyles = new Map<string, boolean>([
+  const pageStyles = new Map<string, unknown>([
     ["Default", true],
     ["Report", true],
   ]);
@@ -139,7 +148,13 @@ export function createFakeUno(options: FakeUnoOptions = {}): FakeUno {
 
   const doc: UnoDocument = {
     getPropertyValue: (name) => properties.get(name),
-    setPropertyValue: (name, value) => void properties.set(name, value),
+    setPropertyValue: (name, value) => {
+      properties.set(name, value);
+      // Como el LibreOffice real: `ShowChanges` solo cambia por `RedlineDisplayType`.
+      if (name === "RedlineDisplayType" && options.ignoresRedlineDisplay !== true) {
+        properties.set("ShowChanges", value instanceof Any && value.value === 2);
+      }
+    },
     getRedlines: () => ({
       hasElements: () => {
         if (accepted) {
@@ -193,17 +208,11 @@ export function createFakeUno(options: FakeUnoOptions = {}): FakeUno {
     },
   };
 
-  class Any {
-    constructor(
-      readonly type: unknown,
-      readonly value: unknown,
-    ) {}
-  }
-
   const thread: UnoThreadContext = {
     zetajs: {
       type: {
         byte: "byte",
+        short: "short",
         sequence: (element) => `sequence<${String(element)}>`,
         struct: () => "struct",
       },

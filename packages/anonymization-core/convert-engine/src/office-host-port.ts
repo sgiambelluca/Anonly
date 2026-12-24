@@ -7,24 +7,31 @@
  * del pool `convert`. Terminar ese Worker termina también el anidado.
  */
 
-import type { OfficeSourceFormat } from "./convert.types.js";
+import type { OfficePdfOptions } from "@anonly/shared";
+
 import {
   OfficeHostFailure,
   type OfficeDocumentKind,
+  type OfficeExportAs,
   type OfficeHostConvertRequest,
   type OfficeHostPhase,
   type OfficeHostResponse,
+  type OfficeInputFormat,
 } from "./office-host/protocol.js";
 
 export interface OfficeHostConversion {
   readonly kind: OfficeDocumentKind;
-  readonly extension: OfficeSourceFormat;
+  readonly extension: OfficeInputFormat;
   /** El paquete en claro; se transfiere al host. */
   readonly bytes: ArrayBuffer;
+  /** Solo el camino de §6.8: viaja tal cual en el pedido. */
+  readonly faithful?: OfficePdfOptions;
+  /** Ausente es `"pdf"` (§6.20). */
+  readonly exportAs?: OfficeExportAs;
 }
 
 export interface OfficeHost {
-  /** Resuelve con el PDF que dibuja LibreOffice, o rechaza con `OfficeHostFailure`. */
+  /** Resuelve con el PDF que dibuja LibreOffice (o el paquete, con `exportAs: "ooxml"`), o rechaza con `OfficeHostFailure`. */
   convert(conversion: OfficeHostConversion): Promise<ArrayBuffer>;
   /** Mata el host: libera su memoria y rechaza lo que esté en vuelo. */
   terminate(): void;

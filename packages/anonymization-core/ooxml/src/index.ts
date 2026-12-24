@@ -16,3 +16,11 @@ export type { DocxReplacementPlan, ImageCoverRequest, PlanInput } from "./plan.j
 export { writeCleanDocx } from "./write.js";
 export { verifyCleanDocx } from "./verify.js";
 export type { DocxVerifyResult } from "./verify.js";
+export { buildDocxFromPages } from "./layout/docx/build.js";
+export { buildXlsxFromPages } from "./layout/xlsx.js";
+export type { XlsxResult } from "./layout/xlsx.js";
+export { buildMarkdownFromPages } from "./layout/markdown.js";
+export { buildTextFromPages } from "./layout/plain-text.js";
+export { buildPptxFromPages } from "./layout/pptx/build.js";
+export { readPlainWords } from "./layout/plain-words.js";
+export type { PlainWord, PlainWords } from "./layout/plain-words.js";

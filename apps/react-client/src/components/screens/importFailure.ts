@@ -7,8 +7,9 @@
  * páginas que revisar (p. ej. `PDF_INVALID`). La UI lo decide con lo que ya
  * tiene: `pipeline.store.failedAtStage`. Sin cambio de contrato.
  *
- * Cualquier otro `Failed` (`OCRing`, `Detecting`, `Grouping`) y todo
- * `Cancelled` siguen pasando a ②b, donde sí hay documento. Si algún día el
+ * Cualquier otro `Failed` (`OCRing`, `Detecting`, `Grouping`) sigue pasando a
+ * ②b, donde sí hay documento. Un `Cancelled` también vuelve a ①, sin error:
+ * cancelar el único documento es salir (ADR-256 §6). Si algún día el
  * Orchestrator emite `Failed` sin haber pasado por la etapa en curso,
  * `failedAtStage` queda `null` y la clasificación cae al caso conservador
  * (banner en ②b), que es el comportamiento anterior a ADR-168 (ADR-168,
@@ -65,7 +66,8 @@ export function resolveFailedAtStage(
 
 /**
  * Adónde sale la pantalla de escaneo (ADR-150 + ADR-168 §4):
- * - `"load"`: fallo de importación → se cierra el documento y se vuelve a ①.
+ * - `"load"`: fallo de importación o análisis cancelado → se cierra el
+ *   documento y se vuelve a ①.
  * - `"work"`: la regla de `scanAdvance.ts` dice que ya se puede pasar a ②b.
  * - `"stay"`: se queda en ②a.
  */
@@ -74,6 +76,7 @@ export type ScanExit = "stay" | "work" | "load";
 export function resolveScanExit(
   params: ScanAdvanceParams & { readonly failedAtStage: PipelineStage | null },
 ): ScanExit {
+  if (params.stage === PipelineStage.Cancelled) return "load";
   if (isImportFailure(params.stage, params.failedAtStage)) return "load";
   return shouldAdvanceFromScan(params) ? "work" : "stay";
 }

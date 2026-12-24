@@ -222,6 +222,12 @@ export function keyLabel(token: KeyToken, platform: ShortcutPlatform): string {
   return token;
 }
 
+/** El atajo como se escribe en una pista: `⌘Z` en Mac, `Ctrl+Z` en el resto. */
+export function shortcutText(id: ShortcutId, platform: ShortcutPlatform): string {
+  const combo = SHORTCUTS.find((shortcut) => shortcut.id === id)?.combos[0] ?? [];
+  return combo.map((token) => keyLabel(token, platform)).join(platform === "mac" ? "" : "+");
+}
+
 /** La bajada de la ayuda (`Atajos.dc.html`). */
 export function shortcutsLead(platform: ShortcutPlatform): string {
   return platform === "mac"

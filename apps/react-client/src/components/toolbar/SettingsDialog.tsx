@@ -36,6 +36,7 @@
  * formulario queda abierto para seguir editando.
  */
 
+import { PipelineStage } from "@anonly/anonymization-core";
 import {
   CheckIcon,
   CircleCheckIcon,
@@ -57,8 +58,11 @@ import {
   readShellPlatform,
   sameEngineConfigOverrides,
 } from "../../core-adapter/settingsToEngineConfig.js";
+import { useConvertStore } from "../../store/convert.store.js";
 import { useDetectionStore } from "../../store/detection.store.js";
 import { useDocumentStore } from "../../store/document.store.js";
+import { useDocumentTabs } from "../../store/documentTabs.js";
+import { usePipelineStore } from "../../store/pipeline.store.js";
 import {
   installsWithoutAsking,
   searchesAutomatically,
@@ -137,6 +141,13 @@ const PERFORMANCE_PRESET_OPTIONS: ReadonlyArray<SelectOption<PerformancePreset>>
 // Únicos idiomas de OCR documentados (docs/core/OCR_Engine.md, MVP.md §2.3,
 // default de settings.store.ts): ampliar esta lista requiere actualizar esos
 // docs primero (R-19).
+/** Las etapas desde las que se puede reanalizar (Orchestrator.md §6). */
+const REANALYZABLE_STAGES: ReadonlySet<PipelineStage> = new Set([
+  PipelineStage.Ready,
+  PipelineStage.Done,
+  PipelineStage.Failed,
+]);
+
 const OCR_LANGUAGE_OPTIONS = [
   // Sin los códigos ISO entre paréntesis (ADR-087 §4): "spa" y "eng" son cómo
   // se le pide el modelo al motor de reconocimiento de texto, no algo que el
@@ -162,7 +173,13 @@ export interface SettingsDialogProps {
 }
 
 export function SettingsDialog({ open, onClose }: SettingsDialogProps) {
+  const queued = useDocumentTabs((state) => state.tabs.length > 0);
   const documentId = useDocumentStore((state) => state.id);
+  // ADR-256 §1: la configuración se abre también durante el primer análisis, y
+  // reanalizar pide un documento que ya terminó (Orchestrator.md §6).
+  const stage = usePipelineStore((state) => state.stage);
+  const analysing = documentId !== null && !REANALYZABLE_STAGES.has(stage);
+  const ocrLocked = queued || analysing;
   // Valor fijo del equipo: se lee una vez (ADR-194 §4).
   const deviceSignals = useMemo(() => readDeviceSignals(), []);
 
@@ -310,6 +327,9 @@ export function SettingsDialog({ open, onClose }: SettingsDialogProps) {
     const nextOverrides = deriveCoreOverrides(next, detection, deviceSignals);
     const needsRecreate =
       documentId === null &&
+      !queued &&
+      // Recrear el Core soltaría los archivos de «Convertir archivos» (ADR-257).
+      useConvertStore.getState().files.length === 0 &&
       !sameEngineConfigOverrides(
         deriveCoreOverrides(previous, detection, deviceSignals),
         nextOverrides,
@@ -482,10 +502,12 @@ export function SettingsDialog({ open, onClose }: SettingsDialogProps) {
                 mientras Configuración está abierta no se abre ni se cierra un
                 documento, así que el alto no cambia (UX §11b.17).
               */}
-              {documentId !== null && (
+              {(documentId !== null || queued) && (
                 <p className="flex h-5 items-center gap-1.5 text-sm text-text-secondary">
                   <InfoIcon className="h-3.5 w-3.5 shrink-0" aria-hidden />
-                  Se aplica al próximo documento; no cambia el que está abierto.
+                  {queued
+                    ? "Se aplica al cerrar todos los documentos."
+                    : "Se aplica al próximo documento; no cambia el que está abierto."}
                 </p>
               )}
             </div>
@@ -493,12 +515,17 @@ export function SettingsDialog({ open, onClose }: SettingsDialogProps) {
             <div className="flex flex-col gap-2">
               <span className="text-sm font-semibold text-text-primary">Idiomas del documento</span>
               <span className="text-sm text-text-secondary">
-                Se usan para leer las páginas escaneadas.
+                {queued
+                  ? "Para cambiar la lectura de escaneos, cerrá todos los documentos."
+                  : analysing
+                    ? "Para cambiar la lectura de escaneos, esperá a que termine el análisis."
+                    : "Se usan para leer las páginas escaneadas."}
               </span>
               <div className="flex gap-4">
                 {OCR_LANGUAGE_OPTIONS.map((option) => (
                   <Checkbox
                     key={option.code}
+                    disabled={ocrLocked}
                     id={`settings-ocr-${option.code}`}
                     checked={ocrLanguages.includes(option.code)}
                     onCheckedChange={(checked) =>
@@ -548,6 +575,7 @@ export function SettingsDialog({ open, onClose }: SettingsDialogProps) {
               <div className="flex items-start gap-2.5">
                 <div className="mt-0.5">
                   <Checkbox
+                    disabled={ocrLocked}
                     id="settings-read-hidden-layer"
                     checked={readHiddenLayer}
                     onCheckedChange={setReadHiddenLayer}

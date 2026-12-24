@@ -10,6 +10,8 @@ export interface RcN1Job {
   readonly orientation: number | null;
   readonly dispatchedOrientation: number | null;
   readonly upscale: number;
+  /** La segunda lectura de ADR-264: lleva las palabras ya leídas. */
+  readonly secondRead: boolean;
   readonly imageBase64: string;
   terminal: string | null;
   result: unknown;
@@ -105,6 +107,7 @@ export async function installRcN1TransportObserver(page: Page): Promise<void> {
             dpi?: number;
             orientation?: number;
             upscale?: number;
+            known?: unknown;
             image: { widthPx: number; heightPx: number; format: string; bytes: ArrayBuffer };
           };
         };
@@ -129,6 +132,7 @@ export async function installRcN1TransportObserver(page: Page): Promise<void> {
             orientation: payload.orientation ?? null,
             dispatchedOrientation: payload.orientation ?? null,
             upscale: payload.upscale ?? 1,
+            secondRead: payload.known !== undefined,
             imageBase64: btoa(binary),
             terminal: null,
             result: null,

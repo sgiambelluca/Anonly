@@ -8,6 +8,7 @@
   la función pura `applyHiddenLayerOption` del PDF Engine, y la fusión se
   hace en `finishSession` del Grouping Engine. **Enmendado el 2026-12-11**
   (§1 y §5): la opción viene apagada.
+- **Enmendado en la 1.3** (2026-12-24): [ADR-270](ADR-270-Un-Escaneo-Con-Un-Sello-Se-Lee-Con-OCR.md) enmienda §2, §4 y §5.
 - **Fecha**: 2026-12-03.
 - **Decidido por**: el mantenedor eligió leer esas páginas con OCR al
   importar, detectar con la capa y con el OCR a la vez, y que sea una

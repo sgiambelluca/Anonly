@@ -23,6 +23,8 @@ En este acuerdo ficticio, el cambio de «María Fernández» a «M.F.» se aplic
 |---|---|
 | [![Word con los nombres, DNI y correos detectados](./docs/assets/screenshots/02-revisar-original.png)](./docs/assets/screenshots/02-revisar-original.png) | [![Vista previa con iniciales para los nombres y etiquetas para los demás datos](./docs/assets/screenshots/03-revisar-anonimizado.png)](./docs/assets/screenshots/03-revisar-anonimizado.png) |
 
+Podés abrir varios documentos a la vez. Cada uno queda en su pestaña y se analiza por turno, así que podés revisar el primero mientras Anonly sigue con los demás.
+
 ## Formatos de entrada
 
 | Archivo | Qué vas a ver |
@@ -33,7 +35,7 @@ En este acuerdo ficticio, el cambio de «María Fernández» a «M.F.» se aplic
 | PowerPoint (`.pptx`) | Una página por diapositiva visible, sin las notas del orador. |
 | JPEG, PNG, TIFF, WebP, GIF, BMP y AVIF | Una página por imagen o por página del TIFF. En GIF y WebP animados se lee el primer cuadro. |
 
-No necesitás instalar Office. Si el documento tiene una contraseña de apertura compatible, Anonly te la pide. Para archivos de Google Docs, Sheets o Slides, descargá una copia en el formato de Office correspondiente o en PDF. Convertí los archivos `.doc`, `.xls` y `.ppt` a formatos actuales y las fotos HEIC a JPEG o PNG.
+No necesitás instalar Office. Si el documento tiene una contraseña de apertura compatible, Anonly te la pide. Para archivos de Google Docs, Sheets o Slides, descargá una copia en el formato de Office correspondiente o en PDF. Los archivos `.doc`, `.xls`, `.ppt` y de OpenDocument se pasan antes al formato actual desde **Convertir archivos**. Convertí las fotos HEIC a JPEG o PNG con otro programa.
 
 ## Qué salida elegir
 
@@ -47,9 +49,23 @@ No necesitás instalar Office. Si el documento tiene una contraseña de apertura
 
 **Si el escáner ya agregó texto**, Anonly usa ese texto por defecto y te avisa. Esas páginas salen como imagen incluso en **PDF con texto**. Para comprobar también la imagen, activá **Configuración → Leer también la imagen de los escaneos que ya traen texto** antes de abrir el archivo. Puede cambiar lo que se detecta en el mismo documento.
 
+## Convertir archivos
+
+Desde Inicio, **Convertir archivos** cambia un documento de formato sin subirlo a ningún sitio. **No anonimiza: el archivo sale con todo su contenido.** Para ocultar datos, abrí el documento desde Inicio.
+
+| Con | Podés |
+|---|---|
+| Un PDF | Pasarlo a Word, Excel, PowerPoint, imágenes, texto o Markdown. Ordenar, separar, recortar o numerar sus páginas. Completarlo y firmarlo con una imagen de tu firma. Compararlo con otro PDF. Comprimirlo, pasarlo a PDF/A, repararlo, limpiar sus datos ocultos o ponerle contraseña. |
+| Un escaneo | Lo mismo, y agregarle texto para poder buscar en él. |
+| Word, Excel, PowerPoint y OpenDocument | Pasarlos a PDF, y los formatos viejos, al actual. |
+| Imágenes | Pasarlas a PDF o cambiar su formato. |
+| Varios archivos | Unirlos en un solo PDF. |
+
+Revisá el resultado: al pasar un PDF a Word o a Excel, las tablas y las columnas pueden quedar distintas. En Windows también podés empezar desde el Explorador, con el clic derecho y **Convertir con Anonly**.
+
 ## Privacidad
 
-El análisis y la conversión funcionan sin conexión, sin cuenta y sin telemetría. El motor procesa el documento en memoria. Vos elegís dónde guardar la copia. **La copia no hereda la contraseña del original.**
+El análisis y la conversión funcionan sin conexión, sin cuenta y sin telemetría. El motor procesa el documento en memoria. Vos elegís dónde guardar la copia. **La copia anonimizada no hereda la contraseña del original.** En **Convertir archivos**, un PDF que sigue siendo PDF la conserva, salvo al unirlo, pasarlo a PDF/A o sacarle la contraseña.
 
 Anonly consulta GitHub para buscar actualizaciones y las verifica antes de instalarlas. Podés desactivar la búsqueda automática en **Configuración → Actualizaciones → No buscar**. Consultá [qué se guarda en tu equipo](./PRIVACY.md).
 
@@ -65,6 +81,7 @@ Windows puede mostrar «editor desconocido» y macOS puede bloquear la primera a
 
 - **Revisá también lo que quedó visible.** Las iniciales y el contexto pueden identificar a una persona. Un dato omitido sigue visible incluso en el PDF de imagen.
 - Pueden pasar inadvertidos los nombres y direcciones poco frecuentes, los correos en escaneos borrosos y el texto girado. Los números de expediente judicial no se detectan automáticamente.
+- Un escaneo con mucho texto escrito encima (200 caracteres o más) y una marca que lo cruza, o con la foto partida en tiras, puede quedar en parte sin leer. Comparalo con el original.
 - El límite por imagen es de 50 megapíxeles y 16.384 píxeles por lado.
 - La interfaz está en español. Los formatos incorporados se orientan a documentos argentinos.
 
@@ -145,6 +162,8 @@ The interface is in Spanish. Built-in patterns focus on Argentine documents, inc
 3. **Choose replacements.** Use labels, fictional values, masks or black bars. For names, you can also choose **Iniciales**. In the [sample agreement](#cómo-funciona), both instances of María Fernández become M.F. The sidebar still shows the original values for review. All sample data is fictional.
 4. **Export a copy.** Compare **Original** and **Anonimizado**, then click **Exportar**. Open the saved copy and check every page before sharing.
 
+You can open several documents at once. Each one gets its own tab and they are analyzed in turn, so you can review the first while Anonly works on the rest.
+
 ## Supported files
 
 | File | What you can review |
@@ -155,7 +174,7 @@ The interface is in Spanish. Built-in patterns focus on Argentine documents, inc
 | PowerPoint (`.pptx`) | One page per visible slide, without speaker notes. |
 | JPEG, PNG, TIFF, WebP, GIF, BMP and AVIF | One page per image or TIFF page. Animated GIF and WebP files use the first frame. |
 
-Office does not need to be installed. Anonly prompts for a password on supported protected files. Download Google Docs, Sheets and Slides as Office files or PDFs first. Convert older `.doc`, `.xls` and `.ppt` files to current formats and HEIC photos to JPEG or PNG.
+Office does not need to be installed. Anonly prompts for a password on supported protected files. Download Google Docs, Sheets and Slides as Office files or PDFs first. Use **Convertir archivos** to update `.doc`, `.xls`, `.ppt` and OpenDocument files first. Convert HEIC photos to JPEG or PNG with another program.
 
 ## Choosing an output
 
@@ -169,9 +188,23 @@ The [export dialog](./docs/assets/screenshots/04-exportar.png) offers these opti
 
 **Scans with an existing text layer** use the scanner's text by default. Anonly flags those pages and exports them as images even in a searchable PDF. To analyze the image as well, turn on **Configuración → Leer también la imagen de los escaneos que ya traen texto** before opening the file. This can change which values Anonly finds in the same document.
 
+## Converting files
+
+**Convertir archivos**, on the home screen, changes a file's format on your computer. **It does not anonymize: the result keeps all of its content.** To hide information, open the document from the home screen instead.
+
+| With | You can |
+|---|---|
+| A PDF | Convert it to Word, Excel, PowerPoint, images, text or Markdown. Reorder, split, crop or number its pages. Fill it in and sign it with an image of your signature. Compare it with another PDF. Compress it, convert it to PDF/A, repair it, remove hidden data or set a password. |
+| A scan | Do all of the above and add searchable text. |
+| Word, Excel, PowerPoint and OpenDocument files | Convert them to PDF and update older formats. |
+| Images | Convert them to PDF or change their format. |
+| Several files | Merge them into one PDF. |
+
+Check the result: tables and columns can change when a PDF becomes a Word or Excel file. On Windows you can also right-click a file in Explorer and choose **Convertir con Anonly**.
+
 ## Privacy
 
-Analysis and conversion take place in memory on your computer, without an account or telemetry. You choose where to save the copy. **The exported file does not inherit the original password.**
+Analysis and conversion take place in memory on your computer, without an account or telemetry. You choose where to save the copy. **The anonymized copy does not inherit the original password.** In **Convertir archivos**, a PDF that stays a PDF keeps it, unless you merge it, turn it into PDF/A or remove its password.
 
 Anonly checks GitHub for updates and verifies them before installing. Disable automatic checks under **Configuración → Actualizaciones → No buscar**. See [what stays on your computer](./PRIVACY.md#what-stays-on-your-computer).
 

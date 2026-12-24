@@ -46,6 +46,11 @@ se abre tu aplicación de correo. No adjuntes documentos ni datos reales.
   se hacen en memoria. Anonly no guarda una copia del original ni conserva
   la contraseña al cerrar el documento. Si abrís un archivo protegido,
   **el PDF o Word que exportes no lleva contraseña**.
+- **Convertir archivos.** El resultado conserva todo el contenido del original:
+  no se anonimiza. Un PDF con contraseña la mantiene si solo cambiás ese PDF, y
+  la pantalla avisa cuando el archivo nuevo sale sin ella. La firma que
+  dibujes en _Completar y firmar_ no se guarda: dura mientras esa pantalla está
+  abierta.
 - **Archivos que elegís guardar.** Anonly guarda la copia en PDF/A o Word
   en la ubicación que elijas. También podés exportar tus tipos y formatos
   de detección a un archivo aparte. Revisá su contenido antes de compartirlo,
@@ -122,6 +127,11 @@ app. Please do not attach real documents or personal data.
   place in memory. Anonly keeps no copy of the original and does not retain
   the password after you close the document. If you open a protected file,
   **the exported PDF or Word document has no password**.
+- **Converting files** (_Convertir archivos_). The result keeps all of the
+  original content: nothing is anonymized. A password-protected PDF keeps its
+  password when you only change that PDF, and the screen tells you when the new
+  file has none. The signature you draw in _Completar y firmar_ is not stored: it
+  lasts while that screen is open.
 - **Files you choose to save.** You choose where to save the PDF/A or Word
   copy. You can also export your custom detection types and patterns to a
   separate file. Check it before sharing, especially if you included names

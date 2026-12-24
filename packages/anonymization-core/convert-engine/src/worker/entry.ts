@@ -1,9 +1,10 @@
 /**
  * ConvertWorker — entry-point que corre `ConvertEngine` (`convertImage`,
- * `decryptOffice` y `convertOffice`) dentro de un Web Worker de SO real
+ * `decryptOffice`, `convertOffice`, y los de «Convertir archivos») dentro de un Web Worker de SO real
  * (ADR-239 §1, ADR-240 §2, ADR-242 §1, `05_Worker_Architecture.md` §1.1). Un
- * solo worker acepta los tres trabajos `convert-image`, `decrypt-office` y
- * `convert-office` y `align-docx` (`extraJobTypes`); `ctx.jobType` dice cuál llegó.
+ * solo worker acepta `convert-image`, `decrypt-office`, `convert-office`,
+ * `align-docx`, `office-to-pdf`, `pdf-tool`, `layout-to-file`, `recode-image` y `compare-files` (`extraJobTypes`);
+ * `ctx.jobType` dice cuál llegó.
  * Es pura mensajería: envuelve el motor real sin tocar su lógica (patrón de
  * ADR-036 §3 y de `pdf-engine`).
  *
@@ -42,9 +43,20 @@ import {
 import { ConvertEngine } from "../convert.engine.js";
 import type {
   AlignDocxInput,
+  CompareFilesInput,
   ConvertImageInput,
   ConvertOfficeInput,
   DecryptOfficeInput,
+  EditPdfInput,
+  InspectPdfInput,
+  LayoutToFileInput,
+  MergePdfsInput,
+  PdfSourceInput,
+  OfficeToPdfInput,
+  RecodeFileInput,
+  RecodeImageInput,
+  SplitPointsInput,
+  UpdateOfficeInput,
 } from "../convert.types.js";
 
 const WORKER_CAPABILITIES: WorkerCapabilities = { maxPageBatchSize: 1 };
@@ -73,6 +85,12 @@ function buildLocalDefaultConfig(): EngineConfig {
         "convert-office": 120_000,
         "decrypt-office": 60_000,
         "align-docx": 60_000,
+        "office-to-pdf": 120_000,
+        "pdf-tool": 120_000,
+        "pdf-layout": 30_000,
+        "layout-to-file": 120_000,
+        "recode-image": 30_000,
+        "compare-files": 120_000,
       },
       maxRetries: {
         "pdf-parse": 1,
@@ -85,6 +103,12 @@ function buildLocalDefaultConfig(): EngineConfig {
         "convert-office": 0,
         "decrypt-office": 0,
         "align-docx": 0,
+        "office-to-pdf": 0,
+        "pdf-tool": 0,
+        "pdf-layout": 0,
+        "layout-to-file": 0,
+        "recode-image": 0,
+        "compare-files": 0,
       },
       baseRetryDelayMs: 250,
       maxRetryDelayMs: 2000,
@@ -208,7 +232,16 @@ let engineInitialized: Promise<void> = engine.init(buildInitContext(new AbortCon
 startWorkerEntry({
   workerId: "convert",
   jobType: "convert-image",
-  extraJobTypes: ["decrypt-office", "convert-office", "align-docx"],
+  extraJobTypes: [
+    "decrypt-office",
+    "convert-office",
+    "align-docx",
+    "office-to-pdf",
+    "pdf-tool",
+    "layout-to-file",
+    "recode-image",
+    "compare-files",
+  ],
   capabilities: WORKER_CAPABILITIES,
   ready: engineInitialized,
 
@@ -232,6 +265,41 @@ startWorkerEntry({
         return engine.convertOffice(payload as ConvertOfficeInput, engineCtx);
       case "align-docx":
         return engine.alignDocx(payload as AlignDocxInput, engineCtx);
+      case "office-to-pdf":
+        // Pasar a PDF trae `options`; pasar al formato actual, no (§6.20).
+        return "options" in (payload as object)
+          ? engine.officeToPdf(payload as OfficeToPdfInput, engineCtx)
+          : engine.updateOffice(payload as UpdateOfficeInput, engineCtx);
+      case "pdf-tool": {
+        // Las operaciones del mismo trabajo (ADR-257 y ADR-258 §9): editar y cortar por
+        // peso se distinguen por su forma; las demás traen `tool`.
+        const toolInput = payload as
+          | InspectPdfInput
+          | MergePdfsInput
+          | EditPdfInput
+          | SplitPointsInput
+          | (PdfSourceInput & { readonly tool: "extract" })
+          | (PdfSourceInput & { readonly tool: "repair" })
+          | (PdfSourceInput & { readonly tool: "pdfa-check" })
+          | (PdfSourceInput & { readonly tool: "fields" });
+        if ("edit" in toolInput) return engine.editPdf(toolInput, engineCtx);
+        if ("maxBytes" in toolInput) return engine.splitPoints(toolInput, engineCtx);
+        if (toolInput.tool === "extract") return engine.extractImages(toolInput, engineCtx);
+        if (toolInput.tool === "repair") return engine.repairPdf(toolInput, engineCtx);
+        if (toolInput.tool === "pdfa-check") return engine.checkPdfa(toolInput, engineCtx);
+        if (toolInput.tool === "fields") return engine.readFormFields(toolInput, engineCtx);
+        return toolInput.tool === "merge"
+          ? engine.mergePdfs(toolInput, engineCtx)
+          : engine.inspectPdf(toolInput, engineCtx);
+      }
+      case "recode-image":
+        return "sourceFormat" in (payload as object)
+          ? engine.recodeFile(payload as RecodeFileInput, engineCtx)
+          : engine.recodeImage(payload as RecodeImageInput, engineCtx);
+      case "compare-files":
+        return engine.compareFiles(payload as CompareFilesInput, engineCtx);
+      case "layout-to-file":
+        return engine.layoutToFile(payload as LayoutToFileInput, engineCtx);
       default:
         return engine.convertImage(payload as ConvertImageInput, engineCtx);
     }
@@ -241,7 +309,26 @@ startWorkerEntry({
   transferablesOf(result) {
     const candidate = result as Readonly<Record<string, unknown>> | null;
     const out: ArrayBuffer[] = [];
-    for (const key of ["pdf", "package", "cleanPackage", "alignment", "extraPdf", "mergedPdf"]) {
+    // `recodeFile` devuelve las imágenes sueltas; `compareFiles`, diferencias, sin `bytes`.
+    const images = Array.isArray(result) ? result : candidate?.["images"];
+    if (Array.isArray(images)) {
+      for (const { bytes } of images as ReadonlyArray<{ readonly bytes?: ArrayBuffer }>) {
+        if (bytes !== undefined) out.push(bytes);
+      }
+    }
+    const parts = candidate?.["parts"];
+    if (Array.isArray(parts)) {
+      for (const part of parts as ReadonlyArray<{ readonly pdf: ArrayBuffer }>) out.push(part.pdf);
+    }
+    for (const key of [
+      "pdf",
+      "package",
+      "cleanPackage",
+      "alignment",
+      "extraPdf",
+      "mergedPdf",
+      "bytes",
+    ]) {
       const value = candidate?.[key];
       if (value instanceof ArrayBuffer) out.push(value);
     }

@@ -3,6 +3,7 @@
 # ADR-051 — Cerrar un documento desde el Toolbar (el Escenario 7 no era ejercitable)
 
 - **Estado**: Accepted (opción ratificada por el humano el 2026-07-30: control en el `Toolbar` **con** `ConfirmDialog`)
+- **Enmendado por ADR-256** (2026-12-22, varios documentos): sale `CloseDocumentButton`; se cierra desde la × de la pestaña, con la misma confirmación.
 - **Fecha**: 2026-07-30
 - **Decidido por**: El planificador, sobre un gap de producto que implementador y revisor confirmaron por separado al cerrar el lote de PR17.
 - **Relacionado con**: ADR-048 §3 (asumía que el Escenario 7 era ejercitable con lo que ya existía — **este ADR corrige ese supuesto**), ADR-036 §7 (`ConfirmDialog` como componente común), `07_Performance_Strategy.md` §11.3 item 7 y §11.4 (el gate `test:leak` de Hito 11, que choca con la misma pared)

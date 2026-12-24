@@ -1,4 +1,4 @@
-<!-- CONTEXT: scope=ux | dependencias=adr/ADR-247-La-Interfaz-De-La-1.2-Carga-Revisa-Y-Exporta-Otros-Formatos.md,adr/ADR-224-Lo-Que-La-1.1-Cambia-En-El-Panel-De-Entidades-Y-El-Visor.md,adr/ADR-225-Un-Tipo-Del-Documento-Se-Edita-Se-Borra-Y-Se-Guarda.md,adr/ADR-226-El-Formato-Se-Nombra-Solo-Cuando-Es-Del-Usuario.md,adr/ADR-227-Los-Formatos-De-Deteccion-Se-Abren-Desde-Inicio-Y-Se-Guardan-A-Pedido.md,adr/ADR-228-El-Generador-Se-Arma-Con-Piezas-Que-Se-Arrastran.md,adr/ADR-229-La-Pantalla-De-Trabajo-En-La-1.1.md,00_Project_Vision.md,ui/React_Client.md,ADR-011-Grouping-First.md,ADR-012-Replacement-Modes.md,adr/ADR-036-Auditoria-Pre-Hito10-React-Client-Workers.md,adr/ADR-150-La-Pantalla-De-Escaneo-Dura-Lo-Que-Dura-El-Escaneo.md,adr/ADR-151-La-Primera-Pagina-Ya-Esta-Dibujada-Cuando-Se-Abre-El-Panel.md,adr/ADR-152-La-Pantalla-De-Escaneo-Dice-En-Que-Pagina-Va.md,adr/ADR-168-Pantallas-De-Carga-Y-Escaneo-Tras-Pruebas-De-Usuario.md,adr/ADR-169-La-Pantalla-De-Trabajo-Tras-Pruebas-De-Usuario.md,adr/ADR-170-Las-Vistas-Previas-De-Edicion-Las-Calcula-El-Core.md,adr/ADR-171-El-Usuario-Puede-Eliminar-Una-Entidad.md,adr/ADR-172-Deshacer-Y-Rehacer-Exactos.md,adr/ADR-174-Un-Agregado-Manual-Que-Choca-Se-Resuelve-En-El-Momento.md,adr/ADR-175-Un-Choque-Manual-No-Queda-Colgado.md,adr/ADR-176-Un-Choque-Pendiente-Bloquea-El-Export.md,adr/ADR-177-Una-Entidad-Eliminada-No-Ocupa-Lugar.md,adr/ADR-178-Lo-Contenido-Se-Oculta-Solo-Si-Su-Contenedor-Se-Elimina.md | audiencia=IA-implementador-ui+humanos | fase=4 (§3.1 aclarado en fase 10, ADR-036 §9; §3.3/§5.4 en fase 10.5 por ADR-057 —tokens abreviados— y ADR-058 —el reemplazo no se derrama, marca de degradado—, §8.2 por ADR-059 —checkbox de referencia de marcadores—; §3.3/§5.4 en fase 10.6 por ADR-060 —género— y por ADR-071/ADR-072 —el control de género pasa a ser un botón de tres estados visible solo en `placeholder`/`synthetic`, con la marca de "sin determinar" fusionada adentro, y el sintético respeta el género y deja de cambiar solo—; §5.4b en fase 10.7 por ADR-061 —agregado manual de entidades—; §5.4 en fase 10.9 por ADR-076 —un texto de reemplazo escrito a mano se conserva, qué lo reemplaza y cómo se vuelve al automático— y ADR-074 §6 —la marca de degradado se enciende más seguido porque ahora mide contra el rectángulo real—; §1/§2/§3/§4/§5/§7/§8/§11 reescritos en el rediseño post-10.9 por **ADR-087** —tres momentos en vez de cuatro paneles: un solo visor con toggle, el modo de reemplazo en tres niveles del árbol, el panel de Reglas retirado, el export sin controles técnicos, y la pantalla de escaneo con piso y techo—; §7.2/§7.3 en fase 11 por ADR-150/ADR-151/ADR-152 — la pantalla de escaneo pierde el techo y suelta cuando el stage es terminal, precalienta la página 1 para no entrar a un panel vacío, y muestra progreso real por etapa incluido el OCR) -->
+<!-- CONTEXT: scope=ux | dependencias=adr/ADR-252-Documentos-En-Pestanas-Y-Analisis-En-Cola.md,adr/ADR-247-La-Interfaz-De-La-1.2-Carga-Revisa-Y-Exporta-Otros-Formatos.md,adr/ADR-224-Lo-Que-La-1.1-Cambia-En-El-Panel-De-Entidades-Y-El-Visor.md,adr/ADR-225-Un-Tipo-Del-Documento-Se-Edita-Se-Borra-Y-Se-Guarda.md,adr/ADR-226-El-Formato-Se-Nombra-Solo-Cuando-Es-Del-Usuario.md,adr/ADR-227-Los-Formatos-De-Deteccion-Se-Abren-Desde-Inicio-Y-Se-Guardan-A-Pedido.md,adr/ADR-228-El-Generador-Se-Arma-Con-Piezas-Que-Se-Arrastran.md,adr/ADR-229-La-Pantalla-De-Trabajo-En-La-1.1.md,00_Project_Vision.md,ui/React_Client.md,ADR-011-Grouping-First.md,ADR-012-Replacement-Modes.md,adr/ADR-036-Auditoria-Pre-Hito10-React-Client-Workers.md,adr/ADR-150-La-Pantalla-De-Escaneo-Dura-Lo-Que-Dura-El-Escaneo.md,adr/ADR-151-La-Primera-Pagina-Ya-Esta-Dibujada-Cuando-Se-Abre-El-Panel.md,adr/ADR-152-La-Pantalla-De-Escaneo-Dice-En-Que-Pagina-Va.md,adr/ADR-168-Pantallas-De-Carga-Y-Escaneo-Tras-Pruebas-De-Usuario.md,adr/ADR-169-La-Pantalla-De-Trabajo-Tras-Pruebas-De-Usuario.md,adr/ADR-170-Las-Vistas-Previas-De-Edicion-Las-Calcula-El-Core.md,adr/ADR-171-El-Usuario-Puede-Eliminar-Una-Entidad.md,adr/ADR-172-Deshacer-Y-Rehacer-Exactos.md,adr/ADR-174-Un-Agregado-Manual-Que-Choca-Se-Resuelve-En-El-Momento.md,adr/ADR-175-Un-Choque-Manual-No-Queda-Colgado.md,adr/ADR-176-Un-Choque-Pendiente-Bloquea-El-Export.md,adr/ADR-177-Una-Entidad-Eliminada-No-Ocupa-Lugar.md,adr/ADR-178-Lo-Contenido-Se-Oculta-Solo-Si-Su-Contenedor-Se-Elimina.md | audiencia=IA-implementador-ui+humanos | fase=4 (§3.1 aclarado en fase 10, ADR-036 §9; §3.3/§5.4 en fase 10.5 por ADR-057 —tokens abreviados— y ADR-058 —el reemplazo no se derrama, marca de degradado—, §8.2 por ADR-059 —checkbox de referencia de marcadores—; §3.3/§5.4 en fase 10.6 por ADR-060 —género— y por ADR-071/ADR-072 —el control de género pasa a ser un botón de tres estados visible solo en `placeholder`/`synthetic`, con la marca de "sin determinar" fusionada adentro, y el sintético respeta el género y deja de cambiar solo—; §5.4b en fase 10.7 por ADR-061 —agregado manual de entidades—; §5.4 en fase 10.9 por ADR-076 —un texto de reemplazo escrito a mano se conserva, qué lo reemplaza y cómo se vuelve al automático— y ADR-074 §6 —la marca de degradado se enciende más seguido porque ahora mide contra el rectángulo real—; §1/§2/§3/§4/§5/§7/§8/§11 reescritos en el rediseño post-10.9 por **ADR-087** —tres momentos en vez de cuatro paneles: un solo visor con toggle, el modo de reemplazo en tres niveles del árbol, el panel de Reglas retirado, el export sin controles técnicos, y la pantalla de escaneo con piso y techo—; §7.2/§7.3 en fase 11 por ADR-150/ADR-151/ADR-152 — la pantalla de escaneo pierde el techo y suelta cuando el stage es terminal, precalienta la página 1 para no entrar a un panel vacío, y muestra progreso real por etapa incluido el OCR) -->
 
 # Anonly — UX Guidelines
 
@@ -26,6 +26,25 @@
 ---
 
 ## 2. Los tres momentos (ADR-087 §1)
+
+### 2.0. Varios documentos (1.3, ADR-252)
+
+La zona de carga dice «Arrastrá uno o varios documentos acá» y «Elegir
+archivos». Desde que hay un documento, el encabezado muestra las pestañas, y
+debajo va el momento que corresponda: escanear o revisar. El diseño aprobado
+es [ADR-256](../adr/ADR-256-La-Interfaz-De-Varios-Documentos.md). Reglas que valen para todo lo que se agregue:
+
+- **El estado se dice con ícono y texto**, nunca solo con color: «Listo para
+  revisar», «Sin exportar», «Exportado», «Página 3 de 10», «En pausa», «En
+  espera», «Pide contraseña», «No se pudo abrir».
+- **Nada interrumpe la revisión.** Un documento que termina, falla o pide
+  contraseña en segundo plano cambia su pestaña. La vista no se mueve sola.
+- **Una sola pausa.** «Pausar» detiene el documento en curso y la cola.
+- **Confirmar solo si hay algo que perder.** Un documento en espera se quita
+  con «Deshacer». Uno listo o en análisis pide confirmación.
+- **Arrastrar tiene otro camino**: las flechas del teclado y «Analizar primero».
+
+El recorrido completo está en [Plan_1.3](../roadmap/Plan_1.3.md).
 
 > **Reemplaza al layout de 4 paneles.** La versión anterior de esta sección describía cuatro
 > regiones simultáneas con divisores arrastrables y reparto 60/40. ADR-087 §1 la retira: la UI
@@ -591,8 +610,8 @@ Hay **tres vías**, y todas terminan en lo mismo — cambia de dónde sale el va
   y no desaparece** hasta que se agrega, se cancela, se hace otra selección, se presiona Escape, se
   conmuta a Anonimizado o se cierra el documento. El globo "Agregar «X» como…" es flotante y usa el
   mismo `EntityTypePicker`.
-- **Lupa** (vía 3): **siempre visible y habilitada, en las dos vistas**. Campo *"Buscar un texto en el
-  documento…"*, contador en ranura fija y un botón **"+ Agregar"** aparte, habilitado con resultados.
+- **Lupa** (vía 3): **siempre visible y habilitada, en las dos vistas**. Campo *"Buscar en el
+  documento"*, contador en ranura fija y un botón **"+ Agregar"** aparte, habilitado con resultados.
   Cada resultado muestra página, la frase alrededor (`getPageWords` + `wordSpan`) y su estado:
   **oculto como Persona N.º 02** (cae sobre un miembro de un grupo, comparando contra
   `fragments` cuando los hay, ADR-074) o **Sin ocultar** con "Agregar como…" en globo flotante. El
@@ -826,8 +845,8 @@ documento quieto con la lupa apoyada y la frase sin fundido, que siguen diciendo
   cancelar, y el botón aparecía con peso de secundario junto al CTA primario mientras su diálogo
   advertía que *"los cambios no guardados se perderán"* — una amenaza imposible.
 - Sigue visible **durante el escaneo en segundo plano** de §7.2, que es cuando de verdad sirve.
-- Click → modal de confirmación → `CANCEL_REQUESTED`.
-- Tras cancelar, el documento queda en el último estado estable.
+- Durante un análisis pide confirmación. Durante una exportación no: el documento vuelve a quedar listo, con la
+  revisión como estaba, y se puede exportar de nuevo.
 
 ### 7.5 Error
 
@@ -1411,6 +1430,22 @@ formulario. Un Word sin Word limpio desde que se abrió lo muestra deshabilitado
 
 La casilla de los escaneos que ya traen texto no dice «OCR» ni «capa»: dice qué es ese texto, qué
 riesgo tiene y cuánto tarda la alternativa. Viene destildada (ADR-245 §1).
+
+## 11d. Convertir archivos (1.3, ADR-257)
+
+- **Primero el archivo, después el menú.** Nadie tiene que saber el nombre de una herramienta para
+  empezar. Se ofrece solo lo que sirve para lo que se cargó.
+- **Convertir no anonimiza, y se dice una vez**, en la zona de carga.
+- **Lo que el archivo nuevo pierde se dice en el detalle**, antes de convertir: la firma digital o la
+  contraseña. Si no pierde nada, no hay aviso.
+- **Uno que falla no frena a los demás**, salvo al unir: un PDF incompleto no se entrega. La pantalla
+  dice cuál falló y deja quitarlo.
+- **Nunca se pisa un archivo** y el original no se toca.
+- **De un PDF a otro formato se dice qué pasa y qué conviene revisar.** Si no hay tablas o no hay texto, se dice
+  eso y no se guarda un archivo vacío.
+- **El cambio se ve sobre la página antes de aplicarlo**, y se deshace. El archivo original no cambia.
+- **La zona punteada para agregar archivos** (ADR-258 §10) es la misma señal que la zona de carga: acá se suelta.
+  No es una celda de alta de §11b.3.
 
 ## 12. Referencias
 

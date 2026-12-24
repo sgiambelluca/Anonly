@@ -41,8 +41,10 @@ export class ImageDecodeFailedError extends EngineError {
  *
  * - Una imagen: `workerPool.timeouts["convert-image"]`, **por página**, con
  *   `details: { pageIndex }` (ADR-239 §6).
- * - Un Office: `timeouts["convert-office"]` o `["decrypt-office"]`, **por
- *   documento**, con `details: {}` (ADR-240 §8).
+ * - Un Office: `timeouts["convert-office"]`, `["decrypt-office"]` o
+ *   `["office-to-pdf"]`, **por documento**, con `details: {}` (ADR-240 §8).
+ * - Un PDF de «Convertir archivos»: `timeouts["pdf-tool"]` o
+ *   `["layout-to-file"]`, por archivo, con `details: {}` (ADR-257).
  */
 export class ConvertTimeoutError extends EngineError {
   readonly code = EngineErrorCode.CONVERT_TIMEOUT;
@@ -92,6 +94,67 @@ export class OfficePasswordRequiredError extends EngineError {
       incorrect
         ? "La contraseña del documento de Office no es correcta."
         : "El documento de Office está protegido con contraseña.",
+      false,
+      { incorrect },
+    );
+  }
+}
+
+/** La herramienta de PDF que falló (`Convert_Engine.md` §6.9). */
+export type PdfTool =
+  | "inspect"
+  | "merge"
+  | "word"
+  | "excel"
+  | "markdown"
+  | "text"
+  | "arrange"
+  | "split"
+  | "crop"
+  | "number"
+  | "watermark"
+  | "protect"
+  | "unprotect"
+  | "images"
+  | "powerpoint"
+  | "compare"
+  | "clean"
+  | "extract"
+  | "searchable"
+  | "compress"
+  | "pdfa"
+  | "repair"
+  | "fields"
+  | "fill";
+export type PdfToolFailureReason =
+  "open" | "pages" | "write" | "no-tables" | "no-text" | "no-images" | "font";
+
+/**
+ * Un PDF no se pudo abrir, pasa `pdf.maxPageCount` o no se pudo armar el archivo
+ * nuevo (ADR-257), al pasarlo a otro formato no tiene tablas o texto, o la marca
+ * de agua lleva una letra que no se puede escribir (`font`). El
+ * mensaje no lleva la causa de la librería: no lleva contenido.
+ */
+export class PdfToolFailedError extends EngineError {
+  readonly code = EngineErrorCode.PDF_TOOL_FAILED;
+  readonly engineId = EngineId.Convert;
+
+  constructor(tool: PdfTool, reason: PdfToolFailureReason) {
+    super(`No se pudo trabajar con el PDF (${tool}: ${reason}).`, false, { tool, reason });
+  }
+}
+
+/**
+ * Falta la contraseña de un PDF, o no sirve. Mismo código que el del PDF Engine,
+ * sin su evento (`Convert_Engine.md` §11): se discrimina por `code`.
+ */
+export class PdfToolPasswordRequiredError extends EngineError {
+  readonly code = EngineErrorCode.PDF_PASSWORD_REQUIRED;
+  readonly engineId = EngineId.Convert;
+
+  constructor(incorrect: boolean) {
+    super(
+      incorrect ? "La contraseña del PDF no es correcta." : "El PDF pide una contraseña.",
       false,
       { incorrect },
     );

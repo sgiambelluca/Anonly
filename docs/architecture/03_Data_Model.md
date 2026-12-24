@@ -161,6 +161,7 @@ dos es una página como las de siempre.
 - `hiddenLayer` y `hiddenLayerInWords` nunca están juntos, y ninguno está en una página con `origin` (ADR-245 §3).
 - `hiddenLayer` presente implica `requiresOCR === true` y `hiddenLayer.words.length > 0`. Sus `words` tienen `source: "pdf"` y el `pageIndex` de la página, van agrupadas en renglones como `words`, y `hiddenLayer.text` se arma con ellas con la misma regla que `text`.
 - `hiddenLayerInWords` presente implica `requiresOCR === false`.
+- `hiddenLayer.sparse` marca un escaneo con poco texto escrito encima, a la vista o no (ADR-270): va al OCR con cualquier valor de `readHiddenLayer` y nunca pasa a `hiddenLayerInWords`.
 
 ### 4.1 `OcrRegion`
 
@@ -645,7 +646,13 @@ export type WorkerJobType =
   | "convert-image" // ADR-239
   | "convert-office" // ADR-240
   | "decrypt-office" // ADR-242
-  | "align-docx"; // ADR-243
+  | "align-docx" // ADR-243
+  | "office-to-pdf" // ADR-257, pool file-tools
+  | "pdf-tool" // ADR-257, pool file-tools
+  | "pdf-layout" // ADR-258 §9, pool file-tools-pdf
+  | "layout-to-file" // ADR-258 §9, pool file-tools
+  | "recode-image" // ADR-258 §9, paso 3, pool file-tools
+  | "compare-files"; // ADR-258, pool file-tools
 ```
 
 Payloads concretos por job (forma exacta de `shared/src/types.ts`; `05_Worker_Architecture.md` §2.1 los tipa `unknown` a nivel de transporte y cada worker los afina a estos — ADR-019; documentados acá por P-10, ADR-034 §7):

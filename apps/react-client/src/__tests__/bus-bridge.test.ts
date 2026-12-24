@@ -426,6 +426,34 @@ describe("bus-bridge", () => {
     unsubscribe();
   });
 
+  it("PIPELINE_CANCELLED of an export keeps the stage the document went back to", () => {
+    const bus = createEventBus({ logger: createTestLogger() });
+    const unsubscribe = subscribe(bus, stores);
+    bus.emit(EventChannel.Pipeline, EngineEvents.DOCUMENT_IMPORTED, {
+      documentId: "doc-1",
+      name: "a.pdf",
+      sizeBytes: 1,
+    });
+    for (const stage of [PipelineStage.Ready, PipelineStage.Done]) {
+      for (const step of [PipelineStage.Exporting, stage]) {
+        bus.emit(EventChannel.Pipeline, EngineEvents.PIPELINE_STAGE_CHANGED, {
+          documentId: "doc-1",
+          stage: step,
+          progress: 1,
+        });
+      }
+      usePipelineStore.getState().setState({ exportProgress: null, exportingVersion: 1 });
+      bus.emit(EventChannel.Pipeline, EngineEvents.PIPELINE_CANCELLED, {
+        documentId: "doc-1",
+        reason: "user requested",
+      });
+      expect(usePipelineStore.getState().stage).toBe(stage);
+      expect(usePipelineStore.getState().exportingVersion).toBeNull();
+    }
+
+    unsubscribe();
+  });
+
   it("PIPELINE_CANCELLED of a reanalysis of a Ready document returns to Ready and keeps the counts", () => {
     const bus = createEventBus({ logger: createTestLogger() });
     const unsubscribe = subscribe(bus, stores);
@@ -1029,6 +1057,36 @@ describe("bus-bridge", () => {
         message: "WorkerPool(ner): worker (slot 0) emitió un error de transporte.",
       });
     }
+
+    it("un fallo de vista del editor no se atribuye al análisis en segundo plano", () => {
+      const bus = createEventBus({ logger: createTestLogger() });
+      const tab = { id: "editor", name: "a.pdf", scope: {} };
+      const editor = {
+        ...stores,
+        pipeline: usePipelineStore.forTab(tab),
+        viewer: useViewerStore.forTab(tab),
+      };
+      const background = { ...stores };
+      const unsubscribe = subscribe(bus, stores, (id) => (id === tab.id ? editor : background));
+      bus.emit(EventChannel.Workers, EngineEvents.WORKER_JOB_DISPATCHED, {
+        jobId: "render",
+        workerId: "render-pool",
+        type: "render-page",
+      });
+      bus.emit(EventChannel.Workers, EngineEvents.WORKER_JOB_FAILED, {
+        jobId: "render",
+        error: crashedError(),
+      });
+      bus.emit(EventChannel.Render, EngineEvents.PREVIEW_PAGE_FAILED, {
+        documentId: tab.id,
+        pageIndex: 0,
+        error: crashedError(),
+      });
+      expect(editor.pipeline.getState().failedJobs).toEqual({ "render-page": 1 });
+      expect(background.pipeline.getState().failedJobs).toEqual({});
+      expect(background.viewer.getState().failedPages.size).toBe(0);
+      unsubscribe();
+    });
 
     it("un job fallido se cuenta bajo el tipo con el que fue despachado", () => {
       const bus = createEventBus({ logger: createTestLogger() });

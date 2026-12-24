@@ -135,6 +135,28 @@ describe("PdfWorker entry-point (ADR-036 §3, ADR-041 §4)", () => {
     expect(logs.some((l) => l.meta !== undefined)).toBe(true);
   });
 
+  it("RUN(pdf-layout) lee la forma de las páginas con readLayout (ADR-257)", async () => {
+    vi.mocked(getDocument).mockReturnValue(
+      mockGetDocumentResult({
+        numPages: 0,
+        getOptionalContentConfig: () => Promise.resolve({}),
+        destroy: vi.fn(() => Promise.resolve()),
+      }),
+    );
+    const payload = { documentId: "doc-layout", buffer: validPdfBuffer(), images: false };
+
+    fakeSelf.emitMessage({
+      type: "RUN",
+      jobId: "job-l",
+      signalId: "job-l",
+      jobType: "pdf-layout",
+      payload,
+    });
+
+    await vi.waitFor(() => expect(outboundOfType(fakeSelf, "COMPLETED")).toBeDefined());
+    expect(outboundOfType(fakeSelf, "COMPLETED")?.result).toEqual([]);
+  });
+
   it("RUN(pdf-parse) pasa readHiddenLayer del payload al motor (ADR-245)", async () => {
     // Una imagen a página completa y la capa en modo 3: la página es un escaneo
     // con capa invisible, y el payload decide qué se hace con ella.
@@ -150,7 +172,7 @@ describe("PdfWorker entry-point (ADR-036 §3, ADR-041 §4)", () => {
       [OPS.showText, [[{ unicode: "H", width: 500 }]]],
     ];
     const hiddenLayerPage = (): Record<string, unknown> => ({
-      ...createMockPage(0, [{ str: "H", x: 50, y: 800, width: 6, height: 12 }]),
+      ...createMockPage(0, [{ str: "H".repeat(200), x: 50, y: 800, width: 500, height: 12 }]),
       getOperatorList: vi.fn(() =>
         Promise.resolve({ fnArray: ops.map((o) => o[0]), argsArray: ops.map((o) => o[1]) }),
       ),
@@ -329,6 +351,12 @@ describe("PdfWorker entry-point (ADR-036 §3, ADR-041 §4)", () => {
           "convert-office": 120_000,
           "decrypt-office": 60_000,
           "align-docx": 60_000,
+          "office-to-pdf": 120_000,
+          "pdf-tool": 120_000,
+          "pdf-layout": 30_000,
+          "layout-to-file": 120_000,
+          "recode-image": 30_000,
+          "compare-files": 120_000,
         },
         maxRetries: {
           "pdf-parse": 1,
@@ -340,6 +368,12 @@ describe("PdfWorker entry-point (ADR-036 §3, ADR-041 §4)", () => {
           "convert-office": 0,
           "decrypt-office": 0,
           "align-docx": 0,
+          "office-to-pdf": 0,
+          "pdf-tool": 0,
+          "pdf-layout": 0,
+          "layout-to-file": 0,
+          "recode-image": 0,
+          "compare-files": 0,
         },
         baseRetryDelayMs: 250,
         maxRetryDelayMs: 2000,

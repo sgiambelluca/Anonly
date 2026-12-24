@@ -159,6 +159,11 @@ export interface Page {
 export interface HiddenLayer {
   readonly words: ReadonlyArray<Word>;
   readonly text: string;
+  /**
+   * ADR-270 §3: la página es un escaneo con poco texto (un sello, una marca). Va
+   * al OCR con cualquier valor de `OcrConfig.readHiddenLayer`.
+   */
+  readonly sparse?: true;
 }
 
 /**
@@ -616,6 +621,12 @@ export interface OcrPagePayload {
   // decodificada antes de reconocer. Default 1; rango 1 ≤ upscale ≤ 300/dpi.
   // Las coordenadas se convierten con dpi × upscale (el bbox sigue en puntos).
   readonly upscale?: number;
+  // ADR-264: con las palabras que ya se leyeron, el job lee solo la tinta que
+  // quedó afuera y devuelve las mismas palabras más las nuevas.
+  readonly known?: ReadonlyArray<Word>;
+  // ADR-265: lee solo el recorte de la hoja con más letras, para comparar un
+  // ángulo sin pagar la lectura entera.
+  readonly sample?: true;
 }
 
 export type OcrOrientation = 0 | 90 | 180 | 270;
@@ -636,6 +647,10 @@ export interface OcrOrientationResult {
   readonly inkRatio: number;
   /** True only when OSD returned a valid angle with sufficient confidence. */
   readonly osdHadVerdict: boolean;
+  /** ADR-268: parte de la hoja más oscura que el papel, en [0, 1]. Ausente si no se pudo medir. */
+  readonly darkRatio?: number;
+  /** ADR-269: seguridad del OSD, sin tope. Solo si `osdHadVerdict`. */
+  readonly confidence?: number;
 }
 
 // ADR-046 §3/§5: `text` es el texto de UN BATCH de NerConfig.batchSize

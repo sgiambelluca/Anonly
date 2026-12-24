@@ -26,6 +26,11 @@
  * qué etapa se abrió y se cierra cuando el pipeline sale de ella. Los textos
  * son los del lienzo de la 1.2, iguales para el PDF y el Office.
  *
+ * **1.3 (ADR-256 §5):** el diálogo se abre solo cuando el documento es el que
+ * está en pantalla. Si es uno en segundo plano, avisa con un toast que no se
+ * va solo; el diálogo se abre desde ahí, desde su pestaña o desde la lista, y
+ * «Ahora no» lo deja esperando. Por eso `open` vive en `documentsUi.store`.
+ *
  * Seguridad (`architecture/08_Security_Model.md` §7): el input nunca se
  * loguea ni persiste — vive solo en estado de React, `type="password"`, sin
  * autocompletado, y se descarta apenas se llama a `retryWithPassword`.
@@ -39,27 +44,72 @@ import {
   subscribeOfficePasswordRequired,
   subscribePasswordRequired,
 } from "../../core-adapter/bus-bridge.js";
+import { closeTab } from "../../core-adapter/documentQueue.js";
 import { subscribeToLiveCore } from "../../core-adapter/index.js";
 import { useDocumentStore } from "../../store/document.store.js";
+import { useDocumentsUi } from "../../store/documentsUi.js";
+import { useDocumentTabs } from "../../store/documentTabs.js";
 import { usePipelineStore } from "../../store/pipeline.store.js";
-import { Button } from "../common/Button.js";
 import { ConfirmDialog } from "../common/ConfirmDialog.js";
-import { Dialog } from "../common/Dialog.js";
-import { FieldHint } from "../common/FieldHint.js";
-import { fieldBorderClass } from "../common/fieldHintText.js";
+import { PasswordFormDialog } from "../common/PasswordFormDialog.js";
+import { dismissToastIfCurrent, showToast } from "../common/toast.js";
+
+interface Asking {
+  readonly documentId: string;
+  /** La etapa en la que espera: `Extracting` un PDF, `Importing` un Office. */
+  readonly stage: PipelineStage;
+  readonly wrong: boolean;
+}
+
+function close(): void {
+  useDocumentsUi.setState({ passwordOpen: false });
+}
 
 export function PasswordDialog() {
-  const [open, setOpen] = useState(false);
-  const [password, setPassword] = useState("");
-  const [wrongPassword, setWrongPassword] = useState(false);
+  const requested = useDocumentsUi((state) => state.passwordOpen);
+  const [asking, setAsking] = useState<Asking | null>(null);
   const [confirmCloseOpen, setConfirmCloseOpen] = useState(false);
-  const hasSubmittedRef = useRef(false);
-  // La etapa en la que espera el documento: Extracting un PDF, Importing un Office.
-  const [waitingStage, setWaitingStage] = useState<PipelineStage>(PipelineStage.Extracting);
-  const stage = usePipelineStore((state) => state.stage);
-  const fileName = useDocumentStore((state) => state.name);
+  const submittedFor = useRef<string | null>(null);
+  const toastId = useRef<number | null>(null);
+  // La contraseña puede ser de una pestaña en segundo plano.
+  const running = useDocumentTabs((state) => state.running);
+  const background = useDocumentTabs((state) => state.selected !== null);
+  const alone = useDocumentTabs((state) => state.tabs.length <= 1);
+  const useTargetPipeline = usePipelineStore.forTab(running);
+  const useTargetDocument = useDocumentStore.forTab(running);
+  const stage = useTargetPipeline((state) => state.stage);
+  const targetId = useTargetDocument((state) => state.id);
+  const fileName = useTargetDocument((state) => state.name) ?? "El documento";
+
+  // Deja de pedirla cuando el pipeline sale de la etapa en la que esperaba
+  // (contraseña aceptada, o falló por otra razón) o cuando se quita el documento.
+  const waiting = asking !== null && asking.documentId === targetId && asking.stage === stage;
+  const open = requested && waiting;
 
   useEffect(() => {
+    function ask(next: Asking): void {
+      const { running: tab, selected } = useDocumentTabs.getState();
+      const target = useDocumentStore.forTab(tab).getState();
+      if (next.documentId !== target.id) return;
+      setAsking(next);
+      if (selected === null || submittedFor.current === next.documentId) {
+        useDocumentsUi.setState({ passwordOpen: true });
+        return;
+      }
+      toastId.current = showToast({
+        title: `${target.name ?? "Un documento"} tiene contraseña`,
+        description: "Los que siguen esperan hasta que la escribas o lo quites.",
+        tone: "warning",
+        persistent: true,
+        actions: [
+          {
+            label: "Escribir la contraseña",
+            run: () => useDocumentsUi.setState({ listOpen: false, passwordOpen: true }),
+          },
+        ],
+      }).id;
+    }
+
     // `subscribeToLiveCore`, no `initCore()` (PR17.3): este componente solo
     // necesita el bus, nunca debe tener autoridad para arrancar `createCore()`
     // — eso es exclusivo de `App.tsx`, que le pasa el `EngineConfigOverrides`
@@ -67,27 +117,18 @@ export function PasswordDialog() {
     // §9): cada Core tiene su propio bus, y tras una recreación el evento del
     // Core nuevo no llegaría a una suscripción hecha al montar.
     return subscribeToLiveCore((bus) => {
-      const offPdf = subscribePasswordRequired(bus, () => {
-        setWaitingStage(PipelineStage.Extracting);
-        if (hasSubmittedRef.current) {
-          // El evento se re-emitió para el mismo documentId: el reintento
-          // anterior falló (core/Orchestrator.md §13 caso 3).
-          setWrongPassword(true);
-          setPassword("");
-        } else {
-          setOpen(true);
-        }
-      });
-      const offOffice = subscribeOfficePasswordRequired(bus, (_documentId, incorrect) => {
-        // Caso 4quinquies del Orchestrator: `incorrect` dice si la que llegó
-        // no era la correcta; el primer aviso llega con `false`.
-        setWaitingStage(PipelineStage.Importing);
-        setOpen(true);
-        if (incorrect) {
-          setWrongPassword(true);
-          setPassword("");
-        }
-      });
+      const offPdf = subscribePasswordRequired(bus, (documentId) =>
+        ask({
+          documentId,
+          stage: PipelineStage.Extracting,
+          wrong: submittedFor.current === documentId,
+        }),
+      );
+      // Caso 4quinquies del Orchestrator: `incorrect` dice si la que llegó no
+      // era la correcta; el primer aviso llega con `false`.
+      const offOffice = subscribeOfficePasswordRequired(bus, (documentId, incorrect) =>
+        ask({ documentId, stage: PipelineStage.Importing, wrong: incorrect }),
+      );
       return () => {
         offPdf();
         offOffice();
@@ -95,94 +136,60 @@ export function PasswordDialog() {
     });
   }, []);
 
-  // La contraseña fue aceptada (o el documento falló por otra razón): el
-  // pipeline dejó la etapa en la que esperaba mientras el diálogo estaba abierto.
   useEffect(() => {
-    if (open && stage !== waitingStage) {
-      setOpen(false);
-      setPassword("");
-      setWrongPassword(false);
-      hasSubmittedRef.current = false;
-    }
-  }, [open, stage, waitingStage]);
+    if (asking === null || waiting) return;
+    close();
+    setAsking(null);
+    setConfirmCloseOpen(false);
+    submittedFor.current = null;
+  }, [asking, waiting]);
 
-  function handleSubmit(): void {
-    if (password.length === 0) return;
-    hasSubmittedRef.current = true;
-    setWrongPassword(false);
+  // El aviso no sobrevive a lo que pide: se abrió el diálogo o ya no hace falta.
+  useEffect(() => {
+    if (toastId.current === null || (waiting && !open)) return;
+    dismissToastIfCurrent(toastId.current);
+    toastId.current = null;
+  }, [waiting, open]);
+
+  function handleSubmit(password: string): void {
+    submittedFor.current = targetId;
+    setAsking((current) => (current === null ? null : { ...current, wrong: false }));
     void actions.retryWithPassword(password);
-    // El password nunca se persiste ni se loguea (08_Security_Model.md §7):
-    // se descarta del estado local apenas se envía.
-    setPassword("");
   }
 
-  function handleOfferClose(): void {
-    setConfirmCloseOpen(true);
+  /** En segundo plano queda esperando; si es el que se ve, salir es cerrarlo. */
+  function handleDismiss(): void {
+    if (background) {
+      close();
+    } else {
+      setConfirmCloseOpen(true);
+    }
   }
 
   return (
     <>
-      <Dialog
+      <PasswordFormDialog
         open={open}
-        onClose={handleOfferClose}
-        title="El documento tiene contraseña"
-        description={`Escribí la contraseña de ${fileName ?? "este documento"} para abrirlo. Anonly la usa solo para abrir el archivo y no la guarda.`}
-        hideCloseButton
-      >
-        <form
-          onSubmit={(event) => {
-            event.preventDefault();
-            handleSubmit();
-          }}
-          className="flex flex-col gap-3"
-        >
-          <div className="flex flex-col gap-1">
-            <label htmlFor="pdf-password" className="text-sm font-medium text-text-secondary">
-              Contraseña
-            </label>
-            <input
-              id="pdf-password"
-              type="password"
-              autoComplete="off"
-              value={password}
-              onChange={(event) => setPassword(event.target.value)}
-              aria-invalid={wrongPassword}
-              aria-describedby="pdf-password-hint"
-              className={`rounded-md border ${fieldBorderClass(wrongPassword)} px-3 py-1.5 text-sm text-text-primary focus:outline-none focus:ring-2 focus:ring-accent`}
-            />
-            {/* Línea de ayuda (§11b.17): siempre ocupa su renglón. */}
-            <FieldHint
-              id="pdf-password-hint"
-              help="Distingue mayúsculas de minúsculas."
-              error={wrongPassword ? "La contraseña no es correcta. Probá de nuevo." : null}
-            />
-          </div>
-          <div className="flex justify-end gap-2 pt-1">
-            <Button type="button" variant="secondary" onClick={handleOfferClose}>
-              Cancelar
-            </Button>
-            <Button type="submit" variant="primary" disabled={password.length === 0}>
-              Abrir
-            </Button>
-          </div>
-        </form>
-      </Dialog>
+        fileName={fileName}
+        wrong={asking?.wrong === true}
+        dismissLabel={background ? "Ahora no" : "Cancelar"}
+        onDismiss={handleDismiss}
+        onSubmit={handleSubmit}
+      />
 
       <ConfirmDialog
-        open={confirmCloseOpen}
-        title="Cerrar documento"
-        message="¿Cerrar el documento protegido? Se perderá el progreso de importación."
+        open={confirmCloseOpen && open}
+        title={`Cerrar ${fileName}`}
+        message={
+          alone ? "Volvés a la pantalla de inicio." : "Los otros documentos siguen como están."
+        }
         confirmLabel="Cerrar documento"
         cancelLabel="Volver"
         variant="danger"
         onCancel={() => setConfirmCloseOpen(false)}
         onConfirm={() => {
-          setConfirmCloseOpen(false);
-          setOpen(false);
-          setPassword("");
-          setWrongPassword(false);
-          hasSubmittedRef.current = false;
-          actions.closeDocument();
+          if (running) closeTab(running);
+          else actions.closeDocument();
         }}
       />
     </>

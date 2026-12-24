@@ -29,6 +29,25 @@ describe("thread-controller", () => {
     vi.resetModules();
   });
 
+  it("takes the faithful path when the request brings the options", async () => {
+    const { zetajs, port, uno } = createFakeThreadZetajs();
+    attachOfficeThread(zetajs);
+
+    port.send({
+      ...REQUEST,
+      faithful: {
+        wordComments: true,
+        wordTrackedChanges: false,
+        excelFit: "none" as const,
+        powerPointNotes: false,
+      },
+    });
+    await settle();
+
+    expect(uno.properties.get("ShowChanges")).toBe(false);
+    expect(uno.properties.has("RecordChanges")).toBe(false);
+  });
+
   it("announces start and converts a request, reporting each phase", async () => {
     const { zetajs, port, uno } = createFakeThreadZetajs();
     attachOfficeThread(zetajs);
@@ -81,7 +100,8 @@ describe("thread-controller", () => {
 
     port.send(REQUEST);
     port.send({ ...REQUEST, id: 5 });
-    port.send({ ...REQUEST, id: 6, cmd: "otra-cosa" } as unknown as ThreadConvertRequest);
+    const unknownRequest: ThreadConvertRequest = JSON.parse('{"cmd":"otra-cosa","id":6}');
+    port.send(unknownRequest);
     await settle();
 
     const done = port.posted.filter((message) => message.cmd === "done");

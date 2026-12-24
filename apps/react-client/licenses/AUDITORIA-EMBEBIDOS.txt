@@ -1,7 +1,7 @@
 Auditoría de artefactos precompilados (ADR-196 §2quater)
 =========================================================
 
-Fecha: 2026-10-02. Es el respaldo de `EMBEDDING_HOSTS` y de los avisos de
+Fecha: 2026-10-02; los puntos 2 y 3, repetidos el 2026-12-23 (ADR-262). Es el respaldo de `EMBEDDING_HOSTS` y de los avisos de
 artefacto en `scripts/third-party-licenses.ts`. Hay que repetirla cada vez que
 cambie la versión de un anfitrión (el build lo exige).
 
@@ -26,8 +26,8 @@ bundle; (e) para los assets espejados, que el sha256 del instalado coincida con
      la web.
    Resultado: 2 embebidos, en la tabla.
 
-2. tesseract.js 6.0.1, dist/worker.min.js (asset espejado `tesseract-worker`)
-   sha256 del instalado = el de assets.lock.json (38645599...b842).
+2. tesseract.js 7.0.0, dist/worker.min.js (asset espejado `tesseract-worker`)
+   sha256 del instalado = el de assets.lock.json (576b7df7...2c6d).
    - (a) worker.min.js.LICENSE.txt: nombra cuatro (buffer, ieee754,
      regenerator-runtime, zlib.js). Va completo en la entrada de tesseract.js.
    - (c) El mapa de fuentes lista nueve paquetes dentro del worker: base64-js
@@ -52,8 +52,8 @@ bundle; (e) para los assets espejados, que el sha256 del instalado coincida con
      build), pero regenerator-runtime ya está acreditado por el worker.
    Resultado: 9 embebidos, en la tabla.
 
-3. tesseract.js-core 6.1.2, tesseract-core*.wasm.js (assets espejados)
-   sha256 de tesseract-core.wasm.js = el de assets.lock.json (e66872f6...b955).
+3. tesseract.js-core 7.0.0, tesseract-core*.wasm.js (assets espejados)
+   sha256 de tesseract-core.wasm.js = el de assets.lock.json (0bc6ce3e...b286).
    - (a) El paquete solo trae LICENSE (Apache-2.0). Sin avisos de terceros.
    - (b) Sin banners. Las cadenas del .wasm nombran Leptonica, libjpeg
      ("Corrupt JPEG", "JPEG parameter"), libtiff ("TIFFLib") y libwebp

@@ -33,6 +33,7 @@
 
 import {
   createCore,
+  EngineEvents,
   type EngineConfig,
   type EngineConfigOverrides,
   type IAnonymizationCore,
@@ -55,7 +56,9 @@ import RenderWorker from "@anonly/render-engine/worker?worker";
 // `GlobalWorkerOptions.workerSrc` de pdfjs-dist en `main.tsx`.
 import ortWasmMjsUrl from "../assets/onnxruntime/ort-wasm-simd-threaded.asyncify.mjs?url";
 import ortWasmUrl from "../assets/onnxruntime/ort-wasm-simd-threaded.asyncify.wasm?url";
+import { useDegradedStore } from "../store/degraded.store.js";
 import { useDocumentStore } from "../store/document.store.js";
+import { useDocumentTabs, type DocumentTab } from "../store/documentTabs.js";
 import { useEntitiesStore } from "../store/entities.store.js";
 import { usePipelineStore } from "../store/pipeline.store.js";
 import { useRulesStore } from "../store/rules.store.js";
@@ -86,6 +89,45 @@ const stores: Stores = {
     }
   },
 };
+
+const tabStores = new WeakMap<DocumentTab, Stores>();
+
+function resolveStores(id: string | undefined, event: EngineEvents): Stores | undefined {
+  const { tabs, running, selected } = useDocumentTabs.getState();
+  if (tabs.length === 0) {
+    // Un render tardío de la última pestaña puede llegar tras volver al inicio.
+    if (
+      id !== undefined &&
+      event !== EngineEvents.DOCUMENT_IMPORTED &&
+      id !== stores.document.getState().id
+    )
+      return undefined;
+    return stores;
+  }
+  // Los eventos de carga del modelo no traen id. Hay un solo análisis en curso.
+  const tab = id === undefined ? (running ?? selected) : tabs.find((item) => item.id === id);
+  if (!tab) return undefined;
+  if (
+    (event === EngineEvents.PREVIEW_UPDATED || event === EngineEvents.PREVIEW_PAGE_FAILED) &&
+    useViewerStore.forTab(tab).getState().suspended
+  )
+    return undefined;
+  let target = tabStores.get(tab);
+  if (!target) {
+    target = {
+      ...stores,
+      document: useDocumentStore.forTab(tab),
+      entities: useEntitiesStore.forTab(tab),
+      rules: useRulesStore.forTab(tab),
+      pipeline: usePipelineStore.forTab(tab),
+      viewer: useViewerStore.forTab(tab),
+      degraded: useDegradedStore.forTab(tab),
+      unreadableInk: useUnreadableInkStore.forTab(tab),
+    };
+    tabStores.set(tab, target);
+  }
+  return target;
+}
 
 let core: IAnonymizationCore | undefined;
 let unsubscribeBridge: Unsubscribe | undefined;
@@ -298,6 +340,12 @@ const JOB_TYPE_KEYS = [
   "convert-office",
   "decrypt-office",
   "align-docx",
+  "office-to-pdf",
+  "pdf-tool",
+  "pdf-layout",
+  "layout-to-file",
+  "recode-image",
+  "compare-files",
 ] as const satisfies ReadonlyArray<WorkerJobType>;
 const POOL_KEYS = ["pdf", "ocr", "ner", "render"] as const satisfies ReadonlyArray<
   keyof EngineConfig["workerPool"]["maxQueuePerPool"]
@@ -459,7 +507,7 @@ export async function initCore(config?: EngineConfigOverrides): Promise<IAnonymi
         convert: () => new ConvertWorker(),
       },
     });
-    unsubscribeBridge = subscribe(instance.bus, stores);
+    unsubscribeBridge = subscribe(instance.bus, stores, resolveStores);
     core = instance;
     for (const consumer of busConsumers) consumer.detach = consumer.attach(instance.bus);
     liveOverrides = config ?? {};

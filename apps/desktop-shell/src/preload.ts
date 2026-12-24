@@ -60,6 +60,28 @@ contextBridge.exposeInMainWorld("anonlyUpdater", {
 });
 
 /*
+ * `anonlyShell` (ADR-258 §12): los archivos de «Convertir con Anonly». Llegan
+ * como tokens con su nombre; el contenido se pide de a uno, y un token sirve una
+ * sola vez. La ruta nunca cruza.
+ */
+contextBridge.exposeInMainWorld("anonlyShell", {
+  onConvertFiles(
+    listener: (entries: ReadonlyArray<{ token: string; name: string }>) => void,
+  ): void {
+    ipcRenderer.on("convert:files", (_event, entries) => {
+      listener(entries as ReadonlyArray<{ token: string; name: string }>);
+    });
+    ipcRenderer.send("convert:ready");
+  },
+  readConvertFile(token: string): Promise<{ name: string; bytes: Uint8Array } | null> {
+    return ipcRenderer.invoke("convert:read", token) as Promise<{
+      name: string;
+      bytes: Uint8Array;
+    } | null>;
+  },
+});
+
+/*
  * `anonlyDevice` (ADR-194 §4): la RAM instalada, que el main pasa como
  * argumento (`--anonly-total-memory-bytes=<entero>`) y no por IPC. Se expone
  * solo si es un entero positivo; si no, el objeto no existe y el renderer cae

@@ -3,6 +3,7 @@ import { mkdir, readFile, readdir, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { promisify } from "node:util";
 
+import { closeVisibleDocument } from "../e2e/support/closeDocument.js";
 import { expect, openApp, test } from "../e2e/support/electronApp.js";
 import { installSettingsOverride } from "../e2e/support/settingsOverride.js";
 
@@ -338,10 +339,7 @@ test.describe("ADR190 DPI campaign (instrument success does not approve OCR qual
         if (phase === "preflight" && cell.sourceDpi === 300) {
           const previousWorkers = new Set(run.capture.jobs.map((job) => job.worker));
           const beforeCount = run.capture.jobs.length;
-          const closeButton = page.getByRole("button", { name: "Cerrar documento" });
-          await closeButton.click();
-          const confirmDialog = page.getByRole("dialog", { name: "Cerrar documento" });
-          await confirmDialog.getByRole("button", { name: "Cerrar documento" }).click();
+          await closeVisibleDocument(page);
           await expect(page.getByRole("button", { name: "Elegir archivo" })).toBeVisible();
           await page.evaluate(() => {
             const currentRun = globalThis.__adr190;

@@ -22,6 +22,8 @@ export interface OcrPageRequest {
   readonly languages: ReadonlyArray<string>;
   /** Bytes RGBA estimados por dimensiones × escala, ANTES de producir. */
   readonly estimatedBytes: number;
+  /** ADR-268: una foto no se prueba en los otros ángulos. Ausente ≡ false. */
+  readonly skipPhotoTurns?: boolean;
 }
 
 /**

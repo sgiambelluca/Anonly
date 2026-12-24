@@ -42,9 +42,9 @@ describe("preload: anonlyDevice (ADR-194 §4)", () => {
     process.argv = ORIGINAL_ARGV;
   });
 
-  it("expone anonlyUpdater y anonlyDevice, y ningún otro objeto", async () => {
+  it("expone anonlyUpdater, anonlyShell y anonlyDevice, y ningún otro objeto", async () => {
     const exposed = await runPreload(["--anonly-total-memory-bytes=17179869184"]);
-    expect([...exposed.keys()].sort()).toEqual(["anonlyDevice", "anonlyUpdater"]);
+    expect([...exposed.keys()].sort()).toEqual(["anonlyDevice", "anonlyShell", "anonlyUpdater"]);
   });
 
   it("anonlyDevice tiene solo totalMemoryBytes, con el valor del argumento", async () => {
@@ -55,7 +55,7 @@ describe("preload: anonlyDevice (ADR-194 §4)", () => {
 
   it("sin el argumento no expone anonlyDevice, y anonlyUpdater sigue", async () => {
     const exposed = await runPreload([]);
-    expect([...exposed.keys()]).toEqual(["anonlyUpdater"]);
+    expect([...exposed.keys()].sort()).toEqual(["anonlyShell", "anonlyUpdater"]);
   });
 
   it.each([
@@ -149,7 +149,7 @@ describe("main: la RAM va por argumento, sin IPC nuevo (ADR-194 §4)", () => {
     }
   });
 
-  it("los únicos canales de IPC son los del actualizador (ADR-197 agregó set-install-on-quit)", async () => {
+  it("los únicos canales de IPC son los del actualizador y los de «Convertir con Anonly»", async () => {
     const canales = new Set<string>();
     for (const archivo of ["main.ts", "preload.ts"]) {
       const fuente = await leer(archivo);
@@ -160,6 +160,9 @@ describe("main: la RAM va por argumento, sin IPC nuevo (ADR-194 §4)", () => {
       }
     }
     expect([...canales].sort()).toEqual([
+      "convert:files",
+      "convert:read",
+      "convert:ready",
       "updater:check",
       "updater:event",
       "updater:install",

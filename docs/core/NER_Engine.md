@@ -5,7 +5,9 @@
 > Detecta personas, organizaciones, direcciones y fechas mediante un modelo NER local (Transformers.js + ONNX Runtime Web). Emite `Occurrence[]` con `source: "ner"` y `confidence` según el modelo.
 
 **EngineId**: `ner`
-**Versión del spec**: 1.14.0
+**Versión del spec**: 1.14.1
+
+> **Nota (v1.14.1, ADR-255, 2026-12-24 — la pausa)**: caso 40.
 
 > **Nota (v1.14.0, ADR-245 §4, 2026-12-03 — la capa invisible de un escaneo también se lee)**: `NerPageInput` gana `fromHiddenLayer`. En una página con `Page.hiddenLayer`, el Orchestrator arma un segundo input con `hiddenLayer.text` y `hiddenLayer.words`, con la marca; el motor lo procesa como a cualquier página, marca cada ocurrencia con `fromHiddenLayer: true` y no emite `NER_PAGE_FINISHED` por él. Las dos fuentes no se concatenan. Ver §2, §6, §9, §10, §13 casos y §14.
 
@@ -362,6 +364,7 @@ Las `Occurrence` también se emiten vía `ENTITY_FOUND` (incremental).
 37. **Baja explícita sin pool inyectado** (ADR-231): con `IMMEDIATE_POOL`, `releaseIdleWorkers()` del puerto devuelve `false` y no notifica; el motor no cambia de estado.
 38. **Un input con `fromHiddenLayer`** (ADR-245 §4): cada ocurrencia sale con `fromHiddenLayer: true` y su `wordSpan` apunta a las `words` del input. No se emite `NER_PAGE_FINISHED` por ese input; sí sus `ENTITY_FOUND`.
 39. **Los dos inputs de una página**: `processPages` con el de `Page.text` y el de la capa da las ocurrencias de cada uno por separado, un solo `NER_PAGE_FINISHED` para la página y un solo `NER_FINISHED` al final. Sin inputs con la marca, la salida es la de la v1.13.0.
+40. **La pausa del análisis** (ADR-255): con `ctx.waitForResume`, se espera antes de cada lote de inferencia, fuera de su plazo. El lote ya enviado termina.
 
 ---
 
@@ -417,6 +420,7 @@ Verificación del propio test: revirtiendo el decoder, el primero de los tres ti
 | `corrupt model triggers re-download` | `edge.test.ts` | edge | caso 8 |
 | `OOM worker replaced and retried` | `stress.test.ts` (en `tests/stress/`) | stress | caso 9 |
 | `cancel within 200ms` | `cancel.test.ts` | cancel | caso 10 |
+| `a paused analysis waits before the next batch and the sent one ends (ADR-255)` | `edge.test.ts` | edge | caso 40 |
 | `disabled NER returns empty occurrences without loading model` | `edge.test.ts` | edge | caso 11 |
 | `written-out date mapped to Date` | `edge.test.ts` | edge | caso 15 |
 | `throws EngineDisposedError after dispose` | `edge.test.ts` | edge | caso 13 |

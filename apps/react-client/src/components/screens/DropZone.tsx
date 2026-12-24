@@ -18,7 +18,7 @@
  */
 
 import { FileIcon, ImageIcon, RefreshCwIcon, TriangleAlertIcon, UploadIcon } from "lucide-react";
-import { useRef, useState, type DragEvent } from "react";
+import { useRef, useState, type DragEvent, type ReactNode } from "react";
 
 import { FORMAT_CHIPS } from "../load/formatChips.js";
 
@@ -29,11 +29,18 @@ export interface DropZoneProps {
   /** Hay un archivo abriéndose (entre el drop y `DOCUMENT_IMPORTED`). */
   readonly openingFileName: string | null;
   readonly error: DropZoneError | null;
-  /** Recibe el archivo elegido o soltado; el formato lo reconoce el Core. */
-  readonly onFile: (file: File) => void;
+  /** Se conserva el orden de selección. El Core reconoce cada formato. */
+  readonly onFiles: (files: readonly File[]) => void;
+  /** «Convertir archivos» reusa la zona con sus textos (ADR-257 §1 y §2). */
+  readonly idle?: {
+    readonly icon: ReactNode;
+    readonly title: string;
+    readonly hint: string;
+    readonly note: string;
+  };
 }
 
-export function DropZone({ openingFileName, error, onFile }: DropZoneProps) {
+export function DropZone({ openingFileName, error, onFiles, idle }: DropZoneProps) {
   const inputRef = useRef<HTMLInputElement>(null);
   const [dragging, setDragging] = useState(false);
   const opening = openingFileName !== null;
@@ -47,8 +54,7 @@ export function DropZone({ openingFileName, error, onFile }: DropZoneProps) {
     event.preventDefault();
     setDragging(false);
     if (opening) return;
-    const file = event.dataTransfer.files[0];
-    if (file !== undefined) onFile(file);
+    onFiles(Array.from(event.dataTransfer.files));
   }
 
   function onDragOver(event: DragEvent<HTMLDivElement>): void {
@@ -87,13 +93,14 @@ export function DropZone({ openingFileName, error, onFile }: DropZoneProps) {
       <input
         ref={inputRef}
         type="file"
+        multiple
         className="sr-only"
         tabIndex={-1}
         aria-hidden
         onChange={(event) => {
-          const file = event.target.files?.[0];
+          const files = Array.from(event.target.files ?? []);
           event.target.value = "";
-          if (file !== undefined) onFile(file);
+          onFiles(files);
         }}
       />
 
@@ -119,21 +126,21 @@ export function DropZone({ openingFileName, error, onFile }: DropZoneProps) {
           <div className="relative flex flex-col items-center gap-2.5 text-center">
             <div className="relative h-16 w-16">
               <div className="anonly-dz-ring flex h-16 w-16 items-center justify-center rounded-2xl bg-accent/10 text-accent">
-                <UploadIcon className="anonly-dz-bob h-7 w-7" aria-hidden />
+                {idle?.icon ?? <UploadIcon className="anonly-dz-bob h-7 w-7" aria-hidden />}
               </div>
-              <GhostPdf />
+              {idle === undefined ? <GhostPdf /> : null}
             </div>
             <p className="mt-1 text-lg font-semibold text-text-primary">
-              Arrastrá un documento acá
+              {idle?.title ?? "Arrastrá uno o varios documentos acá"}
             </p>
-            <p className="text-sm text-text-secondary">o</p>
+            <p className="text-sm text-text-secondary">{idle?.hint ?? "o"}</p>
             <button
               type="button"
               className="anonly-button-primary min-h-10 px-5"
               onClick={pickFile}
             >
               <FileIcon className="h-4 w-4" aria-hidden />
-              Elegir archivo
+              Elegir archivos
             </button>
             <ul
               aria-label="Formatos que acepta"
@@ -161,6 +168,9 @@ export function DropZone({ openingFileName, error, onFile }: DropZoneProps) {
                 </li>
               ))}
             </ul>
+            {idle !== undefined ? (
+              <p className="mt-3 text-[13px] text-text-secondary">{idle.note}</p>
+            ) : null}
           </div>
         </>
       ) : null}
@@ -173,9 +183,9 @@ export function DropZone({ openingFileName, error, onFile }: DropZoneProps) {
               <UploadIcon className="h-7 w-7 rotate-180" aria-hidden />
             </span>
           </span>
-          <p className="mt-1 text-lg font-semibold text-text-primary">Soltalo para abrirlo</p>
+          <p className="mt-1 text-lg font-semibold text-text-primary">Soltá los archivos acá</p>
           <p className="text-sm text-text-secondary">
-            Se abre acá mismo, no se sube a ningún lado.
+            Se abren en tu computadora, sin subirlos a ningún lado.
           </p>
         </div>
       ) : null}
