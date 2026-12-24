@@ -62,6 +62,7 @@ export function ReleaseNotesMenu({ installedVersion }: ReleaseNotesMenuProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const panelRef = useRef<HTMLElement>(null);
+  const notesRef = useRef<HTMLDivElement>(null);
   const [layout, setLayout] = useState<MenuLayout>({
     placement: "top",
     top: 0,
@@ -79,7 +80,8 @@ export function ReleaseNotesMenu({ installedVersion }: ReleaseNotesMenuProps) {
     if (!open) return;
     const container = containerRef.current;
     const panel = panelRef.current;
-    if (container === null || panel === null) return;
+    const notes = notesRef.current;
+    if (container === null || panel === null || notes === null) return;
     return observeMenuLayout(
       container,
       panel,
@@ -92,7 +94,7 @@ export function ReleaseNotesMenu({ installedVersion }: ReleaseNotesMenuProps) {
             : next,
         );
       },
-      { preferred: "top", maxHeight: PANEL_MAX_HEIGHT, gap: PANEL_GAP },
+      { preferred: "top", maxHeight: PANEL_MAX_HEIGHT, gap: PANEL_GAP, scroller: notes },
     );
   }, [open]);
 
@@ -154,10 +156,10 @@ export function ReleaseNotesMenu({ installedVersion }: ReleaseNotesMenuProps) {
           aria-labelledby={titleId}
           data-placement={layout.placement}
           style={{ top: `${layout.top}px`, maxHeight: `${layout.maxHeight}px` }}
-          className="absolute left-0 z-30 w-[400px] max-w-[calc(100vw-2rem)] overflow-y-auto overscroll-contain rounded-xl border border-border bg-bg-primary text-sm text-text-primary shadow-md"
+          className="absolute left-0 z-30 flex w-[400px] max-w-[calc(100vw-2rem)] flex-col overflow-hidden rounded-xl border border-border bg-bg-primary text-sm text-text-primary shadow-md"
         >
-          {/* Fijo arriba mientras el cuerpo scrollea. */}
-          <div className="sticky top-0 z-10 flex items-center justify-between border-b border-border bg-bg-primary py-2.5 pl-4 pr-2.5">
+          {/* Afuera de lo que se desplaza: la barra empieza debajo de la línea. */}
+          <div className="flex shrink-0 items-center justify-between border-b border-border py-2.5 pl-4 pr-2.5">
             <h2 id={titleId} className="text-sm font-semibold text-text-primary">
               Novedades
             </h2>
@@ -171,7 +173,7 @@ export function ReleaseNotesMenu({ installedVersion }: ReleaseNotesMenuProps) {
             </button>
           </div>
 
-          <div className="px-4">
+          <div ref={notesRef} className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4">
             {entries.map((entry) => (
               <div
                 key={entry.version}

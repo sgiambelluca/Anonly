@@ -12,6 +12,7 @@ import { useConvertStore } from "../../store/convert.store.js";
 import { Checkbox } from "../common/Checkbox.js";
 import { Select } from "../common/Select.js";
 import { showToast } from "../common/toast.js";
+import { shortcutHint } from "../toolbar/shortcutHint.js";
 
 import { SECONDARY } from "./buttons.js";
 import { CompareOptions } from "./CompareOptions.js";
@@ -393,7 +394,7 @@ async function insertFrom(file: File): Promise<void> {
   showToast({
     title: `${pageCountLabel(result.added)} de ${file.name}`,
     description: "Van al final. Arrastralas al lugar que quieras.",
-    actions: [{ label: "Deshacer", shortcut: "Ctrl+Z", run: undoPages }],
+    actions: [{ label: "Deshacer", shortcut: shortcutHint("undo"), run: undoPages }],
   });
 }
 

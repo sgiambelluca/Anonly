@@ -25,6 +25,7 @@ import { useConvertStore, type ConvertFile } from "../../store/convert.store.js"
 import { useFillStore } from "../../store/fill.store.js";
 import { showToast } from "../common/toast.js";
 import { formatFileSize } from "../export/exportProgressFormat.js";
+import { shortcutHint } from "../toolbar/shortcutHint.js";
 
 import { pageCountLabel } from "./convertModel.js";
 import { LINE_HEIGHT, type FillStamp, type PageSize } from "./fillTools.js";
@@ -270,7 +271,7 @@ function erase(stamp: FillStamp): void {
   removeStamp(stamp.id);
   showToast({
     title: `${STAMP_NAME[stamp.kind]}: fuera de la página`,
-    actions: [{ label: "Deshacer", shortcut: "Ctrl+Z", run: undoStamps }],
+    actions: [{ label: "Deshacer", shortcut: shortcutHint("undo"), run: undoStamps }],
   });
 }
 

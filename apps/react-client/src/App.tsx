@@ -261,6 +261,7 @@ function WorkLayout() {
           </EntitiesDrawer>
         ) : (
           <Inert
+            as="aside"
             when={restoring !== null}
             // `min-w` de 440 px (ADR-169 §2): con menos, el nombre —la única
             // columna que encoge— quedaba en unas pocas letras. Es el mismo
@@ -284,20 +285,22 @@ function Inert({
   when,
   className,
   children,
+  as: Tag = "div",
 }: {
   readonly when: boolean;
   readonly className: string;
   readonly children: ReactNode;
+  readonly as?: "div" | "aside";
 }) {
   return (
-    <div
-      ref={(node) => {
+    <Tag
+      ref={(node: HTMLElement | null) => {
         if (node) node.inert = when;
       }}
       className={className}
     >
       {children}
-    </div>
+    </Tag>
   );
 }
 

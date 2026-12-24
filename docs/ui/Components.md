@@ -278,7 +278,7 @@ secciones de la lista), `documents/closeRequest.ts` (qué confirma cada ×) y
   botones del pie: **"Anonly {versión}"**, *"Novedades"* en texto secundario y una flecha. A su
   derecha queda, como texto, *"Software libre, licencia MIT"*.
 - **Panel**: flotante, anclado al botón, se abre **hacia arriba** y no desplaza nada (UX-10). Mide
-  400 px de ancho y hasta 452 px de alto, con scroll interno. Si no entra en el área visible, se
+  400 px de ancho y hasta 452 px de alto. El título queda fijo y se desplaza solo el contenido: la barra no pasa la línea del título. Si no entra en el área visible, se
   acota y se desplaza con la regla de `GroupContextMenu` (§3.5, ADR-207).
 - **Render**: encabezado *"Novedades"* con botón de cierre, y las versiones de la más nueva a la más
   vieja, separadas por una línea. Cada versión muestra el número, la fecha en formato largo

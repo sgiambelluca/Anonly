@@ -21,6 +21,7 @@ import { IconButton } from "../common/IconButton.js";
 import { showToast } from "../common/toast.js";
 import { useDragReorder } from "../documents/useDragReorder.js";
 import { formatFileSize } from "../export/exportProgressFormat.js";
+import { shortcutHint } from "../toolbar/shortcutHint.js";
 
 import { AddFilesButton } from "./AddFilesButton.js";
 import { pageCountLabel } from "./convertModel.js";
@@ -33,7 +34,7 @@ function removePage(page: GridPage): void {
   if (!deletePage(page.key)) return;
   showToast({
     title: `${page.name} borrada`,
-    actions: [{ label: "Deshacer", shortcut: "Ctrl+Z", run: undoPages }],
+    actions: [{ label: "Deshacer", shortcut: shortcutHint("undo"), run: undoPages }],
   });
 }
 

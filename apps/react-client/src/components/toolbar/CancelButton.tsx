@@ -19,6 +19,7 @@ import { requestClose } from "../documents/closeDocument.js";
 import { isModalOpen } from "../documents/modalOpen.js";
 import { kindOf, useVisibleDocument } from "../documents/useOpenDocuments.js";
 
+import { shortcutHint } from "./shortcutHint.js";
 import { matchesShortcut } from "./shortcuts.js";
 
 const HIDDEN_STAGES: ReadonlySet<PipelineStage> = new Set([
@@ -54,7 +55,7 @@ export function CancelButton() {
   if (!visible) return null;
 
   return (
-    <Button variant="secondary" title="Cancelar (Ctrl+.)" onClick={ask}>
+    <Button variant="secondary" title={`Cancelar (${shortcutHint("cancel")})`} onClick={ask}>
       Cancelar
     </Button>
   );

@@ -172,7 +172,7 @@ export const ACTION_COPY: Readonly<Record<ConvertActionId, ActionCopy>> = {
     short: "Comparar con otro PDF",
     button: "Comparar",
     about:
-      "Marca lo que cambió entre las dos versiones. En un escaneo puede haber alguna diferencia de más, por errores de lectura.",
+      "Marca lo que cambió en el texto y en las imágenes. Si solo cambió la letra, el color o el lugar, no lo marca. En un escaneo puede haber alguna diferencia de más, por errores de lectura.",
     result: { one: "Hay 1 diferencia", many: "Hay # diferencias" },
   },
   "update-office": {
