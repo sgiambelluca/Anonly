@@ -3353,6 +3353,25 @@ describe("GroupingEngine — la capa invisible de un escaneo, unit (ADR-245 §4)
     expect(email?.canonicalValue).toBe("ana@example.com");
   });
 
+  it("a name in a diagonal mark survives the names under its box (ADR-270)", async () => {
+    // La caja de la marca es enorme y contiene enteros los renglones de la foto.
+    emitFound(makeOccurrence({ id: "ocr", bbox: makeBBox(220, 400, 60, 12) }));
+    emitFound(
+      makeOccurrence({
+        id: "mark",
+        value: "99.999.999",
+        normalizedValue: "99999999",
+        bbox: makeBBox(200, 340, 150, 130),
+        fromHiddenLayer: true,
+      }),
+    );
+
+    await engine.finishSession("doc-1");
+
+    const members = engine.getSnapshot("doc-1").groups.flatMap((g) => g.members);
+    expect(members.map((m) => m.occurrenceId)).toContain("mark");
+  });
+
   it("dropOccurrences takes the stored hidden layer ones of those pages (ADR-245)", async () => {
     emitFound(
       makeOccurrence({
