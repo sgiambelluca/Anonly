@@ -181,9 +181,10 @@ test("un solo PDF muestra sus páginas, y uno con contraseña la pide", async ({
   await expect(pages.getByRole("listitem")).toHaveCount(10, { timeout: 60_000 });
   await expect(pages.locator("img").first()).toBeVisible({ timeout: 30_000 });
 
-  await page
-    .locator('input[type="file"]')
-    .setInputFiles(await pdf("Protegido.pdf", "tests/fixtures/protected.pdf"));
+  await page.getByRole("button", { name: "Agregar", exact: true }).click();
+  const chooser = page.waitForEvent("filechooser");
+  await page.getByRole("button", { name: /^Otros archivos/ }).click();
+  await (await chooser).setFiles(await pdf("Protegido.pdf", "tests/fixtures/protected.pdf"));
   const dialog = page.getByRole("dialog", { name: /^Protegido\.pdf tiene contraseña$/ });
   await dialog.getByLabel("Contraseña").fill("incorrecta");
   await dialog.getByRole("button", { name: "Abrir" }).click();

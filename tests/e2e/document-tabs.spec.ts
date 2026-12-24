@@ -329,7 +329,8 @@ test("una cola de PDF y Word conserva las salidas de cada archivo y libera las v
   );
   await dialog.getByRole("button", { name: "Listo" }).click();
   // El aviso nombra el que falta exportar y lleva ahí.
-  await expect(page.getByText("Sigue sin exportar informe.pdf.")).toBeVisible();
+  // Exacto: el lector de pantalla recibe el mismo texto, un momento, dentro del aviso entero.
+  await expect(page.getByText("Sigue sin exportar informe.pdf.", { exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Ir a ese documento" }).click();
   await expect(tabs.nth(0)).toHaveAttribute("aria-selected", "true");
   await exportButton.click();
