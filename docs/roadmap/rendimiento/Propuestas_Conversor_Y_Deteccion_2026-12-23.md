@@ -35,7 +35,7 @@ Decididas por el mantenedor el 23 de diciembre:
 2. No se optimiza nada hasta tener esa base.
 3. Después se va por riesgo: bajo, medir; medio, medir; alto, medir.
 4. Los números de la PC con Windows no se comparan con los de la Mac.
-5. WebGPU queda para la 1.3.1: por ahora no hay dónde probarlo.
+5. WebGPU queda para la 1.3.2: por ahora no hay dónde probarlo.
 6. Los ADR 261 a 269 y la enmienda de ADR-190 se aprobaron el 24 de diciembre.
 
 **Preparar la Mac:** reiniciarla, enchufarla, cerrar el navegador y terminar las descargas. Después, compilar el cliente

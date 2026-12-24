@@ -226,6 +226,13 @@ describe("IFileTools: buscable, comprimir, PDF/A y reparar", () => {
     expect(result.failures).toEqual([]);
     expect(result.outputs[0]).toMatchObject({ extension: "pdf", unreadPages: [2] });
     expect((await t.inspect(result.outputs[0]?.bytes ?? new ArrayBuffer(0))).pageCount).toBe(3);
+
+    // Lo corregido también se busca (ADR-273).
+    await t.files.correctScan("a", [{ pageIndex: 1, wordIndex: 0, text: "leída" }]);
+    await t.files.run({ kind: "make-searchable", fileIds: ["a"] });
+    expect(t.edit.mock.calls[1]?.[0].edit).toMatchObject({
+      pages: [{ pageIndex: 1, words: [{ text: "leída" }] }],
+    });
   });
 
   it("a sideways scan keeps the rotation of its words in the text layer", async () => {

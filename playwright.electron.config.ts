@@ -26,7 +26,8 @@ export default defineConfig({
   workers: 1,
   forbidOnly: !!process.env.CI,
   retries: process.env.CI ? 2 : 0,
-  reporter: process.env.CI ? [["github"], ["html", { open: "never" }]] : "list",
+  // `list` en la CI deja cuánto tardó cada test, para `scripts/ci/e2e-durations.json`.
+  reporter: process.env.CI ? [["github"], ["list"], ["html", { open: "never" }]] : "list",
   use: {
     // `page.goto("/")` de los specs resuelve contra el origen del shell.
     baseURL: "app://local",

@@ -2163,6 +2163,7 @@ apps/react-client/src/components/
     ├── FillPages.tsx · FillOptions.tsx       // editar y firmar: las páginas y su panel
     ├── fillTools.ts            // lo que se pone en la página (puro)
     ├── ComparePages.tsx · CompareOptions.tsx // comparar: los dos PDF y la lista
+    ├── ReviewPages.tsx · ReviewWords.tsx     // las palabras dudosas: las hojas y su panel
     ├── usePageImage.ts         // la imagen de una página, solo mientras está cerca
     ├── pageTools.ts            // orden, cortes y medidas (puro)
     ├── AddFilesButton.tsx · FileKindIcon.tsx
@@ -2229,6 +2230,16 @@ apps/react-client/src/components/
   - Volver a entrar conserva lo escrito, y la firma dura mientras la pantalla está abierta. De una foto queda solo el trazo.
 - **Comparar**: con un PDF, el botón es «Elegir el otro PDF»; con dos, se ve cuál es el original y se pueden intercambiar.
   El resultado son los dos lado a lado con cada diferencia marcada; tocar una en la lista lleva a los dos hasta ella.
+- **Revisar las palabras dudosas** (ADR-273): al convertir un escaneo, el resultado dice cuántas hay y suma «Revisar las 8 palabras
+  dudosas» debajo de «Guardar». No aparece si no hay ninguna.
+  - A la izquierda, las hojas leídas con las dudosas subrayadas: naranja la que falta y verde la revisada. Tocar una lleva a ella.
+  - A la derecha, de a una y con la forma de `ConflictDialog` (§6.2): el contador, el recorte de la hoja, lo que leyó Anonly, y las
+    opciones en la misma caja (`common/ChoiceGroup.tsx`). «Escribir otra» es una opción más, con su campo.
+  - «Aplicar» y «Saltear» pasan a la siguiente. Cada cambio avisa con «Deshacer», que también vuelve a esa palabra. Ctrl+Z hace lo mismo.
+    El aviso va por encima de los botones, con `--anonly-toast-bottom`, como con la tarjeta de actualización.
+  - Las que se leyeron igual van juntas, con «Cambiar las 3 veces que aparece así» marcada. Sin marcar, las demás quedan para después.
+  - Al terminar o con «Cerrar», el archivo se vuelve a armar con lo aplicado y el resultado dice cuántas correcciones lleva. Sin
+    cambios, no se rearma.
 - **«Convertir con Anonly»**, el clic derecho de Windows, abre la pantalla con los archivos elegidos, o los suma a los que haya.
   Con un documento abierto no abre nada: un aviso cuenta cuántos esperan y dice «Se abren cuando vuelvas a Inicio.». El que no se
   pudo leer se nombra. Lo mismo si llegan mientras se convierte o se mira un resultado: esperan, y no se pierde ninguno. Volver a Inicio
@@ -2244,6 +2255,8 @@ apps/react-client/src/components/
 | Recorte y cortes por peso, antes de convertir | `files.cropBoxes` y `files.splitPoints` |
 | Casilleros y tamaño de las páginas | `files.formFields`, por `core-adapter/formFill.ts` |
 | Diferencias | `files.compare` |
+| Lo leído de un escaneo y sus correcciones | `files.scannedPages` y `files.correctScan`, por `core-adapter/wordReview.ts` |
+| Qué es dudoso y qué se sugiere | `spelling/doubtfulWords.ts` (puro), en `spelling/spelling.worker.ts` |
 | Archivos del clic derecho | `window.anonlyShell`, por `core-adapter/convertRequests.ts` |
 | Motivo de una falla | `EngineError.code` y `details`, con los textos de §13c.1 y los de `failureMessage` |
 

@@ -1,5 +1,6 @@
 import { readFile } from "node:fs/promises";
 
+import type { Page } from "@playwright/test";
 import { PDFDocument, StandardFonts } from "pdf-lib";
 import { getDocument, OPS } from "pdfjs-dist/legacy/build/pdf.mjs";
 
@@ -35,6 +36,75 @@ test("un escaneo queda buscable y se ve igual", async ({ page, electronApp }, in
   );
   expect(await pageTexts(scan.buffer)).toEqual([""]);
   expect((await pageTexts(bytes)).join("").toLowerCase()).toContain("gastos del trimestre");
+});
+
+/** Un escaneo con palabras mal escritas a propósito: el OCR las lee como están. */
+async function misspelledScan(page: Page) {
+  const source = await PDFDocument.create();
+  const font = await source.embedFont(StandardFonts.Helvetica);
+  for (const lines of [
+    ["El tribunal dictó la sentenzia del juicio.", "El perito presentó su informe ante la jueza."],
+    ["La sentenzia quedó firme y se notificó al clidnte.", "Las partes firmaron el acuerdo."],
+  ]) {
+    const sheet = source.addPage([595, 842]);
+    lines.forEach((line, index) =>
+      sheet.drawText(line, { x: 60, y: 740 - index * 34, size: 17, font }),
+    );
+  }
+  return rasterizeToScannedPdf(page, Buffer.from(await source.save()));
+}
+
+test("revisa las palabras dudosas de un escaneo", async ({ page, electronApp }, info) => {
+  await openApp(page, "networkidle");
+  await openConverter(page, [{ ...(await misspelledScan(page)), name: "Escaneo.pdf" }]);
+  await button(page, "Pasar a texto").click({ timeout: 60_000 });
+  await button(page, "Pasar a texto").click();
+  const open = panel(page).getByRole("button", { name: /^Revisar las \d+ palabras dudosas$/ });
+  await expect(open).toBeVisible({ timeout: 180_000 });
+  await open.click();
+
+  // Las dos veces que aparece «sentenzia», de una sola vez.
+  await expect(panel(page).getByText("Anonly leyó «sentenzia»")).toBeVisible();
+  await expect(panel(page).getByRole("radio", { name: "sentencia" })).toBeChecked();
+  await expect(panel(page).getByRole("img").locator("img")).toBeVisible({ timeout: 60_000 });
+  await button(page, "Aplicar").click();
+  // `exact`: por un instante el aviso tiene además una copia para lectores de pantalla.
+  await expect(page.getByText("«sentenzia» pasa a «sentencia»", { exact: true })).toBeVisible();
+  // Deshacer vuelve a esa palabra; otra vez, y sigue.
+  await expect(panel(page).getByText("Anonly leyó «clidnte»")).toBeVisible();
+  await page.keyboard.press("Control+z");
+  await expect(panel(page).getByText("Anonly leyó «sentenzia»")).toBeVisible();
+  await page.keyboard.press("Enter");
+
+  // Solo la segunda, escrita a mano: la que queda empieza de cero, sin heredar esa elección.
+  await page.keyboard.press("Control+z");
+  await page.getByRole("button", { name: "sentenzia", exact: true }).last().click();
+  await panel(page).getByLabel("Escribir otra", { exact: true }).last().fill("otra cosa");
+  await panel(page).getByRole("checkbox").click();
+  await button(page, "Aplicar").click();
+  await expect(panel(page).getByText("Anonly leyó «sentenzia»")).toBeVisible();
+  await expect(panel(page).getByRole("radio", { name: "sentencia" })).toBeChecked();
+  // Deshacer vuelve a juntarlas, con la casilla marcada.
+  await page.keyboard.press("Control+z");
+  await expect(panel(page).getByRole("radio", { name: "sentencia" })).toBeChecked();
+  await expect(panel(page).getByRole("checkbox")).toBeChecked();
+  await button(page, "Aplicar").click();
+
+  // La hoja lleva a una palabra, y se puede escribir otra.
+  await page.getByRole("button", { name: "clidnte", exact: true }).click();
+  await panel(page).getByLabel("Escribir otra", { exact: true }).last().fill("cliente");
+  await button(page, "Aplicar").click();
+  await expect(panel(page).getByText("Con 2 correcciones tuyas.")).toBeVisible({ timeout: 60_000 });
+  const text = (
+    await captureDownload(
+      electronApp,
+      () => button(page, "Guardar").click(),
+      info.outputPath("escaneo.txt"),
+    )
+  ).toString("utf8");
+  expect(text.match(/sentencia/g)).toHaveLength(2);
+  expect(text).toContain("cliente");
+  expect(text).not.toMatch(/sentenzia|clidnte/);
 });
 
 test("comprime las fotos y pasa a PDF/A", async ({ page, electronApp }, info) => {

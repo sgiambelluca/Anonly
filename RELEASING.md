@@ -94,8 +94,8 @@ avanzó, y abrí su PR hacia `main` con merge commit.
 ```bash
 git switch main
 git pull --ff-only origin main
-git tag v1.3.0
-git push origin v1.3.0
+git tag v1.3.1
+git push origin v1.3.1
 ```
 
 `.github/workflows/release.yml` buildea en un runner de macOS y uno de
@@ -137,9 +137,9 @@ certificado, el verificador exige las dos firmas; la Ed25519 no se retira.
 
 **El release se crea como borrador.** El tag lo arma; publicarlo lo decidís
 vos, desde la página del release. Hasta entonces ningún usuario lo recibe.
-Antes de publicar la 1.3.0, revisá las notas automáticas del borrador y sumá
-el [resumen para usuarios](./CHANGELOG.md#130), incluidos el cambio de
-detección y las limitaciones conocidas.
+Antes de publicar la 1.3.1, revisá las notas automáticas del borrador y sumá
+el [resumen para usuarios](./CHANGELOG.md#131), incluidas las limitaciones
+conocidas.
 
 `workflow_dispatch`, seleccionado sobre `main` o `develop`, corre todo el
 pipeline sin crear un release: deja los instaladores como artifacts de Actions
@@ -238,7 +238,7 @@ Los checks se aplican también al administrador y se vinculan a GitHub Actions.
 | Memory leak (`pnpm test:leak`)                     | solo local (ADR-235)                | solo local (ADR-235)                |
 
 Desde ADR-208 `develop` exige los mismos checks que `main`, y además la rama actualizada, que `main` no exige (ADR-209). `E2E (Playwright)` es el
-check agregador: exige las dos mitades de E2E y `Export verification`, que hoy
+check agregador: exige las tres partes de E2E y `Export verification`, que hoy
 solo existe en `develop` y llega a `main` con la promoción.
 
 El ruleset de actualización de ambas ramas autoriza **solo a `sgiambelluca`** a

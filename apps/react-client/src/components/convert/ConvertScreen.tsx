@@ -8,6 +8,7 @@ import { ArrowLeftIcon, ArrowLeftRightIcon } from "lucide-react";
 
 import { addFiles, closeConvertScreen, submitFilePassword } from "../../core-adapter/fileTools.js";
 import { useConvertStore } from "../../store/convert.store.js";
+import { useReviewStore } from "../../store/review.store.js";
 import { IconButton } from "../common/IconButton.js";
 import { PasswordFormDialog } from "../common/PasswordFormDialog.js";
 import { DropOverlay } from "../documents/DropOverlay.js";
@@ -20,6 +21,7 @@ import { actionsFor, currentAction } from "./convertModel.js";
 import { ConvertPanel } from "./ConvertPanel.js";
 import { FillPages } from "./FillPages.js";
 import { PdfPageGrid } from "./PdfPageGrid.js";
+import { ReviewPages } from "./ReviewPages.js";
 
 const IDLE = {
   icon: <ArrowLeftRightIcon className="h-7 w-7" aria-hidden />,
@@ -39,6 +41,7 @@ export function ConvertScreen() {
   const asking = useConvertStore((state) => state.asking);
   const action = useConvertStore((state) => state.action);
   const phase = useConvertStore((state) => state.phase);
+  const reviewing = useReviewStore((state) => state.open) && phase === "done";
 
   const opened = files.flatMap((file) => (file.opened ? [file.opened] : []));
   // El primer archivo se abre en la zona de carga; desde ahí, en la lista.
@@ -69,7 +72,9 @@ export function ConvertScreen() {
             />
           ) : (
             <div className="grid min-h-0 flex-1 grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1fr)_28.5rem] lg:grid-rows-[minmax(0,1fr)]">
-              {phase === "done" && action === "compare" ? (
+              {reviewing ? (
+                <ReviewPages />
+              ) : phase === "done" && action === "compare" ? (
                 <ComparePages files={files} />
               ) : single !== null ? (
                 action === "fill-pdf" ? (
