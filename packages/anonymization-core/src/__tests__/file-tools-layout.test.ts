@@ -481,6 +481,101 @@ describe("files, de un PDF a otro formato (Orchestrator.md §6.1)", () => {
     await files.dispose();
   });
 
+  it("files.scannedPages returns what the OCR read, without corrections", async () => {
+    const { files, read, session, openPdf } = setup();
+    await openPdf("a");
+    // En cualquier orden: salen por página.
+    read.mockResolvedValue([...SCANNED].reverse());
+    fakeOcr(session);
+    expect(await files.scannedPages("a")).toEqual([]);
+    await files.run({ kind: "pdf-to-text", fileIds: ["a"] });
+
+    const expected = [
+      { pageIndex: 1, width: 600, height: 800, words: [word("p1", 1)] },
+      { pageIndex: 2, width: 100, height: 50, words: [word("p2", 2)] },
+    ];
+    expect(await files.scannedPages("a")).toEqual(expected);
+    await files.correctScan("a", [{ pageIndex: 1, wordIndex: 0, text: "otra" }]);
+    await files.run({ kind: "pdf-to-text", fileIds: ["a"] });
+    expect(await files.scannedPages("a")).toEqual(expected);
+    await files.dispose();
+  });
+
+  it("files.correctScan changes the words of the next run without reading again", async () => {
+    const { files, read, write, session, openPdf } = setup();
+    await openPdf("a");
+    read.mockResolvedValue(SCANNED);
+    fakeOcr(session);
+    await files.run({ kind: "pdf-to-word", fileIds: ["a"] });
+    await files.correctScan("a", [{ pageIndex: 2, wordIndex: 0, text: " tribunal " }]);
+
+    await files.run({ kind: "pdf-to-word", fileIds: ["a"] });
+    expect(write.mock.calls[1]?.[0].pages.map((page) => page.ocrWords)).toEqual([
+      undefined,
+      [word("p1", 1)],
+      // El mismo lugar y la misma confianza.
+      [{ ...word("p2", 2), text: "tribunal" }],
+    ]);
+    expect(session).toHaveBeenCalledTimes(1);
+    await files.dispose();
+  });
+
+  it("files.correctScan replaces the earlier corrections and rejects a wrong one", async () => {
+    const { files, read, write, session, openPdf } = setup();
+    await openPdf("a");
+    read.mockResolvedValue(SCANNED);
+    fakeOcr(session);
+    const texts = async () => {
+      await files.run({ kind: "pdf-to-text", fileIds: ["a"] });
+      return write.mock.calls.at(-1)?.[0].pages.map((page) => page.ocrWords?.[0]?.text);
+    };
+    await texts();
+    const fix = (pageIndex: number, text = "bien", wordIndex = 0) => ({
+      pageIndex,
+      wordIndex,
+      text,
+    });
+    await files.correctScan("a", [fix(1)]);
+    await files.correctScan("a", [fix(2)]);
+    expect(await texts()).toEqual([undefined, "p1", "bien"]);
+
+    // La página 0 tiene texto propio: no se leyó.
+    for (const wrong of [
+      [fix(0)],
+      [fix(1, "x", 1)],
+      [fix(1, "x", -1)],
+      [fix(1, " ")],
+      [fix(1), fix(1)],
+    ]) {
+      await expect(files.correctScan("a", wrong)).rejects.toThrow(InvalidInputError);
+    }
+    expect(await texts()).toEqual([undefined, "p1", "bien"]);
+    await files.correctScan("a", []);
+    expect(await texts()).toEqual([undefined, "p1", "p2"]);
+    await files.dispose();
+  });
+
+  it("files.scannedPages and correctScan reject a non-PDF and a run in progress", async () => {
+    const { files, read, openPdf } = setup();
+    await openPdf("a");
+    await files.open({ fileId: "foto", name: "a.png", buffer: PNG_BYTES.slice(0) });
+    await expect(files.scannedPages("foto")).rejects.toThrow(InvalidInputError);
+    await expect(files.correctScan("foto", [])).rejects.toThrow(InvalidInputError);
+    await expect(files.scannedPages("nadie")).rejects.toThrow(InvalidInputError);
+
+    read.mockReturnValue(new Promise(() => undefined));
+    const controller = new AbortController();
+    const running = files.run(
+      { kind: "pdf-to-text", fileIds: ["a"] },
+      { signal: controller.signal },
+    );
+    running.catch(() => undefined);
+    await expect(files.scannedPages("a")).rejects.toThrow(InvalidInputError);
+    await expect(files.correctScan("a", [])).rejects.toThrow(InvalidInputError);
+    controller.abort();
+    await files.dispose();
+  });
+
   it("files.run rasterizes drawings only for Word and for scans", async () => {
     const { files, read, write, rasterize, session, logger, openPdf } = setup();
     await openPdf("a");

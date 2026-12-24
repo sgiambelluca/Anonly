@@ -316,6 +316,9 @@ no comparten estado, y `createCore` construye los dos.
      Cada pedido lleva `skipPhotoTurns`: una foto no se prueba en los cuatro ángulos (ADR-268). La anonimización no lo manda.
      **Lo leído se guarda hasta `close`** (ADR-267): otra conversión del mismo archivo manda al OCR solo las hojas que faltan, y el
      progreso cuenta solo esas. La que no se pudo leer se intenta de nuevo; si vuelve a fallar, el archivo sale con las demás.
+     **Las correcciones** (ADR-273): `correctScan` las guarda aparte de lo leído, y se aplican cada vez que se piden las palabras
+     de una hoja. Cambia solo `text`: con el mismo lugar y la misma confianza, el motor arma la hoja igual. `scannedPages` da lo leído sin
+     ellas. Con un `run` en curso, las dos son `InvalidInputError`.
   3. Cada zona de `drawings` se dibuja con `render.rasterizePage` y su `region`, a 220 ppp. Para Excel y Markdown no hay
      dibujos, pero una página con `needsOcr` va con la hoja entera como dibujo, a 150 ppp: de esa foto salen las líneas
      de sus tablas (`Convert_Engine.md` §6.10). Una zona que falla se
@@ -385,6 +388,10 @@ no comparten estado, y `createCore` construye los dos.
 | `files.run does not retry a page that timed out` | `file-tools-layout.test.ts` |
 | `files.run reads each scanned page once while the file is open` | `file-tools-layout.test.ts` |
 | `files.run tries an unread page again and keeps the ones already read` | `file-tools-layout.test.ts` |
+| `files.scannedPages returns what the OCR read, without corrections` | `file-tools-layout.test.ts` |
+| `files.correctScan changes the words of the next run without reading again` | `file-tools-layout.test.ts` |
+| `files.correctScan replaces the earlier corrections and rejects a wrong one` | `file-tools-layout.test.ts` |
+| `files.scannedPages and correctScan reject a non-PDF and a run in progress` | `file-tools-layout.test.ts` |
 | `files.run rasterizes drawings only for Word and for scans` | `file-tools-layout.test.ts` |
 | `files.run rejects a non-PDF in a PDF conversion` | `file-tools-layout.test.ts` |
 | `the PDF workers end before the scanned pages are read` | `file-tools-layout.test.ts` |
