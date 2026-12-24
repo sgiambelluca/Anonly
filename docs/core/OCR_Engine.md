@@ -5,8 +5,12 @@
 > Ejecuta OCR sobre las páginas sin texto del PDF. Solo corre si `PdfEngineOutput.textlessPages.length > 0`. Devuelve `Word[]` con `BoundingBox` y `confidence` que el PDF Engine fusiona.
 
 **EngineId**: `ocr`
-**Versión del spec**: 1.27.0
+**Versión del spec**: 1.27.1
 **Última actualización**: 2026-12-24
+
+> **Nota (v1.27.1, enmienda de ADR-264 y ADR-255, 2026-12-24):** un párrafo claro
+> también se lee (caso 53), ninguna hoja espera sin plazo a una lectura vieja (caso
+> 65) y la pausa se mira justo antes de pedir cada imagen (caso 66).
 
 > **Nota (v1.27.0, ADR-265 §6, 2026-12-24):** una hoja cargada que se lee mal en el
 > ángulo del OSD tantea los que faltan (caso 64).
@@ -1030,6 +1034,7 @@ una franja del margen. Los reemplazan los casos 53 a 58 (ADR-264).
 - [x] 45. (ADR-268) `darkRatio` en el kernel de orientación y `skipPhotoTurns` en la cadena (caso 62).
 - [x] 46. (ADR-269) `confidence` en el resultado de orientación y el orden de las dos lecturas (caso 63).
 - [x] 47. (ADR-265 §6) El tanteo cuando el OSD eligió mal (caso 64).
+- [x] 48. (ADR-264, enmienda, y ADR-255) El párrafo claro, el plazo de cada cambio de modo y la pausa antes de la imagen (casos 53, 65 y 66).
 
 ---
 
