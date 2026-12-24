@@ -84,6 +84,43 @@ const ocr = (text: string, x: number, y: number, confidence = 0.95): Word => ({
   source: "ocr",
 });
 
+/** La miniatura RGBA de 16 × 16 de una firma de trazo fino sobre 320 × 120 píxeles. */
+function thumbnail(
+  points: ReadonlyArray<readonly [number, number]>,
+  { shift = 0, paper = 255, noise = 0 } = {},
+): Uint8Array {
+  const [width, height] = [320, 120];
+  const grey = new Uint8Array(width * height).fill(paper);
+  for (let i = 1; i < points.length; i += 1) {
+    const [[a, b], [c, d]] = [points[i - 1]!, points[i]!];
+    for (let k = 0; k <= 400; k += 1) {
+      const x = Math.round(a + ((c - a) * k) / 400) + shift;
+      const y = Math.round(b + ((d - b) * k) / 400) + shift;
+      for (let v = 0; v < 2; v += 1) grey.fill(0, (y + v) * width + x, (y + v) * width + x + 2);
+    }
+  }
+  // Un ruido con semilla: siempre el mismo.
+  let seed = 7;
+  for (let i = 0; i < grey.length && noise > 0; i += 1) {
+    seed = (seed * 48271) % 2147483647;
+    grey[i] = Math.max(0, Math.min(255, grey[i]! + (seed % (2 * noise + 1)) - noise));
+  }
+  const out = new Uint8Array(16 * 16 * 4).fill(255);
+  for (let j = 0; j < 16; j += 1) {
+    for (let i = 0; i < 16; i += 1) {
+      let [sum, count] = [0, 0];
+      for (let y = Math.floor((j * height) / 16); y < ((j + 1) * height) / 16 - 1; y += 1) {
+        for (let x = (i * width) / 16; x < ((i + 1) * width) / 16; x += 1) {
+          sum += grey[y * width + x]!;
+          count += 1;
+        }
+      }
+      out.fill(Math.round(sum / count), (j * 16 + i) * 4, (j * 16 + i) * 4 + 3);
+    }
+  }
+  return out;
+}
+
 async function compare(
   original: ReadonlyArray<LayoutPage>,
   modified: ReadonlyArray<LayoutPage>,
@@ -206,7 +243,7 @@ describe("Convert Engine — compare (§6.19)", () => {
       ["removed", "image", "", undefined],
     ]);
 
-    // Un dibujo también cuenta; una imagen que no se puede abrir, no.
+    // Un dibujo también cuenta; una imagen que no se puede abrir se compara por sus bytes.
     const drawn = (tone: number): LayoutPage => {
       const { bbox, image } = picture(tone);
       return page(lines("Texto"), { drawings: [bbox] }, { drawingImages: [image] });
@@ -215,7 +252,65 @@ describe("Convert Engine — compare (§6.19)", () => {
       ["changed", "image", "", ""],
     ]);
     vi.mocked(thumbnailNative).mockResolvedValue(null);
-    await expect(compare([drawn(10)], [drawn(200)])).resolves.toEqual([]);
+    await expect(compare([drawn(10)], [drawn(10)])).resolves.toEqual([]);
+    expect(summary(await compare([drawn(10)], [drawn(30)]))).toEqual([
+      ["changed", "image", "", ""],
+    ]);
+  });
+
+  it("compare tells apart two thin signatures and an empty box", async () => {
+    // Imagen 1: una firma; 2: otra; 3: la primera escaneada de nuevo; 4 y 5: recuadros vacíos.
+    const A = [
+      [20, 90],
+      [50, 20],
+      [70, 95],
+      [95, 30],
+      [115, 90],
+      [150, 50],
+      [190, 80],
+      [300, 60],
+    ] as const;
+    const B = [
+      [30, 30],
+      [60, 100],
+      [100, 25],
+      [130, 25],
+      [120, 100],
+      [200, 100],
+      [210, 40],
+      [290, 95],
+    ] as const;
+    const prints = new Map([
+      [1, thumbnail(A)],
+      [2, thumbnail(B)],
+      [3, thumbnail(A, { shift: 1, paper: 236, noise: 12 })],
+      [4, thumbnail([])],
+      [5, thumbnail([], { paper: 240, noise: 10 })],
+    ]);
+    vi.mocked(thumbnailNative).mockImplementation((bytes) =>
+      Promise.resolve(prints.get(bytes[0]!)!),
+    );
+    const signed = (id: number) => [page(lines("Firma"), { images: [picture(id)] })];
+    const changed = [["changed", "image", "", ""]];
+    expect(summary(await compare(signed(1), signed(2)))).toEqual(changed);
+    expect(summary(await compare(signed(1), signed(4)))).toEqual(changed);
+    expect(summary(await compare(signed(1), signed(5)))).toEqual(changed);
+    await expect(compare(signed(1), signed(3))).resolves.toEqual([]);
+    await expect(compare(signed(4), signed(5))).resolves.toEqual([]);
+  });
+
+  it("compare always reports a changed digit", async () => {
+    const amount = (text: string): LayoutPage[] => [
+      page([], { needsOcr: true }, { ocrWords: [ocr("Total", 60, 100), ocr(text, 100, 100, 0.5)] }),
+    ];
+    expect(summary(await compare(amount("1.000"), amount("9.000")))).toEqual([
+      ["changed", "text", "1.000", "9.000"],
+    ]);
+    expect(summary(await compare(amount("100"), amount("1000")))).toEqual([
+      ["changed", "text", "100", "1000"],
+    ]);
+    // Una letra dudosa al lado de las mismas cifras sigue sin informarse.
+    await expect(compare(amount("art.5"), amount("arl.5"))).resolves.toEqual([]);
   });
 
   it("compare skips doubtful OCR letters", async () => {

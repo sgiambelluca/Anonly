@@ -23,22 +23,18 @@ import {
   type PdfSplit,
 } from "@anonly/shared";
 import {
-  decodePDFRawStream,
   degrees,
   grayscale,
   PDFArray,
   PDFCatalog,
-  PDFContentStream,
   PDFDict,
   PDFDocument,
-  PDFFlateStream,
   PDFHexString,
   PDFName,
   PDFNull,
   PDFNumber,
   PDFPageLeaf,
   PDFPageTree,
-  PDFRawStream,
   PDFRef,
   PDFStream,
   PDFString,
@@ -59,15 +55,14 @@ import type {
   SplitPointsOutput,
 } from "./convert.types.js";
 import { preparePdfa } from "./pdf-a.js";
-import { cleanDocument } from "./pdf-clean-tool.js";
+import { cleanDocument, cutLayersOff } from "./pdf-clean-tool.js";
 import { sweepOrphans } from "./pdf-clean.js";
 import { compressDocument, type CompressPreset } from "./pdf-compress.js";
-import { hasText } from "./pdf-content.js";
-import { fillDocument } from "./pdf-fill.js";
+import { hasText, prunePage } from "./pdf-content.js";
+import { fillDocument, flattenForm } from "./pdf-fill.js";
 import {
   arrayAt,
   dictAt,
-  flattenForm,
   frameOf,
   inherited,
   openPdf,
@@ -295,68 +290,10 @@ function cutCrossPageRefs(doc: PDFDocument): void {
   }
 }
 
-function prepareForCopy(doc: PDFDocument): void {
-  flattenForm(doc);
+async function prepareForCopy(doc: PDFDocument, tool: PdfTool): Promise<void> {
+  await flattenForm(doc);
+  await cutLayersOff(doc, tool);
   cutCrossPageRefs(doc);
-}
-
-function contentOf(stream: PDFObject | undefined): string | undefined {
-  let bytes: Uint8Array;
-  if (stream instanceof PDFRawStream) bytes = decodePDFRawStream(stream).decode();
-  else if (stream instanceof PDFContentStream || stream instanceof PDFFlateStream) {
-    bytes = stream.getUnencodedContents();
-  } else return undefined;
-  return new TextDecoder("latin1").decode(bytes);
-}
-
-const decodeName = (name: string): string =>
-  name.replace(/#([0-9a-fA-F]{2})/g, (_, hex: string) => String.fromCharCode(parseInt(hex, 16)));
-
-/**
- * Deja en los recursos de una página solo las imágenes y formularios que dibuja.
- * Hay PDF con un solo diccionario para todas las páginas, y una página borrada
- * quedaría adentro por ahí. Ante un contenido que no se puede leer, no toca nada.
- */
-function pruneXObjects(doc: PDFDocument, page: PDFPage): void {
-  const resources = page.node.Resources();
-  const xObjects = resources === undefined ? undefined : dictAt(resources, "XObject");
-  if (resources === undefined || xObjects === undefined) return;
-  const byName = new Map(xObjects.entries().map(([name]) => [decodeName(name.asString()), name]));
-  const used = new Set<PDFName>();
-
-  const contents = page.node.Contents();
-  const pending: (PDFObject | undefined)[] =
-    contents instanceof PDFArray
-      ? contents.asArray().map((ref) => doc.context.lookup(ref))
-      : [contents];
-  try {
-    while (pending.length > 0) {
-      const stream = pending.pop();
-      if (stream === undefined) continue;
-      const text = contentOf(stream);
-      if (text === undefined) return;
-      for (const match of text.matchAll(/\/([^\s/[\]<>(){}%]+)\s*Do(?![A-Za-z0-9])/g)) {
-        const name = byName.get(`/${decodeName(match[1] ?? "")}`);
-        if (name === undefined || used.has(name)) continue;
-        used.add(name);
-        // Un formulario sin recursos propios usa los de la página.
-        const form = xObjects.lookup(name);
-        if (form instanceof PDFStream && form.dict.lookup(key("Subtype")) === key("Form")) {
-          if (!form.dict.has(key("Resources"))) pending.push(form);
-        }
-      }
-    }
-  } catch {
-    return;
-  }
-  const own = resources.clone(doc.context);
-  const kept = doc.context.obj({});
-  for (const name of used) {
-    const value = xObjects.get(name);
-    if (value !== undefined) kept.set(name, value);
-  }
-  own.set(key("XObject"), kept);
-  page.node.set(key("Resources"), own);
 }
 
 /** Suma a `target` las páginas pedidas, sin arrastrar las otras. */
@@ -377,7 +314,7 @@ async function copyInto(
     const copied = await target.copyPages(source, [...indices]);
     for (const page of copied) {
       target.addPage(page);
-      pruneXObjects(target, page);
+      prunePage(target, page, new Set());
     }
     return copied;
   } finally {
@@ -561,7 +498,7 @@ async function arrange(
   }
 
   const target = await PDFDocument.create();
-  for (const { doc } of sources) prepareForCopy(doc);
+  for (const { doc } of sources) await prepareForCopy(doc, "arrange");
   // De a tandas seguidas del mismo archivo, para copiar una sola vez lo que comparten.
   let from = 0;
   while (from < pages.length) {
@@ -855,7 +792,7 @@ export async function runPdfEdit(input: EditPdfInput, limits: EditLimits): Promi
       return { parts: [{ pdf: await arrange(sources, edit, documentId, limits) }] };
     }
     if (edit.tool === "split") {
-      prepareForCopy(first.doc);
+      await prepareForCopy(first.doc, "split");
       return split(first, edit.split, documentId, limits);
     }
     return { parts: [{ pdf: await changeInPlace(first, edit, documentId, limits) }] };
@@ -870,7 +807,7 @@ export async function runSplitPoints(
   assertMaxBytes(input.maxBytes, input.documentId);
   return guarded("split", async () => {
     const source = await openSource(input, "split", limits);
-    prepareForCopy(source.doc);
+    await prepareForCopy(source.doc, "split");
     return { cuts: await cutsBySize(source, input.maxBytes, limits) };
   });
 }

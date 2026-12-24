@@ -249,6 +249,8 @@ export function findScanPictures(
   page: { readonly width: number; readonly height: number },
   words: ReadonlyArray<Word>,
   rules: ReadonlyArray<LayoutRule> = [],
+  // Sin imágenes en la salida no se saca ninguna palabra por zona: nada la mostraría.
+  images = true,
 ): ScanPictures {
   const columns = Math.max(1, Math.round(scan.width));
   const rows = Math.max(1, Math.round(scan.height));
@@ -286,7 +288,7 @@ export function findScanPictures(
   const kept = words.filter(
     (word) =>
       sure.has(word) ||
-      !(isSpeck(word, rules) || areas.some((area) => holds(boxOf(area, 1), word))),
+      !(isSpeck(word, rules) || (images && areas.some((area) => holds(boxOf(area, 1), word)))),
   );
   return { areas, fills, words: kept, sure };
 }
@@ -347,7 +349,7 @@ export async function withScanPictures(
     if (target.images && !target.keepPoorlyRead && isPoorlyRead(rules, ocrWords)) {
       return { ...photo, unread: true };
     }
-    const found = findScanPictures(pixels, bbox, page.layout, ocrWords, rules);
+    const found = findScanPictures(pixels, bbox, page.layout, ocrWords, rules, target.images);
     const lined = {
       ...page,
       ocrWords: found.words,

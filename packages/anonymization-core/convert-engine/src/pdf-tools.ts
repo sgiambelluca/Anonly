@@ -11,10 +11,12 @@ import {
   PDFArray,
   PDFDict,
   PDFDocument,
+  PDFHexString,
   PDFName,
   PDFNumber,
   PDFRef,
   PDFStream,
+  PDFString,
   popGraphicsState,
   pushGraphicsState,
   type PDFObject,
@@ -26,6 +28,7 @@ import {
   PdfToolPasswordRequiredError,
   type PdfTool,
 } from "./convert.errors.js";
+import { layerTest } from "./pdf-clean-tool.js";
 
 /** El bit 4 de `/P` (ISO 32000, tabla 22): «modificar el contenido». */
 const PERMISSION_MODIFY = 1 << 3;
@@ -112,37 +115,6 @@ export function hasSignature(doc: PDFDocument): boolean {
   return false;
 }
 
-function hasWidgets(doc: PDFDocument): boolean {
-  return doc.getPages().some((page) => {
-    const annots = page.node.Annots();
-    if (annots === undefined) return false;
-    return annots.asArray().some((ref) => {
-      const annot = doc.context.lookup(ref);
-      return (
-        annot instanceof PDFDict && annot.lookup(PDFName.of("Subtype")) === PDFName.of("Widget")
-      );
-    });
-  });
-}
-
-/**
- * Deja cada campo de formulario como contenido de la página, con el valor que se
- * ve. Se lleva los widgets de las firmas: queda el sello y no la firma rota.
- */
-export function flattenForm(doc: PDFDocument): void {
-  if (doc.catalog.lookup(PDFName.of("AcroForm")) === undefined && !hasWidgets(doc)) return;
-  // Una apariencia que ya está no se regenera. A la que falta la arma la librería
-  // con Helvetica: lo que no entra en WinAnsi sale como «?».
-  doc.getForm().flatten();
-}
-
-/** Suma las páginas de `source` al final de `target`, con su tamaño y su giro. */
-export async function appendDocument(target: PDFDocument, source: PDFDocument): Promise<void> {
-  flattenForm(source);
-  const pages = await target.copyPages(source, source.getPageIndices());
-  for (const page of pages) target.addPage(page);
-}
-
 const key = (name: string): PDFName => PDFName.of(name);
 
 export function dictAt(dict: PDFDict, name: string): PDFDict | undefined {
@@ -163,18 +135,35 @@ function numbersOf(array: PDFArray | undefined, fallback: ReadonlyArray<number>)
   });
 }
 
+/** El estado de la apariencia que se llama como `V`, sea un nombre o un texto. */
+function stateOfValue(widget: PDFDict, states: PDFDict): PDFName | undefined {
+  const value = inherited(widget, "V");
+  if (!(value instanceof PDFName || value instanceof PDFString || value instanceof PDFHexString)) {
+    return undefined;
+  }
+  const text = value.decodeText();
+  return states.keys().find((state) => state.decodeText() === text);
+}
+
+/** ¿La anotación no se ve? `Hidden` (bit 2), `NoView` (bit 6) o en una capa apagada. */
+export function isNotShown(doc: PDFDocument, annot: PDFDict): boolean {
+  const flags = annot.lookup(key("F"));
+  if (flags instanceof PDFNumber && (flags.asNumber() & (2 | 32)) !== 0) return true;
+  return layerTest(doc)?.(annot.get(key("OC"))) === true;
+}
+
 /** Dibuja la apariencia del widget como contenido de la página: queda el sello que se ve. */
 export function stampAppearance(page: PDFPage, widget: PDFDict): void {
-  const flags = widget.lookup(key("F"));
-  // Oculto (bit 2) o que no se ve en pantalla (bit 6).
-  if (flags instanceof PDFNumber && (flags.asNumber() & (2 | 32)) !== 0) return;
+  if (isNotShown(page.doc, widget)) return;
   const appearances = dictAt(widget, "AP");
   if (appearances === undefined) return;
   let ref = appearances.get(key("N"));
   const normal = appearances.lookup(key("N"));
   if (normal instanceof PDFDict) {
-    const state = widget.lookup(key("AS"));
-    ref = state instanceof PDFName ? normal.get(state) : undefined;
+    // Sin `AS`, el estado que dice `V`; si no hay uno con ese nombre, `Off`.
+    const state = widget.lookup(key("AS")) ?? stateOfValue(widget, normal);
+    const chosen = state instanceof PDFName ? normal.get(state) : undefined;
+    ref = chosen ?? normal.get(key("Off"));
   }
   if (!(ref instanceof PDFRef)) return;
   const stream = page.doc.context.lookup(ref);

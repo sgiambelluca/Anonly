@@ -20,6 +20,7 @@ import {
   PDFName,
   PDFRawStream,
   PDFString,
+  type PDFRef,
 } from "@cantoo/pdf-lib";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -270,6 +271,235 @@ describe("ConvertEngine: herramientas de páginas", () => {
       expect(inside).not.toContain("borrada");
       expect(inside).toContain("forma-");
     }
+  });
+
+  it("split keeps an image named in another stream", async () => {
+    const doc = await PDFDocument.create();
+    const { context } = doc;
+    const page = doc.addPage([100, 100]);
+    doc.addPage([100, 100]);
+    const image = context.register(
+      context.flateStream(new Uint8Array(3), {
+        Type: "XObject",
+        Subtype: "Image",
+        Width: 1,
+        Height: 1,
+        ColorSpace: "DeviceRGB",
+        BitsPerComponent: 8,
+      }),
+    );
+    page.node.set(name("Resources"), context.obj({ XObject: { Im0: image } }));
+    const streams = ["q 90 0 0 90 0 0 cm /Im0", "Do Q"].map((part) =>
+      context.register(context.flateStream(part)),
+    );
+    page.node.set(name("Contents"), context.obj(streams));
+
+    const { parts } = await edit(
+      { tool: "split", split: { by: "page" } },
+      (await doc.save()).slice().buffer,
+    );
+
+    expect(await everything(parts[0]?.pdf as ArrayBuffer)).toContain("/Subtype /Image");
+  });
+
+  it("a form with its own resources does not carry removed pages", async () => {
+    const doc = await PDFDocument.create();
+    const { context } = doc;
+    // Un solo diccionario de recursos para las páginas y para el formulario.
+    const xObjects = context.obj({});
+    const shared = context.register(context.obj({ XObject: xObjects }));
+    const form = (body: string, extra: Record<string, unknown> = {}) =>
+      context.register(
+        context.flateStream(body, {
+          Type: "XObject",
+          Subtype: "Form",
+          BBox: [0, 0, 9, 9],
+          ...extra,
+        } as Parameters<typeof context.flateStream>[1]),
+      );
+    xObjects.set(name("A"), form("% queda"));
+    xObjects.set(name("B"), form("% borrada"));
+    xObjects.set(name("Fm"), form("/A Do", { Resources: shared }));
+    for (const content of ["/Fm Do", "/B Do"]) {
+      const page = doc.addPage([100, 100]);
+      page.node.set(name("Resources"), shared);
+      page.node.set(name("Contents"), context.register(context.flateStream(content)));
+    }
+
+    const out = await single(
+      { tool: "arrange", pages: [keep(0)] },
+      (await doc.save()).slice().buffer,
+    );
+
+    const inside = await everything(out);
+    expect(inside).toContain("% queda");
+    expect(inside).not.toContain("% borrada");
+  });
+
+  it("a layer that is off does not show up after merging or splitting", async () => {
+    const build = async (content: string): Promise<ArrayBuffer> => {
+      const doc = await PDFDocument.create();
+      const { context } = doc;
+      const group = context.register(context.obj({ Type: "OCG", Name: PDFString.of("capa") }));
+      const form = context.register(
+        context.flateStream("% x\n/apagado MP", {
+          Type: "XObject",
+          Subtype: "Form",
+          BBox: [0, 0, 9, 9],
+        }),
+      );
+      const note = context.register(
+        context.obj({ Type: "Annot", Subtype: "Text", Rect: [0, 0, 5, 5], OC: group }),
+      );
+      const page = doc.addPage([100, 100]);
+      page.node.set(
+        name("Resources"),
+        context.obj({ Properties: { L: group }, XObject: { Fm: form } }),
+      );
+      page.node.set(name("Contents"), context.register(context.flateStream(content)));
+      page.node.set(name("Annots"), context.obj([note]));
+      doc.catalog.set(name("OCProperties"), context.obj({ OCGs: [group], D: { OFF: [group] } }));
+      return (await doc.save()).slice().buffer;
+    };
+    const source = await build("0 0 5 5 re f /OC /L BDC 7 7 8 8 re f /Fm Do EMC");
+
+    const merged = await engine.mergePdfs(
+      { tool: "merge", documentId: "f", sources: [{ buffer: source.slice(0) }] },
+      ctx,
+    );
+    const split = await edit({ tool: "split", split: { by: "page" } }, source.slice(0));
+    const arranged = await single({ tool: "arrange", pages: [keep(0), keep(0)] }, source.slice(0));
+
+    for (const out of [merged.pdf, split.parts[0]?.pdf as ArrayBuffer, arranged]) {
+      const [content] = await pageTexts(out);
+      expect(content).toContain("0 0 5 5 re f");
+      expect(content).not.toMatch(/7 7 8 8 re|Fm Do/);
+      expect(await everything(out)).not.toContain("apagado");
+      const doc = await PDFDocument.load(out);
+      expect(doc.getPage(0).node.Annots()?.size() ?? 0).toBe(0);
+    }
+    // Lo que no tiene recursos propios se corta según los de cada página.
+    const inheriting = await inheritingPdf();
+    const together = await engine.mergePdfs(
+      { tool: "merge", documentId: "f", sources: [{ buffer: inheriting.slice(0) }] },
+      ctx,
+    );
+    const parts = (await edit({ tool: "split", split: { by: "page" } }, inheriting)).parts;
+    for (const [pdf, index, visible] of [
+      [together.pdf, 0, true],
+      [together.pdf, 1, false],
+      [parts[0]?.pdf, 0, true],
+      [parts[1]?.pdf, 0, false],
+    ] as ReadonlyArray<readonly [ArrayBuffer, number, boolean]>) {
+      const drawn = await painted(pdf, index);
+      expect(drawn.includes("1 1 2 2 re f")).toBe(visible);
+      expect(drawn.includes("3 3 4 4 re f")).toBe(visible);
+    }
+    // Con algo apagado, lo que no se puede leer no se copia.
+    const broken = await build("/OC /L BDC (sin cerrar");
+    await expect(
+      engine.mergePdfs(
+        { tool: "merge", documentId: "f", sources: [{ buffer: broken.slice(0) }] },
+        ctx,
+      ),
+    ).rejects.toMatchObject({ details: { tool: "merge", reason: "write" } });
+    await expect(edit({ tool: "split", split: { by: "page" } }, broken)).rejects.toMatchObject({
+      details: { tool: "split", reason: "write" },
+    });
+  });
+
+  /**
+   * Un formulario que dibuja otro y un mosaico, ninguno con recursos propios: en la
+   * primera página la capa `L` está prendida y en la segunda, apagada.
+   */
+  async function inheritingPdf(): Promise<ArrayBuffer> {
+    const doc = await PDFDocument.create();
+    const { context } = doc;
+    const [on, off] = ["on", "off"].map((label) =>
+      context.register(context.obj({ Type: "OCG", Name: PDFString.of(label) })),
+    ) as [PDFRef, PDFRef];
+    const form = (content: string) =>
+      context.register(
+        context.flateStream(content, { Type: "XObject", Subtype: "Form", BBox: [0, 0, 9, 9] }),
+      );
+    const inner = form("/OC /L BDC 1 1 2 2 re f EMC");
+    const outer = form("/Inner Do /Pattern cs /P scn 0 0 9 9 re f");
+    const pattern = context.register(
+      context.flateStream("/OC /L BDC 3 3 4 4 re f EMC", {
+        Type: "Pattern",
+        PatternType: 1,
+        PaintType: 1,
+        TilingType: 1,
+        BBox: [0, 0, 9, 9],
+        XStep: 9,
+        YStep: 9,
+      }),
+    );
+    for (const group of [on, off]) {
+      const page = doc.addPage([100, 100]);
+      page.node.set(
+        name("Resources"),
+        context.obj({
+          Properties: { L: group },
+          XObject: { Outer: outer, Inner: inner },
+          Pattern: { P: pattern },
+        }),
+      );
+      page.node.set(name("Contents"), context.register(context.flateStream("/Outer Do")));
+    }
+    doc.catalog.set(name("OCProperties"), context.obj({ OCGs: [on, off], D: { OFF: [off] } }));
+    return (await doc.save()).slice().buffer;
+  }
+
+  /** Lo que dibuja una página, siguiendo sus formularios y mosaicos. */
+  async function painted(pdf: ArrayBuffer, index: number): Promise<string> {
+    const doc = await PDFDocument.load(pdf);
+    const resources = doc.getPage(index).node.Resources();
+    const seen: string[] = [(await pageTexts(pdf))[index] ?? ""];
+    for (let i = 0; i < seen.length; i += 1) {
+      for (const [, used, kind] of (seen[i] ?? "").matchAll(/\/(\S+) (Do|scn)/g)) {
+        const map = resources?.lookup(name(kind === "Do" ? "XObject" : "Pattern"), PDFDict);
+        const stream = map?.lookup(name(used as string)) as PDFRawStream;
+        seen.push(new TextDecoder("latin1").decode(decodePDFRawStream(stream).decode()));
+      }
+    }
+    return seen.join("\n");
+  }
+
+  it("a shared pattern does not carry removed pages", async () => {
+    const doc = await PDFDocument.create();
+    const { context } = doc;
+    const pattern = (body: string) =>
+      context.register(
+        context.flateStream(body, {
+          Type: "Pattern",
+          PatternType: 1,
+          PaintType: 1,
+          TilingType: 1,
+          BBox: [0, 0, 9, 9],
+          XStep: 9,
+          YStep: 9,
+          Resources: {},
+        }),
+      );
+    const shared = context.register(
+      context.obj({ Pattern: { A: pattern("% queda"), B: pattern("% borrada") } }),
+    );
+    for (const used of ["A", "B"]) {
+      const page = doc.addPage([100, 100]);
+      page.node.set(name("Resources"), shared);
+      const content = `/Pattern cs /${used} scn 0 0 9 9 re f`;
+      page.node.set(name("Contents"), context.register(context.flateStream(content)));
+    }
+
+    const out = await single(
+      { tool: "arrange", pages: [keep(0)] },
+      (await doc.save()).slice().buffer,
+    );
+
+    const inside = await everything(out);
+    expect(inside).toContain("% queda");
+    expect(inside).not.toContain("% borrada");
   });
 
   it("arrange inserts pages from another PDF", async () => {

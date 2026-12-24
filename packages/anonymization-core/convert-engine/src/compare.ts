@@ -15,7 +15,10 @@ const DOUBTFUL = 0.8; // confianza del OCR
 const SHORT_WORD = 3; // letras
 const SHORT_GAP = 2; // palabras
 const SHEET = 0.6; // de la hoja: la foto de una hoja escaneada
-const SAME_IMAGE = 0.1 * 255;
+const SAME_SURFACE = 0.1; // de la huella
+const SAME_INK = 0.6; // de la tinta de la que más tiene
+const LEAST_INK = 0.01; // de la superficie: el piso de una imagen casi vacía
+const PAPER = 150; // de 255: desde acá el tono claro es papel
 
 /** Los espacios y guiones blandos afuera, y las comillas y rayas como las rectas. */
 export function normalizeWord(text: string): string {
@@ -30,7 +33,9 @@ export function normalizeWord(text: string): string {
 interface Picture {
   readonly pageIndex: number;
   readonly bbox: BoundingBox;
-  readonly print: Uint8Array; // 16 × 16 grises
+  /** 16 × 16 grises; los bytes si la imagen no se puede abrir. */
+  readonly print: Uint8Array;
+  readonly opened: boolean;
 }
 
 interface Side {
@@ -53,7 +58,9 @@ function greyPrint(rgba: Uint8Array): Uint8Array {
     const grey = 0.299 * r + 0.587 * g + 0.114 * b;
     out[i] = Math.round(grey * (a / 255) + 255 - a);
   }
-  return out;
+  // El papel de un escaneo no es blanco: se lleva a blanco para que no cuente como tinta.
+  const paper = [...out].sort((x, y) => x - y)[Math.floor(out.length * 0.75)] ?? 255;
+  return paper < PAPER ? out : out.map((grey) => Math.min(255, Math.round((grey * 255) / paper)));
 }
 
 /** Las fotos, sellos, firmas y dibujos de una página, sin la foto de la hoja misma. */
@@ -71,8 +78,8 @@ async function picturesOf(page: LayoutPage, isSheet: boolean): Promise<Picture[]
   for (const { bbox, image } of all) {
     if (isSheet && bbox.width * bbox.height >= sheet) continue;
     const rgba = await thumbnailNative(new Uint8Array(image.bytes), `image/${image.format}`);
-    if (rgba === null) continue;
-    out.push({ pageIndex: layout.pageIndex, bbox, print: greyPrint(rgba) });
+    const print = rgba === null ? new Uint8Array(image.bytes.slice(0)) : greyPrint(rgba);
+    out.push({ pageIndex: layout.pageIndex, bbox, print, opened: rgba !== null });
   }
   return out.sort((a, b) => a.bbox.y - b.bbox.y || a.bbox.x - b.bbox.x);
 }
@@ -121,13 +128,16 @@ function streamOf(words: ReadonlyArray<PlainWord>): Stream {
   return { words: kept, texts: kept.map((word) => normalizeWord(word.text)) };
 }
 
-/** Un error de lectura probable: una letra, en una palabra de poca confianza. */
+const digitsOf = (text: string): string => text.replace(/\P{Nd}/gu, "");
+
+/** Un error de lectura probable: una letra, no una cifra, en una palabra de poca confianza. */
 function isMisread(a: Stream, b: Stream, { aFrom, aTo, bFrom, bTo }: Hunk): boolean {
   if (aTo - aFrom !== bTo - bFrom) return false;
   for (let i = 0; i < aTo - aFrom; i += 1) {
     const sure = Math.min(a.words[aFrom + i]?.confidence ?? 1, b.words[bFrom + i]?.confidence ?? 1);
     if (sure >= DOUBTFUL) return false;
-    if (!oneLetterApart(a.texts[aFrom + i] ?? "", b.texts[bFrom + i] ?? "")) return false;
+    const [before, after] = [a.texts[aFrom + i] ?? "", b.texts[bFrom + i] ?? ""];
+    if (digitsOf(before) !== digitsOf(after) || !oneLetterApart(before, after)) return false;
   }
   return true;
 }
@@ -243,11 +253,27 @@ function compareText(
   });
 }
 
+/** Poca diferencia sobre la superficie y sobre la tinta: dos firmas son casi todo papel. */
 function samePicture(a: Picture, b: Picture): boolean {
-  let sum = 0;
-  for (let i = 0; i < a.print.length; i += 1)
-    sum += Math.abs((a.print[i] ?? 0) - (b.print[i] ?? 0));
-  return sum / a.print.length < SAME_IMAGE;
+  if (!a.opened || !b.opened) {
+    return (
+      a.opened === b.opened &&
+      a.print.length === b.print.length &&
+      a.print.every((byte, i) => byte === b.print[i])
+    );
+  }
+  let [difference, inkA, inkB] = [0, 0, 0];
+  for (let i = 0; i < a.print.length; i += 1) {
+    const [x, y] = [a.print[i] ?? 0, b.print[i] ?? 0];
+    difference += Math.abs(x - y);
+    inkA += 255 - x;
+    inkB += 255 - y;
+  }
+  const surface = 255 * a.print.length;
+  return (
+    difference < SAME_SURFACE * surface &&
+    difference < SAME_INK * Math.max(inkA, inkB, LEAST_INK * surface)
+  );
 }
 
 function pictureSide({ pageIndex, bbox }: Picture): ComparisonSide {

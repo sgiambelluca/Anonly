@@ -44,7 +44,10 @@ export function textOrigins(content: string): ReadonlyArray<readonly [number, nu
   const stack: Matrix[] = [];
   let ctm: Matrix = [1, 0, 0, 1, 0, 0];
   let numbers: number[] = [];
-  const operands = (): Matrix => numbers.slice(-6) as unknown as Matrix;
+  const operands = (): Matrix => {
+    const [a = 0, b = 0, c = 0, d = 0, e = 0, f = 0] = numbers.slice(-6);
+    return [a, b, c, d, e, f];
+  };
   for (const token of content.split(/\s+/)) {
     if (token !== "" && !Number.isNaN(Number(token))) {
       numbers.push(Number(token));

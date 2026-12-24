@@ -31,7 +31,8 @@ import {
   xObjectAt,
   type Operand,
 } from "./pdf-content.js";
-import { flattenForm, frameOf, stampAppearance } from "./pdf-tools.js";
+import { flattenForm } from "./pdf-fill.js";
+import { frameOf, stampAppearance } from "./pdf-tools.js";
 
 const key = (name: string): PDFName => PDFName.of(name);
 
@@ -171,11 +172,14 @@ function checkPage(doc: PDFDocument, page: PDFPage): void {
   checkContent(doc, pageBytes(page), resources, undefined, 0, seen);
 
   const annots = node.Annots();
+  const stale = dictAt(doc.catalog, "AcroForm")?.lookup(key("NeedAppearances"))?.toString();
   for (let i = 0; i < (annots?.size() ?? 0); i += 1) {
     const annot = annots?.lookup(i);
     if (!(annot instanceof PDFDict)) continue;
     const subtype = subtypeOf(annot);
     if (subtype === "Link" || subtype === "Popup") continue;
+    // Con `NeedAppearances` el aplanado la rehace, con una tipografía sin incrustar.
+    if (subtype === "Widget" && stale === "true") doubt();
     const appearance = appearanceOf(annot);
     if (appearance === undefined) {
       // A un casillero sin apariencia se la arma la librería, con una tipografía sin incrustar.
@@ -271,7 +275,7 @@ export async function preparePdfa(
 ): Promise<void> {
   const replaced = new Set(images.map((page) => page.pageIndex));
   try {
-    flattenForm(doc);
+    await flattenForm(doc);
     stampAnnotations(doc, replaced);
     const pages = doc.getPages();
     for (const { pageIndex, image } of images) {

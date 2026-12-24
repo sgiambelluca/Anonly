@@ -18,7 +18,7 @@ import {
 } from "@cantoo/pdf-lib";
 
 import { filtersOf, jpegBytesOf } from "./pdf-clean-tool.js";
-import { subtypeOf, walkPage, xObjectAt } from "./pdf-content.js";
+import { subtypeOf, walkPage, xObjectAt, type Walked } from "./pdf-content.js";
 
 /** Una imagen más chica que esto de lado no cuenta. */
 export const MIN_IMAGE_SIDE = 16;
@@ -263,7 +263,7 @@ export async function extractDocumentImages(
   const images: EncodedPageImage[] = [];
   let complete = true;
   const taken = new Set<PDFRef>();
-  const seenForms = new Set<PDFRef>();
+  const seenForms: Walked = new Map();
   for (const page of doc.getPages()) {
     const found: PDFRef[] = [];
     walkPage(

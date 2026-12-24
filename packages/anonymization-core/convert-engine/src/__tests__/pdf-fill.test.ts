@@ -20,9 +20,11 @@ import {
   PDFDict,
   PDFDocument,
   PDFName,
+  PDFHexString,
   PDFNumber,
   PDFRawStream,
   PDFString,
+  type PDFRef,
   StandardFonts,
   type PDFObject,
   type PDFPage,
@@ -486,6 +488,178 @@ describe("convert-engine: completar y firmar", () => {
     const rows = textsOf((await PDFDocument.load(scrolled)).getPages()[0] as PDFPage);
     expect(rows).toContain("Opción 17");
     expect(rows).not.toContain("Opción 0");
+  });
+
+  /** Una página con casilleros armados a mano; cada apariencia lleva su marca. */
+  async function handMade(
+    widgets: (
+      context: PDFDocument["context"],
+      shape: (mark: string) => PDFRef,
+    ) => ReadonlyArray<Record<string, unknown>>,
+    layer?: (doc: PDFDocument, group: PDFRef) => void,
+  ): Promise<ArrayBuffer> {
+    const doc = await PDFDocument.create();
+    const { context } = doc;
+    const page = doc.addPage([100, 100]);
+    const shape = (mark: string): PDFRef =>
+      context.register(
+        context.flateStream(`/${mark} MP`, {
+          Type: "XObject",
+          Subtype: "Form",
+          BBox: [0, 0, 9, 9],
+        }),
+      );
+    const group = context.register(context.obj({ Type: "OCG", Name: PDFString.of("capa") }));
+    layer?.(doc, group);
+    const refs = widgets(context, shape).map((widget) =>
+      context.register(
+        context.obj({
+          Type: "Annot",
+          Subtype: "Widget",
+          Rect: [0, 0, 9, 9],
+          ...widget,
+          ...(widget["OC"] === true ? { OC: group } : {}),
+        } as Parameters<typeof context.obj>[0]),
+      ),
+    );
+    page.node.set(name("Annots"), context.obj(refs));
+    doc.catalog.set(name("AcroForm"), context.obj({ Fields: refs }));
+    return (await doc.save()).slice().buffer;
+  }
+
+  /** Las marcas de las apariencias que quedaron en el archivo. */
+  const stamped = async (pdf: ArrayBuffer): Promise<string[]> =>
+    [...(await everything(pdf)).matchAll(/\/(\w+) MP/g)].map((match) => match[1] ?? "").sort();
+
+  async function split(pdf: ArrayBuffer): Promise<ArrayBuffer> {
+    const { parts } = await engine.editPdf(
+      {
+        documentId: "f",
+        sources: [{ buffer: pdf.slice(0) }],
+        edit: { tool: "split", split: { by: "page" } },
+      },
+      ctx,
+    );
+    return parts[0]?.pdf as ArrayBuffer;
+  }
+
+  it("a field in a layer that is off is not stamped", async () => {
+    const buffer = await handMade(
+      (_, shape) => [
+        { FT: "Tx", T: PDFString.of("a"), AP: { N: shape("visible") } },
+        { FT: "Tx", T: PDFString.of("b"), AP: { N: shape("apagado") }, OC: true },
+      ],
+      (doc, group) => {
+        doc.catalog.set(
+          name("OCProperties"),
+          doc.context.obj({ OCGs: [group], D: { OFF: [group] } }),
+        );
+      },
+    );
+    const merged = await engine.mergePdfs(
+      { tool: "merge", documentId: "f", sources: [{ buffer: buffer.slice(0) }] },
+      ctx,
+    );
+
+    for (const out of [merged.pdf, await split(buffer), await fill(buffer, [])]) {
+      expect(await stamped(out)).toEqual(["visible"]);
+    }
+  });
+
+  it("a checked box without AS keeps its mark", async () => {
+    const buffer = await handMade((context, shape) => {
+      const states = (on: string) => ({
+        N: { Si: shape(`${on}marcada`), Off: shape(`${on}vacia`) },
+      });
+      // La primera hereda `V` de su padre; la segunda tiene uno que no está entre sus estados.
+      const parent = context.register(context.obj({ FT: "Btn", V: "Si" }));
+      return [
+        { T: PDFString.of("a"), Parent: parent, AP: states("a") },
+        { FT: "Btn", T: PDFString.of("b"), V: "Otro", AP: states("b") },
+        // `V` escrito como texto, y un `AS` que no está entre los estados.
+        { FT: "Btn", T: PDFString.of("c"), V: PDFString.of("Si"), AP: states("c") },
+        { FT: "Btn", T: PDFString.of("d"), V: PDFHexString.fromText("Si"), AP: states("d") },
+        { FT: "Btn", T: PDFString.of("e"), V: "Si", AS: "Perdido", AP: states("e") },
+      ];
+    });
+    const merged = await engine.mergePdfs(
+      { tool: "merge", documentId: "f", sources: [{ buffer: buffer.slice(0) }] },
+      ctx,
+    );
+
+    expect(await stamped(merged.pdf)).toEqual([
+      "amarcada",
+      "bvacia",
+      "cmarcada",
+      "dmarcada",
+      "evacia",
+    ]);
+  });
+
+  it("boxes with one name and different values are options", async () => {
+    const doc = await PDFDocument.create();
+    const { context } = doc;
+    const page = doc.addPage([100, 100]);
+    const parent = context.nextRef();
+    const state = (body: string) =>
+      context.register(
+        context.flateStream(body, { Type: "XObject", Subtype: "Form", BBox: [0, 0, 9, 9] }),
+      );
+    const boxAt = (group: PDFRef, on: string, x: number) =>
+      context.register(
+        context.obj({
+          Type: "Annot",
+          Subtype: "Widget",
+          Parent: group,
+          Rect: [x, 0, x + 9, 9],
+          AS: "Off",
+          AP: { N: { [on]: state(`% marcada-${on}`), Off: state("") } },
+        }),
+      );
+    const kids = [boxAt(parent, "Si", 0), boxAt(parent, "No", 20)];
+    context.assign(
+      parent,
+      context.obj({ FT: "Btn", T: PDFString.of("acepta"), Kids: kids, V: "Off" }),
+    );
+    // Con el mismo valor son la misma casilla repetida.
+    const repeated = context.nextRef();
+    const same = [boxAt(repeated, "Ok", 40), boxAt(repeated, "Ok", 60)];
+    context.assign(
+      repeated,
+      context.obj({ FT: "Btn", T: PDFString.of("copia"), Kids: same, V: "Off" }),
+    );
+    page.node.set(name("Annots"), context.obj([...kids, ...same]));
+    doc.catalog.set(name("AcroForm"), context.obj({ Fields: [parent, repeated] }));
+    const buffer = (await doc.save()).slice().buffer;
+
+    const form = await read(buffer.slice(0));
+
+    // Dos campos separados con un nombre: lo elegido se informa aunque sea del segundo.
+    const twice = await handMade((_, shape) =>
+      ["Si", "No"].map((on) => ({
+        FT: "Btn",
+        T: PDFString.of("q"),
+        V: on === "No" ? "No" : "Off",
+        AP: { N: { [on]: shape(on), Off: shape("Off") } },
+      })),
+    );
+    expect((await read(twice)).fields.map((field) => field.values)).toEqual([["No"]]);
+    // Al aplanar, cada uno se dibuja con lo suyo: el valor del segundo no va en el primero.
+    const texts = await handMade(() => [
+      { FT: "Tx", T: PDFString.of("t") },
+      { FT: "Tx", T: PDFString.of("t"), V: PDFString.of("valor"), Rect: [20, 20, 90, 40] },
+    ]);
+    const flat = await PDFDocument.load(await fill(texts, []));
+    const drawn = parseContent(pageBytes(flat.getPage(0))).filter((op) => op.name === "Tj");
+    expect(drawn).toHaveLength(1);
+
+    expect(form.fields.map((field) => [field.name, field.kind, field.options])).toEqual([
+      ["acepta", "radio", ["Si", "No"]],
+      ["copia", "checkbox", undefined],
+    ]);
+    const inside = await everything(await fill(buffer, [{ name: "acepta", values: ["No"] }]));
+    expect(inside).toContain("% marcada-No");
+    expect(inside).not.toContain("% marcada-Si");
   });
 
   it("fill draws text, marks and a signature on a rotated page", async () => {

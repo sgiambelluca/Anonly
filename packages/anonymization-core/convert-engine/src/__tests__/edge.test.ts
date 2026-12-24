@@ -733,6 +733,28 @@ describe("ConvertEngine — Office, casos de borde (ADR-240, ADR-242)", () => {
     expect(failure.details).toEqual({});
   });
 
+  it("a Word cancelled while it is cleaned never creates a converter", async () => {
+    const controller = new AbortController();
+    const ctx = createConvertContext({ abortSignal: controller.signal });
+    const engine = new ConvertEngine();
+    await engine.init(ctx);
+    const host = installFakeHost(() => new Promise<ArrayBuffer>(() => undefined));
+    installRecoder();
+    hostMock.create.mockClear();
+
+    const pending = engine.convertOffice(
+      { documentId: "doc-1", buffer: await buildWord(), sourceFormat: "docx" },
+      ctx,
+    );
+    controller.abort();
+
+    await expect(pending).rejects.toBeInstanceOf(CancelledError);
+    // La limpieza en vuelo no se interrumpe: se espera a que termine.
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    expect(hostMock.create).not.toHaveBeenCalled();
+    expect(host.convert).not.toHaveBeenCalled();
+  });
+
   it("cancel aborts a convertOffice in flight and closes the converter", async () => {
     const controller = new AbortController();
     const ctx = createConvertContext({ abortSignal: controller.signal });

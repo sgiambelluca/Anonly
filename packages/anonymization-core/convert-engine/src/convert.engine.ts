@@ -119,10 +119,10 @@ import { cleanIntermediatePdf } from "./pdf-clean.js";
 import { countTextPages, type TextPageCounts } from "./pdf-content.js";
 import { runPdfEdit, runSplitPoints, type EditLimits } from "./pdf-edit.js";
 import { extractDocumentImages } from "./pdf-extract.js";
-import { readForm } from "./pdf-fill.js";
+import { appendDocument, readForm } from "./pdf-fill.js";
 import { appendPdfPages, countPdfPages } from "./pdf-merge.js";
 import { repairDocument } from "./pdf-repair.js";
-import { appendDocument, hasSignature, openPdf } from "./pdf-tools.js";
+import { hasSignature, openPdf } from "./pdf-tools.js";
 import { rgbaToRaster, type Raster } from "./pixels.js";
 import {
   createNativeRecoder,
@@ -320,7 +320,7 @@ interface PendingYield {
  * termina una parte (ADR-263): se corta el que se quedó quieto, no el largo.
  */
 function guardPage<T>(
-  run: (advance: () => void) => Promise<T>,
+  run: (advance: () => void, abandoned: () => boolean) => Promise<T>,
   documentId: string,
   pageIndex: number | undefined,
   timeoutMs: number,
@@ -358,7 +358,8 @@ function guardPage<T>(
     signal.addEventListener("abort", onAbort, { once: true });
     let work: Promise<T>;
     try {
-      work = run(advance);
+      // `settled`: ya se rechazó (cancelación o plazo) y lo que siga no puede abrir nada.
+      work = run(advance, () => settled);
     } catch (err: unknown) {
       work = Promise.reject(err instanceof Error ? err : new Error(String(err)));
     }
@@ -498,7 +499,7 @@ export class ConvertEngine implements IEngine {
     let keepOpen = false;
     try {
       const output = await guardPage(
-        () => this.runConvertOffice(input, ctx),
+        (_, abandoned) => this.runConvertOffice(input, ctx, abandoned),
         documentId,
         undefined,
         ctx.config.workerPool.timeouts["convert-office"],
@@ -527,7 +528,7 @@ export class ConvertEngine implements IEngine {
     if (ctx.abortSignal.aborted) throw new CancelledError(documentId);
     try {
       return await guardPage(
-        () => this.runAlignDocx(input, ctx),
+        (_, abandoned) => this.runAlignDocx(input, ctx, abandoned),
         documentId,
         undefined,
         ctx.config.workerPool.timeouts["align-docx"],
@@ -554,7 +555,7 @@ export class ConvertEngine implements IEngine {
     if (ctx.abortSignal.aborted) throw new CancelledError(documentId);
     try {
       return await guardPage(
-        () => this.runOfficeToPdf(input, ctx),
+        (_, abandoned) => this.runOfficeToPdf(input, ctx, abandoned),
         documentId,
         undefined,
         ctx.config.workerPool.timeouts["office-to-pdf"],
@@ -582,10 +583,10 @@ export class ConvertEngine implements IEngine {
     if (ctx.abortSignal.aborted) throw new CancelledError(documentId);
     try {
       return await guardPage(
-        async () => {
+        async (_, abandoned) => {
           let bytes: ArrayBuffer;
           try {
-            bytes = await this.convertWithHost(input.buffer, sourceFormat, ctx, {
+            bytes = await this.convertWithHost(input.buffer, sourceFormat, ctx, abandoned, {
               exportAs: "ooxml",
             });
           } catch (err: unknown) {
@@ -1217,6 +1218,7 @@ export class ConvertEngine implements IEngine {
   private async runConvertOffice(
     input: ConvertOfficeInput,
     ctx: EngineContext,
+    abandoned: () => boolean,
   ): Promise<ConvertOfficeOutput> {
     const { sourceFormat } = input;
     // Con un Word, lo que convierte LibreOffice es el paquete limpio, no el original (ADR-243 §1).
@@ -1243,7 +1245,7 @@ export class ConvertEngine implements IEngine {
     }
     let rendered: ArrayBuffer;
     try {
-      rendered = await this.convertWithHost(toConvert, sourceFormat, ctx);
+      rendered = await this.convertWithHost(toConvert, sourceFormat, ctx, abandoned);
     } catch (err: unknown) {
       if (err instanceof OfficeHostFailure)
         throw new OfficeConvertFailedError(err.phase, err.message);
@@ -1278,8 +1280,13 @@ export class ConvertEngine implements IEngine {
     bytes: ArrayBuffer,
     sourceFormat: OfficeInputFormat,
     ctx: EngineContext,
+    abandoned: () => boolean,
     how: { readonly faithful?: OfficePdfOptions; readonly exportAs?: "ooxml" } = {},
   ): Promise<ArrayBuffer> {
+    // El trabajo abandonado sigue corriendo: un conversor creado ahora no lo cerraría nadie.
+    if (abandoned() || this.disposed) {
+      throw new OfficeHostFailure("load", "el trabajo ya no espera al conversor");
+    }
     const host = (this.officeHost ??= createOfficeHost(
       ctx.config.convert.officeAssetsBase ?? DEFAULT_OFFICE_ASSETS_BASE,
     ));
@@ -1294,10 +1301,11 @@ export class ConvertEngine implements IEngine {
   private async runOfficeToPdf(
     input: OfficeToPdfInput,
     ctx: EngineContext,
+    abandoned: () => boolean,
   ): Promise<ConvertOutput> {
     let pdf: ArrayBuffer;
     try {
-      pdf = await this.convertWithHost(input.buffer, input.sourceFormat, ctx, {
+      pdf = await this.convertWithHost(input.buffer, input.sourceFormat, ctx, abandoned, {
         faithful: input.options,
       });
     } catch (err: unknown) {
@@ -1314,7 +1322,11 @@ export class ConvertEngine implements IEngine {
     }
   }
 
-  private async runAlignDocx(input: AlignDocxInput, ctx: EngineContext): Promise<AlignDocxOutput> {
+  private async runAlignDocx(
+    input: AlignDocxInput,
+    ctx: EngineContext,
+    abandoned: () => boolean,
+  ): Promise<AlignDocxOutput> {
     // Todo lo que falla acá es `phase: "align"` (§6.7); la cancelación y el plazo pasan tal cual.
     const failed = (err: unknown): never => {
       if (
@@ -1352,7 +1364,7 @@ export class ConvertEngine implements IEngine {
       }
       // Las páginas del texto que no se ve: el mismo conversor, abierto de nuevo si estaba cerrado.
       const small = await buildUnseenDocx(aligned.unseenPieces);
-      const rendered = await this.convertWithHost(small, "docx", ctx);
+      const rendered = await this.convertWithHost(small, "docx", ctx, abandoned);
       const extra = await cleanIntermediatePdf(new Uint8Array(rendered));
       if (extra.pageCount < 1) throw new Error("el PDF de las páginas extra no tiene páginas");
       const merged = await appendPdfPages(new Uint8Array(input.intermediatePdf), extra.pdf);

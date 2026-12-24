@@ -3,7 +3,8 @@
  * de un PDF, los aplana con los valores del usuario y dibuja lo que agrega
  * encima.
  *
- * El aplanado es propio y no usa `form.flatten()`: la apariencia que ya está se
+ * El aplanado es propio, el mismo para unir, separar y PDF/A, y no usa
+ * `form.flatten()`: la apariencia que ya está se
  * estampa como contenido (así un valor sin tocar se ve igual), y solo lo que
  * cambió, o lo que no trae apariencia, se dibuja acá. Al final se borran los
  * campos y sus widgets por referencia, aunque algo más los apunte, para que un
@@ -62,11 +63,13 @@ import {
 } from "@cantoo/pdf-lib";
 
 import { PdfToolFailedError } from "./convert.errors.js";
+import { cutLayersOff } from "./pdf-clean-tool.js";
 import {
   arrayAt,
   dictAt,
   frameOf,
   inherited,
+  isNotShown,
   seenSize,
   stampAppearance,
   toPdfPoint,
@@ -222,13 +225,42 @@ function collectFields(doc: PDFDocument, nodes: Set<PDFRef>): ReadonlyMap<string
     const known = fields.get(name);
     if (known !== undefined) {
       known.widgets.push(...widgets);
+      // Dos campos con un nombre: vale lo elegido, aunque esté en el segundo.
+      if (isChosen(dict) && !isChosen(known.dict)) {
+        fields.set(name, buildField(name, known.kind, dict, known.flags, known.widgets));
+      }
       return;
     }
     fields.set(name, buildField(name, kind, dict, flags, widgets));
   };
 
   for (const root of roots.asArray()) visit(root, undefined);
+  // Casillas con un nombre y valores distintos («Sí» y «No») son una sola pregunta.
+  for (const [name, field] of fields) {
+    if (field.kind !== "checkbox") continue;
+    const exported = choicesOf(field.dict);
+    const values = new Set(
+      field.widgets.map((widget, i) => exported[i]?.[1] ?? widget.onState?.decodeText()),
+    );
+    values.delete(undefined);
+    if (values.size > 1) {
+      fields.set(name, buildField(name, "radio", field.dict, field.flags, field.widgets));
+    }
+  }
   return fields;
+}
+
+/**
+ * Lo que tiene puesto el campo de este casillero. Dos campos pueden llamarse
+ * igual, y lo que no se cambia se dibuja cada uno con lo suyo.
+ */
+function ownValues({ name, kind, flags }: Field, widget: Widget): ReadonlyArray<string> {
+  return buildField(name, kind, widget.dict, flags, []).values;
+}
+
+function isChosen(dict: PDFDict): boolean {
+  const value = inherited(dict, "V");
+  return value !== undefined && value !== key("Off") && textOf(value) !== "";
 }
 
 function buildField(
@@ -331,7 +363,8 @@ export function readForm(doc: PDFDocument): PdfForm {
         ...(kind === "radio" ? { option: options[i] as string } : {}),
       })),
       values: field.values,
-      ...(kind === "radio" || kind === "dropdown" || kind === "list" ? { options } : {}),
+      ...(kind === "radio" ? { options: [...new Set(options)] } : {}),
+      ...(kind === "dropdown" || kind === "list" ? { options } : {}),
       ...(kind === "text" && has(flags, FLAG.multiline) ? { multiline: true as const } : {}),
       ...(kind === "list" && has(flags, FLAG.multiSelect) ? { multiple: true as const } : {}),
       ...(kind === "text" && field.maxLength !== undefined ? { maxLength: field.maxLength } : {}),
@@ -747,11 +780,6 @@ function drawValue(
   page.pushOperators(...operators);
 }
 
-const isHidden = (widget: PDFDict): boolean => {
-  const flags = widget.lookup(key("F"));
-  return flags instanceof PDFNumber && (flags.asNumber() & (2 | 32)) !== 0;
-};
-
 const hasAppearance = (widget: PDFDict): boolean =>
   dictAt(widget, "AP")?.lookup(key("N")) !== undefined;
 
@@ -771,7 +799,7 @@ function drawToggle(
     stampAppearance(page, dict);
     return;
   }
-  if (!on || isHidden(dict)) return;
+  if (!on || isNotShown(page.doc, dict)) return;
   const { origin, width, height } = placeOf(dict);
   page.pushOperators(
     pushGraphicsState(),
@@ -830,6 +858,127 @@ async function drawStamp(
   page.pushOperators(pushGraphicsState(), origin, ...content, popGraphicsState());
 }
 
+// ─── Aplanar ───
+
+interface FlattenPlan {
+  readonly fields: ReadonlyMap<string, Field>;
+  /** Las referencias de todo el árbol de campos, para borrarlas. */
+  readonly nodes: Set<PDFRef>;
+  readonly changes: ReadonlyMap<string, ReadonlyArray<string>>;
+  /** Hace falta si hay casilleros de texto o listas. */
+  readonly font: PDFFont | undefined;
+  /** Al completar, una letra que no se puede escribir falla; al aplanar sale «?». */
+  readonly missingGlyph: "fail" | "replace";
+  /** Lo agregado encima, que también tiene que poder escribirse. */
+  readonly texts: ReadonlyArray<string>;
+  readonly checkpoint: () => Promise<void>;
+}
+
+/** Lleva cada casillero a la página y borra los campos. */
+async function flatten(doc: PDFDocument, plan: FlattenPlan): Promise<void> {
+  const { fields, nodes, changes, font, missingGlyph, checkpoint } = plan;
+  const stale = dictAt(doc.catalog, "AcroForm")?.lookup(key("NeedAppearances"))?.toString();
+  const writable = font === undefined ? () => false : writableBy(font);
+  const owners = new Map<PDFDict, { readonly field: Field; readonly index: number }>();
+  /** Los casilleros de texto y listas que hay que dibujar, con su valor. */
+  const redrawn = new Map<PDFDict, ReadonlyArray<string>>();
+  const texts = [...plan.texts];
+  for (const field of fields.values()) {
+    const changed = changes.get(field.name);
+    field.widgets.forEach((widget, index) => {
+      owners.set(widget.dict, { field, index });
+      if (field.kind === "checkbox" || field.kind === "radio") return;
+      const values = changed ?? ownValues(field, widget);
+      const shown = field.kind === "list" ? field.options : values;
+      const missing = !hasAppearance(widget.dict) && values.length > 0;
+      // Con `NeedAppearances` la apariencia guardada puede ser vieja: se rehace si se puede escribir.
+      const rebuild = stale === "true" && values.length > 0 && shown.every(writable);
+      if (changed === undefined && !missing && !rebuild) return;
+      redrawn.set(widget.dict, values);
+      texts.push(...shown);
+    });
+  }
+  // Antes de tocar una página: la librería pondría «?» sin avisar.
+  if (missingGlyph === "fail" && !texts.every(writable)) {
+    throw new PdfToolFailedError("fill", "font");
+  }
+  const safe = (text: string): string =>
+    Array.from(text, (char) => (writable(char) ? char : "?")).join("");
+
+  for (const page of doc.getPages()) {
+    await checkpoint();
+    const annots = page.node.Annots();
+    if (annots === undefined) continue;
+    for (let i = 0; i < annots.size(); i += 1) {
+      const dict = doc.context.lookup(annots.get(i));
+      if (!isWidget(dict)) continue;
+      const owner = owners.get(dict);
+      const values = redrawn.get(dict);
+      if (owner?.field.kind === "checkbox" || owner?.field.kind === "radio") {
+        const { field, index } = owner;
+        const next = changes.get(field.name);
+        const now =
+          next ??
+          (field.kind === "radio"
+            ? field.values
+            : ownValues(field, field.widgets[index] as Widget));
+        const on =
+          field.kind === "radio" ? now.includes(field.options[index] as string) : now.length > 0;
+        drawToggle(page, field.kind, field.widgets[index] as Widget, on, next !== undefined);
+      } else if (owner !== undefined && values !== undefined && font !== undefined) {
+        const field = { ...owner.field, options: owner.field.options.map(safe) };
+        if (!isNotShown(doc, dict)) drawValue(doc, page, field, dict, values.map(safe), font);
+      } else stampAppearance(page, dict);
+    }
+    for (let i = annots.size() - 1; i >= 0; i -= 1) {
+      const entry = annots.get(i);
+      if (!isWidget(doc.context.lookup(entry))) continue;
+      if (entry instanceof PDFRef) nodes.add(entry);
+      annots.remove(i);
+    }
+  }
+  // Los campos y los widgets se borran aunque algo más los apunte (etiquetas, `CO`).
+  for (const ref of nodes) doc.context.delete(ref);
+  doc.catalog.delete(key("AcroForm"));
+  doc.catalog.delete(key("NeedsRendering"));
+}
+
+function hasWidgets(doc: PDFDocument): boolean {
+  return doc.getPages().some((page) => {
+    const annots = page.node.Annots();
+    if (annots === undefined) return false;
+    return annots.asArray().some((ref) => isWidget(doc.context.lookup(ref)));
+  });
+}
+
+/**
+ * Deja cada campo de formulario como contenido de la página, con el valor que se
+ * ve. Se lleva los widgets de las firmas: queda el sello y no la firma rota.
+ */
+export async function flattenForm(doc: PDFDocument): Promise<void> {
+  if (doc.catalog.lookup(key("AcroForm")) === undefined && !hasWidgets(doc)) return;
+  const nodes = new Set<PDFRef>();
+  const fields = collectFields(doc, nodes);
+  const written = [...fields.values()].some(({ kind }) => kind !== "checkbox" && kind !== "radio");
+  await flatten(doc, {
+    fields,
+    nodes,
+    changes: new Map(),
+    font: written ? await doc.embedFont(StandardFonts.Helvetica) : undefined,
+    missingGlyph: "replace",
+    texts: [],
+    checkpoint: () => Promise.resolve(),
+  });
+}
+
+/** Suma las páginas de `source` al final de `target`, con su tamaño y su giro. */
+export async function appendDocument(target: PDFDocument, source: PDFDocument): Promise<void> {
+  await flattenForm(source);
+  await cutLayersOff(source, "merge");
+  const pages = await target.copyPages(source, source.getPageIndices());
+  for (const page of pages) target.addPage(page);
+}
+
 // ─── Entrada ───
 
 /**
@@ -851,65 +1000,18 @@ export async function fillDocument(
   const nodes = new Set<PDFRef>();
   const fields = collectFields(doc, nodes);
   const changes = changesOf(fields, wanted, documentId);
-  const stale = dictAt(doc.catalog, "AcroForm")?.lookup(key("NeedAppearances"))?.toString();
 
   // Si no se usa, la letra no queda en el archivo: se barre por no tener referencia.
   const font = await doc.embedFont(StandardFonts.Helvetica);
-  const writable = writableBy(font);
-  const owners = new Map<PDFDict, { readonly field: Field; readonly index: number }>();
-  /** Los casilleros de texto y listas que hay que dibujar, con su valor. */
-  const redrawn = new Map<PDFDict, ReadonlyArray<string>>();
-  const texts: string[] = [];
-  for (const field of fields.values()) {
-    const changed = changes.get(field.name);
-    const values = changed ?? field.values;
-    const shown = field.kind === "list" ? field.options : values;
-    field.widgets.forEach((widget, index) => {
-      owners.set(widget.dict, { field, index });
-      if (field.kind === "checkbox" || field.kind === "radio") return;
-      const missing = !hasAppearance(widget.dict) && values.length > 0;
-      // Con `NeedAppearances` la apariencia guardada puede ser vieja: se rehace si se puede escribir.
-      const rebuild = stale === "true" && values.length > 0 && shown.every(writable);
-      if (changed === undefined && !missing && !rebuild) return;
-      redrawn.set(widget.dict, values);
-      texts.push(...shown);
-    });
-  }
-  for (const stamp of stamps) if (stamp.kind === "text") texts.push(stamp.text);
-  // Antes de tocar una página: la librería pondría «?» sin avisar.
-  if (!texts.every(writable)) throw new PdfToolFailedError("fill", "font");
-
-  for (const page of pages) {
-    await checkpoint();
-    const annots = page.node.Annots();
-    if (annots === undefined) continue;
-    for (let i = 0; i < annots.size(); i += 1) {
-      const dict = doc.context.lookup(annots.get(i));
-      if (!isWidget(dict)) continue;
-      const owner = owners.get(dict);
-      const values = redrawn.get(dict);
-      if (owner?.field.kind === "checkbox" || owner?.field.kind === "radio") {
-        const { field, index } = owner;
-        const next = changes.get(field.name);
-        const now = next ?? field.values;
-        const on =
-          field.kind === "radio" ? now.includes(field.options[index] as string) : now.length > 0;
-        drawToggle(page, field.kind, field.widgets[index] as Widget, on, next !== undefined);
-      } else if (owner !== undefined && values !== undefined) {
-        if (!isHidden(dict)) drawValue(doc, page, owner.field, dict, values, font);
-      } else stampAppearance(page, dict);
-    }
-    for (let i = annots.size() - 1; i >= 0; i -= 1) {
-      const entry = annots.get(i);
-      if (!isWidget(doc.context.lookup(entry))) continue;
-      if (entry instanceof PDFRef) nodes.add(entry);
-      annots.remove(i);
-    }
-  }
-  // Los campos y los widgets se borran aunque algo más los apunte (etiquetas, `CO`).
-  for (const ref of nodes) doc.context.delete(ref);
-  doc.catalog.delete(key("AcroForm"));
-  doc.catalog.delete(key("NeedsRendering"));
+  await flatten(doc, {
+    fields,
+    nodes,
+    changes,
+    font,
+    missingGlyph: "fail",
+    texts: stamps.flatMap((stamp) => (stamp.kind === "text" ? [stamp.text] : [])),
+    checkpoint,
+  });
 
   const images = new Map<ArrayBuffer, PDFImage>();
   for (const stamp of stamps) {

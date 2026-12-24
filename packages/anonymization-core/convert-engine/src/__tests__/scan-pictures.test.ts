@@ -115,6 +115,27 @@ describe("Convert Engine — scan-pictures (§6.10)", () => {
     expect(await withScanPictures(digital, { images: true })).toBe(digital);
   });
 
+  it("a format without images keeps every word that was read", async () => {
+    // Un número grande y aislado: es una zona, y sin imagen nada lo mostraría.
+    const number = word("25", box(140, 30, 22, 15), 0.97);
+    const words = [...LINE, number];
+    vi.mocked(decodeNative).mockResolvedValue(sheet(words.map((w) => w.bbox)));
+    vi.mocked(cropNative).mockResolvedValue(PNG);
+    const drawn = await withScanPictures(scanned(words), { images: true });
+    expect(drawn.ocrWords).not.toContain(number);
+    expect((await withScanPictures(scanned(words), { images: false })).ocrWords).toEqual(words);
+
+    const engine = new ConvertEngine();
+    const ctx = createConvertContext();
+    await engine.init(ctx);
+    const { bytes } = await engine.layoutToFile(
+      { documentId: "f", pages: [scanned(words)], target: { format: "txt" } },
+      ctx,
+    );
+    expect(new TextDecoder().decode(bytes)).toContain("25");
+    await engine.dispose();
+  });
+
   it("frames, scanner shadows and unread lines are not pictures", () => {
     const cells = Array.from({ length: 9 }, (_, i) =>
       word("celda", box(60 + (i % 3) * 60, 160 + Math.floor(i / 3) * 30, 25, 9)),

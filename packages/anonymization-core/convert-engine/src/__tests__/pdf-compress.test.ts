@@ -304,8 +304,11 @@ describe("ConvertEngine: comprimir", () => {
 
   it("compress rejects an invalid level and more than one source", async () => {
     const buffer = await photoPdf(100);
-    for (const level of [{ mode: "target", maxBytes: 0 }, { mode: "otra" }, undefined]) {
-      await expect(compress(buffer, level as unknown as PdfCompression)).rejects.toMatchObject({
+    const invalid: ReadonlyArray<PdfCompression> = JSON.parse(
+      '[{"mode":"target","maxBytes":0},{"mode":"otra"},null]',
+    );
+    for (const level of invalid) {
+      await expect(compress(buffer, level)).rejects.toMatchObject({
         code: EngineErrorCode.INVALID_INPUT,
       });
     }

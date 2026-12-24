@@ -100,7 +100,8 @@ describe("thread-controller", () => {
 
     port.send(REQUEST);
     port.send({ ...REQUEST, id: 5 });
-    port.send({ ...REQUEST, id: 6, cmd: "otra-cosa" } as unknown as ThreadConvertRequest);
+    const unknownRequest: ThreadConvertRequest = JSON.parse('{"cmd":"otra-cosa","id":6}');
+    port.send(unknownRequest);
     await settle();
 
     const done = port.posted.filter((message) => message.cmd === "done");

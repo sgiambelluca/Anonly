@@ -7,7 +7,15 @@ Convierte un archivo que no es PDF en un PDF intermedio, para que el resto del p
 - `decryptOffice` (`decrypt-office`): lector de OLE, Agile y Standard con `crypto.subtle`, sin cargar LibreOffice. La contraseña vive solo en la pila de la llamada.
 - `convertOffice` (`convert-office`): LibreOffice corre en un **Worker clásico anidado**, `office-host`, que el motor crea dentro del Worker del pool `convert` solo cuando llega este trabajo y mata al terminar. `office-host.js` se empaqueta aparte (`apps/react-client/vite.office-host.config.ts`) y se sirve en `officeAssetsBase` junto a los archivos de LibreOffice, que baja `pnpm assets:mirror`, y a `zeta.js` y `zetaHelper.js` de `zetajs`, que el build copia de `node_modules` (ADR-248).
 - La frontera con el conversor es `src/office-host-port.ts` (los tests de Node la mockean); la lógica de abrir, preprocesar y exportar es `src/office-conversion.ts`, que habla con LibreOffice por una API mínima (`LibreOfficeApi`) y se prueba con un doble. El puente con LibreOffice es `zetajs` (ADR-248): `src/office-host/uno-bridge.ts` arranca el WebAssembly y le pasa cada conversión al hilo de LibreOffice (`office-thread.ts`, `thread-controller.ts`), donde `uno-adapter.ts` implementa `LibreOfficeApi` con UNO. Los tres scripts (`office-host.js`, `office-thread.js` y `office-thread-wrap.js`) se arman con `apps/react-client/vite.office-host.config.ts`.
-- El Word limpio (ADR-243) no entra todavía: un Word se convierte tal cual llega, aceptando sus cambios y borrando sus comentarios por la API de LibreOffice (ADR-240 §5).
+- El Word limpio (ADR-243): antes de convertir, `cleanDocx` (de `@anonly/ooxml`) le saca al paquete del `.docx` lo que no tiene que salir. El paquete limpio es el que se convierte al PDF intermedio y el que se usa después para el Word limpio de la exportación (`alignDocx`).
+
+## Convertir archivos
+
+Las herramientas de la pantalla «Convertir archivos» (ADR-257 y ADR-258), que no anonimizan:
+
+- **PDF**: unir, ordenar, separar, recortar, numerar, marca de agua, proteger y quitar la contraseña, comprimir, hacer que se pueda buscar, PDF/A, completar y firmar, limpiar datos ocultos, reparar y extraer las imágenes.
+- **Desde un PDF o un escaneo**: a Word, Excel, PowerPoint, texto o Markdown, y comparar dos archivos.
+- **Imágenes y Office**: imágenes a PDF o a otro formato de imagen, Word, Excel, PowerPoint y OpenDocument a PDF, y los formatos viejos al actual.
 
 ## Ejecución
 

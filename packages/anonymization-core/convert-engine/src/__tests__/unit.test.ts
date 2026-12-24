@@ -22,13 +22,14 @@ import {
   PDFDict,
   PDFDocument,
   PDFName,
+  PDFString,
   type PDFRawStream,
 } from "@cantoo/pdf-lib";
 import type * as UtifTypes from "utif2";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ConvertEngine } from "../convert.engine.js";
-import type { OfficeSourceFormat } from "../convert.types.js";
+import type { OfficeSourceFormat, PdfEdit } from "../convert.types.js";
 import type * as decodeNativeModule from "../decode-native.js";
 import { decodeLayoutToFileOutput } from "../decode-output.js";
 import {
@@ -91,6 +92,7 @@ import {
   installFakeHost,
 } from "./fixtures/office-test-helpers.js";
 import { createFakeThreadZetajs } from "./fixtures/office-uno-fake.js";
+import { contentOf, load } from "./fixtures/pdf-inspect.js";
 import { PDF_OWNER_PASSWORD, PDF_PASSWORD, buildPdf } from "./fixtures/pdf-tool-fixtures.js";
 import {
   containsBytes,
@@ -361,8 +363,9 @@ describe("Convert Engine — cómo se guarda cada imagen (§10)", () => {
       [180, 108],
       [144, 0, 0, 72, 18, 18],
     );
+    const margin: number = 5;
     await expect(
-      sheet(10, 10, { page: "a4", orientation: "auto", margin: 5 } as unknown as ImagePdfOptions),
+      sheet(10, 10, { page: "a4", orientation: "auto", margin } as ImagePdfOptions),
     ).rejects.toThrow("page no es válido");
     await engine.dispose();
   });
@@ -1442,6 +1445,62 @@ describe("ConvertEngine — «Convertir archivos» (ADR-257)", () => {
     // El valor del campo y el sello de la firma quedan dibujados en la página.
     const xobjects = doc.getPage(0).node.Resources()?.lookup(PDFName.of("XObject"), PDFDict);
     expect(xobjects?.keys().length).toBe(2);
+  });
+
+  it("flattening keeps hidden fields hidden and scales each appearance", async () => {
+    const ctx = createConvertContext();
+    const engine = await engineWith(ctx);
+    const doc = await PDFDocument.create();
+    const { context } = doc;
+    const page = doc.addPage([200, 200]);
+    doc.addPage([200, 200]);
+    const appearance = context.register(
+      context.flateStream("0 0 500 100 re f", {
+        Type: "XObject",
+        Subtype: "Form",
+        BBox: [0, 0, 500, 100],
+      }),
+    );
+    const widgets = [0, 2, 32].map((flags) =>
+      context.register(
+        context.obj({
+          Type: "Annot",
+          Subtype: "Widget",
+          FT: "Tx",
+          T: PDFString.of(`campo-${flags}`),
+          V: PDFString.of("x"),
+          F: flags,
+          Rect: [10, 10, 60, 20],
+          AP: { N: appearance },
+        }),
+      ),
+    );
+    page.node.set(PDFName.of("Annots"), context.obj(widgets));
+    doc.catalog.set(PDFName.of("AcroForm"), context.obj({ Fields: widgets }));
+    const buffer = (await doc.save()).slice().buffer;
+
+    const run = async (edit: PdfEdit): Promise<ArrayBuffer> => {
+      const sources = [{ buffer: buffer.slice(0) }];
+      const { parts } = await engine.editPdf({ documentId: "f", sources, edit }, ctx);
+      return parts[0]?.pdf as ArrayBuffer;
+    };
+    const merged = await engine.mergePdfs(
+      { tool: "merge", documentId: "f", sources: [{ buffer: buffer.slice(0) }] },
+      ctx,
+    );
+    const outputs = [
+      merged.pdf,
+      await run({ tool: "split", split: { by: "page" } }),
+      await run({ tool: "pdfa", images: [] }),
+    ];
+
+    for (const out of outputs) {
+      const content = contentOf((await load(out)).getPage(0));
+      // Solo el que se veía, y de 500 × 100 a su caja de 50 × 10.
+      expect(content.match(/ Do\b/g)).toHaveLength(1);
+      expect(content).toContain("0.1 0 0 0.1 10 10 cm");
+    }
+    await engine.dispose();
   });
 
   it("inspectPdf finds a signature whose type is inherited from a parent field", async () => {

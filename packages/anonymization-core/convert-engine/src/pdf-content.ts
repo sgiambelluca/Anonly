@@ -11,6 +11,7 @@ import {
   decodePDFRawStream,
   PDFArray,
   PDFDict,
+  PDFFlateStream,
   PDFName,
   PDFRawStream,
   PDFRef,
@@ -68,7 +69,11 @@ const latin1 = (bytes: Uint8Array): string => {
 class Lexer {
   pos = 0;
 
-  constructor(readonly bytes: Uint8Array) {}
+  constructor(
+    readonly bytes: Uint8Array,
+    /** Dónde anotar cada comentario que se saltea, para sacarlo. */
+    private readonly comments?: ContentEdit[],
+  ) {}
 
   skipSpace(): void {
     for (;;) {
@@ -76,7 +81,9 @@ class Lexer {
       if (byte === undefined) return;
       if (WHITE.has(byte)) this.pos += 1;
       else if (byte === 0x25) {
+        const start = this.pos;
         while (this.pos < this.bytes.length && !/[\r\n]/.test(this.charAt(this.pos))) this.pos += 1;
+        this.comments?.push({ start, end: this.pos, replacement: "" });
       } else return;
     }
   }
@@ -219,8 +226,11 @@ function inlineImageEnd(lexer: Lexer, dict: ReadonlyMap<string, Operand>): numbe
   throw new UnreadableContent();
 }
 
-export function parseContent(bytes: Uint8Array): ReadonlyArray<ContentOp> {
-  const lexer = new Lexer(bytes);
+export function parseContent(
+  bytes: Uint8Array,
+  comments?: ContentEdit[],
+): ReadonlyArray<ContentOp> {
+  const lexer = new Lexer(bytes, comments);
   const ops: ContentOp[] = [];
   let operands: Operand[] = [];
   let start = -1;
@@ -319,7 +329,24 @@ export interface ContentVisitor {
   content(ops: ReadonlyArray<OpContext>): ReadonlyArray<ContentEdit>;
   /** Un contenido que no se puede leer. */
   unreadable(): void;
+  /** ¿No entrar al formulario que dibuja este `Do`? */
+  skip?(context: OpContext): boolean;
+  /**
+   * Con qué estado se usa el formulario de este `Do`. Vacío: se cambia en el
+   * lugar. Si no, se cambia una copia y el `Do` pasa a dibujarla.
+   */
+  variant?(context: OpContext): string;
+  /** Entrar también a los patrones de mosaico de los recursos. */
+  readonly patterns?: boolean;
+  /** Sacar los comentarios `%` de lo recorrido. */
+  readonly comments?: boolean;
 }
+
+/**
+ * Los contenidos ya recorridos: por objeto y estado (y por recursos heredados, si
+ * no tiene propios), el que quedó.
+ */
+export type Walked = Map<string, PDFRef>;
 
 const key = (name: string): PDFName => PDFName.of(name);
 
@@ -340,6 +367,8 @@ export function subtypeOf(object: PDFStream | PDFDict): string {
 }
 
 export function decodeStream(stream: PDFObject | undefined): Uint8Array {
+  // Lo que se acaba de dibujar en la página todavía no está comprimido.
+  if (stream instanceof PDFFlateStream) return stream.getUnencodedContents();
   if (!(stream instanceof PDFRawStream)) throw new UnreadableContent();
   try {
     return decodePDFRawStream(stream).decode();
@@ -396,17 +425,93 @@ function layerOf(op: ContentOp, resources: PDFDict | undefined): PDFObject | und
   return dictAt(resources, "Properties")?.get(key(nameAt(op, 1)));
 }
 
-/**
- * Recorre el contenido de una página y de sus Form XObject. `seen` evita entrar
- * dos veces al mismo objeto. Lo que el visitante cambie queda escrito.
- */
-export function walkPage(
+/** Un número por cada diccionario de recursos que se hereda. */
+const resourceIds = new WeakMap<PDFDict, number>();
+let lastResourceId = 0;
+
+function resourceId(resources: PDFDict): number {
+  const known = resourceIds.get(resources);
+  if (known !== undefined) return known;
+  lastResourceId += 1;
+  resourceIds.set(resources, lastResourceId);
+  return lastResourceId;
+}
+
+function walker(
   doc: PDFDocument,
-  page: PDFPage,
   visitor: ContentVisitor,
-  seen: Set<PDFRef>,
-): void {
+  walked: Walked,
+): {
+  readonly walk: (
+    bytes: Uint8Array,
+    resources: PDFDict | undefined,
+    inherited: TextState,
+    layers: ReadonlyArray<PDFObject>,
+    depth: number,
+    write: (changed: Uint8Array) => void,
+  ) => void;
+  readonly stream: (
+    ref: PDFRef,
+    inherited: TextState,
+    layers: ReadonlyArray<PDFObject>,
+    depth: number,
+    fallback: PDFDict | undefined,
+    variant: string,
+  ) => PDFRef;
+} {
   const { context } = doc;
+
+  /** Un formulario, un patrón o una apariencia; devuelve el que hay que dibujar. */
+  const stream = (
+    ref: PDFRef,
+    inherited: TextState,
+    layers: ReadonlyArray<PDFObject>,
+    depth: number,
+    fallback: PDFDict | undefined,
+    variant: string,
+  ): PDFRef => {
+    const source = context.lookup(ref);
+    if (!(source instanceof PDFStream)) return ref;
+    const own = dictAt(source.dict, "Resources");
+    // Sin recursos propios, lo que se corta depende de los de quien lo dibuja.
+    const borrowed = own === undefined && fallback !== undefined;
+    const id = `${ref.toString()} ${variant} ${borrowed ? resourceId(fallback) : ""}`;
+    const known = walked.get(id);
+    if (known !== undefined) return known;
+    walked.set(id, ref);
+    let result = ref;
+    try {
+      if (depth > MAX_FORM_DEPTH) throw new UnreadableContent();
+      walk(decodeStream(source), own ?? fallback, inherited, layers, depth, (changed) => {
+        const dict = source.dict.clone(context);
+        for (const stale of ["Filter", "DecodeParms", "Length"]) dict.delete(key(stale));
+        const next = context.flateStream(changed);
+        for (const [entry, value] of dict.entries()) next.dict.set(entry, value);
+        // Lo prestado no se cambia en el lugar: otra página puede verlo entero.
+        if (borrowed) {
+          // Las copias que dicen lo mismo se comparten.
+          const said = `copia ${ref.toString()} ${latin1(changed)}`;
+          result = walked.get(said) ?? context.register(next);
+          walked.set(said, result);
+        } else if (variant === "") context.assign(ref, next);
+        else result = context.register(next);
+      });
+    } catch (err: unknown) {
+      if (!(err instanceof UnreadableContent)) throw err;
+      visitor.unreadable();
+    }
+    walked.set(id, result);
+    return result;
+  };
+
+  /** El nombre con el que los recursos pasan a tener la copia. */
+  const addCopy = (map: PDFDict, name: string, ref: PDFRef): string => {
+    let free = `${name}-copia`;
+    while (map.has(key(free)) && map.get(key(free)) !== ref) free += "-copia";
+    map.set(key(free), ref);
+    return free;
+  };
+
   const walk = (
     bytes: Uint8Array,
     resources: PDFDict | undefined,
@@ -415,60 +520,253 @@ export function walkPage(
     depth: number,
     write: (changed: Uint8Array) => void,
   ): void => {
-    const ops = parseContent(bytes);
+    const comments: ContentEdit[] = [];
+    const ops = parseContent(bytes, visitor.comments === true ? comments : undefined);
     const stack: TextState[] = [];
     // `undefined` = sección marcada que no es de una capa.
     const marked: Array<PDFObject | undefined> = [];
     let state = inherited;
     const contexts: OpContext[] = [];
+    const renames: ContentEdit[] = [];
     for (const op of ops) {
       if (op.name === "q") stack.push(state);
       else if (op.name === "Q") state = stack.pop() ?? state;
       else state = stateAfter(state, op, resources);
       if (op.name === "BMC" || op.name === "BDC") marked.push(layerOf(op, resources));
       const inside = [...layers, ...marked.filter((layer) => layer !== undefined)];
-      contexts.push({ op, state, resources, layers: inside });
+      let current: OpContext = { op, state, resources, layers: inside };
+      contexts.push(current);
       if (op.name === "EMC") marked.pop();
 
-      if (op.name !== "Do" || depth >= MAX_FORM_DEPTH) continue;
+      // Un mosaico sin recursos propios usa los de quien lo pinta.
+      if (visitor.patterns === true && (op.name === "scn" || op.name === "SCN")) {
+        const last = op.operands[op.operands.length - 1];
+        const patterns = dictAt(resources, "Pattern");
+        if (last?.type !== "name" || patterns === undefined) continue;
+        const ref = patterns.get(key(last.value));
+        const pattern = patterns.lookup(key(last.value));
+        if (!(ref instanceof PDFRef) || !(pattern instanceof PDFStream)) continue;
+        if (dictAt(pattern.dict, "Resources") !== undefined) continue;
+        const drawn = stream(ref, INITIAL_STATE, [], depth + 1, resources, "");
+        if (drawn === ref) continue;
+        const copy = addCopy(patterns, last.value, drawn);
+        const operands: ReadonlyArray<Operand> = [
+          ...op.operands.slice(0, -1),
+          { type: "name", value: copy },
+        ];
+        renames.push({
+          start: op.start,
+          end: op.end,
+          // Los operandos de antes son los números del color.
+          replacement: `${op.operands
+            .slice(0, -1)
+            .map((item) => (item.type === "number" ? item.value : 0))
+            .join(" ")} ${key(copy).toString()} ${op.name}`.trim(),
+        });
+        current = { ...current, op: { ...op, operands } };
+        contexts[contexts.length - 1] = current;
+        continue;
+      }
+
+      if (op.name !== "Do" || visitor.skip?.(current) === true) continue;
       const name = nameAt(op, 0);
-      const ref = dictAt(resources, "XObject")?.get(key(name));
+      const xObjects = dictAt(resources, "XObject");
+      const ref = xObjects?.get(key(name));
       const form = xObjectAt(resources, name);
-      if (!(ref instanceof PDFRef) || form === undefined || subtypeOf(form) !== "Form") continue;
-      if (seen.has(ref)) continue;
-      seen.add(ref);
-      try {
-        walk(
-          decodeStream(form),
-          dictAt(form.dict, "Resources") ?? resources,
-          state,
-          inside,
-          depth + 1,
-          (changed) => {
-            const dict = form.dict.clone(context);
-            for (const stale of ["Filter", "DecodeParms", "Length"]) dict.delete(key(stale));
-            const stream = context.flateStream(changed);
-            for (const [entry, value] of dict.entries()) stream.dict.set(entry, value);
-            context.assign(ref, stream);
-          },
-        );
-      } catch (err: unknown) {
-        if (!(err instanceof UnreadableContent)) throw err;
-        visitor.unreadable();
+      if (xObjects === undefined || !(ref instanceof PDFRef) || form === undefined) continue;
+      if (subtypeOf(form) !== "Form") continue;
+      const variant = visitor.variant?.(current) ?? "";
+      const drawn = stream(ref, state, inside, depth + 1, resources, variant);
+      if (drawn === ref) continue;
+      const copy = addCopy(xObjects, name, drawn);
+      renames.push({ start: op.start, end: op.end, replacement: `${key(copy).toString()} Do` });
+      current = { ...current, op: { ...op, operands: [{ type: "name", value: copy }] } };
+      contexts[contexts.length - 1] = current;
+    }
+    if (visitor.patterns === true) {
+      for (const value of dictAt(resources, "Pattern")?.values() ?? []) {
+        const pattern = context.lookup(value);
+        // Los de degradado no tienen contenido.
+        if (!(value instanceof PDFRef) || !(pattern instanceof PDFStream)) continue;
+        // Los que no tienen recursos se recorren donde se pintan.
+        if (dictAt(pattern.dict, "Resources") === undefined) continue;
+        stream(value, INITIAL_STATE, [], depth + 1, undefined, "");
       }
     }
-    const edits = visitor.content(contexts);
+    const visited = visitor.content(contexts);
+    // Si el visitante saca el operador, eso manda sobre el nombre nuevo.
+    const kept = renames.filter(({ start }) => !visited.some((edit) => edit.start === start));
+    const changes = [...kept, ...visited];
+    // Un comentario adentro de lo que ya se cambia se va con eso.
+    const loose = comments.filter(
+      ({ start }) => !changes.some((edit) => start >= edit.start && start < edit.end),
+    );
+    const edits = [...changes, ...loose];
     if (edits.length > 0) write(cutContent(bytes, edits));
   };
 
+  return { walk, stream };
+}
+
+/**
+ * Recorre el contenido de una página y de sus Form XObject. `walked` evita entrar
+ * dos veces al mismo objeto con el mismo estado. Lo que el visitante cambie queda
+ * escrito.
+ */
+export function walkPage(
+  doc: PDFDocument,
+  page: PDFPage,
+  visitor: ContentVisitor,
+  walked: Walked,
+): void {
   try {
-    walk(pageBytes(page), page.node.Resources(), INITIAL_STATE, [], 0, (changed) => {
-      page.node.set(key("Contents"), context.register(context.flateStream(changed)));
-    });
+    walker(doc, visitor, walked).walk(
+      pageBytes(page),
+      page.node.Resources(),
+      INITIAL_STATE,
+      [],
+      0,
+      (changed) => {
+        page.node.set(key("Contents"), doc.context.register(doc.context.flateStream(changed)));
+      },
+    );
   } catch (err: unknown) {
     if (!(err instanceof UnreadableContent)) throw err;
     visitor.unreadable();
   }
+}
+
+/** Lo mismo con un contenido suelto, como la apariencia de una anotación. */
+export function walkStream(
+  doc: PDFDocument,
+  ref: PDFRef,
+  visitor: ContentVisitor,
+  walked: Walked,
+): void {
+  walker(doc, visitor, walked).stream(ref, INITIAL_STATE, [], 0, undefined, "");
+}
+
+// ─── Podar los recursos ───
+
+/** Las categorías que se podan, y el operador que nombra a cada una. */
+const PRUNABLE = ["XObject", "Pattern", "Shading", "ExtGState", "Properties"] as const;
+type Category = (typeof PRUNABLE)[number];
+
+function namedBy(op: ContentOp): readonly [Category, string] | undefined {
+  const last = op.operands[op.operands.length - 1];
+  if (last?.type !== "name") return undefined;
+  if (op.name === "Do") return ["XObject", last.value];
+  if (op.name === "sh") return ["Shading", last.value];
+  if (op.name === "gs") return ["ExtGState", last.value];
+  if (op.name === "scn" || op.name === "SCN") return ["Pattern", last.value];
+  const marks = op.name === "BDC" || op.name === "DP";
+  return marks && op.operands.length > 1 ? ["Properties", last.value] : undefined;
+}
+
+/** El contenido propio de un recurso: un formulario, un mosaico o la máscara de un `ExtGState`. */
+function contentOfResource(value: PDFObject | undefined): PDFStream | undefined {
+  if (value instanceof PDFDict) {
+    const mask = dictAt(value, "SMask")?.lookup(key("G"));
+    return mask instanceof PDFStream ? mask : undefined;
+  }
+  if (!(value instanceof PDFStream)) return undefined;
+  return subtypeOf(value) === "Form" || value.dict.has(key("PatternType")) ? value : undefined;
+}
+
+/**
+ * Los recursos sin lo que no usa el contenido; lo que tiene recursos propios
+ * (formularios, mosaicos, tipografías `Type3`) se poda también. `undefined` si
+ * algo no se puede leer: ahí no se toca nada.
+ */
+export function prunedResources(
+  doc: PDFDocument,
+  resources: PDFDict,
+  read: () => ReadonlyArray<Uint8Array>,
+  seen: Set<PDFObject>,
+  /** Algo de adentro no se pudo leer, y quedó sin podar. */
+  incomplete: () => void = () => undefined,
+): PDFDict | undefined {
+  const used = new Map<Category, Set<string>>(PRUNABLE.map((name) => [name, new Set()]));
+  const inner: Array<readonly [PDFDict, ReadonlyArray<PDFStream>]> = [];
+  /** Sin recursos propios usa estos: lo que nombre también cuenta. */
+  const add = (holder: PDFDict, streams: ReadonlyArray<PDFStream>, queue: PDFStream[]): void => {
+    if (dictAt(holder, "Resources") === undefined) queue.push(...streams);
+    else inner.push([holder, streams]);
+  };
+  try {
+    const queue: PDFStream[] = [];
+    for (const value of dictAt(resources, "Font")?.values() ?? []) {
+      const font = doc.context.lookup(value);
+      const glyphs = font instanceof PDFDict ? dictAt(font, "CharProcs") : undefined;
+      if (!(font instanceof PDFDict) || glyphs === undefined) continue;
+      const streams = glyphs.values().map((glyph) => doc.context.lookup(glyph));
+      add(
+        font,
+        streams.filter((glyph): glyph is PDFStream => glyph instanceof PDFStream),
+        queue,
+      );
+    }
+    const visited = new Set<PDFStream>();
+    const collect = (bytes: Uint8Array): void => {
+      for (const op of parseContent(bytes)) {
+        const named = namedBy(op);
+        if (named === undefined) continue;
+        const [category, name] = named;
+        used.get(category)?.add(name);
+        const stream = contentOfResource(dictAt(resources, category)?.lookup(key(name)));
+        if (stream === undefined || visited.has(stream)) continue;
+        visited.add(stream);
+        add(stream.dict, [stream], queue);
+      }
+    };
+    for (const bytes of read()) collect(bytes);
+    for (let i = 0; i < queue.length; i += 1) collect(decodeStream(queue[i]));
+  } catch (err: unknown) {
+    if (err instanceof UnreadableContent) return undefined;
+    throw err;
+  }
+  for (const [holder, streams] of inner) {
+    const own = dictAt(holder, "Resources");
+    if (own === undefined || seen.has(holder)) continue;
+    seen.add(holder);
+    const pruned = prunedResources(doc, own, () => streams.map(decodeStream), seen, incomplete);
+    if (pruned !== undefined) holder.set(key("Resources"), pruned);
+    else incomplete();
+  }
+  const result = resources.clone(doc.context);
+  for (const category of PRUNABLE) {
+    const map = dictAt(resources, category);
+    if (map === undefined) continue;
+    const kept = doc.context.obj({});
+    for (const name of used.get(category) ?? []) {
+      const value = map.get(key(name));
+      if (value !== undefined) kept.set(key(name), value);
+    }
+    result.set(key(category), kept);
+  }
+  return result;
+}
+
+/**
+ * Deja en los recursos de una página solo lo que usa. Hay PDF con un diccionario
+ * para todas, y lo de una página borrada o de una capa apagada quedaría adentro.
+ * `false` si algo no se pudo leer.
+ */
+export function prunePage(doc: PDFDocument, page: PDFPage, seen: Set<PDFObject>): boolean {
+  const resources = page.node.Resources();
+  if (resources === undefined) return true;
+  let complete = true;
+  const own = prunedResources(
+    doc,
+    resources,
+    () => [pageBytes(page)],
+    seen,
+    () => {
+      complete = false;
+    },
+  );
+  if (own !== undefined) page.node.set(key("Resources"), own);
+  return complete && own !== undefined;
 }
 
 export const SHOW_OPERATORS: ReadonlySet<string> = new Set(["Tj", "TJ", "'", '"']);
@@ -486,7 +784,7 @@ export function hasText(doc: PDFDocument, page: PDFPage): boolean {
       },
       unreadable: () => undefined,
     },
-    new Set(),
+    new Map(),
   );
   return found;
 }
@@ -530,7 +828,7 @@ export async function countTextPages(
           unreadable = true;
         },
       },
-      new Set(),
+      new Map(),
     );
     if (!unreadable) {
       if (images > 0 && shows === 0) textlessPages += 1;
