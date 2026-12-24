@@ -1,3 +1,5 @@
+<!-- CONTEXT: scope=adr | dependencias=adr/ADR-190-Una-Pagina-Con-Tinta-No-Sale-Vacia-En-Silencio.md,adr/ADR-265-Una-Hoja-Dudosa-No-Se-Lee-Entera-En-Los-Cuatro-Angulos.md | audiencia=humanos+IA | fase=1.3 -->
+
 # ADR-269: Un «al revés» dudoso se lee primero derecho
 
 - Estado: Aceptado por el mantenedor el 2026-12-24

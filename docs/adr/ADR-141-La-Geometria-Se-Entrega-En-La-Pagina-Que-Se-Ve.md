@@ -3,6 +3,7 @@
 # ADR-141 — La geometría se entrega en la página que se ve
 
 - **Estado**: Accepted
+- **Enmendado en la 1.3** (2026-12-24): [ADR-271](ADR-271-Una-Pagina-Girada-Con-Texto-Se-Anonimiza.md) retira el rechazo de la página girada que esta decisión había dejado puesto.
 - **Fecha**: 2026-09-09
 - **Decidido por**: El planificador, resolviendo D-02 del plan de campaña de hardening (§2, §2.1, §3.3).
 - **Relacionado con**: ADR-140 (el guard que esto retira), ADR-063 §7 (la contradicción declarada: "Render afirma que las cajas están en coordenadas de página ya rotada, mientras PDF usa coordenadas crudas"), ADR-102 (el flujo de glifos, que también hay que componer), ADR-067 (orden de lectura por runs rotados)

@@ -529,8 +529,9 @@ referencia y la aplicación sigue usando CPU por defecto.
 
 - Qué se conserva en memoria de cada documento de la cola, y cómo convive con
   los techos por perfil (ADR-192, ADR-194).
-- Los documentos de distintos formatos comparten la cola. Cada conversión
-  se realiza hoy al iniciar el turno del archivo.
+- Los documentos de distintos formatos comparten la cola. Una imagen
+  se convierte al iniciar su turno. Los Word que esperan se convierten en
+  lote ([ADR-260](../adr/ADR-260-Los-Word-De-La-Cola-Se-Convierten-En-Lote.md)).
 - **Cuándo se convierte cada Office de la cola.** En la 1.2 el conversor
   usa ~1,2 GB mientras convierte y se cierra antes de que empiece el
   análisis, así que no se suma al pico (`roadmap/Plan_1.2.md` §8.1). Con

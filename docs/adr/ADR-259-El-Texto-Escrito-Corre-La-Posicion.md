@@ -1,6 +1,8 @@
+<!-- CONTEXT: scope=adr | dependencias=adr/ADR-066-Texto-De-Anotaciones-Y-Reemplazo-Rotado.md,adr/ADR-102-El-Flujo-De-Glifos-Es-Continuo-Por-Pagina.md,adr/ADR-245-Un-Escaneo-Con-Capa-Invisible-Se-Lee-Con-OCR-Al-Importar.md | audiencia=humanos+IA | fase=1.3 -->
+
 # ADR-259: El texto escrito corre la posición, y un formulario aplica su matriz
 
-- Estado: Aceptado
+- Estado: Aceptado. Enmendado el 2026-12-24; falta que el mantenedor lea la enmienda
 - Fecha: 2026-12-22
 - Alcance: `pdf-engine` (`parsePage`)
 - Relacionados: [ADR-066](ADR-066-Texto-De-Anotaciones-Y-Reemplazo-Rotado.md) (§2, precisado),
@@ -38,3 +40,21 @@ rectángulo de la anotación y se descarta (ADR-066 §3): tampoco se detecta.
 - Las palabras quedan sobre su tinta en los tres casos.
 - No cambia ningún tipo, evento ni error code, ni el texto que se detecta, salvo el que antes se perdía.
 - La escritura vertical sigue sin contemplarse en el avance, como antes.
+
+## Enmienda del 2026-12-24
+
+La revisión de la rama encontró siete casos más en que `parsePage` ubica mal el texto. Se reprodujeron con PDF escritos a mano. El
+primero lo hace visible §1 de este ADR; los otros vienen de versiones publicadas. En todos, la caja del reemplazo queda corrida o
+chica, o la palabra se descarta, y el dato puede quedar a la vista.
+
+1. **Una anotación empieza sin espaciado.** `beginAnnotation` pone en cero `Tc`, `Tw`, `Ts` y `TL`, y vuelve a 1 el tamaño y la escala horizontal.
+2. **Una anotación parte de la matriz base de la página**, no de la que dejó el contenido. Es lo que hace el renderer de pdf.js.
+3. **El ancho de un glifo usa la escala de su fuente** (`fontMatrix`), no siempre 1/1000. Pesa en las Type3.
+4. **`/UserUnit` se aplica al alto y al ancho de cada palabra**, no solo a su origen.
+5. **`Ts` sube o baja el glifo** sin correr lo que sigue en el renglón.
+6. **Dentro de una anotación, cada palabra se ubica por el avance de sus glifos**, con su espaciado y sus ajustes de `TJ`. Antes se
+   repartía el ancho del renglón en proporción a las letras.
+7. **La caja de una palabra llega hasta la tinta de su última letra**: suma los ajustes de `TJ` que tiene adentro, y no descuenta un
+   espaciado negativo después de la última letra.
+
+`readLayout` ya cumplía §1, §2 y §3. No cambia ningún tipo, evento ni error code.

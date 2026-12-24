@@ -7,7 +7,7 @@
 **EngineId**: `render`
 **Versión del spec**: 1.23.1
 
-> **Nota (v1.23.1, ADR-261, 2026-12-23 — los lienzos se sueltan)**: el kernel pone en 0 el ancho y el alto de cada `OffscreenCanvas` apenas saca sus píxeles o lo codifica, también si la codificación falla. Ningún píxel cambia. Ver §12.
+> **Nota (v1.23.1, ADR-261, 2026-12-23 — los lienzos se sueltan)**: el kernel pone en 0 el ancho y el alto de cada `OffscreenCanvas` apenas saca sus píxeles o lo codifica, también si el dibujo o la codificación fallan o se cancelan. Ningún píxel cambia. Ver §12.
 
 > **Nota (v1.23.0, ADR-244 §3, 2026-12-03 — la prueba de visibilidad del PDF con texto)**: `RenderPageInput` gana `visibilityWords` y `RenderPageOutput` gana `textVisibility`, solo en el render del export y solo con `output: "pdf-text"`. En el mismo trabajo, el kernel guarda el dibujo de la página antes de tapar, tapa y codifica la imagen como siempre, dibuja la página otra vez sin el texto y compara los dos dibujos en la caja de cada palabra nativa, con el área propia y un tramo por carácter. Cuatro comprobaciones de la lista filtrada fallan cerrado con `status: "unavailable"`, sin lanzar. El `cleanup()` de ADR-232 pasa a después del segundo dibujo. La imagen del export no cambia. Ver §6, §9, §10, §13 casos 42-49, §14 y §15 ítem 36.
 
@@ -497,6 +497,7 @@ RenderPageOutput {
 | `rasterizePage releases the page objects after drawing it (ADR-232)` | `kernel.test.ts` | unit | caso 41: con un `PDFPageProxy` doble, `cleanup()` se llama una vez, después de `render().promise` y antes de devolver la imagen |
 | `a full render releases the page objects and a preview render does not (ADR-232)` | `kernel.test.ts` | unit | caso 41: `mode: "full"` llama a `cleanup()` una vez; `mode: "preview"` no lo llama, también al redibujar la misma página a otra escala |
 | `a failed or cancelled render does not call cleanup (ADR-232)` | `kernel.test.ts` | edge | caso 41: si `render().promise` rechaza (fallo o cancelación), `cleanup()` no se llama y el error sigue mapeándose como hoy |
+| `a failed render frees its canvases (ADR-261)` | `kernel.test.ts` | edge | §12: `rasterizePage` y `renderPage`, con el dibujo que falla |
 | `mapea la cancelación de pdfjs a CancelledError, no a RenderPageFailedError` | `kernel.test.ts` | unit | ADR-133 |
 | `no se deja engañar por el texto del mensaje` | `kernel.test.ts` | edge | un fallo real cuyo mensaje dice "cancelled" sigue siendo fallo: la decisión es por `err.name`, que es API pública de pdfjs |
 | `un fallo real sigue siendo RenderPageFailedError con su motivo` | `kernel.test.ts` | unit | el mapeo no se traga los fallos de verdad |

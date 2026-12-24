@@ -338,8 +338,8 @@ export const actions = {
   },
 
   // Callers (ADR-051): CloseDocumentButton del Toolbar (con ConfirmDialog —
-  // Components.md §2.8), el "Cerrar documento" del banner de Failed
-  // (PipelineStatus, sin confirmación) y el cancelar de PasswordDialog.
+  // Components.md §2.8), el "Cerrar documento" del banner de Failed (con la misma
+  // regla: ADR-256 §6), el resultado de un export ya descargado y el cancelar de PasswordDialog.
   closeDocument(): void {
     const documentId = stores.document.getState().id;
     if (!documentId) return;

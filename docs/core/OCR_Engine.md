@@ -368,12 +368,12 @@ ni trabajo admitido de sesión aún produciendo o esperando (§13 caso 37);
 
 Semántica del despacho **de reconocimiento**, posterior a orientación (ADR-045 §2 y ADR-164): `processPage` envía **solo el reconocimiento** por el puerto — `dispatch({ jobType: "ocr-page", payload: OcrPagePayload, run: () => kernel, signal, maxRetriesOverride: 0 })`. El retry vive únicamente en el loop del motor (la distinción `OcrTimeoutError`-reintenta / resto-no de §11 no cambia); todo timeout que emerja del despacho se normaliza a `OcrTimeoutError` antes del loop. El depósito en `ctx.cache` y la emisión de `OCR_PAGE_FINISHED` ocurren en el host, **en ese orden**, al resolver el despacho. `processSession` (ADR-143 §3) llama a `processPage` internamente por cada descriptor —después de reservar presupuesto y producir la imagen—, así que esta secuencia no cambia por página; lo único nuevo es de dónde sale el `ImageData` que se le pasa.
 
-**Ventana de trabajo (ADR-164 §2.3)**: con puerto LSTM inyectado y
-`ocrPoolSize === 2`, `C = min(3, requests.length)`; en los demás casos se
+**Ventana de trabajo (ADR-164 §2.3, ADR-266)**: con puerto LSTM inyectado,
+`C = min(ocrPoolSize + 1, requests.length)`; sin él se
 conserva `C = min(ocrPoolSize, requests.length)`. Sesión vacía no produce
 imágenes. No mutar/clonar config con un tamaño ficticio ni crear un tercer
-reconocedor. El tercer consumidor puede producir, orientar y esperar un LSTM
-mientras los otros dos reconocen. No hay cola adicional ni cache de ángulos.
+reconocedor. El consumidor de más puede producir, orientar y esperar un LSTM
+mientras los otros reconocen. No hay cola adicional ni cache de ángulos.
 La regla aplica a `processPages` a través de `processSession`, conservando
 `estimatedBytes: 0` para imágenes que el caller ya materializó.
 
@@ -659,18 +659,23 @@ una franja del margen. Los reemplazan los casos 53 a 58 (ADR-264).
 ### Casos 53–58: la segunda lectura (ADR-264)
 
 53. **Renglón muy claro**: tinta más clara que el corte de la hoja, en celdas de
-    0,08 pulgadas sin nada oscuro, agrupada en algo más ancho que alto y de no
-    más de cinco celdas. Se leen todos juntos, por zonas. Entra una palabra con
-    confianza de 80 o más.
+    0,08 pulgadas sin nada oscuro, agrupada en algo más ancho que alto. Con más
+    de cinco celdas de alto es un párrafo si la tinta se corta en renglones: en
+    tajos de media pulgada de ancho, la mayoría de los que tienen tinta muestran
+    dos renglones o más, cada uno de no más de cinco celdas y separados por filas
+    sin tinta. Si no, es una foto o una mancha, y no se lee. Se leen todos juntos,
+    por zonas. Entra una palabra con confianza de 80 o más.
 54. **Tinta de costado en un margen**: grupos más altos que anchos. Los chicos
     (hasta 0,64 pulgadas de ancho o 4 pulgadas cuadradas) se leen por zonas; los
     grandes, con el corte único. A 90° y a 270°, y entra una palabra con
     confianza de 60 o más.
 55. **Palabras que se pisan**: de dos nuevas queda la más segura. Una nueva no
-    entra sobre una ya leída con 60 o más, y saca a una ya leída con menos.
+    entra sobre una ya leída con 60 o más, y saca a una ya leída con menos si le
+    tapa la mitad o más. Si apenas la toca, quedan las dos.
 56. **Sin tinta de sobra**: cero lecturas. Con `inkRatio = 0` ni se despacha.
 57. **Fallo de la segunda lectura**, entera o de un pedazo: queda lo que ya se
-    leyó, sin error ni evento. Cancelar sí corta la hoja.
+    leyó, también lo de los otros pedazos, sin error ni evento. Cancelar sí corta
+    la hoja.
 58. **La cadena no la ve**: corre una vez, en el ángulo que ganó y sin
     `upscale`, y no cambia el ángulo ni la `confidence` de la hoja.
     `unreadableInk` sí se decide con las palabras finales. La hoja siguiente
@@ -714,6 +719,13 @@ una franja del margen. Los reemplazan los casos 53 a 58 (ADR-264).
     más y confianza de página menor que 0,5, después de comparar con 0°. Los ángulos
     que faltan se tantean con un recorte (caso 60) y solo el ganador se lee entero.
     No vale para una región.
+65. **Cambiar el modo de lectura** (ADR-264, enmienda): tiene el mismo plazo y la
+    misma cancelación que una lectura. Si se abandona, el modo aplicado se da por
+    desconocido y la hoja siguiente lo vuelve a poner. Ninguna hoja espera sin
+    plazo a una lectura vieja.
+66. **La pausa del análisis** (ADR-255): `ctx.waitForResume` se mira justo antes de
+    producir cada imagen, también después de esperar memoria. Lo ya despachado
+    termina.
 
 ---
 
@@ -837,6 +849,7 @@ una franja del margen. Los reemplazan los casos 53 a 58 (ADR-264).
 | `reads the paper as the usual light shade and cuts between ink and paper` | `leftover-ink.test.ts` | unit | caso 53 |
 | `turns pixels into shades, with a transparent one as white` | `leftover-ink.test.ts` | unit | caso 53 |
 | `finds a faint row and not the edges of dark letters nor a faint photo` | `leftover-ink.test.ts` | unit | caso 53 |
+| `a faint paragraph is read and a faint photo is not` | `leftover-ink.test.ts` | unit | caso 53: 3, 4 y 6 renglones con cuerpo 8, 10 y 12, derechos y con 1° de inclinación |
 | `finds sideways ink in the margins, small and large apart, and not in the middle` | `leftover-ink.test.ts` | unit | caso 54 |
 | `erased words leave no ink, and a box that is not finite erases nothing` | `leftover-ink.test.ts` | unit | caso 55 |
 | `a box in the joined image goes back to its place on the page` | `leftover-ink.test.ts` | unit | casos 53 y 54 |
@@ -849,6 +862,9 @@ una franja del margen. Los reemplazan los casos 53 a 58 (ADR-264).
 | `a page whose ink is all read pays no second recognition` | `second-reading.test.ts` | unit | caso 56 |
 | `a page without ink pays no second reading` | `second-reading.test.ts` | unit | caso 56 |
 | `a second reading that fails keeps what was read` | `second-reading.test.ts` | edge | caso 57 |
+| `a doubtful word stays when the new one barely touches it` | `second-reading.test.ts` | edge | caso 55 |
+| `a page after a cancelled second reading keeps its deadline and its cancel` | `second-reading.test.ts` | edge | caso 65 |
+| `a pause set while waiting for memory asks for no more images` | `edge.test.ts` | edge | caso 66 |
 | `cancelling during the second reading cancels the page` | `second-reading.test.ts` | edge | caso 57 |
 | `a page with whole lines of real text is sure even with low page confidence` | `sample.test.ts` | unit | caso 52 (ADR-265 §1) |
 | `a few real words among noise, or short ones, do not make a reading sure` | `sample.test.ts` | edge | caso 52 (ADR-265 §1) |

@@ -65,7 +65,7 @@ Revisá el resultado: al pasar un PDF a Word o a Excel, las tablas y las columna
 
 ## Privacidad
 
-El análisis y la conversión funcionan sin conexión, sin cuenta y sin telemetría. El motor procesa el documento en memoria. Vos elegís dónde guardar la copia. **La copia no hereda la contraseña del original.**
+El análisis y la conversión funcionan sin conexión, sin cuenta y sin telemetría. El motor procesa el documento en memoria. Vos elegís dónde guardar la copia. **La copia anonimizada no hereda la contraseña del original.** En **Convertir archivos**, un PDF que sigue siendo PDF la conserva, salvo al unirlo, pasarlo a PDF/A o sacarle la contraseña.
 
 Anonly consulta GitHub para buscar actualizaciones y las verifica antes de instalarlas. Podés desactivar la búsqueda automática en **Configuración → Actualizaciones → No buscar**. Consultá [qué se guarda en tu equipo](./PRIVACY.md).
 
@@ -81,6 +81,7 @@ Windows puede mostrar «editor desconocido» y macOS puede bloquear la primera a
 
 - **Revisá también lo que quedó visible.** Las iniciales y el contexto pueden identificar a una persona. Un dato omitido sigue visible incluso en el PDF de imagen.
 - Pueden pasar inadvertidos los nombres y direcciones poco frecuentes, los correos en escaneos borrosos y el texto girado. Los números de expediente judicial no se detectan automáticamente.
+- Un escaneo con mucho texto escrito encima (200 caracteres o más) y una marca que lo cruza, o con la foto partida en tiras, puede quedar en parte sin leer. Comparalo con el original.
 - El límite por imagen es de 50 megapíxeles y 16.384 píxeles por lado.
 - La interfaz está en español. Los formatos incorporados se orientan a documentos argentinos.
 
@@ -203,7 +204,7 @@ Check the result: tables and columns can change when a PDF becomes a Word or Exc
 
 ## Privacy
 
-Analysis and conversion take place in memory on your computer, without an account or telemetry. You choose where to save the copy. **The exported file does not inherit the original password.**
+Analysis and conversion take place in memory on your computer, without an account or telemetry. You choose where to save the copy. **The anonymized copy does not inherit the original password.** In **Convertir archivos**, a PDF that stays a PDF keeps it, unless you merge it, turn it into PDF/A or remove its password.
 
 Anonly checks GitHub for updates and verifies them before installing. Disable automatic checks under **Configuración → Actualizaciones → No buscar**. See [what stays on your computer](./PRIVACY.md#what-stays-on-your-computer).
 

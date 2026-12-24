@@ -2,7 +2,7 @@
 
 # Anonly 1.3 · Análisis de varios documentos
 
-**En desarrollo sobre 1.2** · 19 de diciembre de 2026
+**Implementada** · del 19 al 24 de diciembre de 2026
 
 El objetivo es poder revisar el primer documento mientras Anonly analiza
 los siguientes. Cada archivo conserva sus propios datos. Una decisión sobre
@@ -122,7 +122,7 @@ ubica esos pasos en la 1.3.1.
 La 1.3 suma una pantalla para pasar archivos de un formato a otro sin
 anonimizarlos. El diseño, el orden de los pasos y lo que falta para PDF a Word
 están en [ADR-257](../adr/ADR-257-Convertir-Archivos-Es-Una-Pantalla-Propia.md).
-Todos los pasos están implementados y probados en la aplicación. Falta su revisión.
+Todos los pasos están implementados y probados en la aplicación.
 
 Límites conocidos del paso 2:
 
@@ -188,9 +188,9 @@ de punta a punta y las otras dos se saltean ahí. En el camino se corrigieron el
 un `aside` para los lectores de pantalla, y deshacer en «Convertir archivos», que en Mac no respondía a `⌘Z`.
 
 El PDF/A del conversor tiene su propia prueba con veraPDF, `tests/pdfa/convert-pdfa.test.ts`, que corre con
-`pnpm test:pdfa` y en CI. Todavía no se corrió con el validador.
+`pnpm test:pdfa` y en CI. Pasó con el validador el 24 de diciembre.
 
-Falta antes de publicar: ver esa prueba en verde (tanda C), abrir los resultados en Word, Excel y PowerPoint de
+Falta antes de publicar: abrir los resultados en Word, Excel y PowerPoint de
 Microsoft, y probar el clic derecho con el instalador puesto (tanda H).
 
 ## Pendiente de investigación

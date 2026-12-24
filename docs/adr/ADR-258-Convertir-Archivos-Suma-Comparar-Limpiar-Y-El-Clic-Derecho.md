@@ -200,6 +200,7 @@ Es del shell; el Core no cambia.
 - **Registro**: el instalador escribe, por cada extensión de la lista, `HKCU\Software\Classes\SystemFileAssociations\.ext\shell\AnonlyConvert`
   con el texto, el ícono, `MultiSelectModel=Player` y el comando `"Anonly.exe" --convert "%1"`. El desinstalador
   borra solo esas claves. No escribe `UserChoice` ni el tipo por defecto. Una actualización las vuelve a escribir.
+  Límite: si se instala «para todos» con las credenciales de otra persona, el menú queda en la cuenta de esa persona.
 - **Una sola instancia**: `requestSingleInstanceLock`. La segunda pasa sus argumentos y termina. La primera junta los que
   llegan con menos de 400 ms entre uno y otro, hasta 100 archivos.
 - **Qué se acepta**: solo lo que sigue a `--convert`, con ruta absoluta, que sea un archivo común y con una extensión de la

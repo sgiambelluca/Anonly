@@ -1,3 +1,5 @@
+<!-- CONTEXT: scope=medicion | dependencias=adr/ADR-270-Un-Escaneo-Con-Un-Sello-Se-Lee-Con-OCR.md,roadmap/Plan_1.3.md | audiencia=humanos+IA | fase=1.3 -->
+
 # Anonimizar con la 1.3 contra la 1.2
 
 - **Fecha**: 2026-12-24. **Equipo**: MacBook Air M1 de 8 GB, perfil Medio, app Electron compilada.

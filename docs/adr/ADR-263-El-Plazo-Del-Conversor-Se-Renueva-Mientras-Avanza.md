@@ -1,3 +1,5 @@
+<!-- CONTEXT: scope=adr | dependencias=adr/ADR-257-Convertir-Archivos-Es-Una-Pantalla-Propia.md,adr/ADR-261-Los-Lienzos-Se-Sueltan-Apenas-Se-Usan.md | audiencia=humanos+IA | fase=1.3 -->
+
 # ADR-263: El plazo del conversor se renueva mientras avanza
 
 - Estado: Aceptado por el mantenedor el 2026-12-24

@@ -1,3 +1,5 @@
+<!-- CONTEXT: scope=adr | dependencias=adr/ADR-190-Una-Pagina-Con-Tinta-No-Sale-Vacia-En-Silencio.md,adr/ADR-264-El-OCR-Lee-Una-Segunda-Vez-Solo-La-Tinta-Que-Falto.md | audiencia=humanos+IA | fase=1.3 -->
+
 # ADR-265: Una hoja dudosa no se lee entera en los cuatro ángulos
 
 - Estado: Aceptado por el mantenedor el 2026-12-24

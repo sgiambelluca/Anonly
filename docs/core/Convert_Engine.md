@@ -146,6 +146,7 @@ export interface ConvertImageInput {
   readonly documentId: string;
   readonly buffer: ArrayBuffer;   // los bytes de la imagen; se transfiere
   readonly sourceFormat: "png" | "jpeg" | "webp" | "gif" | "bmp" | "tiff" | "avif";
+  readonly page?: ImagePdfOptions; // §6.11; ausente al anonimizar
 }
 
 export interface ConvertOutput {
@@ -203,7 +204,7 @@ export interface AlignDocxOutput {
 export interface OfficeToPdfInput {
   readonly documentId: string;    // el fileId de Contracts.md §3.6
   readonly buffer: ArrayBuffer;   // el paquete OOXML en claro; se transfiere
-  readonly sourceFormat: "docx" | "xlsx" | "pptx";
+  readonly sourceFormat: "docx" | "xlsx" | "pptx" | LegacyOfficeFormat; // §6.20
   readonly options: OfficePdfOptions; // Contracts.md §3.6
 }
 
@@ -375,6 +376,7 @@ export function decodeLayoutToFileOutput(value: unknown): LayoutToFileOutput;
 export function decodeEditPdfOutput(value: unknown): EditPdfOutput;
 export function decodeSplitPointsOutput(value: unknown): SplitPointsOutput;
 export function decodeRecodeImageOutput(value: unknown): EncodedPageImage;
+export function decodeRecodeFileOutput(value: unknown): ReadonlyArray<RecodedImage>;
 export function decodeExtractImagesOutput(value: unknown): ExtractImagesOutput;
 export function decodeRepairPdfOutput(value: unknown): RepairPdfOutput;
 export function decodePdfaCheckOutput(value: unknown): PdfaCheckOutput;
@@ -590,6 +592,10 @@ ADR-257, con `@cantoo/pdf-lib`, en un trabajo `pdf-tool`.
   marcadores, el título ni las firmas de las fuentes. Los campos de formulario
   quedan con el valor que se ve, sin poder editarse. El resultado sale sin
   contraseña.
+- **Aplanar** es uno solo para todas las herramientas (unir, separar, PDF/A y
+  completar): lleva la apariencia de cada casillero a la página, escalada de su
+  `BBox` con su `Matrix` a su `Rect` (PDF 32000-1 §12.5.5). Un casillero con la
+  marca `Hidden` o `NoView` no se dibuja: no se veía, y no pasa a verse.
 - **La contraseña**: si falta o no sirve, `PDF_PASSWORD_REQUIRED` con
   `details: { incorrect }`. Un PDF cifrado que se abre sin contraseña, pero
   restringe la edición, también la pide. «Restringe la edición» es el bit 4 de
@@ -613,7 +619,8 @@ OCR y las imágenes de los dibujos ya puestas por el façade, y llama al escrito
 - **Sin tablas** o **sin texto**: `PDF_TOOL_FAILED` con `reason: "no-tables"` (solo
   `xlsx`) o `"no-text"` (solo `md` y `txt`). Cualquier otra falla del escritor,
   `reason: "write"`. `tool` es `"word"`, `"excel"`, `"markdown"` o `"text"`.
-- **Lo que no es texto en una hoja escaneada** (solo `docx` y `pptx`): el escudo, el sello, la firma o el código de barras. El
+- **Lo que no es texto en una hoja escaneada** (solo `docx` y `pptx`; en los demás no se saca ninguna palabra por zona, porque no
+  llevan la imagen que la muestra): el escudo, el sello, la firma o el código de barras. El
   OCR los lee como letras sueltas o no los ve, y la foto de la hoja se descarta. Se buscan en esa foto:
   1. Se borran las palabras que el OCR leyó bien: 3 letras o más con una confianza de 0,6 o más, y las que siguen en su
      renglón.
@@ -660,7 +667,8 @@ mismas reglas de contraseña y de tope de páginas.
   inserta ninguna página. Conserva los marcadores, los vínculos y los formularios.
 - **En un documento nuevo**, con `copyPages` como `mergePdfs`: `split`, y `arrange` si se borra o se inserta. Un
   marcador, un vínculo interno o un campo del original puede apuntar a una página borrada y dejarla adentro del archivo:
-  se quitan.
+  se quitan. Los recursos que la página no usa, también adentro de sus formularios y patrones, no se copian: pueden ser de
+  una página borrada.
 
 En los dos casos se barren los objetos sin referencia antes de guardar (§6.6), y se saca la firma digital: el sello
 queda como contenido de la página, y se quitan el campo, `Perms` y `SigFlags`.
@@ -712,7 +720,8 @@ Lo usan §6.13, §6.15, §6.16 y §6.17. Va en `pdf-content.ts`.
   para escribir: se saltea las imágenes incrustadas (`BI…EI`), y se perderían.
 - **Se corta, no se vuelve a escribir.** Sacar algo es copiar los bytes originales sin ese tramo. Lo que no se toca
   queda idéntico.
-- Sigue `q`/`Q`, `cm`, `Tr`, `BDC`/`EMC` y entra en los Form XObject, una vez por objeto y con tope de 12 niveles.
+- Sigue `q`/`Q`, `cm`, `Tr`, `BDC`/`EMC` y entra en los Form XObject, una vez por objeto y estado (si llega a la vista u
+  oculto, §6.13) y con tope de 12 niveles.
 - **`inspectPdf`** cuenta con él `textlessPages` (dibuja una imagen y ningún texto) y `hiddenTextPages` (todo su texto está en
   modo 3 o 7). Un contenido que no se puede leer no cuenta en ninguna.
 
@@ -725,17 +734,27 @@ ADR-258 §2. **`clean`** saca del PDF:
   `http`, `https` o `mailto`;
 - los adjuntos (`EmbeddedFiles`, `AF`), el código (`JavaScript`, `OpenAction` con acción, `AA`) y `XFA`;
 - `StructTreeRoot` y `MarkInfo`, porque `ActualText` y `Alt` pueden guardar un texto que ya no está en la página;
-- el contenido de las capas apagadas (`OCProperties/D`), cortado con §6.12; después, `OCProperties`;
-- de cada JPEG, los bloques `APP1`, `APP13` y `COM`: ahí van la ubicación, el autor y la miniatura. `APP14` queda, porque
-  dice cómo leer el color;
-- `ActualText`, `Alt` y `E` de los bloques marcados del contenido (`BDC`), por lo mismo;
+- el contenido de las capas apagadas, cortado con §6.12; después, `OCProperties`. Está apagada la que lo dice en
+  `OCProperties/D` (`BaseState`, `ON`, `OFF`) o la que su `Usage/View` apaga, igual que en el visor
+  (pdf.js, que no mira `AS`), y la pertenencia (`OCMD`) que da apagada por su política o su `VE`. Se corta en la
+  página, en sus formularios, en sus patrones y en las apariencias que quedan. Un casillero o un vínculo que está en una capa
+  apagada se saca entero, con su valor;
+- los casilleros con la marca `Hidden`, con su valor: es un dato que no se ve. También un campo que no está en ninguna página.
+  Uno con `NoView` o sin marca queda;
+- lo que guarda el catálogo sobre personas o páginas que no se ven: `DSS` (certificados de quien firmó), `Legal`, `Threads` con
+  sus datos, y las páginas ocultas de `Names/Templates`;
+- de cada JPEG, los bloques `APP1`, `APP11`, `APP12`, `APP13` y `COM`, y la miniatura de `APP0` (`JFXX`): ahí van la ubicación, el
+  autor y la miniatura. `APP14` queda, porque dice cómo leer el color. De un JPEG2000, las cajas `xml `, `uuid` y `uinf`;
+- `ActualText`, `Alt`, `E` y el elemento de estructura (`SE`) de las marcas del contenido (`BDC` y `DP`), estén escritos ahí o en
+  `Resources/Properties`, y los comentarios (`%`) del contenido;
+- los recursos que ya no usa nadie, como un patrón que solo dibujaba una capa apagada;
 - con `removeHiddenText`, los textos en modo 3. El modo 7 queda: no es texto escondido, sino un recorte con forma de letras,
   y sacarlo cambiaría la página.
 
 Los marcadores, los destinos con nombre y lo escrito en un casillero **quedan**: el lector los muestra. Con una de las 14
 tipografías estándar sin `Widths`, el ancho de lo que se corta sale de sus medidas conocidas; con cualquier otra sin anchos, si
-después sigue texto en el mismo renglón, falla. Un formulario (`Form`) usado varias veces se corta una sola vez, con el
-estado de su primer uso.
+después sigue texto en el mismo renglón, falla. Un formulario (`Form`) que se usa a la vista en un lugar y oculto
+en otro se copia: cada uso se corta con su propio estado, y el que se ve queda igual.
 
 Un texto blanco sobre blanco o tapado por una imagen **no** se busca: no hay forma segura de saberlo. El detalle no
 lo promete. Al final se barren los objetos sin referencia. **Falla cerrado**: si el contenido de una página no se puede leer y
@@ -790,6 +809,7 @@ va como imagen:
 
 - todas las tipografías que usa están adentro del archivo (`FontFile`, `FontFile2` o `FontFile3`), también las de sus Form
   XObject. No hace falta para un texto invisible con la de `@anonly/pdf-text`;
+- sin casilleros que pidan rehacer su apariencia (`NeedAppearances`): saldría con una letra que no está adentro;
 - sin color `DeviceCMYK`, porque el perfil es sRGB, ni una imagen JPEG2000 o con `Interpolate`;
 - sin filtro `LZW`, sin secuencias externas, sin PostScript y sin operadores que no estén en la norma.
 
@@ -806,6 +826,8 @@ no entra a la aplicación.
   firmas. Un formulario que es solo XFA da una lista vacía: el usuario puede escribir encima.
 - **`fill`**, en orden: borra `XFA`; pone los valores; **aplana**; dibuja `stamps`, y barre los objetos sin referencia. Un nombre que no
   existe o uno de solo lectura es `InvalidInputError`.
+- **Casillas con el mismo nombre y valores distintos** («Sí» y «No») son una sola pregunta: se informan como opciones (`radio`), y
+  al elegir una se marca solo esa. Con el mismo valor son la misma casilla repetida.
 - **Letra**: Helvetica. Un casillero sin tamaño declarado va a 12 puntos como máximo, igual que en la pantalla. Un texto con una letra fuera de WinAnsi es `reason: "font"`, antes de escribir nada.
 - **`text`**: sale en negro, desde el borde de arriba de su caja, con los renglones del usuario: la primera línea de
   base a 0,95 del tamaño y las demás cada 1,2. No se corta ni se achica.
@@ -825,9 +847,13 @@ ADR-258 §4. Recibe las dos lecturas que ya usa el Word, con fotos y dibujos. No
    se parte por los párrafos que son iguales y únicos en los dos.
 4. **Una diferencia** es un tramo seguido. Lo sacado y lo agregado en el mismo lugar es `changed`. Dos tramos separados
    por una o dos palabras iguales de hasta 3 letras se unen.
-5. **Con OCR** en alguno de los dos, un cambio de una sola letra en una palabra de confianza menor a 0,8 no se informa.
+5. **Con OCR** en alguno de los dos, un cambio de una sola letra en una palabra de confianza menor a 0,8 no se informa. Un
+   cambio de una cifra se informa siempre: «1.000» y «9.000» no son lo mismo.
 6. **Las imágenes** de cada archivo (fotos, sellos, firmas y dibujos) se comparan una a una, en orden, con una huella de
-   16 × 16 grises. Se emparejan con la misma búsqueda; dos huellas a menos del 10 % son la misma imagen. No se compara
+   16 × 16 grises. Se emparejan con la misma búsqueda; dos huellas son la misma imagen si la diferencia es menor al 10 % de la
+   superficie **y** menor al 60 % de la tinta de la que más tiene, con el tono del papel llevado a blanco. Sin lo segundo, dos
+   firmas distintas, que son casi todo papel, darían iguales: entre sí dan más de 130 %, y dos escaneos de la misma, 54 %
+   como mucho. Con menos del 1 % de la superficie con tinta, la cuenta se hace sobre ese 1 %. Una imagen que no se puede abrir se compara por sus bytes. No se compara
    la página entera: un párrafo nuevo corre todo lo que sigue y la haría distinta. No entra la foto de la hoja misma.
 7. El resultado va en el orden del modificado, y lo sacado, donde estaba.
 
@@ -942,7 +968,7 @@ documento sin el Word limpio (`core/Orchestrator.md` §2).
 |---|---|---|---|---|
 | `IMAGE_TOO_LARGE` | `ImageTooLargeError` | pasa el tope de §9. `details`: `{ reason: "pixels" \| "side" \| "pages", width?, height?, pageIndex?, pageCount? }` | no | la UI muestra el aviso de ADR-239 §6 |
 | `IMAGE_DECODE_FAILED` | `ImageDecodeFailedError` | la cabecera no es válida o no coincide con `sourceFormat`; `createImageBitmap` o `utif2` fallan; un JPEG aritmético; un TIFF que `utif2` no lee. `details`: `{ pageIndex }` | no | idem |
-| `CONVERT_TIMEOUT` | `ConvertTimeoutError` | una página tarda más que `workerPool.timeouts["convert-image"]` (default 30 000 ms), con `details: { pageIndex }`; o un documento pasa `timeouts["convert-office"]`, `["office-to-pdf"]`, `["pdf-tool"]`, `["layout-to-file"]`, `["decrypt-office"]` o `["align-docx"]`, con `details: {}`. En `pdf-tool` y `layout-to-file` el plazo cuenta desde el último avance (ADR-263) | no | idem; en `align-docx`, el Orchestrator no lo propaga (§6.7) |
+| `CONVERT_TIMEOUT` | `ConvertTimeoutError` | una página tarda más que `workerPool.timeouts["convert-image"]` (default 30 000 ms), con `details: { pageIndex }`; o un documento pasa `timeouts["convert-office"]`, `["office-to-pdf"]`, `["pdf-tool"]`, `["layout-to-file"]`, `["compare-files"]`, `["decrypt-office"]` o `["align-docx"]`, con `details: {}`. En `pdf-tool` y `layout-to-file` el plazo cuenta desde el último avance (ADR-263) | no | idem; en `align-docx`, el Orchestrator no lo propaga (§6.7) |
 | `OFFICE_CONVERT_FAILED` | `OfficeConvertFailedError` | ADR-240 §8, ADR-242 §4 y ADR-243 §7. `details: { phase }`: `"decrypt"` (OLE, `EncryptionInfo` o HMAC), `"clean"` (§6.6, paso 1), `"load"` (`loadComponentFromURL` da `null`), `"preprocess"` (quedan cambios), `"export"` (el filtro falla), `"align"` (§6.7). Un `RuntimeError` del WebAssembly, o el host anidado que se cae, cuenta en la fase en la que estaba | no | la UI dice que el archivo no se pudo abrir, sin decir que está dañado; en `"align"`, el Orchestrator no lo propaga |
 | `OFFICE_PASSWORD_REQUIRED` | `OfficePasswordRequiredError` | §6.5. `details: { incorrect }` | no lo reintenta el pool (ADR-049 §4) | el Orchestrator espera `retryWithPassword` |
 | `FORMAT_UNSUPPORTED` | `UnsupportedFormatError` (de `@anonly/shared`, `engineId: "core"`) | §6.5: cifrado Extensible, RC4 o IRM. `details: { reason: "office-encryption" }` | no | la UI dice que se guarde el archivo sin contraseña desde Office |
@@ -1121,9 +1147,11 @@ datos inventados; los Word cifrados son los cuatro del árbol de LibreOffice.
 | `officeToPdf keeps the PDF metadata and annotations` | `unit.test.ts` | unit | §6.8: no pasa por `pdf-clean.ts` |
 | `officeToPdf reuses the open converter and reopens it after a failure` | `unit.test.ts` | unit | §6.8: un host para dos archivos, y uno nuevo tras una falla |
 | `convertOffice still cleans a Word with comments and tracked changes` | `unit.test.ts` | unit | §6.6 y §6.8: el camino de anonimizar no cambia y su pedido va sin `faithful` |
+| `a Word cancelled while it is cleaned never creates a converter` | `edge.test.ts` | edge | caso 14, con un Word |
 | `inspectPdf returns the page count and detects a signature and encryption` | `contract.test.ts` | contract | §6.9 |
 | `mergePdfs keeps the order, size and rotation of every page` | `contract.test.ts` | contract | §6.9 |
 | `mergePdfs flattens form fields and leaves no signature` | `unit.test.ts` | unit | §6.9 |
+| `flattening keeps hidden fields hidden and scales each appearance` | `unit.test.ts` | unit | §6.9: unir, separar y PDF/A |
 | `mergePdfs opens an encrypted source with its password and saves without one` | `unit.test.ts` | unit | §6.9 |
 | `a missing or wrong PDF password throws PDF_PASSWORD_REQUIRED with incorrect` | `edge.test.ts` | edge | §6.9, y la contraseña no aparece en el error ni en el logger |
 | `an unreadable PDF throws PDF_TOOL_FAILED with reason open` | `edge.test.ts` | edge | §6.9, en `inspect` y en `merge` |
@@ -1138,6 +1166,7 @@ datos inventados; los Word cifrados son los cuatro del árbol de LibreOffice.
 | `a page that is a photo stays a photo` | `scan-pictures.test.ts` | unit | §6.10 |
 | `a page the OCR read poorly stays an image in Word` | `scan-pictures.test.ts` | unit | §6.10 |
 | `a shaded cell is a fill and specks are dropped` | `scan-pictures.test.ts` | unit | §6.10 |
+| `a format without images keeps every word that was read` | `scan-pictures.test.ts` | edge | §6.10 |
 | `a drawing with a photo is written as JPEG` | `scan-pictures.test.ts` | unit | §6.10 |
 | `layoutToFile fails without tables or without text` | `edge.test.ts` | edge | §6.10, y un Word sin texto sale |
 | `layoutToFile over its timeout throws CONVERT_TIMEOUT` | `edge.test.ts` | edge | §6.10 |
@@ -1159,6 +1188,9 @@ datos inventados; los Word cifrados son los cuatro del árbol de LibreOffice.
 | `recodeImage returns a JPEG on white` | `pdf-edit.test.ts` | unit | §6.11 |
 | `recodeFile keeps transparency in PNG and flattens it in JPEG` | `pdf-edit.test.ts` | unit | §6.11 |
 | `recodeFile returns one image per TIFF page` | `pdf-edit.test.ts` | unit | §6.11 |
+| `split keeps an image named in another stream` | `pdf-edit.test.ts` | edge | §6.11: el nombre termina un flujo y `Do` empieza el siguiente |
+| `a form with its own resources does not carry removed pages` | `pdf-edit.test.ts` | edge | §6.11 |
+| `a shared pattern does not carry removed pages` | `pdf-edit.test.ts` | edge | §6.11 |
 | `clean keeps text that clips a drawing` | `pdf-clean-tool.test.ts` | unit | §6.13 |
 | `layoutToFile reports the pages it could not read` | `scan-pictures.test.ts` | unit | §6.10, `imagePages` y `unreadPages` |
 | `an image goes centered on A4 with its margin` | `unit.test.ts` | unit | §6.11 |
@@ -1166,6 +1198,10 @@ datos inventados; los Word cifrados son los cuatro del árbol de LibreOffice.
 | `inspectPdf counts pages without text and with hidden text` | `pdf-content.test.ts` | unit | §6.12 |
 | `clean leaves no trace of what it removes` | `pdf-clean-tool.test.ts` | contract | §6.13, busca cada dato en los bytes ya descomprimidos |
 | `clean keeps the page as it looked` | `pdf-clean-tool.test.ts` | unit | §6.13, texto visible, vínculos y capas prendidas |
+| `clean cuts a layer turned off by its usage, in patterns and appearances` | `pdf-clean-tool.test.ts` | unit | §6.13 |
+| `clean keeps a form that is hidden in one place and visible in another` | `pdf-clean-tool.test.ts` | edge | §6.13 |
+| `clean removes hidden fields, certificates and hidden pages` | `pdf-clean-tool.test.ts` | unit | §6.13 |
+| `clean leaves no unused resources nor comments in the content` | `pdf-clean-tool.test.ts` | edge | §6.13 |
 | `clean removes the hidden text only when asked` | `pdf-clean-tool.test.ts` | unit | §6.13 |
 | `clean fails when it cannot read what it must cut` | `pdf-clean-tool.test.ts` | edge | §6.13 |
 | `extractImages returns each image once and JPEG untouched` | `pdf-clean-tool.test.ts` | unit | §6.13 |
@@ -1180,11 +1216,14 @@ datos inventados; los Word cifrados son los cuatro del árbol de LibreOffice.
 | `pdfa declares 2B and keeps visible annotations` | `pdf-a.test.ts` | contract | §6.17 |
 | `readFormFields describes each kind of field` | `pdf-fill.test.ts` | contract | §6.18 |
 | `fill writes the values and leaves no fields` | `pdf-fill.test.ts` | unit | §6.18 |
+| `boxes with one name and different values are options` | `pdf-fill.test.ts` | edge | §6.18 |
 | `fill draws text, marks and a signature on a rotated page` | `pdf-fill.test.ts` | unit | §6.18 |
 | `fill rejects a letter without a glyph before writing` | `pdf-fill.test.ts` | edge | §6.18 |
 | `compare ignores line and page breaks` | `compare.test.ts` | contract | §6.19 |
 | `compare reports added, removed and changed text` | `compare.test.ts` | unit | §6.19, con sus cajas |
 | `compare reports a different signature with the same text` | `compare.test.ts` | unit | §6.19 |
+| `compare tells apart two thin signatures and an empty box` | `compare.test.ts` | unit | §6.19 |
+| `compare always reports a changed digit` | `compare.test.ts` | edge | §6.19 |
 | `compare skips doubtful OCR letters` | `compare.test.ts` | edge | §6.19 |
 | `compare handles two unrelated long files` | `compare.test.ts` | edge | §6.19, 60 000 palabras en menos de 5 s |
 | `old Office formats convert and update` | `unit.test.ts` | unit | §6.20, con el host simulado: extensión, filtro y `exportAs` |
@@ -1230,6 +1269,7 @@ Cobertura ≥ 85 % de líneas del paquete (R-13), con su glob en
 - [x] 23. `compareFiles` (§6.19), con su trabajo.
 - [x] 24. Los formatos viejos (§6.20).
 - [x] 25. El plazo que se renueva (ADR-263) y los lienzos que se sueltan (ADR-261).
+- [x] 26. `keepOfficeOpen` (§6.4, ADR-260).
 
 ---
 
@@ -1247,4 +1287,3 @@ Cobertura ≥ 85 % de líneas del paquete (R-13), con su glob en
   `Spike_LOWA_2026-11-23.md`, `Casos_Borde_Conversor_2026-11-24.md`,
   `Preproceso_Y_Cifrado_2026-11-24.md` y
   `Word_Limpio_Escritura_2026-11-24.md`: las mediciones.
-- [x] 19. `keepOfficeOpen` (§6.4, ADR-260).

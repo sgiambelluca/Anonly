@@ -1,3 +1,5 @@
+<!-- CONTEXT: scope=adr | dependencias=adr/ADR-240-Word-Excel-Y-PowerPoint-Entran-Por-Un-LibreOffice-Compilado-Por-Nosotros.md,adr/ADR-243-El-Word-Se-Limpia-Al-Entrar-Y-El-Word-Limpio-Sale-De-Ese-Paquete.md,adr/ADR-252-Documentos-En-Pestanas-Y-Analisis-En-Cola.md,adr/ADR-256-La-Interfaz-De-Varios-Documentos.md | audiencia=humanos+IA | fase=1.3 -->
+
 # ADR-260: Los Word de la cola se convierten en lote, salvo el primero
 
 - Estado: Aceptado

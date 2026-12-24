@@ -1,3 +1,5 @@
+<!-- CONTEXT: scope=adr | dependencias=adr/ADR-065-OCR-Por-Region.md,adr/ADR-245-Un-Escaneo-Con-Capa-Invisible-Se-Lee-Con-OCR-Al-Importar.md,adr/ADR-258-Convertir-Archivos-Suma-Comparar-Limpiar-Y-El-Clic-Derecho.md | audiencia=humanos+IA | fase=1.3 -->
+
 # ADR-270: Un escaneo con un sello o una marca encima se lee con OCR
 
 - Estado: Aceptado por el mantenedor el 2026-12-24
@@ -29,7 +31,7 @@ documentos enteros de 11 y 19 páginas, uno de 4 y 8 páginas de otro.
    `reanalyze` no las devuelven a la capa. Vale también si el poco texto es invisible: 200 caracteres no son la lectura de una hoja.
 4. **En un Word** (`sourceFormat: "docx"`) las palabras nativas se quedan en la página, porque el Word limpio ubica cada dato por ellas. La
    foto entera se lee como región de ADR-065, sin pedir el hueco del 40 %, y lo que el OCR vuelve a leer del sello en el mismo lugar no se
-   repite. Una página con `origin` no entra en la regla.
+   repite. «El mismo lugar» pide tamaños parecidos, con el tope de §5: la caja de una marca en diagonal contiene palabras ajenas. Una página con `origin` no entra en la regla.
 5. **La fusión de ADR-245 §4 pide además tamaños parecidos**: la caja de la capa no puede tener más de
    `HIDDEN_LAYER_FUSION_MAX_AREA_RATIO` (4) veces el área de la del OCR. La caja de una marca en diagonal es un rectángulo enorme que
    contiene renglones ajenos: sin esto, un nombre de la foto haría descartar el nombre escrito en la marca, que quedaría a la vista.

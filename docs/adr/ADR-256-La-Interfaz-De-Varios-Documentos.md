@@ -40,6 +40,8 @@ Cada pestaña lleva un ícono, el nombre y su estado:
 
 El color acompaña al texto y al ícono. Nunca es la única señal.
 
+Con el foco en una pestaña, las flechas, Inicio y Fin pasan a otra.
+
 ### 2. Una sola barra del documento
 
 Debajo del encabezado, una barra de 56 px junta lo que decía la `Toolbar` y la
@@ -95,7 +97,10 @@ quieta.
 | Analizando | Confirma «Cancelar análisis» |
 | Listo | Confirma «Cerrar documento», y dice si ya se exportó |
 
-Deshacer devuelve el archivo a su lugar en la espera.
+Deshacer devuelve el archivo a su lugar en la espera, y no cambia la pausa.
+
+Vale igual para todo botón que cierra: la ×, «Cerrar documento» en una falla y «Recargar» en un aviso. No
+pregunta el botón que cierra desde el resultado de una exportación ya descargada.
 
 Cancelar el primer análisis de un único documento vuelve a la pantalla de inicio,
 sin mensaje de error. El atajo `Ctrl+.` sigue igual, pero se anuncia en el
@@ -105,6 +110,8 @@ sin mensaje de error. El atajo `Ctrl+.` sigue igual, pero se anuncia en el
 
 Se agregan documentos con «+», con `Ctrl/Cmd+O` o soltándolos en cualquier parte
 de la pantalla, también durante el primer análisis. Los nuevos van al final.
+El documento que ya se revisó sigue abierto en cualquier etapa, también mientras se
+exporta o si falló algo después.
 
 Al cerrar el diálogo de una exportación terminada, y si hay otros documentos, un
 aviso nombra el siguiente que falta exportar y ofrece ir ahí.

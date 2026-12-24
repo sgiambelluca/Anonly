@@ -1,3 +1,5 @@
+<!-- CONTEXT: scope=adr | dependencias=adr/ADR-257-Convertir-Archivos-Es-Una-Pantalla-Propia.md,adr/ADR-258-Convertir-Archivos-Suma-Comparar-Limpiar-Y-El-Clic-Derecho.md | audiencia=humanos+IA | fase=1.3 -->
+
 # ADR-267: Un escaneo abierto se lee una sola vez
 
 - Estado: Aceptado por el mantenedor el 2026-12-24

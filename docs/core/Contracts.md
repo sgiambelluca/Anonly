@@ -1750,12 +1750,12 @@ agrega tamaño de pool ni clave de `maxQueuePerPool`: orientación tiene tamaño
 fijo 1 y usa la cola máxima de OCR. Ningún preset cambia.
 
 **Adelanto, ADR-164 §2.3 (2026-09-15)**: `ocrPoolSize` sigue significando
-capacidad del pool LSTM. Con valor 2 y puerto de reconocimiento inyectado,
-`processSession` admite hasta tres requests simultáneos; conserva el límite
-previo para valor 1, otros tamaños y fallback sin puerto. No agrega un campo
+capacidad del pool LSTM. Con puerto de reconocimiento inyectado,
+`processSession` admite un request más que ese tamaño, con cualquier valor
+(ADR-266); el fallback sin puerto conserva su límite. No agrega un campo
 a `OcrConfig`: cada imagen, incluida la adelantada, reserva RGBA estimado
 contra `maxLiveImageBytes` antes de producir y hasta completar su trabajo.
-El presupuesto puede impedir admitir la tercera imagen y nunca se amplía.
+El presupuesto puede impedir admitir la imagen de más y nunca se amplía.
 
 **ADR-167 (2026-09-18)**: `WorkerPoolConfig` gana `nerIdleDisposeMs`, default
 **15000**. El pool de NER deja de usar `idleDisposeMs` y usa el suyo; los demás
@@ -1929,8 +1929,8 @@ export interface ExportConfig {
 | `TEXT_VISIBILITY_OWN_AREA_MARGIN_PX` | `2` | Prueba de visibilidad, área propia: cuánto se ensanchan las cajas de las otras palabras, a 150 dpi, redondeando hacia afuera. Constante del kernel |
 | `HIDDEN_LAYER_MIN_IMAGE_COVERAGE` | `0.6` | Escaneo con capa invisible (ADR-245 §2, condición 1): fracción de la página que cubre una imagen. Constante del PDF Engine |
 | `HIDDEN_LAYER_COVERING_IMAGE_COVERAGE` | `0.5` | Escaneo con capa invisible (ADR-245 §2, condición 2): una imagen de al menos esta fracción de la página, dibujada después del texto, lo tapa. Constante del PDF Engine |
-| `HIDDEN_LAYER_FUSION_MIN_OVERLAP` | `0.5` | Fusión de las dos fuentes (ADR-245 §4): fracción del área de la caja más chica en que se pisan. Constante del Grouping Engine |
-| `HIDDEN_LAYER_FUSION_MAX_AREA_RATIO` | `4` | La misma fusión (ADR-270 §5): cuántas veces más grande que la del OCR puede ser la caja de la capa. Constante del Grouping Engine |
+| `HIDDEN_LAYER_FUSION_MIN_OVERLAP` | `0.5` | Fusión de las dos fuentes (ADR-245 §4): fracción del área de la caja más chica en que se pisan. La usan el Grouping Engine y el PDF Engine |
+| `HIDDEN_LAYER_FUSION_MAX_AREA_RATIO` | `4` | La misma fusión (ADR-270 §5): cuántas veces más grande que la del OCR puede ser la caja de la capa. La usan el Grouping Engine y el PDF Engine |
 | `SPARSE_SCAN_MAX_CHARS` | `200` | Escaneo con poco texto (ADR-270 §1): con menos caracteres nativos sobre una imagen de página, la página va al OCR. Constante del PDF Engine, también para `readLayout` |
 | `DEGRADED_FONT_RATIO` | `0.5` | Umbral del aviso de degradación: se marca cuando **`anchoDisponible / anchoNatural`** cae por debajo, donde `anchoNatural` es lo que el texto mediría a `boxHeight × REPLACEMENT_FONT_HEIGHT_RATIO` (ADR-058 §7, **criterio y valor reemplazados por ADR-086**) |
 | `FORMAT_MAX_VARIANTS` | `8` | Variantes de un `FormatDefinition` (ADR-220 §1) |
@@ -2033,7 +2033,7 @@ export interface OcrPagePayload {
   // ADR-264: con las palabras que ya se leyeron, el job no repite la pasada
   // principal: lee solo la tinta que quedó afuera (el texto muy claro y el que
   // va de costado) y devuelve las mismas palabras más las nuevas. Una palabra
-  // con confianza menor a 0.6 se va si una nueva cae encima. La confianza del
+  // con confianza menor a 0.6 se va si una nueva le tapa la mitad o más. La confianza del
   // resultado no se usa. No se combina con upscale.
   readonly known?: ReadonlyArray<Word>;
   // ADR-265: el job lee solo un recorte de la hoja, el que tiene más letras.

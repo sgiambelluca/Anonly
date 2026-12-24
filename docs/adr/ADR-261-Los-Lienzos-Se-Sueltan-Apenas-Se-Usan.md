@@ -1,3 +1,5 @@
+<!-- CONTEXT: scope=adr | dependencias=adr/ADR-158-El-Raster-De-OCR-Viaja-Codificado.md,adr/ADR-232-El-Render-Suelta-Las-Imagenes-De-La-Pagina-Al-Terminar-De-Dibujarla.md,adr/ADR-258-Convertir-Archivos-Suma-Comparar-Limpiar-Y-El-Clic-Derecho.md | audiencia=humanos+IA | fase=1.3 -->
+
 # ADR-261: Los lienzos se sueltan apenas se usan
 
 - Estado: Aceptado por el mantenedor el 2026-12-24

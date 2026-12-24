@@ -478,12 +478,13 @@ Por página, en este orden:
    pt, u 8 en las leídas con OCR) en 3 páginas o más, y en más de la mitad de las que tienen texto. Dos renglones son el
    mismo si solo cambian sus números y, en las leídas con OCR, sus signos. Si en esas páginas queda texto del cuerpo más
    arriba que un encabezado (o más abajo que un pie), se queda en el cuerpo: Word lo pondría primero y correría la hoja.
-   Sale del cuerpo. Si el número que cambia sigue al de la página, es el número de página.
+   Sale del cuerpo. Si el número que cambia sigue al de la página, es el número de página. Los números se comparan cifra por
+   cifra: «7» y «007», o dos códigos largos que difieren en la última, son distintos.
 5. **Tablas con líneas**: trazos que se tocan y arman una grilla de dos celdas o más, con algún texto adentro. Los
    bordes de un relleno valen como trazo. Una celda ocupa varias columnas o filas si falta el trazo que las separa.
    Un marco con una sola celda no es una tabla. Un texto que no entra en su celda ocupa también la de al lado, si está
    vacía, tiene el mismo fondo y ningún trazo las separa. Una fila sin líneas verticales usa las columnas de la tabla
-   si todos sus textos empiezan junto a un borde y ninguno lo cruza. Dos trazos a menos de 4 puntos son el mismo borde;
+   si todos sus textos empiezan junto a un borde y ninguno lo cruza, ni hacia la derecha ni hacia la izquierda; si no, es una sola celda. Dos trazos a menos de 4 puntos son el mismo borde;
    en una hoja escaneada, a menos de 8. Un marco de una sola columna con los renglones intercalados no es una tabla con
    líneas: sus columnas se buscan como en una sin ellas.
 6. **Tablas sin líneas**: 3 renglones seguidos o más, con el mismo pasillo vacío de 1,2 cuerpos o más entre columnas.
@@ -523,7 +524,10 @@ Por página, en este orden:
 - **Tablas** de Word con ancho fijo, celdas unidas, color de fondo, y borde solo donde hay un trazo.
   El texto más la línea del borde tienen que entrar en el alto de la fila: ceden los espacios y después el interlineado,
   hasta un 15 %. Al alto de una fila con borde se le descuenta medio punto, que LibreOffice le vuelve a sumar.
-- **Trazos sueltos**: los que no son de una tabla ni un subrayado van dibujados en su lugar, hasta 400 por página.
+- **Trazos sueltos**: los que no son de una tabla ni un subrayado van dibujados en su lugar. Con más de 400 en una página es un plano o un gráfico: no se
+  dibuja ninguno.
+- **Topes de Word**: una tabla de más de 63 columnas va como renglones con tabuladores, y una página de más de 22 pulgadas de
+  lado, con la hoja en 22.
 - **Imágenes y dibujos** anclados a la página, en su lugar y con su tamaño, detrás del texto.
 - **Texto con lugar propio** en un cuadro de texto, con su ángulo si está girado. Un cuarto de vuelta va como texto vertical: LibreOffice no gira
   el texto de un cuadro girado.
@@ -539,8 +543,10 @@ Por página, en este orden:
   la primera de la otra. Si repite la fila de títulos, entra una vez.
 - **Números**: una celda es un número si todo su texto lo es, con miles, decimales, signo, paréntesis, moneda o
   porcentaje. El separador decimal se decide por documento, con las celdas que no dejan duda; si ninguna define, es la
-  coma. Quedan como texto los que empiezan con cero, los de más de 15 cifras, las fechas, y los DNI y CUIT.
+  coma. Quedan como texto los que empiezan con cero o con `+` (un teléfono), los de más de 15 cifras, las fechas, y los DNI y CUIT.
 - **Nunca una fórmula**: un texto que empieza con `=`, `+`, `-` o `@` va como cadena.
+- **Una celda de más de 32.767 caracteres**, que es el tope de Excel, sigue en filas agregadas debajo, en la misma columna, sin
+  partir un carácter.
 - Celdas unidas, negrita, fondo y ancho de columna según el original.
 
 #### 6.9.4 Markdown y texto
@@ -563,7 +569,7 @@ ADR-258 §6. Una diapositiva por página, con todo en su lugar: acá nada corre 
   cuadro, para poder editarlos juntos. Alineación, color, negrita, cursiva, subrayado y vínculos, como en el Word.
 - **Tablas**: con líneas, una tabla de PowerPoint (`a:tbl`) con anchos, altos, celdas unidas, fondos y bordes. Sin
   líneas, un cuadro por celda.
-- **Fondos y trazos**: un relleno es un rectángulo y un trazo, una línea, detrás del texto, hasta 400 por página.
+- **Fondos y trazos**: un relleno es un rectángulo y un trazo, una línea, detrás del texto, hasta 400 por página entre los dos.
 - **Fotos y dibujos** en su lugar y con su tamaño. Una hoja que quedó como imagen ocupa la diapositiva entera.
 - **Encabezado, pie y número de página** van en cada diapositiva como texto común.
 - **El paquete mínimo que abre PowerPoint**: `presentation.xml`, un patrón y un diseño en blanco, un tema con Arial, y una
@@ -575,12 +581,15 @@ ADR-258 §6. Una diapositiva por página, con todo en su lugar: acá nada corre 
   cuadro. Si un paso duda, queda como párrafo. Hay cuatro excepciones: una mota que el OCR leyó con menos de 0,6 de
   confianza, y que no llega a un quinto del alto de una palabra o toca el borde de la hoja, se descarta; el Excel lleva
   solo las tablas; los `runs` de una página leída con OCR no van, porque el OCR ya los leyó; y en el Word, las 1 o 2
-  palabras de una página que quedó como imagen se ven en la imagen.
+  palabras de una página que quedó como imagen se ven en la imagen. Para no repetirlas en otro lado se comparan palabras
+  enteras: «20» no está en «2021».
 - **Un encabezado o pie con un número que cambia y no sigue al de la página** («Total 7», «Total 3») queda en el
   cuerpo. Si la portada no lleva número, se numera desde 0; con otro desfase, el pie queda en el cuerpo.
 - **Un solo encabezado y un solo pie** por documento. Si la primera hoja no los tiene, Word la deja sin ellos.
 - **XML válido con cualquier entrada**: se quitan los caracteres que XML no admite.
 - **Determinismo**: las mismas entradas dan los mismos bytes.
+- **Una medida que no es un número** (`NaN`, infinito) o una página sin tamaño no llegan al archivo: una imagen, un trazo, un relleno o
+  un vínculo se descarta, un texto toma una medida que sirve, y la página, el tamaño A4.
 - **Tiempo**: lineal en la cantidad de textos de una página, o con un orden. Buscar trazos que se tocan no puede ser
   cuadrático: una página de un plano tiene decenas de miles.
 
@@ -593,6 +602,7 @@ ADR-258 §6. Una diapositiva por página, con todo en su lugar: acá nada corre 
 | `a ruled table becomes a slide table` | `layout-pptx.test.ts` | unit |
 | `plain words follow the reading order and join hyphens` | `layout-plain-words.test.ts` | unit |
 | `plain words set the header and footer apart` | `layout-plain-words.test.ts` | unit |
+| `a number with a comma keeps its place in the line` | `layout-plain-words.test.ts` | edge |
 | `every visible run ends up in the Word exactly once` | `layout-contract.test.ts` | contract |
 | `the four writers are deterministic` | `layout-contract.test.ts` | contract |
 | `the Word and the Excel are well-formed packages` | `layout-contract.test.ts` | contract |
@@ -643,6 +653,15 @@ ADR-258 §6. Una diapositiva por página, con todo en su lugar: acá nada corre 
 | `plain text keeps the reading order` | `layout-text.test.ts` | unit |
 | `invalid XML characters are removed` | `layout-contract.test.ts` | edge |
 | `fifty thousand rules on a page stay under two seconds` | `layout-contract.test.ts` | edge |
+| `no text is lost on random tables` | `layout-contract.test.ts` | contract |
+| `two thousand alternating lines stay under two seconds` | `layout-contract.test.ts` | edge |
+| `a measure that is not a number does not reach the file` | `layout-contract.test.ts` | edge |
+| `text that starts left of its cell is kept` | `layout-blocks.test.ts` | edge |
+| `codes and zero padded numbers that differ are not a repeated line` | `layout-blocks.test.ts` | edge |
+| `a word inside a longer number is not taken as repeated` | `layout-blocks.test.ts` | edge |
+| `a table over sixty three columns is written as tabbed lines` | `layout-docx.test.ts` | edge |
+| `a page over twenty two inches is limited to what Word opens` | `layout-docx.test.ts` | edge |
+| `a very long cell goes on in the rows below` | `layout-xlsx.test.ts` | edge |
 
 ---
 

@@ -1,3 +1,5 @@
+<!-- CONTEXT: scope=adr | dependencias=adr/ADR-018-First-Party-Assets.md,adr/ADR-119-La-Orientacion-Se-Detecta-Con-El-Motor-Que-La-Sabe-Leer.md,adr/ADR-196-Las-Licencias-Del-Software-De-Terceros-Viajan-Con-El-Instalador.md | audiencia=humanos+IA | fase=1.3 -->
+
 # ADR-262: El OCR usa la compilación más nueva de Tesseract
 
 - Estado: Aceptado por el mantenedor el 2026-12-24

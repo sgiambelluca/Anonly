@@ -1,3 +1,5 @@
+<!-- CONTEXT: scope=adr | dependencias=adr/ADR-140-Una-Pagina-Rotada-Bloquea-El-Documento.md,adr/ADR-141-La-Geometria-Se-Entrega-En-La-Pagina-Que-Se-Ve.md,adr/ADR-148-Un-Export-Se-Verifica-Leyendo-El-PDF-Exportado.md | audiencia=humanos+IA | fase=1.3 -->
+
 # ADR-271: Una página girada con texto se anonimiza
 
 - Estado: Aceptado por el mantenedor el 2026-12-24

@@ -1,3 +1,5 @@
+<!-- CONTEXT: scope=adr | dependencias=adr/ADR-121-El-Sello-Rotado-Vive-En-El-Margen.md,adr/ADR-162-Solo-Una-Franja-Visualmente-Blanca-Se-Saltea.md,adr/ADR-165-Una-Franja-Ya-Explicada-No-Se-Reconoce.md,adr/ADR-190-Una-Pagina-Con-Tinta-No-Sale-Vacia-En-Silencio.md | audiencia=humanos+IA | fase=1.3 -->
+
 # ADR-264: El OCR lee una segunda vez, solo la tinta que faltó
 
 - Estado: Aceptado por el mantenedor el 2026-12-24
@@ -32,12 +34,21 @@ Leer la hoja entera de nuevo con cortes por zona recupera el texto claro, pero s
 3. Esos pedazos se juntan en una imagen y se leen de una vez, con cortes por zona (`thresholding_method` 1). Los grupos
    grandes de costado —fotos, marcos— van con el corte único: por zonas cuestan el doble y no dan más.
 4. Entra una palabra con confianza de 80 o más si es un renglón claro, y de 60 o más si está de costado (el piso de
-   ADR-121). Si dos se pisan queda la más segura. Una palabra dudosa de la primera lectura se va si una nueva cae encima.
+   ADR-121). Si dos se pisan queda la más segura. Una palabra dudosa de la primera lectura se va si una nueva
+   le tapa la mitad o más.
 5. La segunda lectura **no decide nada**: ni el ángulo, ni la confianza de la hoja. Si falla, queda la primera.
 6. El trabajo es el mismo `ocr-page`, con un campo opcional: `known`, las palabras ya leídas.
 
 Reemplaza las franjas de ADR-121 §1 y las compuertas de ADR-162 y ADR-165: sin tinta de sobra no hay nada que leer. De
 ADR-121 quedan el margen del 20 %, el piso de 60 y el descarte de lo que pisa una palabra ya leída.
+
+### Enmienda (2026-12-24)
+
+- **Un párrafo claro también se lee.** Tres renglones claros seguidos forman un grupo alto, y se descartaba como si fuera una
+  foto: se perdía entero y sin aviso. Un grupo alto es un párrafo si su tinta se corta en renglones (`OCR_Engine.md`, caso 53).
+- **Una palabra dudosa se va solo si la nueva le tapa la mitad o más.** Con un punto en común se perdía un número bien leído.
+- **Cambiar el modo de lectura tiene el plazo y la cancelación de una lectura.** Sin eso, la hoja siguiente a una cancelada podía
+  quedar esperando a la lectura vieja.
 
 ## Medición
 

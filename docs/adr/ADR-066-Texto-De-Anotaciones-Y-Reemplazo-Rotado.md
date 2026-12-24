@@ -2,6 +2,7 @@
 
 # ADR-066 — El texto de las anotaciones se lee, y su reemplazo se pinta rotado
 
+- **Enmendado** (2026-12-24): una anotación parte de la matriz base de la página, no de la CTM vigente ([ADR-259](ADR-259-El-Texto-Escrito-Corre-La-Posicion.md), enmienda §2).
 - **Estado**: Accepted
 - **Fecha**: 2026-08-10
 - **Decidido por**: El humano, tras probar el Hito 10.8 sobre la pericia real y encontrar que la firma digital —texto seleccionable, vertical, con el nombre de quien firma y la fecha— no se detectaba. Pidió expresamente resolverlo dentro de este hito: *"es parte del problema que intentamos solucionar"*.

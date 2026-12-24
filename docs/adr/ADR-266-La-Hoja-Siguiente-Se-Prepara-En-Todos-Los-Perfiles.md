@@ -1,3 +1,5 @@
+<!-- CONTEXT: scope=adr | dependencias=adr/ADR-164-Un-OSD-Compartido-Por-Core.md,adr/ADR-143-Las-Imagenes-De-OCR-Se-Producen-Cuando-Hay-Lugar.md | audiencia=humanos+IA | fase=1.3 -->
+
 # ADR-266: La hoja siguiente se prepara en todos los perfiles
 
 - Estado: Aceptado por el mantenedor el 2026-12-24

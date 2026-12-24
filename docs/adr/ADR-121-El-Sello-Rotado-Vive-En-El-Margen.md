@@ -3,6 +3,7 @@
 # ADR-121 — El sello rotado vive en el margen
 
 - **Estado**: Accepted
+- **Enmendado en la 1.3** (2026-12-24): [ADR-264](ADR-264-El-OCR-Lee-Una-Segunda-Vez-Solo-La-Tinta-Que-Falto.md) cambia qué lee la segunda pasada.
 - **Fecha**: 2026-09-02
 - **Decidido por**: El humano, sobre el hueco que ADR-112 dejó anotado: el texto rotado dentro de una página derecha no lo lee ninguno de los dos modos de segmentación.
 - **Relacionado con**: **ADR-119/ADR-120** (la hoja ENTERA torcida, que es el problema hermano y ya está cerrado), ADR-112 (que midió el hueco sin resolverlo), ADR-067 §4 y ADR-088 §1 (que ya saben qué hacer con una palabra rotada), ADR-090 §3/§4 (`rotateImageData`/`unrotateBbox`)

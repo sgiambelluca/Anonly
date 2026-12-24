@@ -6,8 +6,10 @@
 
 **Componente**: Orchestrator + façade `@anonly/anonymization-core` (no es un motor: **no tiene `EngineId`** y no implementa `IEngine`; este spec adapta la plantilla de 15 secciones de `ai/Module_Specification_Template.md` a un componente host)
 **Ubicación**: `packages/anonymization-core/src/`
-**Versión del spec**: 1.21.2
+**Versión del spec**: 1.21.3
 **Última actualización**: 2026-12-24
+
+> **Nota (v1.21.3, 2026-12-24 — revisión de la 1.3)**: un export cancelado nunca deja resultado (caso 9), y se escriben la pausa (caso 66, ADR-255) y la vista que se suspende mientras se restaura (caso 67, ADR-253).
 
 > **Nota (v1.21.0, ADR-249, 2026-12-17 — el resumen del documento para la interfaz)**: `IPipelineOrchestrator` gana `getDocumentOverview(documentId)`, que devuelve lo que la UI necesita del `Document` retenido sin las palabras. Ver §6, §14 y el ítem 48 de §15.
 
@@ -298,7 +300,7 @@ no comparten estado, y `createCore` construye los dos.
   Office, `office-to-pdf`; un PDF pasa sin tocarse. `merge-pdf` hace lo mismo y une al final. Una falla va a
   `failures` y sigue el próximo.
 - **De un PDF a otro formato** (ADR-258 §9, paso 2), por archivo:
-  1. `pdf.readLayout` en un trabajo `pdf-layout`, con `images: true` solo para Word. Corre en otro pool propio, `file-tools-pdf`, de tamaño 1 y con la factory `runtime.workers.pdf`. `PoolKey` gana la clave y `ManagedPoolKey`
+  1. `pdf.readLayout` en un trabajo `pdf-layout`, con `images: true` solo para Word y PowerPoint. Corre en otro pool propio, `file-tools-pdf`, de tamaño 1 y con la factory `runtime.workers.pdf`. `PoolKey` gana la clave y `ManagedPoolKey`
      la excluye. Se termina junto con el otro.
   2. Las páginas con `needsOcr` van a `ocr.processSession`, con las imágenes de `render.rasterizePage` a
      **200 ppp**, o a `config.ocr.dpi` si es menos, y los idiomas de `config.ocr.languages`. A 300 ppp una hoja tarda un 45 % más
@@ -335,9 +337,9 @@ no comparten estado, y `createCore` construye los dos.
 - **Limpiar, comprimir y completar**: `convert.editPdf`. **Extraer imágenes**: `convert.extractImages`; con `complete: false`,
   se descartan esas y salen las de `pdf.readLayout` con `images: true`, una vez cada una.
 - **Hacer que se pueda buscar**: `pdf.readLayout` sin imágenes, el OCR del punto 2 sobre las páginas con `needsOcr`, y
-  `editPdf` con `text-layer`. Las que no se leyeron van en `unreadPages`.
+  `editPdf` con `text-layer`. Cada palabra lleva su `rotation`: una hoja acostada se busca y se copia bien. Las que no se leyeron van en `unreadPages`.
 - **PDF/A**: `convert.checkPdfa`. Cada página que devuelve se dibuja con `render.rasterizePage` a 200 ppp, en JPEG, y su texto sale de
-  `pdf.readLayout`, o del OCR si no tiene. Después, `editPdf` con `pdfa`. Van en `imagePages`.
+  `pdf.readLayout`, o del OCR si la hoja tiene `needsOcr`. Si el OCR de una hoja falla y la hoja traía texto propio, como un sello, va ese. Después, `editPdf` con `pdfa`. Van en `imagePages`.
 - **Reparar**: `open` con `repair` llama a `convert.repairPdf` y retiene lo que devuelve. Si falla, prueba con el Render
   Engine: carga el archivo, dibuja a 200 ppp las páginas que pueda y arma el PDF con `convert-image` y `text-layer`.
   `repair-pdf` entrega el buffer retenido. Un PDF que abre bien ignora `repair`. En ese segundo camino, el texto sale de
@@ -396,6 +398,8 @@ no comparten estado, y `createCore` construye los dos.
 | `files.run extract-images falls back to the page reader` | `file-tools-edit.test.ts` |
 | `files.run make-searchable reads only pages without text` | `file-tools-final.test.ts` |
 | `files.run pdf-to-pdfa draws only the pages that need it` | `file-tools-final.test.ts` |
+| `a sideways scan keeps the rotation of its words in the text layer` | `file-tools-final.test.ts` |
+| `a scan that cannot be read keeps the text it already had` | `file-tools-final.test.ts` |
 | `files.open repairs a damaged PDF and run returns it` | `file-tools-final.test.ts` |
 | `old Office formats open here and importDocument still rejects them` | `file-tools-final.test.ts` |
 | `files.formFields and fill-pdf round trip` | `file-tools-final.test.ts` |
@@ -515,7 +519,7 @@ actual, sin rasterizar el documento entero ni emitir otro PIPELINE_READY.
 6. **NER desactivado en settings**: la etapa 5 se salta; tras `REGEX_FINISHED` el Orchestrator invoca `grouping.finishSession(documentId)` y Grouping emite `GROUPING_FINISHED` con solo lo de Regex (ADR-034 §2).
 7. **NER falla en una página**: se descartan las ocurrencias NER de esa página; las Regex se conservan.
 8. **Cancelación durante cualquier etapa**: aborto de todos los jobs del `documentId`, `PIPELINE_CANCELLED`, estado `Cancelled`, documento queda cargado en el último estado estable. **`Cancelled` es terminal (ADR-134)**: abortar la señal no detiene los jobs ya despachados, y sus handlers seguían llamando `setStage`/`emitProgress` — el usuario veía "Cancelado" y medio segundo después el pipeline reportando progreso otra vez. Ningún evento tardío pisa el stage ni emite progreso para un documento cancelado. Lo que esto **no** hace es detener el trabajo en vuelo: eso pide que cada kernel mire su `AbortSignal`, y sigue pendiente.
-9. **Cancelación durante export**: el `PDFDocument` parcial se descarta; no se emite `EXPORT_FINISHED`. El documento **vuelve a la etapa que tenía** (`Ready` o `Done`), con `PIPELINE_STAGE_CHANGED` y después `PIPELINE_CANCELLED`, y se puede volver a exportar: la revisión no se pierde. Los exports encolados detrás se descartan, y la señal del documento se renueva, como en el caso 22. Vale también si se cancela mientras el export se prepara. Antes quedaba en `Cancelled`, que es terminal, sin poder exportarse (2026-12-22).
+9. **Cancelación durante export**: el `PDFDocument` parcial se descarta; no se emite `EXPORT_FINISHED`. El documento **vuelve a la etapa que tenía** (`Ready` o `Done`), con `PIPELINE_STAGE_CHANGED` y después `PIPELINE_CANCELLED`, y se puede volver a exportar: la revisión no se pierde. Los exports encolados detrás se descartan, y la señal del documento se renueva, como en el caso 22. Vale también si se cancela mientras el export se prepara. Antes quedaba en `Cancelled`, que es terminal, sin poder exportarse (2026-12-22). Un export cancelado **nunca** deja resultado, aunque su motor termine igual: hasta que se cierra su llamada, un `EXPORT_FINISHED` suyo se descarta con su blob revocado, un `EXPORT_FAILED` suyo se ignora, y el export siguiente no empieza (2026-12-24).
 10. **Doble `EXPORT_REQUESTED`**: el segundo se encola y corre al terminar el primero.
 11. **`DOCUMENT_CLOSED` con pipeline corriendo**: equivale a cancelar + liberar todo. **Invariante (v1.5.4, ADR-052 §1)**: tras el cierre no queda vivo **ningún** blob URL de ese documento — ni los vigentes al momento del barrido, ni los que lleguen después en un `PREVIEW_UPDATED`/`EXPORT_FINISHED` tardío (esos los revoca el guard de los handlers, §8). El cierre **no** espera a los renders en vuelo: los aborta y sigue (`DOCUMENT_CLOSED` tiene que ser inmediato — la UI lo usa para volver al estado vacío).
 12. **Segundo `importDocument` con otro documento** (ADR-252). Mientras se analiza el anterior, incluso si espera contraseña, rechaza con `InvalidInputError`. Al llegar a `Ready` queda libre el turno. Los resultados siguen disponibles hasta el cierre individual. El id de un documento abierto sigue reservado (§9).
@@ -527,7 +531,7 @@ actual, sin rasterizar el documento entero ni emitir otro PIPELINE_READY.
 18. **`reanalyze` con `ner.enabled: false → true`**: stage → `Detecting`; `grouping.reopenSession(documentId, { expectRegex: false, expectNer: true })`; solo NER se despacha sobre el documento retenido; `NER_FINISHED` → auto-finish → `Ready`. Regex no se re-corre (ADR-038 §5.1).
 19. **`reanalyze` con `ner.enabled: true → false`**: stage → `Grouping` (transitorio, sin despacho asíncrono); `reopenSession(..., { expectRegex: false, expectNer: false })` + `dropOccurrences(documentId, { source: DetectionSource.NER })` + `finishSession(documentId)` directo → `Ready` (ADR-038 §5.2).
 20. **`reanalyze` con `ocr.languages`** (documento con páginas `requiresOCR` **o con `ocrRegions` retenidas**, ADR-065 §8 — las páginas con región tienen `requiresOCR === false` y quedarían afuera del filtro, volviendo el `reanalyze` un no-op silencioso si el OCR del documento fue solo por región): stage → `OCRing`; `dropOccurrences` de las páginas afectadas (todas sus ocurrencias, incluidas Regex); re-rasterización + OCR + `fuseOcrPage` (páginas enteras) o `fuseOcrRegion` (páginas con región, re-rasterizadas con su `bbox`) según corresponda; stage → `Detecting`: Regex sobre el documento completo (el dedup de Grouping descarta los duplicados de páginas intactas) + NER solo sobre las páginas re-OCR si está activo → `Ready` (ADR-038 §5.3). **Sin páginas `requiresOCR` y sin regiones retenidas**: no-op (nada que re-detectar). Que la guarda mire la unión y no solo `requiresOCR` es lo que evita el no-op silencioso de ADR-065 §8.
-21. **`reanalyze` con `stage` fuera de `{Ready, Done, Failed}`** (un `reanalyze`/`importDocument` ya en curso): `InvalidInputError`, sin efectos — esto además hace que un segundo `reanalyze` concurrente se rechace solo (durante una corrida el stage está en `Detecting`/`OCRing`/`Exporting`/etc.). `Done` aceptado desde ADR-040 (equivalente operativo de `Ready`; habilita `SettingsDialog` post-export). Patch vacío o con campos no soportados por `ReanalyzeConfigPatch`: `InvalidInputError`. Patch idéntico a la config efectiva vigente: no-op, resuelve sin emitir eventos (ADR-038 §1).
+21. **`reanalyze` con `stage` fuera de `{Ready, Done, Failed}`** (un `reanalyze`/`importDocument` ya en curso): `InvalidInputError`, sin efectos — esto además hace que un segundo `reanalyze` concurrente se rechace solo (durante una corrida el stage está en `Detecting`/`OCRing`/`Exporting`/etc.). Se rechaza igual si hay un export en espera, como el que se pide mientras se cierra uno cancelado (caso 9): arrancaría a mitad del reanálisis, con los grupos a medias. `Done` aceptado desde ADR-040 (equivalente operativo de `Ready`; habilita `SettingsDialog` post-export). Patch vacío o con campos no soportados por `ReanalyzeConfigPatch`: `InvalidInputError`. Patch idéntico a la config efectiva vigente: no-op, resuelve sin emitir eventos (ADR-038 §1).
 22. **`CANCEL_REQUESTED` durante un `reanalyze`**: se abortan los jobs OCR/NER en vuelo; las ocurrencias ya mergeadas se conservan; el Orchestrator invoca `grouping.finishSession` (renumeración determinista) **antes** de emitir `PIPELINE_CANCELLED`, suprimiendo el `PIPELINE_READY` derivado de ese `GROUPING_FINISHED`; el stage final es `Ready`, no `Cancelled` — a diferencia de cancelar un `importDocument` (caso 8), acá sí hay un estado editable previo al que volver (ADR-038 §6).
 23. **Un motor deja detached el buffer que recibió** (pdfjs-dist transfiere a su worker interno, v1.2.1): sin efecto sobre el resto del pipeline — cada motor recibió su propia copia (`slice(0)`); el buffer retenido del Orchestrator sigue íntegro (`byteLength > 0`) para `retryWithPassword`, `runOcrStage` y `runExport`.
 24. **Fallo en la preparación del export** (`loadDocument` rechaza, o no hay buffer retenido con el documento aún presente): `failPipeline` → `PIPELINE_FAILED` (stage `Failed`) visible en la UI; **nunca** un unhandled rejection ni un pipeline congelado en `Ready`/`Exporting` (v1.2.1). `EXPORT_FAILED` **no** se emite en este camino — es un evento del Export Engine y `export.export()` nunca llegó a invocarse (errata de v1.2.1 corregida en v1.3.1; `EXPORT_FAILED` solo aparece cuando el fallo ocurre dentro de `export.export()`, y ahí `handleExportFailed` → `failPipeline` igual). El guard "documento no disponible" (race con `DOCUMENT_CLOSED`) sigue siendo warn + return silencioso — ahí no hay pipeline que fallar.
@@ -592,6 +596,8 @@ actual, sin rasterizar el documento entero ni emitir otro PIPELINE_READY.
 63. **Los Word en lote** (ADR-260). Con `waitingWords` y un documento que es un `.docx` en claro de hasta `WORD_BATCH_MAX_FILE_BYTES`, todavía en `Importing`: se convierte con `keepOfficeOpen: true` y, sin terminar el pool, se convierten después los que esperan, en orden y de a uno. Antes de cada uno se respeta la pausa y la cancelación, y se saltea el que ya se cerró. `read()` se llama recién ahí. Entra el que `detectSourceFormat` reconoce como `docx` y pesa hasta el tope; los demás, y los ya preparados, se saltean sin avisar. El lote termina con `WORD_BATCH_MAX_FILES` archivos, contando el del turno, o al superar `WORD_BATCH_MAX_HELD_BYTES` entre los PDF y los paquetes limpios retenidos. Al final **siempre** se termina el pool, antes de `Extracting`: `align-docx` corre en uno nuevo. Nada de esto emite eventos con el id de los que esperan. El progreso va de 0 a la cantidad del lote.
 64. **Importar un Word ya preparado** (ADR-260): `importDocument` con ese `documentId` usa el PDF intermedio, el paquete limpio, el largo del texto y la marca de figuras retenidos, sin despachar `convert-office`, y los suelta. El resto es igual que con cualquier Word, incluido `align-docx`. `closeDocument` de un id que solo está preparado lo suelta, sin error, y `dispose` suelta todos.
 65. **Un Word del lote que falla** no queda preparado y no afecta a los demás: se convierte en su turno. Si falla el del turno, su `PIPELINE_FAILED` es el de siempre y no se prepara ninguno. `WORKER_CRASHED` y `CONVERT_TIMEOUT` cortan el lote; los ya preparados quedan. Con cualquier otro error, el lote sigue: el siguiente abre LibreOffice de nuevo si hace falta.
+66. **Pausar el análisis** (ADR-255): `setAnalysisPaused(documentId, true)` se acepta solo para la importación activa, y devuelve si se aceptó. La espera es entre trabajos: antes de extraer, al terminar la extracción, antes de OCR y de la detección, y dentro de los motores por `EngineContext.waitForResume`. Lo ya despachado termina. Cancelar, cerrar, fallar, pedir contraseña o destruir el Core la liberan.
+67. **`suspendPreview` y `resumePreview` cruzados** (ADR-253): si se suspende o se cierra el documento mientras se está restaurando, al terminar no queda cargado en Render. Se vuelve a mirar el estado después de cada espera.
 
 ---
 
@@ -721,6 +727,10 @@ la nueva clave. Fakes remotos resuelven el sobre real, no ejecutan run().
 | `EXPORT_REQUESTED builds provider and calls export directly` | `contract.test.ts` | contract | ADR-032 §2 |
 | `PREVIEW_UPDATED replaces and revokes previous blob URL for same key` | `unit.test.ts` | unit | ADR-034 §5 |
 | `cancelling an export returns the document to its stage and it can export again` | `edge.test.ts` | edge | caso 9 |
+| `an export that finishes after being cancelled leaves no result` | `edge.test.ts` | edge | caso 9: el motor termina o falla después de la cancelación, y el export siguiente es el único que llega |
+| `reanalyze is rejected while an export waits for a cancelled one` | `edge.test.ts` | edge | casos 9 y 21 |
+| `pausing holds the import between jobs and cancelling releases it (ADR-255)` | `edge.test.ts` | edge | caso 66 |
+| `suspending or closing during a restore leaves nothing loaded (ADR-253)` | `edge.test.ts` | edge | caso 67 |
 | `double export queues second request` | `edge.test.ts` | edge | caso 10 |
 | `DOCUMENT_CLOSED during pipeline cancels and frees` | `edge.test.ts` | edge | caso 11 |
 | `second importDocument while active rejects` | `edge.test.ts` | edge | caso 12 |

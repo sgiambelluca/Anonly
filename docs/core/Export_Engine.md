@@ -5,8 +5,10 @@
 > Construye el PDF final reconstruido desde cero, adjuntando las imágenes renderizadas (lado anonimizado) como páginas con `@cantoo/pdf-lib`, el fork mantenido de pdf-lib (ADR-246). Garantiza no-recuperabilidad y metadata mínima.
 
 **EngineId**: `export`
-**Versión del spec**: 1.8.0
-**Última actualización**: 2026-12-11
+**Versión del spec**: 1.8.1
+**Última actualización**: 2026-12-24
+
+> **Nota (v1.8.1, 2026-12-24)**: cancelar mientras el archivo se escribe no deja resultado (caso 55).
 
 > **Nota (v1.8.0, ADR-243 §10.1 y ADR-246 §2, 2026-12-11 — enmiendas al cerrar la interfaz)**: `includeMarkerLegend` deja de ignorarse con `output: "docx"`: las filas de `buildMarkerLegend` llegan a `writeCleanDocx` como `legendRows`, y el Word limpio termina con la tabla de la hoja (§10.1, casos 52 a 54). La validación de `userTypes` de §9 vale también para el Word. Con PDF/A, el motor no cambia: el cliente manda siempre `pdfA: true` con las salidas PDF, y `false` sigue siendo válido.
 
@@ -468,6 +470,7 @@ ADR-246. Es una variante de las dos salidas PDF, no una salida aparte.
 52. **Hoja de referencia en el Word** (ADR-243 §10.1): con `output: "docx"` e `includeMarkerLegend: true`, `writeCleanDocx` recibe `legendRows` con las mismas filas que el caso 22; el progreso no cambia.
 53. **Word sin hoja**: con `includeMarkerLegend: false`, `legendRows` no se pasa y el Word limpio es igual al de la v1.7.0.
 54. **Hoja en el Word sin grupos en `placeholder`**: no se pasan filas y se avisa como el caso 23. Un tipo propio que falta en `userTypes` lanza `InvalidInputError` antes del plan, como en el PDF.
+55. **Cancelar cuando el archivo ya se está escribiendo**, en el PDF o en el Word: se mira la señal al volver de la escritura, antes de crear el blob. Lanza `CancelledError`, no crea el blob y no emite `EXPORT_FINISHED`.
 
 
 ## 14. Casos de prueba
@@ -536,6 +539,7 @@ ADR-246. Es una variante de las dos salidas PDF, no una salida aparte.
 | `docx output is rejected with docxUnavailable or without the retained package` | `edge.test.ts` | edge | caso 33 |
 | `the docx path does not retry and reports progress per step` | `unit.test.ts` | unit | §10.1: plazo, sin reintento, `EXPORT_PROGRESS` con `total` = imágenes + 2 |
 | `cancel during a docx export discards the plan` | `edge.test.ts` | edge | §10.1: `CANCEL` en el ExportWorker |
+| `cancelling while the file is written leaves no result` | `edge.test.ts` | edge | caso 55, con `pdf-image` y con `docx` |
 | `un Word se exporta como Word limpio y se abre sin ningún dato` | `tests/security/docx-clean.test.ts` | security | ADR-243 §6: la misma verificación sobre los sintéticos, como ADR-148 con el PDF |
 | `pdf-image without pdfA exports exactly as before` | `contract.test.ts` | contract | caso 51 (ADR-238 §5, ADR-246 §6): contra el export de la 1.1, las mismas páginas y píxeles, sin texto, las mismas claves de Info y sin `/Metadata`; ya no byte por byte |
 | `a pdf-text export keeps the pdf-image page image and adds the visible words` | `contract.test.ts` | contract | caso 34 (ADR-244), `@cantoo/pdf-lib` y pdfjs reales |

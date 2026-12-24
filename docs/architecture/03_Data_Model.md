@@ -651,7 +651,8 @@ export type WorkerJobType =
   | "pdf-tool" // ADR-257, pool file-tools
   | "pdf-layout" // ADR-258 §9, pool file-tools-pdf
   | "layout-to-file" // ADR-258 §9, pool file-tools
-  | "recode-image"; // ADR-258 §9, paso 3, pool file-tools
+  | "recode-image" // ADR-258 §9, paso 3, pool file-tools
+  | "compare-files"; // ADR-258, pool file-tools
 ```
 
 Payloads concretos por job (forma exacta de `shared/src/types.ts`; `05_Worker_Architecture.md` §2.1 los tipa `unknown` a nivel de transporte y cada worker los afina a estos — ADR-019; documentados acá por P-10, ADR-034 §7):

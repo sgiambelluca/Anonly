@@ -3,6 +3,7 @@
 # ADR-165 — Una franja ya explicada no se reconoce
 
 - **Estado**: Accepted; implementado en `b76d18c` y conservado tras la medición A/B del 2026-09-17 (§7).
+- **Enmendado en la 1.3** (2026-12-24): [ADR-264](ADR-264-El-OCR-Lee-Una-Segunda-Vez-Solo-La-Tinta-Que-Falto.md) cambia qué lee la segunda pasada.
 - **Fecha**: 2026-09-16.
 - **Decidido por**: el humano autoriza implementar y medir, con la secuencia documentar → medir → implementar → medir → conservar o revertir.
 - **Parte de**: campaña de márgenes, `roadmap/memoria/Margenes_Menos_Pixeles_Plan.md` §8.

@@ -108,7 +108,7 @@ secciones de la lista), `documents/closeRequest.ts` (qué confirma cada ×) y
   - `stage ∈ {Importing, Extracting, OCRing, Detecting, Grouping}`: `PipelineStatus` + `CancelButton`.
   - `stage ∈ {Ready, Done}`: `PipelineStatus` + `ExportButton`. **Sin `CancelButton`** (ADR-087 §7: `Ready` pasa a `HIDDEN_STAGES`). `CloseDocumentButton` pasa al menú de settings (§2.8). (`Done` no tenía fila — gap cerrado al resolver el bug #7 del Escenario 1 E2E: tras un export el documento sigue abierto y re-exportable.)
   - `stage === Rendering/Exporting`: `PipelineStatus` + `CancelButton`.
-  - `stage === Failed`: banner de error + "Reintentar" o "Cerrar" (el "Cerrar" del banner, sin confirmación) + `CloseDocumentButton`.
+  - `stage === Failed`: banner de error + "Reintentar" o "Cerrar" (el "Cerrar" del banner confirma si hay algo que perder: ADR-256 §6) + `CloseDocumentButton`.
   - `stage === Cancelled`: `PipelineStatus` + `CloseDocumentButton`.
 
   > **Reconciliación con §2.4 (2026-08-18, revisada por ADR-087 §7)**: la fila `{Ready, Done}` decía "(+ `CancelButton` si hay jobs remanentes)", un matiz inimplementable —no existe ningún campo de "jobs remanentes" en `pipeline.store`— que se resolvió mostrando el botón en `Ready` como en cualquier stage no terminal. **ADR-087 §7 corrige esa resolución en el otro sentido**: en `Ready` el pipeline ya terminó, no hay nada que cancelar, y el botón aparecía con peso de secundario junto al CTA primario mientras su `ConfirmDialog` advertía que *"los cambios no guardados se perderán"* — una amenaza imposible. `Ready` se agrega a `HIDDEN_STAGES` (§2.4). El caso real que el matiz de 2026-08-18 intentaba cubrir —trabajo del pipeline todavía corriendo— **sí existe ahora** y tiene su propio stage: el escaneo en segundo plano de `UX_Guidelines.md` §7.2, donde `stage` sigue siendo `Detecting`/`OCRing` y el botón se muestra por la regla general.
@@ -217,7 +217,7 @@ secciones de la lista), `documents/closeRequest.ts` (qué confirma cada ×) y
 - **Atajo**: ninguno en MVP (`Cmd/Ctrl+W` lo captura el navegador).
 - **ARIA**: `aria-label="Cerrar documento"`.
 - **Por qué existe** (ADR-051): sin este control, un documento que llega a `Ready` solo se puede cerrar recargando la pestaña, y como `validateImportInput` exige cerrar antes de importar otro (`Orchestrator.md` §13 caso 12), tampoco se podía abrir un segundo PDF. **Ese sigue siendo el único camino para abrir otro PDF** — `ImportButton` solo se monta en `Idle` (§2.1), así que "cerrar" es el paso obligatorio antes de importar. ADR-087 no lo resuelve; queda anotado como deuda de UX. Bloqueaba además el Escenario 7 E2E y el gate `test:leak` de Hito 11.
-- **No confundir con** el "Cerrar documento" del banner de error de `PipelineStatus` (§2.3): ese cierra **sin** confirmación, porque en `Failed` no hay ediciones que perder. Los dos conviven a propósito.
+- **No confundir con** el "Cerrar documento" del banner de error de `PipelineStatus` (§2.3): desde la 1.3 pasa por la misma regla (ADR-256 §6): confirma si el documento llegó a revisarse, y si no, cierra directo.
 
 ---
 
@@ -2209,11 +2209,12 @@ apps/react-client/src/components/
   El resultado son los dos lado a lado con cada diferencia marcada; tocar una en la lista lleva a los dos hasta ella.
 - **«Convertir con Anonly»**, el clic derecho de Windows, abre la pantalla con los archivos elegidos, o los suma a los que haya.
   Con un documento abierto no abre nada: un aviso cuenta cuántos esperan y dice «Se abren cuando vuelvas a Inicio.». El que no se
-  pudo leer se nombra.
+  pudo leer se nombra. Lo mismo si llegan mientras se convierte o se mira un resultado: esperan, y no se pierde ninguno. Volver a Inicio
+  a mitad de una tanda sí la corta, como con cualquier archivo que se estaba abriendo.
 - **Tipos mezclados**: al pasar a PDF, las opciones de «Excel» y de «Imágenes» llevan su título.
 - **Contraseña nueva**: se escribe a la vista, porque un error de tipeo no tiene arreglo.
 - **Guardar**: uno solo, como el export. Varios, en una carpeta que se elige una vez; si el nombre existe,
-  el nuevo lleva un número («Nota (2).pdf»).
+  el nuevo lleva un número («Nota (2).pdf»). Si la escritura falla, no queda un archivo vacío.
 
 | Pieza | Dato |
 |---|---|

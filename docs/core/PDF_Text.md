@@ -40,6 +40,9 @@ export class GlyphlessFont {
 // la página como se ve; una matriz al principio las pasa al marco del PDF, con el
 // giro y el CropBox.
 export function addTextLayer(page: PDFPage, words: ReadonlyArray<TextLayerWord>, font: GlyphlessFont): void;
+
+// El archivo TrueType de la fuente. Lo usan los tests y la validación de PDF/A.
+export function buildGlyphlessTrueType(): Uint8Array;
 ```
 
 `GlyphlessFont` se muda con los mismos nombres. `addTextLayer` es nueva y usa `buildPageOperators`.
@@ -49,6 +52,7 @@ export function addTextLayer(page: PDFPage, words: ReadonlyArray<TextLayerWord>,
 - La fuente, el modo de texto, el ancho y los giros son los de `Export_Engine.md` §10.2, paso 5.
 - El nombre del recurso no puede pisar uno de la página: se busca uno libre.
 - Una caja sin área o fuera de la página se descarta.
+- Para encerrar el contenido se cuentan los operadores `q` y `Q`, no los nombres de recursos (`/q`) ni lo que va dentro de textos o imágenes.
 - Una página que comparte su contenido o sus recursos con otra recibe una copia propia antes de cambiarla.
 
 ## 5. Tests
@@ -58,6 +62,7 @@ export function addTextLayer(page: PDFPage, words: ReadonlyArray<TextLayerWord>,
 | `the glyphless font covers any script` | `pdf-text.test.ts` | unit |
 | `text lands on the visible box on every rotation and crop` | `pdf-text.test.ts` | contract |
 | `an unbalanced page content does not move the text` | `pdf-text.test.ts` | edge |
+| `a resource named q is not an operator` | `pdf-text.test.ts` | edge |
 | `pages that share resources are not changed twice` | `pdf-text.test.ts` | edge |
 
 Cobertura ≥ 85 %, con su glob en `vitest.config.ts`. Los tests de la capa que ya tiene el Export Engine siguen en su

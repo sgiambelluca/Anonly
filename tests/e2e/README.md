@@ -17,6 +17,8 @@ Los escenarios son los de `docs/architecture/07_Performance_Strategy.md` §11.3,
 | 1.2, Word, Excel, PowerPoint, contraseña y Word limpio | `office-import.spec.ts` |
 | Novedades, versión instalada, historial y cierre en tema claro y oscuro | `release-notes.spec.ts` |
 | Shell y seguridad | `protocol-headers.spec.ts`, `security-gates.spec.ts`, `update-check-feedback.spec.ts` |
+| 1.3, varios documentos en pestañas, cola y pausa | `document-tabs.spec.ts` |
+| 1.3, «Convertir archivos» | `convert-files.spec.ts`, `convert-files-tools.spec.ts` |
 | Detecciones de NER en una cola de tres PDF | `ner-regression.spec.ts` |
 
 Fuera de la tabla quedan specs sueltos, como `dark-mode-contrast`, `toast-interaction` o `settings-before-scan`; `t5-orientation-pixel` solo corre con `ANONLY_T5_E2E=1`. El listado de la carpeta es la fuente de verdad. Esta tabla orienta y puede quedar atrás.
