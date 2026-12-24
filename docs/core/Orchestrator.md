@@ -395,6 +395,7 @@ no comparten estado, y `createCore` construye los dos.
 | `files.splitPoints returns the cuts that run applies` | `file-tools-edit.test.ts` |
 | `files.run pdf-to-images reports each page` | `file-tools-edit.test.ts` |
 | `files.run rejects unprotecting an open PDF` | `file-tools-edit.test.ts` |
+| `files.run number-pages and watermark-pdf send their options to each file` | `file-tools-edit.test.ts` |
 | `files.run extract-images falls back to the page reader` | `file-tools-edit.test.ts` |
 | `files.run make-searchable reads only pages without text` | `file-tools-final.test.ts` |
 | `files.run pdf-to-pdfa draws only the pages that need it` | `file-tools-final.test.ts` |

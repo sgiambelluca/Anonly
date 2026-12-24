@@ -215,7 +215,7 @@ export interface PdfNumbering {
   readonly horizontal: "left" | "center" | "right";
   readonly margin: number;
   readonly template: string; // 1 a 60 caracteres; {n} es el número y {total}, el último
-  readonly first: number; // el número de la primera página numerada
+  readonly first: number; // un entero: el número de la primera página numerada
   readonly facing: boolean; // doble faz: en las páginas pares, left y right se cambian
   readonly style: PdfTextStyle;
   // Desde 0. Ausente: todas. Las que el archivo no tiene se ignoran.

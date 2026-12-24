@@ -164,7 +164,7 @@ El mantenedor aprobó el lienzo «Convertir archivos» con todas las acciones el
 2026-12-22, salvo el botón para agregar archivos, que se rehízo.
 
 - **El menú de un PDF** tiene cuatro grupos: «Pasar a», con un botón por formato;
-  «Páginas»; «Completar y proteger», y «Archivo». Van en dos columnas para que
+  «Páginas»; «Completar y proteger» («Editar y proteger» desde ADR-272), y «Archivo». Van en dos columnas para que
   entren sin desplazarse en una ventana de 720 px de alto.
 - **El panel derecho** pasa de 352 a 456 px, y la pantalla usa todo el ancho de la
   ventana. El menú y el detalle miden lo mismo, así que nada se mueve al elegir.
