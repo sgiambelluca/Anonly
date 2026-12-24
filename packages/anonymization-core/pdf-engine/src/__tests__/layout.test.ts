@@ -10,7 +10,7 @@ import {
   type EncodedPageImage,
   type PageLayout,
 } from "@anonly/shared";
-import { getDocument, OPS, type PDFPageProxy } from "pdfjs-dist";
+import { getDocument, OPS } from "pdfjs-dist";
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 
 import {
@@ -25,7 +25,11 @@ import { decodePageLayouts } from "../layout.js";
 import { PdfEngine } from "../pdf.engine.js";
 
 import { LayoutPdf, onePage, textAt } from "./fixtures/layout-pdf.js";
-import { createEngineContext, createMockConfig } from "./fixtures/test-helpers.js";
+import {
+  createEngineContext,
+  createMockConfig,
+  mockObjectStorePage,
+} from "./fixtures/test-helpers.js";
 
 /** Codec de prueba: guarda cada pedido en vez de dibujar. */
 function recordingCodec() {
@@ -707,6 +711,47 @@ describe("PdfEngine.readLayout", () => {
     expect(offscreenImageCodec.readPixels({}, 3, 2)?.data).toHaveLength(24);
   });
 
+  it("the default image codec frees the canvas when the encoding fails", async () => {
+    const canvases: { width: number; height: number }[] = [];
+    class FailingCanvas {
+      constructor(
+        public width: number,
+        public height: number,
+      ) {
+        canvases.push(this);
+      }
+      getContext(): unknown {
+        return {
+          createImageData: (w: number, h: number) => ({ data: new Uint8ClampedArray(w * h * 4) }),
+          putImageData: () => undefined,
+          setTransform: () => undefined,
+          drawImage: () => undefined,
+        };
+      }
+      convertToBlob(): Promise<Blob> {
+        return Promise.reject(new Error("sin memoria"));
+      }
+    }
+    vi.stubGlobal("OffscreenCanvas", FailingCanvas);
+
+    await expect(
+      offscreenImageCodec.encode({
+        source: { data: new Uint8ClampedArray(4), width: 1, height: 1 },
+        matrix: [1, 0, 0, 1, 0, 0],
+        width: 20,
+        height: 30,
+        covers: [],
+        format: "png",
+        quality: 1,
+      }),
+    ).rejects.toThrow("sin memoria");
+
+    expect(canvases.map(({ width, height }) => [width, height])).toEqual([
+      [0, 0],
+      [0, 0],
+    ]);
+  });
+
   it("a vector drawing and a barcode font become drawings", async () => {
     const pdf = new LayoutPdf();
     const barcode = pdf.add("<< /Type /Font /Subtype /Type1 /BaseFont /Code39Barcode >>");
@@ -1216,16 +1261,6 @@ describe("PdfEngine.readLayout: formas menos comunes del contenido", () => {
 });
 
 describe("readLayout: imágenes y operadores que pdf.js no siempre entrega", () => {
-  const fakePage = (objects: Readonly<Record<string, unknown>>) => {
-    const store = {
-      has: (id: string) => id in objects && !id.startsWith("later"),
-      get: (id: string, callback?: (value: unknown) => void) => {
-        if (callback) callback(objects[id]);
-        return objects[id];
-      },
-    };
-    return { objs: store, commonObjs: store } as unknown as PDFPageProxy;
-  };
   const paint = (source: ImagePaint["source"], extra: Partial<ImagePaint> = {}): ImagePaint => ({
     order: 1,
     matrix: [10, 0, 0, 10, 0, 0],
@@ -1247,7 +1282,7 @@ describe("readLayout: imágenes y operadores que pdf.js no siempre entrega", () 
   it("reads bitmaps, shared objects and late masks", async () => {
     const { codec, requests } = recordingCodec();
     codec.readPixels = vi.fn(() => pixels(255));
-    const page = fakePage({
+    const page = mockObjectStorePage({
       g_shared: { width: 1, height: 1, bitmap: {} },
       "later-mask": new Uint8Array([0]),
       "mask-object": { data: new Uint8Array([0]) },

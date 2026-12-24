@@ -234,6 +234,9 @@ export class TextState {
   horizontalScale = 1; // Th (Tz/100)
   charSpacing = 0; // Tc
   wordSpacing = 0; // Tw
+  rise = 0; // Ts
+  /** Escala de los anchos de la fuente vigente (ver `widthScaleOf`). */
+  widthScale = 1;
   private leading = 0; // TL
 
   get textMatrix(): Matrix2D {
@@ -285,6 +288,8 @@ export class TextState {
       horizontalScale: this.horizontalScale,
       charSpacing: this.charSpacing,
       wordSpacing: this.wordSpacing,
+      rise: this.rise,
+      widthScale: this.widthScale,
     };
   }
 
@@ -293,6 +298,8 @@ export class TextState {
     this.horizontalScale = s.horizontalScale;
     this.charSpacing = s.charSpacing;
     this.wordSpacing = s.wordSpacing;
+    this.rise = s.rise;
+    this.widthScale = s.widthScale;
   }
 }
 
@@ -301,6 +308,54 @@ export interface TextGraphicsState {
   readonly horizontalScale: number;
   readonly charSpacing: number;
   readonly wordSpacing: number;
+  readonly rise: number;
+  readonly widthScale: number;
+}
+
+/** Cuánto agranda el viewport una unidad de usuario: 1, o `/UserUnit` (ADR-259, enmienda §4). */
+export function viewportScaleOf(viewport: Matrix2D): number {
+  return Math.hypot(viewport[0], viewport[1]);
+}
+
+/** Los objetos comunes de una página de pdf.js: de ahí salen las fuentes. */
+export interface FontStore {
+  has(id: string): boolean;
+  get(id: string): unknown;
+}
+
+export function fontObject(
+  fonts: FontStore | undefined,
+  fontId: string,
+): Readonly<Record<string, unknown>> {
+  if (fontId === "" || fonts === undefined || !fonts.has(fontId)) return {};
+  const font = fonts.get(fontId);
+  return isRecord(font) ? font : {};
+}
+
+/*
+ * ADR-259, enmienda §3: cuántos 1/1000 vale una unidad de ancho de glifo de la
+ * fuente. El renderer de pdf.js avanza `width × fontMatrix[0] × Tfs`, en las
+ * Type3 y en las demás.
+ */
+export function widthScaleOf(fonts: FontStore | undefined, fontId: string): number {
+  const matrix: unknown = fontObject(fonts, fontId)["fontMatrix"];
+  const scale: unknown = Array.isArray(matrix) ? (matrix as ReadonlyArray<unknown>)[0] : 0;
+  return typeof scale === "number" && scale !== 0 ? scale * 1000 : 1;
+}
+
+/*
+ * Los argumentos de un `showText` con los anchos ya en 1/1000. Los ajustes de un
+ * TJ no dependen de la fuente y quedan como están.
+ */
+export function scaleShownText(args: unknown, scale: number): ReadonlyArray<unknown> {
+  const glyphs: unknown = Array.isArray(args) ? (args as ReadonlyArray<unknown>)[0] : undefined;
+  const shown = Array.isArray(glyphs) ? (glyphs as ReadonlyArray<unknown>) : [];
+  if (scale === 1) return [shown];
+  return [
+    shown.map((g) =>
+      isRecord(g) && typeof g.width === "number" ? { ...g, width: g.width * scale } : g,
+    ),
+  ];
 }
 
 /*
@@ -342,6 +397,36 @@ export interface PageGlyph {
   readonly x: number; // posición absoluta, espacio de página
   readonly y: number;
   readonly advance: number; // su propio avance, en unidades de página
+  readonly ink: number; // el ancho de su dibujo, sin `Tc` ni `Tw`
+}
+
+/*
+ * ADR-259, enmienda §7: hasta dónde llega un glifo desde su posición. Con `Tc`
+ * negativo el avance queda corto respecto del dibujo.
+ */
+export function glyphReach(glyph: PageGlyph): number {
+  return Math.max(glyph.advance, glyph.ink);
+}
+
+/*
+ * Del borde izquierdo al derecho de los glifos de una palabra, medido sobre
+ * `dir` desde el primero. Sale de las posiciones, así que incluye los ajustes de
+ * `TJ` que caen adentro.
+ */
+export function inkSpan(
+  glyphs: ReadonlyArray<PageGlyph>,
+  dir: Vector2,
+): { readonly from: number; readonly to: number } {
+  const first = glyphs[0];
+  if (first === undefined) return { from: 0, to: 0 };
+  let from = 0;
+  let to = 0;
+  for (const glyph of glyphs) {
+    const along = (glyph.x - first.x) * dir.x + (glyph.y - first.y) * dir.y;
+    from = Math.min(from, along, along + glyph.advance);
+    to = Math.max(to, along + glyphReach(glyph));
+  }
+  return { from, to };
 }
 
 /*
@@ -498,7 +583,14 @@ export function appendRunGlyphs(
     // token arranca adentro de la ligadura.
     let first = true;
     for (const char of glyph.unicode) {
-      into.push({ unicode: char, x, y, advance: first ? step * scale : 0 });
+      const own = (width / 1000) * text.fontSize * text.horizontalScale;
+      into.push({
+        unicode: char,
+        x,
+        y,
+        advance: first ? step * scale : 0,
+        ink: first ? own * scale : 0,
+      });
       first = false;
     }
     accumulated += step;

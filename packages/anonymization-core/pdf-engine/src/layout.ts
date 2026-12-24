@@ -33,6 +33,10 @@ import {
   type Matrix2D,
   type PageGlyph,
   type Vector2,
+  fontObject,
+  viewportScaleOf,
+  widthScaleOf,
+  glyphReach,
 } from "./glyph-flow.js";
 import {
   bulletsOf,
@@ -192,16 +196,10 @@ function angleOf(dir: Vector2): number {
   return rounded >= 360 ? 0 : rounded;
 }
 
-/** Los datos de una fuente en `commonObjs`, o un objeto vacío. */
-function fontObject(page: PDFPageProxy, fontId: string): Readonly<Record<string, unknown>> {
-  if (fontId === "" || !page.commonObjs.has(fontId)) return {};
-  const font = page.commonObjs.get(fontId) as unknown;
-  return isRecord(font) ? font : {};
-}
-
+/** El nombre y el estilo de cada fuente de la página. */
 function fontReader(page: PDFPageProxy, styles: Styles) {
   return (fontId: string) => {
-    const facts = fontObject(page, fontId);
+    const facts = fontObject(page.commonObjs, fontId);
     const name = typeof facts["name"] === "string" ? facts["name"] : "";
     const fallback =
       styles[fontId]?.fontFamily ??
@@ -274,6 +272,8 @@ function textRuns(items: ReadonlyArray<TextItemLike>, context: TextContext): Run
   const glyphs: PageGlyph[] = flow.map((f) => f.glyph);
   const index = indexGlyphs(glyphs);
   let cursor = 0;
+  // `item.width` viene en unidades de usuario: falta el `/UserUnit` (ADR-259, enmienda §4).
+  const userUnit = viewportScaleOf(viewport);
 
   /** El primer glifo en ese punto que todavía no se usó; si no hay, el primero. */
   const glyphAt = (x: number, y: number): number => {
@@ -338,6 +338,7 @@ function textRuns(items: ReadonlyArray<TextItemLike>, context: TextContext): Run
     const up = unitVectorOrDefault(matrix[2], matrix[3], composeVector(viewport, { x: 0, y: 1 }));
     const size = Math.hypot(matrix[2], matrix[3]);
     const extents = fontExtentsOf(styles, item.fontName);
+    const itemWidth = item.width * userUnit;
     const push = (run: Run | undefined, at: Vector2): void => {
       if (run === undefined) return;
       runs.push(run);
@@ -355,7 +356,7 @@ function textRuns(items: ReadonlyArray<TextItemLike>, context: TextContext): Run
         const dy = f.glyph.y - origin.y;
         const along = dx * dir.x + dy * dir.y;
         const across = Math.abs(dx * dir.y - dy * dir.x);
-        return along > -0.5 && along < item.width - 0.5 && across < size * 0.3;
+        return along > -0.5 && along < itemWidth - 0.5 && across < size * 0.3;
       });
       const written = inside.filter((f) => !isBlankGlyph(f.glyph));
       if (written.some((f) => !seen(f).visible)) continue;
@@ -365,7 +366,7 @@ function textRuns(items: ReadonlyArray<TextItemLike>, context: TextContext): Run
       const color = seen(sample).color;
       const fontId = item.fontName ?? sample.style.fontId;
       push(
-        makeRun(item.str, fontId, origin, dir, up, item.width, size, extents, color, readFont),
+        makeRun(item.str, fontId, origin, dir, up, itemWidth, size, extents, color, readFont),
         origin,
       );
       continue;
@@ -419,7 +420,7 @@ function textRuns(items: ReadonlyArray<TextItemLike>, context: TextContext): Run
             origin,
             dir,
             up,
-            item.width,
+            itemWidth,
             size,
             extents,
             piece.seen.color,
@@ -431,7 +432,7 @@ function textRuns(items: ReadonlyArray<TextItemLike>, context: TextContext): Run
       }
       const from: Vector2 = { x: head.glyph.x, y: head.glyph.y };
       const width =
-        (tail.glyph.x - from.x) * dir.x + (tail.glyph.y - from.y) * dir.y + tail.glyph.advance;
+        (tail.glyph.x - from.x) * dir.x + (tail.glyph.y - from.y) * dir.y + glyphReach(tail.glyph);
       push(
         makeRun(text, fontId, from, dir, up, width, size, extents, piece.seen.color, readFont),
         from,
@@ -450,7 +451,7 @@ function fieldBox(flow: ReadonlyArray<FlowGlyph>, box: BoundingBox): BoundingBox
     (f) => f.dirX > 0.999 && Math.abs(f.glyph.y - head.glyph.y) <= head.size * 0.5,
   );
   const x = Math.max(box.x, head.glyph.x);
-  const right = Math.min(box.x + box.width, tail.glyph.x + tail.glyph.advance);
+  const right = Math.min(box.x + box.width, tail.glyph.x + glyphReach(tail.glyph));
   return inLine && right > x ? { ...box, x, width: right - x } : box;
 }
 
@@ -531,7 +532,7 @@ function annotationRuns(
     if (head === undefined || tail === undefined) return [];
     const { dirX, dirY, glyph } = head;
     const width =
-      (tail.glyph.x - glyph.x) * dirX + (tail.glyph.y - glyph.y) * dirY + tail.glyph.advance;
+      (tail.glyph.x - glyph.x) * dirX + (tail.glyph.y - glyph.y) * dirY + glyphReach(tail.glyph);
     const run = makeRun(
       line.map((f) => f.glyph.unicode).join(""),
       head.style.fontId,
@@ -1163,12 +1164,7 @@ export async function readPageLayout(
     pageRect,
     annotations: new Map(drawn.map((a) => [a.id, PASSING_ANNOTATIONS.has(a.subtype)])),
     isContentVisible: options.isContentVisible,
-    widthScaleOf: (fontId) => {
-      const font = fontObject(page, fontId);
-      const matrix: unknown = font["fontMatrix"];
-      const scale: unknown = Array.isArray(matrix) ? (matrix as ReadonlyArray<unknown>)[0] : 0;
-      return typeof scale === "number" && scale !== 0 ? scale * 1000 : 1;
-    },
+    widthScaleOf: (fontId) => widthScaleOf(page.commonObjs, fontId),
   });
 
   const { index, images: imageAreas } = areaIndexOf(walk, pageRect);

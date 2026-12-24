@@ -8,6 +8,8 @@ import {
   EngineNotInitializedError,
   EventChannel,
   HIDDEN_LAYER_COVERING_IMAGE_COVERAGE,
+  HIDDEN_LAYER_FUSION_MAX_AREA_RATIO,
+  HIDDEN_LAYER_FUSION_MIN_OVERLAP,
   HIDDEN_LAYER_MIN_IMAGE_COVERAGE,
   InvalidInputError,
   SPARSE_SCAN_MAX_CHARS,
@@ -52,6 +54,10 @@ import {
   shownTextAdvance,
   buildOriginCorrection,
   isRecord,
+  scaleShownText,
+  viewportScaleOf,
+  widthScaleOf,
+  inkSpan,
 } from "./glyph-flow.js";
 import { offscreenImageCodec, type LayoutImageCodec } from "./layout-images.js";
 import { readPageLayout } from "./layout.js";
@@ -204,21 +210,6 @@ async function parsePageTextWithTimeout(
  * normalización NFC (ADR-020 §2). ADR-063 §3: el prorrateo corre sobre el eje
  * de avance (dir), no sobre x — para dir=(1,0) las dos expresiones coinciden.
  */
-/** ADR-102 §2: ancho de un token = suma de los avances de sus glifos. */
-function sumGlyphAdvances(
-  glyphs: ReadonlyArray<PageGlyph>,
-  mapping: ReadonlyArray<number>,
-  from: number,
-  to: number,
-): number {
-  let total = 0;
-  for (let i = from; i < to; i += 1) {
-    const glyph = glyphs[mapping[i] ?? -1];
-    if (glyph !== undefined) total += glyph.advance;
-  }
-  return total;
-}
-
 /*
  * ADR-097 §5: cuántos items multi-palabra encontraron su lugar en el flujo. Solo esos
  * consultan la tabla, así que solo esos aportan a la pregunta que decide si
@@ -301,10 +292,7 @@ function convertTextItemsToWords(
   // ADR-141 §2: `item.transform` llega en el marco CRUDO de
   // `getTextContent()` — nunca aplicó `/Rotate`. Se compone con
   // `viewport.transform` antes de usarlo, igual que el resto de la geometría
-  // del módulo. Default identidad para el camino de anotaciones (§3 más
-  // abajo llama a esta función con un item sintético cuyo `transform` sale de
-  // `ctm.current`, que ya viene compuesto — componer OTRA vez ahí sería
-  // voltear/rotar dos veces).
+  // del módulo.
   viewportMatrix: Matrix2D = IDENTITY_MATRIX_2D,
   originCorrections: ReadonlyArray<TextOriginCorrection> = [],
   glyphs: ReadonlyArray<PageGlyph> = [],
@@ -332,9 +320,8 @@ function convertTextItemsToWords(
     // ADR-141 §2.1/§2.2: origen y parte lineal (de donde salen `dir`/`up`)
     // compuestos con `viewport.transform` — no alcanza con corregir `x`/`y`,
     // a 90°/270° la palabra cambia de orientación y ancho/alto se
-    // intercambian. Con `viewportMatrix` identidad (0° o camino de
-    // anotaciones ya compuesto) esto es exactamente `item.transform` tal cual
-    // llegaba antes de ADR-141: no hay regresión para texto horizontal.
+    // intercambian. Con `viewportMatrix` identidad esto es exactamente
+    // `item.transform` tal cual llegaba antes de ADR-141: no hay regresión para texto horizontal.
     const rawItemMatrix: Matrix2D = [
       item.transform[0] ?? 1,
       item.transform[1] ?? 0,
@@ -360,8 +347,11 @@ function convertTextItemsToWords(
     );
     const originX = correction?.to.x ?? reportedX;
     const originY = correction?.to.y ?? reportedY;
-    const width = item.width ?? 0;
-    const height = item.height ?? 12;
+    // ADR-259, enmienda §4: `width`/`height` llegan sin el `/UserUnit` que el
+    // viewport sí aplica al origen.
+    const userUnit = viewportScaleOf(viewportMatrix);
+    const width = (item.width ?? 0) * userUnit;
+    const height = (item.height ?? 12) * userUnit;
     // ADR-141 §2: el fallback de un versor degenerado (§13 caso 20) también
     // se compone — es un default en espacio crudo, y `dir`/`up` acá son
     // siempre presentados. Sin esto, un `up` degenerado cae al eje crudo
@@ -430,13 +420,21 @@ function convertTextItemsToWords(
         const end = offset + tokenText.length;
         const anchor = mapping === undefined ? undefined : glyphs[mapping[offset] ?? -1];
         const advance = charWidth * offset;
-        const tokenWidth =
+        // ADR-102 §2 y ADR-259, enmienda §7: la caja sale de los glifos del token.
+        const span =
           mapping === undefined
-            ? charWidth * tokenText.length
-            : sumGlyphAdvances(glyphs, mapping, offset, end);
+            ? undefined
+            : inkSpan(
+                mapping.slice(offset, end).flatMap((i) => glyphs[i] ?? []),
+                dir,
+              );
+        const tokenWidth = span === undefined ? charWidth * tokenText.length : span.to - span.from;
         const tokenOrigin: Vector2 =
           anchor !== undefined
-            ? { x: anchor.x, y: anchor.y }
+            ? {
+                x: anchor.x + dir.x * (span?.from ?? 0),
+                y: anchor.y + dir.y * (span?.from ?? 0),
+              }
             : { x: originX + dir.x * advance, y: originY + dir.y * advance };
         const bbox = inkBoxFromParallelogram(tokenOrigin, dir, up, tokenWidth, height, extents);
         itemWords.push({
@@ -1022,7 +1020,8 @@ const NON_PAINTING_OPS: ReadonlySet<number> = new Set([
  * de una anotación, `current` es la CTM de página de siempre (compuerta 1,
  * ADR-065 §1, sin cambios de comportamiento). Dentro de
  * beginAnnotation/endAnnotation, `current` es
- * `beginAnnotation.transform × CTM_de_página` compuesta con los
+ * `beginAnnotation.transform × matriz base de la página` (ADR-259, enmienda
+ * §2: como el renderer, no la que dejó el contenido) compuesta con los
  * transform/save/restore internos de la anotación: esa pila NUNCA toca la de
  * página, porque las dos anidaciones no están balanceadas entre sí (una
  * anotación puede tener más `restore` que `save`, o viceversa, sin que eso
@@ -1044,8 +1043,8 @@ class CtmTracker {
   private annotationCurrent: Matrix2D = IDENTITY_MATRIX_2D;
   private readonly annotationStack: Matrix2D[] = [];
   // ADR-141 §2, mismo criterio que `baseMatrix` para la pila de página: la
-  // semilla de la anotación vigente (`beginAnnotation.transform × CTM de
-  // página`, fijada en `beginAnnotation`), no la identidad cruda. Un
+  // semilla de la anotación vigente (`beginAnnotation.transform × matriz
+  // base`, fijada en `beginAnnotation`), no la identidad cruda. Un
   // `restore()` sin `save()` previo DENTRO de una anotación tiene que caer
   // de vuelta a esa semilla — es la misma CTM con la que arrancó la
   // anotación — y no a `IDENTITY_MATRIX_2D`, que ignora el flip/rotación de
@@ -1089,12 +1088,12 @@ class CtmTracker {
     }
   }
 
-  // ADR-066 §2: beginAnnotation.transform × CTM (CTM = la de página vigente
-  // en este punto del recorrido lineal). El resultado queda seedeado en la
-  // pila de anotación, que arranca vacía e independiente.
+  // ADR-259, enmienda §2: beginAnnotation.transform × matriz base. Un `cm` que
+  // el contenido dejó sin cerrar no alcanza a la anotación. El resultado queda
+  // seedeado en la pila de anotación, que arranca vacía e independiente.
   beginAnnotation(transform: Matrix2D): void {
     this.insideAnnotationFlag = true;
-    this.annotationCurrent = composeMatrix(this.pageCurrent, transform);
+    this.annotationCurrent = composeMatrix(this.baseMatrix, transform);
     // ADR-141 §2: guarda la semilla de ESTA anotación para que `restore()`
     // tenga a qué caer de vuelta si el operator list de la anotación tiene
     // más `restore` que `save` (O-2, unbalanced restore).
@@ -1180,10 +1179,6 @@ function annotationRectToBoundingBox(
  */
 const ANNOTATION_RECT_OVERLAP_RATIO = 0.5;
 
-function boxesOverlap(a: BoundingBox, b: BoundingBox): boolean {
-  return a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
-}
-
 function overlapRatioWithRect(word: BoundingBox, rect: BoundingBox): number {
   const overlapWidth = Math.max(
     0,
@@ -1202,64 +1197,61 @@ function overlapsAnnotationRectEnough(word: BoundingBox, rect: BoundingBox): boo
   return overlapRatioWithRect(word, rect) >= ANNOTATION_RECT_OVERLAP_RATIO;
 }
 
-interface AnnotationTextRun {
-  readonly str: string;
-  readonly transform: Matrix2D;
-  readonly width: number;
-  readonly height: number;
-}
-
 /*
- * ADR-066 §1, Contexto §2: reconstruye un run de `showText`/`showSpacedText`
- * dentro de una anotación. `args[0]` es el array de glifos que pdf.js ya
- * resolvió (cada uno con `.unicode`/`.width`; los números sueltos son
- * ajustes de kerning de un TJ y se ignoran — no aportan texto y su aporte al
- * avance es marginal frente a la aproximación de ancho uniforme que ADR-020
- * §1 ya acepta para el resto del módulo).
+ * ADR-066 §1, Contexto §2: las palabras de un `showText`/`showSpacedText` de una
+ * anotación, que `getTextContent()` no lee. Cada una sale de sus glifos, con la
+ * misma cuenta de avances que el flujo de la página (ADR-102): `Tc`, `Tw` y los
+ * ajustes de `TJ` la corren y la ensanchan (ADR-259, enmienda §6). La caja va del
+ * primer borde al último de sus glifos, sin repartir el ancho del renglón.
  *
- * `width`/`height` no vienen dados (a diferencia de `getTextContent()`, este
- * operator list no trae `item.width`/`item.height`): se derivan igual que el
- * resto de la geometría del módulo, de la matriz compuesta. `height` es la
- * magnitud del versor de ascenso (el mismo "cuerpo" que ADR-066, Contexto §3
- * verifica a mano: cuerpo 8 para `[0,8,-8,0,...]`). `width` suma el `.width`
- * de cada glifo —unidades de glifo, 1/1000 em, la convención universal de PDF
- * fuera de fuentes Type3 (PDF 32000-1 §9.2.4)— escalado por la magnitud del
- * versor de avance, que ya incluye cualquier escala de `Tm`/CTM acumulada.
+ * ADR-066 §2 (corrección): Trm = [Tfs·Th, 0, 0, Tfs, 0, Ts] × Tm × CTM. El alto
+ * es la magnitud del versor de ascenso por el cuerpo.
  */
-function buildAnnotationTextRun(
-  args: unknown,
+function buildAnnotationWords(
+  shown: ReadonlyArray<unknown>,
   text: TextState,
   ctm: Matrix2D,
-): AnnotationTextRun | undefined {
-  if (!Array.isArray(args) || args.length === 0) return undefined;
-  const glyphs: unknown = args[0];
-  if (!Array.isArray(glyphs)) return undefined;
+  pageIndex: number,
+): ReadonlyArray<Word> {
+  const glyphs: PageGlyph[] = [];
+  appendRunGlyphs(glyphs, shown, text, ctm);
 
-  let str = "";
-  let totalGlyphWidth = 0;
-  for (const glyph of glyphs as ReadonlyArray<unknown>) {
-    if (typeof glyph === "number") continue; // ajuste de kerning (TJ), ver comentario arriba
-    if (!isRecord(glyph)) continue;
-    if (typeof glyph.unicode === "string") str += glyph.unicode;
-    if (typeof glyph.width === "number") totalGlyphWidth += glyph.width;
-  }
-  if (str.trim().length === 0) return undefined;
-
-  // ADR-066 §2 (corrección): Trm = [Tfs·Th, 0, 0, Tfs, 0, Ts] × Tm × CTM. El
-  // cuerpo y el escalado horizontal entran como factores sobre las magnitudes
-  // de `Tm × CTM`, así que cubren tanto el appearance stream aplanado (cuerpo
-  // en la escala de Tm, Tfs = 1) como el idioma normal (Tfs = cuerpo, Tm de
-  // Td). Ver el doc de `TextState`.
   const composed = composeMatrix(ctm, text.textMatrix);
-  const dirMagnitude = Math.hypot(composed[0], composed[1]) * text.fontSize * text.horizontalScale;
-  const upMagnitude = Math.hypot(composed[2], composed[3]) * text.fontSize;
+  const dir = unitVectorOrDefault(composed[0], composed[1], { x: 1, y: 0 });
+  const up = unitVectorOrDefault(composed[2], composed[3], { x: 0, y: 1 });
+  const height = Math.hypot(composed[2], composed[3]) * text.fontSize;
 
-  return {
-    str,
-    transform: composed,
-    width: (totalGlyphWidth / 1000) * dirMagnitude,
-    height: upMagnitude,
+  const words: Word[] = [];
+  let token: PageGlyph[] = [];
+  const flush = (): void => {
+    const first = token[0];
+    if (first === undefined) return;
+    const { from, to } = inkSpan(token, dir);
+    words.push({
+      text: token
+        .map((glyph) => glyph.unicode)
+        .join("")
+        .normalize("NFC"),
+      bbox: inkBoxFromParallelogram(
+        { x: first.x + dir.x * from, y: first.y + dir.y * from },
+        dir,
+        up,
+        to - from,
+        height,
+        undefined,
+      ),
+      pageIndex,
+      confidence: 1.0,
+      source: "pdf",
+    });
+    token = [];
   };
+  for (const glyph of glyphs) {
+    if (isBlankGlyph(glyph)) flush();
+    else token.push(glyph);
+  }
+  flush();
+  return words;
 }
 
 /**
@@ -1361,6 +1353,7 @@ function walkOperatorListForAnnotationsAndImages(
   viewportMatrix: Matrix2D,
   documentId: string,
   logger: ILogger,
+  fontWidthScaleOf: (fontId: string) => number,
 ): AnnotationsAndImages {
   const ctm = new CtmTracker(viewportMatrix);
   const imageRects: BoundingBox[] = [];
@@ -1392,6 +1385,12 @@ function walkOperatorListForAnnotationsAndImages(
   const textStateStack: ReturnType<TextState["snapshotGraphicsState"]>[] = [];
   let currentAnnotationRect: BoundingBox | undefined;
   let currentAnnotationId = "";
+  let textBeforeAnnotation:
+    | {
+        readonly state: ReturnType<TextState["snapshotGraphicsState"]>;
+        readonly stack: ReadonlyArray<ReturnType<TextState["snapshotGraphicsState"]>>;
+      }
+    | undefined;
 
   const { fnArray, argsArray } = operatorList;
   for (let i = 0; i < fnArray.length; i++) {
@@ -1422,6 +1421,12 @@ function walkOperatorListForAnnotationsAndImages(
       if (restored !== undefined) text.restoreGraphicsState(restored);
     }
 
+    // ADR-259, enmienda §5: `Ts` es estado gráfico. Tampoco consume el operador.
+    if (fn === OPS.setTextRise) {
+      const rise = Array.isArray(args) ? (args as ReadonlyArray<unknown>)[0] : undefined;
+      if (typeof rise === "number" && Number.isFinite(rise)) text.rise = rise;
+    }
+
     if (fn === OPS.save) {
       ctm.save();
       textStateStack.push(text.snapshotGraphicsState());
@@ -1450,8 +1455,13 @@ function walkOperatorListForAnnotationsAndImages(
         currentAnnotationId = "";
       }
       text.beginText();
-      text.fontSize = 1;
-      text.horizontalScale = 1;
+      // ADR-259, enmienda §1: la anotación no hereda el estado de texto.
+      textBeforeAnnotation = {
+        state: text.snapshotGraphicsState(),
+        stack: [...textStateStack],
+      };
+      text.restoreGraphicsState(new TextState().snapshotGraphicsState());
+      text.setLeading(0);
       textStateStack.length = 0;
       // ADR-245 §2: la anotación tiene su propio estado gráfico, y al terminar
       // la página vuelve al que tenía.
@@ -1463,6 +1473,11 @@ function walkOperatorListForAnnotationsAndImages(
       currentAnnotationId = "";
       text.beginText();
       textStateStack.length = 0;
+      if (textBeforeAnnotation !== undefined) {
+        text.restoreGraphicsState(textBeforeAnnotation.state);
+        textStateStack.push(...textBeforeAnnotation.stack);
+        textBeforeAnnotation = undefined;
+      }
       if (visibilityBeforeAnnotation !== undefined) {
         visibility = visibilityBeforeAnnotation.state;
         visibilityStack.length = 0;
@@ -1479,6 +1494,8 @@ function walkOperatorListForAnnotationsAndImages(
       // args = [nombre, tamaño]; el tamaño es Tfs (ADR-066 §2, corrección).
       const size = Array.isArray(args) ? (args as ReadonlyArray<unknown>)[1] : undefined;
       if (typeof size === "number" && Number.isFinite(size)) text.fontSize = size;
+      const fontId = Array.isArray(args) ? (args as ReadonlyArray<unknown>)[0] : undefined;
+      if (typeof fontId === "string") text.widthScale = fontWidthScaleOf(fontId);
     } else if (fn === OPS.setHScale) {
       const scale = Array.isArray(args) ? (args as ReadonlyArray<unknown>)[0] : undefined;
       if (typeof scale === "number" && Number.isFinite(scale)) text.horizontalScale = scale / 100;
@@ -1500,52 +1517,43 @@ function walkOperatorListForAnnotationsAndImages(
       text.nextLine();
     } else if (ctm.isInsideAnnotation && (fn === OPS.showText || fn === OPS.showSpacedText)) {
       hasAdditionalPainting = true;
-      const run = buildAnnotationTextRun(args, text, ctm.current);
-      if (run !== undefined) {
-        // ADR-097 §3: el camino de anotaciones NO usa la tabla de avances —
-        // acá la cadena y la geometría salen de la misma fuente, así que no
-        // hay dos fuentes que empalmar.
-        // `run.transform` sale de `ctm.current`, ya compuesto con
-        // `viewport.transform` (ADR-141 §2: el CtmTracker arranca en
-        // `viewportMatrix`) — se deja `viewportMatrix` en su default
-        // identidad para no componer dos veces.
-        const { words } = convertTextItemsToWords(
-          {
-            items: [
-              { str: run.str, transform: run.transform, width: run.width, height: run.height },
-            ],
-          },
-          pageIndex,
-        );
-        for (const word of words) {
-          if (currentAnnotationRect === undefined) continue;
-          if (overlapsAnnotationRectEnough(word.bbox, currentAnnotationRect)) {
-            annotationWords.push(word);
-          } else {
-            // ADR-066 §3: si la composición falló, la posición no es
-            // confiable — se descarta en vez de recortar al rect.
-            logger.warn("Word de anotación fuera del rect: se descarta (ADR-066 §3).", {
-              documentId,
-              pageIndex,
-              annotationId: currentAnnotationId,
-            });
-          }
+      const shown = scaleShownText(args, text.widthScale);
+      text.shift(0, text.rise);
+      // ADR-097 §3: acá la cadena y la geometría salen de la misma fuente, así
+      // que no hay empalme. `ctm.current` ya viene compuesto con el viewport.
+      for (const word of buildAnnotationWords(shown, text, ctm.current, pageIndex)) {
+        if (currentAnnotationRect === undefined) continue;
+        if (overlapsAnnotationRectEnough(word.bbox, currentAnnotationRect)) {
+          annotationWords.push(word);
+        } else {
+          // ADR-066 §3: si la composición falló, la posición no es
+          // confiable — se descarta en vez de recortar al rect.
+          logger.warn("Word de anotación fuera del rect: se descarta (ADR-066 §3).", {
+            documentId,
+            pageIndex,
+            annotationId: currentAnnotationId,
+          });
         }
       }
-      text.shift(shownTextAdvance(args, text), 0);
+      text.shift(0, -text.rise);
+      text.shift(shownTextAdvance(shown, text), 0);
     } else if (!ctm.isInsideAnnotation && (fn === OPS.showText || fn === OPS.showSpacedText)) {
       hasAdditionalPainting = true;
       // ADR-068: el texto de página lo extrae `getTextContent()`; de este
       // recorrido salen la corrección del origen (ver `buildOriginCorrection`)
       // y —ADR-102 §1— los glifos del run, al flujo continuo de la página.
-      const correction = buildOriginCorrection(args, text, ctm.current);
+      // `getTextContent` reporta el origen con `Ts` aplicado: los glifos también.
+      const shown = scaleShownText(args, text.widthScale);
+      text.shift(0, text.rise);
+      const correction = buildOriginCorrection(shown, text, ctm.current);
       if (correction !== undefined) originCorrections.push(correction);
       const glyphStart = pageGlyphs.length;
-      appendRunGlyphs(pageGlyphs, args, text, ctm.current);
+      appendRunGlyphs(pageGlyphs, shown, text, ctm.current);
+      text.shift(0, -text.rise);
       // ADR-245 §2: un espacio escrito invisible no cuenta; hace falta un glifo
       // visible por escrito que no se vea.
       glyphRuns.push({ start: glyphStart, end: pageGlyphs.length, opIndex: i });
-      text.shift(shownTextAdvance(args, text), 0);
+      text.shift(shownTextAdvance(shown, text), 0);
       if (!hiddenByWriting && isWrittenInvisible(visibility)) {
         for (let g = glyphStart; g < pageGlyphs.length; g++) {
           if (!isBlankGlyph(pageGlyphs[g])) {
@@ -2139,6 +2147,8 @@ async function parsePage(
     viewportMatrix,
     documentId,
     logger,
+    // `cleanup()` suelta los objetos de la página, no las fuentes (`commonObjs`).
+    (fontId) => widthScaleOf(pageProxy.commonObjs, fontId),
   );
 
   const { words: contentWords, joinStats } = convertTextItemsToWords(
@@ -2406,6 +2416,18 @@ export function applyHiddenLayerOption(
 }
 
 /*
+ * ADR-270 §4 (caso 92): «el mismo lugar» pide tamaños parecidos —la caja de una
+ * marca en diagonal contiene palabras ajenas— y solape sobre la más chica.
+ */
+function isSameWordPlace(native: BoundingBox, read: BoundingBox): boolean {
+  const nativeArea = native.width * native.height;
+  const readArea = read.width * read.height;
+  if (nativeArea > readArea * HIDDEN_LAYER_FUSION_MAX_AREA_RATIO) return false;
+  const [smaller, larger] = nativeArea < readArea ? [native, read] : [read, native];
+  return overlapRatioWithRect(smaller, larger) >= HIDDEN_LAYER_FUSION_MIN_OVERLAP;
+}
+
+/*
  * ADR-065 §6: espejo INVERTIDO de fuseOcrPage, para el camino de OCR por
  * región. Mismo perfil (pura, síncrona, host-side, el caller provee y
  * persiste el Document). Tres diferencias deliberadas frente a fuseOcrPage:
@@ -2463,7 +2485,9 @@ export function fuseOcrRegion(
 
   const added = translatedWords.filter(
     ({ text, bbox }) =>
-      !existingPage.words.some((native) => native.text === text && boxesOverlap(native.bbox, bbox)),
+      !existingPage.words.some(
+        (native) => native.text === text && isSameWordPlace(native.bbox, bbox),
+      ),
   );
 
   // ADR-065 §3: concatena — las nativas se conservan, las de OCR se suman,

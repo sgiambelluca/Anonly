@@ -423,8 +423,8 @@ describe("PdfEngine — escaneo con capa invisible (ADR-245)", () => {
   });
 
   it("the photo of a sparse scan inside a Word is read as a region (ADR-270)", async () => {
-    // Caso 92: una marca cruza el centro, y el hueco más grande no llega al 40 % de ADR-065.
-    const mark = [{ str: "COPIA", x: 100, y: 200, width: 400, height: 600 }];
+    // Caso 92: un sello en el medio de la hoja. La foto va entera igual.
+    const mark = [{ str: "COPIA", x: 270, y: 420, width: 60, height: 14 }];
     const out = await parse(
       [...fullPage(), ...writtenText("COPIA")],
       false,
@@ -457,6 +457,27 @@ describe("PdfEngine — escaneo con capa invisible (ADR-245)", () => {
       "COPIA",
       "Juan",
     ]);
+  });
+
+  it("a word under a diagonal mark with the same text is kept (ADR-270)", async () => {
+    // La caja de una marca en diagonal es enorme: contiene el «Perez» de la foto.
+    const mark = [{ str: "Perez", x: 100, y: 200, width: 400, height: 600 }];
+    const out = await parse(
+      [...fullPage(), ...writtenText("Perez")],
+      false,
+      { sourceFormat: "docx" },
+      mark,
+    );
+    const native = out.document.pages[0]!.words[0]!;
+    const region = out.ocrRegions[0]!.bbox;
+    const fused = fuseOcrRegion(out.document, 0, region, [
+      {
+        ...native,
+        bbox: { x: native.bbox.x + 100, y: native.bbox.y + 100, width: 40, height: 12 },
+        source: "ocr" as const,
+      },
+    ]);
+    expect(fused.pages[0]?.words.map(({ text }) => text)).toEqual(["Perez", "Perez"]);
   });
 
   it("applyHiddenLayerOption leaves a sparse scan as it is (ADR-270)", async () => {

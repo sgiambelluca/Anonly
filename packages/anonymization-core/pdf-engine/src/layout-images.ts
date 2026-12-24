@@ -47,7 +47,7 @@ function context2d(canvas: OffscreenCanvas): OffscreenCanvasRenderingContext2D {
   return context;
 }
 
-/** Suelta los píxeles ya, sin esperar al recolector (ADR-261 §3). */
+/** Suelta los píxeles ya, sin esperar al recolector (ADR-261 §1). */
 function release(canvas: OffscreenCanvas): void {
   canvas.width = 0;
   canvas.height = 0;
@@ -73,8 +73,12 @@ export const offscreenImageCodec: LayoutImageCodec = {
       context.fillStyle = color;
       context.fillRect(rect.x, rect.y, rect.width, rect.height);
     }
-    const blob = await output.convertToBlob({ type: `image/${format}`, quality });
-    release(output);
+    let blob: Blob;
+    try {
+      blob = await output.convertToBlob({ type: `image/${format}`, quality });
+    } finally {
+      release(output);
+    }
     return { bytes: await blob.arrayBuffer(), format, widthPx: width, heightPx: height };
   },
   readPixels(bitmap, width, height) {

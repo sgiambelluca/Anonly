@@ -13,6 +13,7 @@ import {
   buildOriginCorrection,
   composeMatrix,
   isRecord,
+  scaleShownText,
   shownTextAdvance,
   TextState,
   toMatrix2D,
@@ -456,6 +457,7 @@ export function walkOperatorList(list: OperatorList, options: WalkOptions): Walk
       text.horizontalScale = 1;
       text.charSpacing = 0;
       text.wordSpacing = 0;
+      text.setLeading(0);
     } else if (fn === OPS.endAnnotation) {
       annotation = undefined;
       if (pageContext !== undefined) ({ state, stack } = pageContext);
@@ -497,14 +499,7 @@ export function walkOperatorList(list: OperatorList, options: WalkOptions): Walk
     } else if (fn === OPS.setLeading) text.setLeading(firstNumber(args) ?? 0);
     else if (fn === OPS.nextLine) text.nextLine();
     else if (fn === OPS.showText || fn === OPS.showSpacedText) {
-      const scaleOfWidth = options.widthScaleOf(state.fontId);
-      let shown = argumentsOf(argumentsOf(args)[0]);
-      if (scaleOfWidth !== 1) {
-        shown = shown.map((g) =>
-          isRecord(g) && typeof g.width === "number" ? { ...g, width: g.width * scaleOfWidth } : g,
-        );
-      }
-      const scaled = [shown];
+      const scaled = scaleShownText(args, options.widthScaleOf(state.fontId));
       let target: FlowGlyph[] | undefined;
       if (annotation === undefined) target = glyphs;
       else if (annotation.passes === true) {
@@ -535,7 +530,7 @@ export function walkOperatorList(list: OperatorList, options: WalkOptions): Walk
         text.shift(0, -state.rise);
       }
       // pdf.js no reposiciona entre dos `showText` seguidos: `Tm` avanza solo.
-      text.shift(shownTextAdvance([shown], text), 0);
+      text.shift(shownTextAdvance(scaled, text), 0);
     } else if (fn === OPS.constructPath) parsePath(args, state.ctm, subpaths);
     else if (fn === OPS.clip || fn === OPS.eoClip) pendingClip = true;
     else if (paint !== undefined) {

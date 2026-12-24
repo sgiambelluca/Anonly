@@ -5,7 +5,7 @@
  * archivo de test debe declarar su propio `vi.mock` en su propio módulo. Este
  * archivo solo unifica los helpers de construcción de mocks (ADR-020, Fase 3).
  */
-import { OPS, type getDocument } from "pdfjs-dist";
+import { OPS, type getDocument, type PDFPageProxy } from "pdfjs-dist";
 import { vi } from "vitest";
 
 import type { PdfEngineInput } from "../../pdf.types.js";
@@ -23,7 +23,7 @@ export {
 } from "@anonly/test-utils";
 
 /**
- * Cast de frontera contra pdfjs-dist — ÚNICO lugar del paquete donde se
+ * Cast de frontera contra pdfjs-dist — los de este archivo son los ÚNICOS donde se
  * permite `as unknown as` (Code_Standards.md §10; ADR-019, nota 2026-07-09):
  * getDocument() devuelve un PDFDocumentLoadingTask, una clase con decenas de
  * miembros que un mock estructural no puede satisfacer honestamente. Los tests
@@ -32,6 +32,21 @@ export {
  */
 function asLoadingTask(promise: Promise<unknown>): ReturnType<typeof getDocument> {
   return { promise } as unknown as ReturnType<typeof getDocument>;
+}
+
+/**
+ * Página con solo el depósito de objetos (`objs`/`commonObjs`), lo único que leen
+ * las imágenes de `readLayout`. `PDFPageProxy` es una clase: mismo cast de frontera.
+ */
+export function mockObjectStorePage(objects: Readonly<Record<string, unknown>>): PDFPageProxy {
+  const store = {
+    has: (id: string) => id in objects && !id.startsWith("later"),
+    get: (id: string, callback?: (value: unknown) => void) => {
+      if (callback) callback(objects[id]);
+      return objects[id];
+    },
+  };
+  return { objs: store, commonObjs: store } as unknown as PDFPageProxy;
 }
 
 export function mockGetDocumentResult(
