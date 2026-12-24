@@ -10,10 +10,12 @@ import {
   HIDDEN_LAYER_COVERING_IMAGE_COVERAGE,
   HIDDEN_LAYER_MIN_IMAGE_COVERAGE,
   InvalidInputError,
+  SPARSE_SCAN_MAX_CHARS,
   type BoundingBox,
   type Document,
   type DocumentMetadata,
   type EngineContext,
+  type HiddenLayer,
   type IEngine,
   type ILogger,
   type OcrRegion,
@@ -56,7 +58,6 @@ import { readPageLayout } from "./layout.js";
 import {
   PdfCorruptedError,
   PdfInvalidError,
-  PdfPageRotatedError,
   PdfPasswordRequiredError,
   PdfTimeoutError,
 } from "./pdf.errors.js";
@@ -1179,6 +1180,10 @@ function annotationRectToBoundingBox(
  */
 const ANNOTATION_RECT_OVERLAP_RATIO = 0.5;
 
+function boxesOverlap(a: BoundingBox, b: BoundingBox): boolean {
+  return a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
+}
+
 function overlapRatioWithRect(word: BoundingBox, rect: BoundingBox): number {
   const overlapWidth = Math.max(
     0,
@@ -1648,6 +1653,23 @@ function isScanWithInvisibleLayer(
   return false;
 }
 
+/**
+ * ADR-270 §1: la imagen de una página con tan poco texto escrito encima que es
+ * un sello o una marca, no el contenido. Las anotaciones no cuentan.
+ */
+function sparseScanImage(
+  { pageImagePlacements }: HiddenLayerSignals,
+  contentWords: ReadonlyArray<Word>,
+  pageWidth: number,
+  pageHeight: number,
+): BoundingBox | undefined {
+  const characters = contentWords.reduce((sum, { text }) => sum + text.length, 0);
+  if (characters >= SPARSE_SCAN_MAX_CHARS) return undefined;
+  return pageImagePlacements.find(
+    ({ rect }) => pageCoverageOf(rect, pageWidth, pageHeight) >= HIDDEN_LAYER_MIN_IMAGE_COVERAGE,
+  )?.rect;
+}
+
 const THUMB_SIDE = 16;
 
 /** Una miniatura de 16 × 16 RGBA, promediando los píxeles de la imagen decodificada por pdfjs. */
@@ -2023,6 +2045,8 @@ interface ParsePageOptions {
   readonly collectImages: boolean;
   // ADR-245 §3: OcrConfig.readHiddenLayer de la config efectiva del documento.
   readonly readHiddenLayer: boolean;
+  /** ADR-270 §4: con `false`, la foto de un escaneo con poco texto se lee como región. */
+  readonly readSparseScans: boolean;
   /**
    * ADR-244 §7: la relectura del PDF exportado (`readExportedText`) solo quiere las
    * palabras que arma esta función. Con `true` devuelve la página apenas armada:
@@ -2153,18 +2177,6 @@ async function parsePage(
     });
   }
 
-  /*
-   * ADR-140 §2/§3: una página con `/Rotate` distinto de 0 que produce al
-   * menos una palabra nativa (content stream o anotación) mezcla el marco de
-   * `viewport` —que ya aplicó la rotación, y del que salen `pageWidth`/
-   * `pageHeight`— con el de `item.transform`, que no. Una página rotada SIN
-   * texto nativo no entra acá: va entera por OCR, cuyo ráster ya está
-   * rotado por el mismo `getViewport()` (consistente, ADR-140 §3).
-   */
-  if (pageProxy.rotate !== 0 && (contentWords.length > 0 || annotationWords.length > 0)) {
-    throw new PdfPageRotatedError(documentId, pageIndex, pageProxy.rotate);
-  }
-
   // ADR-066 §1: el texto de anotaciones se suma al del content stream — las
   // dos fuentes son disjuntas por construcción (getTextContent() no lee
   // appearance streams).
@@ -2190,14 +2202,21 @@ async function parsePage(
   // lleva la marca; con la opción prendida, el mismo paso que
   // applyHiddenLayerOption la manda a OCR de página entera con la capa aparte.
   // Una página de texto que la app suma a un Word (origin) no entra en la regla.
+  const sparseImage =
+    requiresOCR || options.origin !== undefined
+      ? undefined
+      : sparseScanImage(hiddenLayerSignals, contentWords, pageWidth, pageHeight);
   const recognized =
     !requiresOCR &&
     options.origin === undefined &&
     isScanWithInvisibleLayer(hiddenLayerSignals, pageGlyphs, pageWidth, pageHeight);
   const markedPage: Page = recognized ? { ...parsedPage, hiddenLayerInWords: true } : parsedPage;
-  const page: Page = recognized
-    ? pageWithHiddenLayerOption(markedPage, options.readHiddenLayer)
-    : markedPage;
+  const page: Page =
+    sparseImage !== undefined && options.readSparseScans
+      ? pageWithLayerAside(markedPage, { sparse: true })
+      : recognized
+        ? pageWithHiddenLayerOption(markedPage, options.readHiddenLayer)
+        : markedPage;
   const drawnImages: DrawnImage[] = options.collectImages
     ? imagePaints.flatMap((paint) => {
         const thumbnail = thumbnails.get(paint.opIndex);
@@ -2225,12 +2244,10 @@ async function parsePage(
     return options.collectImages ? { page, drawnImages } : { page };
   }
 
-  const ocrRegionBbox = detectOcrRegionFromImageRects(
-    imageRects,
-    pageWidth,
-    pageHeight,
-    sortedWords,
-  );
+  const ocrRegionBbox =
+    sparseImage !== undefined
+      ? clampRectToImage(sparseImage, { x: 0, y: 0, width: pageWidth, height: pageHeight })
+      : detectOcrRegionFromImageRects(imageRects, pageWidth, pageHeight, sortedWords);
 
   return {
     page,
@@ -2308,6 +2325,19 @@ export function fuseOcrPage(
   };
 }
 
+/** El paso al OCR de página entera, con las palabras nativas aparte (ADR-245 §3, ADR-270 §2). */
+function pageWithLayerAside(page: Page, mark: Pick<HiddenLayer, "sparse"> = {}): Page {
+  const { hiddenLayerInWords: _inWords, dpi: _dpi, ...rest } = page;
+  return {
+    ...rest,
+    words: [],
+    text: "",
+    requiresOCR: true,
+    ocrCompleted: false,
+    hiddenLayer: { words: page.words, text: page.text, ...mark },
+  };
+}
+
 /*
  * ADR-245 §3 y §5: pasa una página reconocida como escaneo con capa invisible
  * al estado que pide la opción. Lo comparten `parsePage` y
@@ -2325,17 +2355,10 @@ function pageWithHiddenLayerOption(page: Page, readHiddenLayer: boolean): Page {
   if (readHiddenLayer) {
     if (page.hiddenLayer !== undefined) return page;
     if (page.hiddenLayerInWords !== true) throw notRecognizedPageError(page);
-    const { hiddenLayerInWords: _inWords, dpi: _dpi, ...rest } = page;
-    return {
-      ...rest,
-      words: [],
-      text: "",
-      requiresOCR: true,
-      ocrCompleted: false,
-      hiddenLayer: { words: page.words, text: page.text },
-    };
+    return pageWithLayerAside(page);
   }
-  if (page.hiddenLayerInWords === true) return page;
+  // ADR-270 §3: un escaneo con poco texto no vuelve a la capa.
+  if (page.hiddenLayerInWords === true || page.hiddenLayer?.sparse === true) return page;
   if (page.hiddenLayer === undefined) throw notRecognizedPageError(page);
   const { hiddenLayer, hiddenLayerInWords: _inWords, dpi: _dpi, ocrDpiCap: _cap, ...rest } = page;
   return {
@@ -2391,9 +2414,9 @@ export function applyHiddenLayerOption(
  *   2. Traslada: las `words` llegan en puntos relativos al RECORTE (ADR-064
  *      convierte px->pt, el origen sigue siendo el del recorte) — se les suma
  *      region.x/region.y para llevarlas a coordenadas de página.
- *   3. Concatena en vez de reemplazar: la región es, por construcción de la
- *      compuerta 2 (§12), área sin una sola palabra nativa encima — seguro
- *      sin dedupe (ADR-065 §3).
+ *   3. Concatena en vez de reemplazar (ADR-065 §3). La región de un escaneo
+ *      con poco texto (ADR-270 §4) sí tiene palabras nativas encima: las que
+ *      el OCR vuelve a leer en el mismo lugar no se repiten.
  * Marca ocrCompleted = true dejando requiresOCR intacto en false (ADR-065 §7:
  * el invariante de 03_Data_Model.md §4 se relaja para admitir este caso).
  */
@@ -2438,9 +2461,14 @@ export function fuseOcrRegion(
     source: "ocr" as const,
   }));
 
+  const added = translatedWords.filter(
+    ({ text, bbox }) =>
+      !existingPage.words.some((native) => native.text === text && boxesOverlap(native.bbox, bbox)),
+  );
+
   // ADR-065 §3: concatena — las nativas se conservan, las de OCR se suman,
   // se reordena por orden de lectura y se recalcula Page.text.
-  const mergedWords = sortWordsByReadingOrder([...existingPage.words, ...translatedWords]);
+  const mergedWords = sortWordsByReadingOrder([...existingPage.words, ...added]);
   const mergedText = mergedWords.map((w) => w.text).join(" ");
 
   const updatedPage: Page = {
@@ -2795,6 +2823,7 @@ export class PdfEngine implements IEngine {
             ...(pageOrigin !== undefined ? { origin: pageOrigin } : {}),
             collectImages,
             readHiddenLayer: input.readHiddenLayer === true,
+            readSparseScans: sourceFormat !== "docx",
           },
         );
       } catch (err: unknown) {
@@ -2919,7 +2948,13 @@ export class PdfEngine implements IEngine {
           pageIndex,
           timeoutMs,
           operationCtx.logger,
-          { finalIndex: pageIndex, collectImages: false, readHiddenLayer: false, wordsOnly: true },
+          {
+            finalIndex: pageIndex,
+            collectImages: false,
+            readHiddenLayer: false,
+            readSparseScans: false,
+            wordsOnly: true,
+          },
         );
         pages.push([...page.words]);
       }

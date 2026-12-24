@@ -5,6 +5,7 @@
 import {
   EngineId,
   InvalidInputError,
+  SPARSE_SCAN_MAX_CHARS,
   type BoundingBox,
   type LayoutFill,
   type LayoutImage,
@@ -90,7 +91,6 @@ const MIN_CODE_PIECES = 20;
 const MAX_CODE_PIECE_AREA = 60;
 const DRAWING_TOLERANCE = 2;
 const OCR_IMAGE_COVERAGE = 0.6;
-const OCR_MAX_CHARS = 200;
 /** Un fondo de página no arrastra al grupo de todo lo que tiene encima. */
 const BACKGROUND_RECT_COVERAGE = 0.25;
 /** §6.1 punto 5: con esto tapado, una imagen ya no se puede extraer sola. */
@@ -1234,7 +1234,7 @@ export async function readPageLayout(
     ([area]) =>
       area.rect.width * area.rect.height >= pageRect.width * pageRect.height * OCR_IMAGE_COVERAGE,
   );
-  const needsOcr = (characters === 0 && draws) || (scanned && characters < OCR_MAX_CHARS);
+  const needsOcr = (characters === 0 && draws) || (scanned && characters < SPARSE_SCAN_MAX_CHARS);
 
   const zones = options.images ? drawingsOf(marks, runs, pageRect) : [];
   const insideOf = (boxes: ReadonlyArray<BoundingBox>, box: BoundingBox): boolean =>

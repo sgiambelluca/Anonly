@@ -2,7 +2,7 @@
 
 # ADR-140 — Una página rotada bloquea el documento
 
-- **Estado**: Accepted
+- **Estado**: Accepted. **Rechazo retirado por [ADR-271](ADR-271-Una-Pagina-Girada-Con-Texto-Se-Anonimiza.md)** (2026-12-24).
 - **Fecha**: 2026-09-09
 - **Decidido por**: El planificador, resolviendo D-01 del plan de campaña de hardening (§2, §3.2).
 - **Relacionado con**: ADR-063 §7 (la contradicción que lo destapó), ADR-126 §2 (fallar antes que devolver un resultado equivocado con cara de éxito), ADR-049 §3 (discriminar por `code`), **ADR-141** (la solución definitiva, que es la que retira este guard)

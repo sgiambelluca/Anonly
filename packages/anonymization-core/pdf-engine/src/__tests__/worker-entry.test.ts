@@ -172,7 +172,7 @@ describe("PdfWorker entry-point (ADR-036 §3, ADR-041 §4)", () => {
       [OPS.showText, [[{ unicode: "H", width: 500 }]]],
     ];
     const hiddenLayerPage = (): Record<string, unknown> => ({
-      ...createMockPage(0, [{ str: "H", x: 50, y: 800, width: 6, height: 12 }]),
+      ...createMockPage(0, [{ str: "H".repeat(200), x: 50, y: 800, width: 500, height: 12 }]),
       getOperatorList: vi.fn(() =>
         Promise.resolve({ fnArray: ops.map((o) => o[0]), argsArray: ops.map((o) => o[1]) }),
       ),
