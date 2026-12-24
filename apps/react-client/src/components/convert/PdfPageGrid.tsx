@@ -1,11 +1,12 @@
 /**
  * Las páginas del único PDF cargado (ADR-257 §1, ADR-258 §10). Sobre cada una
  * se ve lo que va a cambiar: el orden, los cortes, el recorte, el número o la
- * marca de agua. Desde acá también se suman páginas de otro PDF (§13).
+ * marca de agua (ADR-272).
  */
 
-import { FilePlusIcon, FilesIcon, XIcon, ZoomInIcon, ZoomOutIcon } from "lucide-react";
-import { useEffect, useLayoutEffect, useRef } from "react";
+import { pageNumbers } from "@anonly/anonymization-core";
+import { PlusIcon, XIcon, ZoomInIcon, ZoomOutIcon } from "lucide-react";
+import { useEffect, useLayoutEffect, useRef, type ReactNode } from "react";
 
 import {
   addFiles,
@@ -19,17 +20,25 @@ import {
   undoPages,
 } from "../../core-adapter/fileTools.js";
 import { useConvertStore, type ConvertFile } from "../../store/convert.store.js";
-import { AddMenu } from "../common/AddMenu.js";
 import { IconButton } from "../common/IconButton.js";
 import { showToast } from "../common/toast.js";
 import { useDragReorder } from "../documents/useDragReorder.js";
 import { formatFileSize } from "../export/exportProgressFormat.js";
 import { shortcutHint } from "../toolbar/shortcutHint.js";
 
-import { addPagesFrom } from "./addPages.js";
 import { pageCountLabel } from "./convertModel.js";
-import { CutMark, PageSheet, type SheetMark } from "./PageSheet.js";
-import { arrangedDetail, nextScale, type GridPage } from "./pageTools.js";
+import { NumberMark, WatermarkMark } from "./PageMarks.js";
+import { CropMark, CutMark, PageSheet, type SheetPart } from "./PageSheet.js";
+import {
+  arrangedDetail,
+  nextScale,
+  numberingFor,
+  partsByPage,
+  splitFor,
+  watermarkFor,
+  type GridPage,
+} from "./pageTools.js";
+import { partColor } from "./partColor.js";
 import { PdfHeader } from "./PdfHeader.js";
 import { useUndoKey } from "./useUndoKey.js";
 
@@ -41,40 +50,34 @@ function removePage(page: GridPage): void {
   });
 }
 
-/** Los dos selectores de archivos que abre «Agregar ▾». */
-function useAddInputs() {
-  const pagesInput = useRef<HTMLInputElement>(null);
-  const filesInput = useRef<HTMLInputElement>(null);
-  const hidden = { type: "file", className: "sr-only", tabIndex: -1, "aria-hidden": true } as const;
-  return {
-    choosePages: () => pagesInput.current?.click(),
-    chooseFiles: () => filesInput.current?.click(),
-    inputs: (
-      <>
-        <input
-          ref={pagesInput}
-          {...hidden}
-          accept=".pdf,application/pdf"
-          data-insert-pages
-          onChange={(event) => {
-            const file = event.target.files?.[0];
-            event.target.value = "";
-            if (file !== undefined) void addPagesFrom(file);
-          }}
-        />
-        <input
-          ref={filesInput}
-          {...hidden}
-          multiple
-          onChange={(event) => {
-            const files = Array.from(event.target.files ?? []);
-            event.target.value = "";
-            void addFiles(files);
-          }}
-        />
-      </>
-    ),
-  };
+/** «Agregar archivos»: pasan todos a la lista, para convertirlos o unirlos. */
+function AddFiles() {
+  const inputRef = useRef<HTMLInputElement>(null);
+  return (
+    <>
+      <input
+        ref={inputRef}
+        type="file"
+        multiple
+        className="sr-only"
+        tabIndex={-1}
+        aria-hidden
+        onChange={(event) => {
+          const files = Array.from(event.target.files ?? []);
+          event.target.value = "";
+          void addFiles(files);
+        }}
+      />
+      <button
+        type="button"
+        onClick={() => inputRef.current?.click()}
+        className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-lg bg-accent/10 pl-2.5 pr-3 text-sm font-semibold text-accent transition-colors hover:bg-accent/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+      >
+        <PlusIcon className="h-4 w-4" aria-hidden />
+        Agregar archivos
+      </button>
+    </>
+  );
 }
 
 /** Lo que tiene que quedar a la vista: las páginas nuevas, y al cambiar el zoom, las de antes. */
@@ -124,8 +127,8 @@ export function PdfPageGrid({ file }: { readonly file: ConvertFile }) {
   const options = useConvertStore((state) => state.pdf);
   const crops = useConvertStore((state) => state.crops);
   const sizeCuts = useConvertStore((state) => state.sizeCuts);
+  const sizes = useConvertStore((state) => state.pageSizes?.pages);
   const scale = useConvertStore((state) => state.sheetScale);
-  const { inputs, choosePages, chooseFiles } = useAddInputs();
   const { list, holdFirst } = useKeepInView(pages, scale, guests.size);
   const { dragging, dragProps } = useDragReorder<GridPage>((page, target) =>
     dragPage(page.key, target.key),
@@ -134,30 +137,41 @@ export function PdfPageGrid({ file }: { readonly file: ConvertFile }) {
   const pageCount = file.opened?.pageCount ?? 0;
   const scanned = pageCount > 0 && file.opened?.textlessPages === pageCount;
   const arranging = action === "arrange-pages" && editable;
-  const splitting = action === "split-pdf";
-  const cuts =
-    options.splitBy === "page"
-      ? pages.slice(1).map((page) => page.pageIndex)
-      : options.splitBy === "size"
-        ? (sizeCuts ?? [])
-        : options.cuts;
+  const split = action === "split-pdf" ? splitFor(options, pageCount) : null;
+  const parts = action === "split-pdf" ? partsByPage(split, sizeCuts, pageCount) : null;
+  // Los rangos se escriben; los demás cortes se pueden pasar a mano con un clic.
+  const cutting = action === "split-pdf" && options.splitBy !== "ranges";
+  const cuts = (parts ?? []).flatMap((part, page) =>
+    page > 0 && part[0] !== parts?.[page - 1]?.[0] ? [page] : [],
+  );
   useUndoKey(arranging, undoPages);
 
-  function markOf(index: number): SheetMark | null {
-    switch (action) {
-      case "crop-pages": {
-        const crop = crops?.[index];
-        return crop === undefined ? null : { kind: "crop", crop };
-      }
-      case "number-pages":
-        return options.skipFirst && index === 0
-          ? null
-          : { kind: "number", text: String(index + 1), at: options.numberAt };
-      case "watermark-pdf":
-        return { kind: "watermark", text: options.watermark.trim() };
-      default:
-        return null;
+  const numbering = action === "number-pages" ? numberingFor(options, pageCount) : null;
+  const numbers = numbering === null ? [] : pageNumbers(pageCount, numbering);
+  const watermark = action === "watermark-pdf" ? watermarkFor(options, pageCount) : null;
+
+  function markOf(index: number): ReactNode {
+    const crop = action === "crop-pages" ? crops?.[index] : undefined;
+    if (crop !== undefined) return <CropMark crop={crop} />;
+    const size = sizes?.[index];
+    if (size === undefined) return null;
+    const number = numbers.find(({ pageIndex }) => pageIndex === index);
+    if (numbering !== null && number !== undefined) {
+      return <NumberMark size={size} number={number} numbering={numbering} />;
     }
+    return watermark === null || watermark.pages?.includes(index) === false ? null : (
+      <WatermarkMark size={size} watermark={watermark} imageUrl={options.markImage?.url ?? null} />
+    );
+  }
+
+  function partsOf(index: number): readonly SheetPart[] | null {
+    const mine = parts?.[index];
+    if (mine === undefined) return null;
+    const joined = split?.by === "ranges" && split.join;
+    return (joined ? mine.slice(0, 1).map(() => 0) : mine).map((at) => ({
+      number: at + 1,
+      color: partColor(at),
+    }));
   }
 
   const smaller = nextScale(scale, -1);
@@ -203,28 +217,7 @@ export function PdfPageGrid({ file }: { readonly file: ConvertFile }) {
         </div>
         {editable ? (
           <>
-            {inputs}
-            <AddMenu
-              soft
-              wide
-              menuLabel="Qué agregar"
-              options={[
-                {
-                  key: "pages",
-                  icon: FilePlusIcon,
-                  title: "Páginas de otro PDF",
-                  description: "Se suman a este, en el lugar que quieras.",
-                  onSelect: choosePages,
-                },
-                {
-                  key: "files",
-                  icon: FilesIcon,
-                  title: "Otros archivos",
-                  description: "Para convertirlos o unirlos todos juntos.",
-                  onSelect: chooseFiles,
-                },
-              ]}
-            />
+            <AddFiles />
             <IconButton label={`Quitar ${file.name}`} onClick={() => removeFile(file.id)}>
               <XIcon className="h-4 w-4" aria-hidden />
             </IconButton>
@@ -251,12 +244,14 @@ export function PdfPageGrid({ file }: { readonly file: ConvertFile }) {
               <PageSheet
                 page={page}
                 scale={scale}
-                mark={markOf(index)}
+                parts={partsOf(index)}
                 onTurn={arranging ? () => turnPage(page.key) : undefined}
                 onDelete={arranging && pages.length > 1 ? () => removePage(page) : undefined}
                 onNudge={arranging ? (by) => nudgePage(page.key, by) : undefined}
-              />
-              {splitting && index < pages.length - 1 ? (
+              >
+                {markOf(index)}
+              </PageSheet>
+              {cutting && index < pages.length - 1 ? (
                 <CutMark
                   page={index + 1}
                   scale={scale}

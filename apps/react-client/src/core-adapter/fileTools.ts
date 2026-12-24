@@ -16,6 +16,7 @@ import {
   type FileToolRunOptions,
   type IFileTools,
   type OpenedFile,
+  type PdfForm,
 } from "@anonly/anonymization-core";
 
 import {
@@ -28,9 +29,12 @@ import {
   insertedPages,
   megasToBytes,
   movePage,
+  numberingFor,
   pagesOf,
   rotatePage,
+  splitFor,
   toggleCut,
+  watermarkFor,
   type GridPage,
   type PdfToolOptions,
 } from "../components/convert/pageTools.js";
@@ -40,6 +44,7 @@ import { EMPTY_CONVERT_STATE, useConvertStore, type ConvertFile } from "../store
 
 import { applyDeferredSettings } from "./documentQueue.js";
 import { filled, forgetSignature, loadForm, resetFill } from "./formFill.js";
+import { readImage } from "./pickedImages.js";
 
 import { getCoreWhenReady } from "./index.js";
 
@@ -101,8 +106,9 @@ function reset(open: boolean): void {
 }
 
 export function closeConvertScreen(): void {
-  forgetSignature();
+  // Primero deja de usarlas la pantalla.
   reset(false);
+  forgetSignature();
 }
 
 export function addFiles(picked: readonly File[]): Promise<void> {
@@ -283,9 +289,6 @@ export function chooseAction(action: ConvertActionId | null): void {
   if (!changed) return;
   useConvertStore.setState({ newPassword: "" });
   resetPages();
-  const file = onlyPdf();
-  if (action === "fill-pdf" && file !== null) void loadForm(file.id);
-  refreshPreview(0);
 }
 
 // ─── Las páginas del único PDF ───
@@ -306,8 +309,29 @@ function resetPages(): void {
   useConvertStore.setState((state) => ({
     pages: file === null ? [] : pagesOf(file.id, file.opened?.pageCount ?? 0),
     guests: new Map(),
-    pdf: { ...state.pdf, cuts: [] },
+    pdf: {
+      ...state.pdf,
+      cuts: [],
+      ranges: [{ from: "1", to: String(file?.opened?.pageCount ?? 1) }],
+    },
+    pageSizes: state.pageSizes?.fileId === file?.id ? state.pageSizes : null,
   }));
+  loadForAction();
+}
+
+/** Lo que la acción elegida muestra del archivo. También al volver a quedar uno solo en la lista. */
+function loadForAction(): void {
+  const { action } = useConvertStore.getState();
+  const file = onlyPdf();
+  if (action === "fill-pdf" && file !== null) void loadForm(file.id);
+  if ((action === "number-pages" || action === "watermark-pdf") && file !== null) {
+    // Con las hojas más chicas, un número casi no se ve.
+    useConvertStore.setState((state) => ({
+      sheetScale: state.sheetScale === 1 ? 1.5 : state.sheetScale,
+    }));
+    void loadPageSizes(file.id);
+  }
+  refreshPreview(0);
 }
 
 /** Cambia las páginas y guarda cómo estaban. */
@@ -392,7 +416,26 @@ export async function insertPagesFrom(
   return { added: extra.length };
 }
 
+/** Para dibujar encima lo que va a salir. Sin la medida no hay vista previa, y se aplica igual. */
+async function loadPageSizes(fileId: string): Promise<void> {
+  if (useConvertStore.getState().pageSizes !== null) return;
+  const form: PdfForm | null = await tools()
+    .then((files) => files.formFields(fileId))
+    .catch(() => null);
+  if (form !== null && onlyPdf()?.id === fileId) {
+    useConvertStore.setState({ pageSizes: { fileId, pages: form.pages } });
+  }
+}
+
 // ─── Opciones con vista previa ───
+
+/** La imagen de la marca de agua. `false` si no se pudo leer. */
+export async function pickMarkImage(file: File): Promise<boolean> {
+  const picked = await readImage(file);
+  if (picked === null) return false;
+  setPdfOptions({ markImage: { ...picked, name: file.name } });
+  return true;
+}
 
 export function setPdfOptions(patch: Partial<PdfToolOptions>): void {
   useConvertStore.setState((state) => ({ pdf: { ...state.pdf, ...patch } }));
@@ -438,6 +481,12 @@ function refreshPreview(delay: number): void {
   }, delay);
 }
 
+/** Con varios PDF, las páginas pedidas tienen que estar al menos en el más largo. */
+function mostPages(): number {
+  const { files } = useConvertStore.getState();
+  return Math.max(0, ...files.map((file) => file.opened?.pageCount ?? 0));
+}
+
 /** `null`: a la acción le falta algo que escribir. */
 export function requestFor(
   action: Exclude<ConvertActionId, "compare">,
@@ -465,24 +514,20 @@ export function requestFor(
       };
     }
     case "split-pdf": {
-      if (pdf.splitBy === "page") return { kind: action, fileIds, split: { by: "page" } };
-      if (pdf.splitBy === "cuts") {
-        return pdf.cuts.length === 0
-          ? null
-          : { kind: action, fileIds, split: { by: "cuts", cuts: pdf.cuts } };
-      }
-      const maxBytes = megasToBytes(pdf.splitMegas);
-      return maxBytes === null ? null : { kind: action, fileIds, split: { by: "size", maxBytes } };
+      const split = splitFor(pdf, pages.length);
+      return split === null ? null : { kind: action, fileIds, split };
     }
     case "crop-pages": {
       const crop = cropFor(pdf);
       return crop === null ? null : { kind: action, fileIds, crop };
     }
-    case "number-pages":
-      return { kind: action, fileIds, position: pdf.numberAt, skipFirst: pdf.skipFirst };
+    case "number-pages": {
+      const numbering = numberingFor(pdf, mostPages());
+      return numbering === null ? null : { kind: action, fileIds, numbering };
+    }
     case "watermark-pdf": {
-      const text = pdf.watermark.trim();
-      return text === "" ? null : { kind: action, fileIds, text };
+      const watermark = watermarkFor(pdf, mostPages());
+      return watermark === null ? null : { kind: action, fileIds, watermark };
     }
     case "protect-pdf":
       return newPassword === ""

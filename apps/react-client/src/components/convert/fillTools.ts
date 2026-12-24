@@ -1,23 +1,43 @@
 /**
- * `fillTools.ts` — lo que se agrega al completar y firmar un PDF (ADR-258 §8):
- * qué mide, dónde cae y cómo se pide. Módulo puro. Todo en puntos, como se ve la
- * página.
+ * `fillTools.ts` — lo que se agrega al editar y firmar un PDF (ADR-258 §8 y
+ * ADR-272 §1): qué mide, dónde cae y cómo se pide. Módulo puro. Todo en puntos,
+ * como se ve la página.
  */
 
-import type {
-  EncodedPageImage,
-  PdfFieldValue,
-  PdfForm,
-  PdfStamp,
-} from "@anonly/anonymization-core";
+import type { PdfFieldValue, PdfFontFamily, PdfForm, PdfStamp } from "@anonly/anonymization-core";
 
-export type StampTool = "text" | "date" | "check" | "cross" | "signature";
+import type { PickedImage } from "./pickedImage.js";
+
+/** Se ponen con un clic. */
+export type PlaceTool = "text" | "date" | "check" | "cross" | "signature" | "image";
+/** Se dibujan arrastrando. */
+export type DrawTool = "highlight" | "pen" | "line" | "arrow" | "rect" | "ellipse";
+export type StampTool = PlaceTool | DrawTool;
 export type PageSize = PdfForm["pages"][number];
 
-export interface Signature {
-  readonly url: string;
-  readonly image: EncodedPageImage;
+export interface Point {
+  readonly x: number;
+  readonly y: number;
 }
+
+/** Con qué sale lo próximo que se ponga. */
+export interface StampStyle {
+  readonly color: string;
+  /** El resaltador tiene el suyo: en negro taparía. */
+  readonly highlight: string;
+  readonly font: PdfFontFamily;
+  readonly fontSize: number;
+  readonly bold: boolean;
+  readonly lineWidth: number;
+}
+export const DEFAULT_STAMP_STYLE: StampStyle = {
+  color: "#111827",
+  highlight: "#facc15",
+  font: "helvetica",
+  fontSize: 12,
+  bold: false,
+  lineWidth: 2,
+};
 
 interface Placed {
   readonly id: string;
@@ -29,18 +49,48 @@ interface Placed {
 }
 export type FillStamp = Placed &
   (
-    | { readonly kind: "text"; readonly text: string; readonly fontSize: number }
+    | {
+        readonly kind: "text";
+        readonly text: string;
+        readonly fontSize: number;
+        readonly font: PdfFontFamily;
+        readonly bold: boolean;
+        readonly color: string;
+      }
     | { readonly kind: "check" | "cross" }
-    | { readonly kind: "signature"; readonly signature: Signature }
+    | { readonly kind: "signature" | "image"; readonly picture: PickedImage }
+    | { readonly kind: "highlight"; readonly color: string }
+    | { readonly kind: "rect" | "ellipse"; readonly color: string; readonly lineWidth: number }
+    | {
+        readonly kind: "pen" | "line" | "arrow";
+        /** De 0 a 1 en su caja, como en `PdfStamp`. */
+        readonly points: readonly Point[];
+        readonly color: string;
+        readonly lineWidth: number;
+      }
   );
 
-const TEXT_SIZE = 12;
 const MARK_SIZE = 14;
-const SIGNATURE_WIDTH = 150;
+const PICTURE_WIDTH = 150;
 const MIN_SIDE = 6;
 const TEXT_SIZES = { min: 6, max: 72 };
+/** Con menos que esto fue un clic y no un dibujo. */
+const MIN_DRAWN = 4;
+/** Dos puntos del lápiz más cerca que esto son el mismo. */
+const PEN_STEP = 0.7;
 /** El interlineado con el que el motor escribe (Convert_Engine.md §6.18). */
 export const LINE_HEIGHT = 1.2;
+
+const DRAWN: ReadonlySet<string> = new Set<DrawTool>([
+  "highlight",
+  "pen",
+  "line",
+  "arrow",
+  "rect",
+  "ellipse",
+]);
+export const isDrawTool = (tool: StampTool | null): tool is DrawTool =>
+  tool !== null && DRAWN.has(tool);
 
 export function todayText(now: Date): string {
   const two = (value: number) => String(value).padStart(2, "0");
@@ -61,70 +111,210 @@ function inside<S extends FillStamp>(stamp: S, page: PageSize): S {
 
 /** Lo que se agrega con un clic: una marca, centrada ahí; un texto, desde ahí. */
 export function placeStamp(
-  tool: StampTool,
+  tool: PlaceTool,
   at: { readonly pageIndex: number; readonly x: number; readonly y: number },
   page: PageSize,
   {
     id,
     now,
-    signature,
-  }: { readonly id: string; readonly now: Date; readonly signature: Signature | null },
+    picture,
+    style: { font, fontSize, bold, color },
+  }: {
+    readonly id: string;
+    readonly now: Date;
+    /** La firma o la imagen que se va a poner. */
+    readonly picture: PickedImage | null;
+    readonly style: StampStyle;
+  },
 ): FillStamp | null {
   const { pageIndex } = at;
   if (tool === "text" || tool === "date") {
-    const height = TEXT_SIZE * LINE_HEIGHT;
+    const height = fontSize * LINE_HEIGHT;
+    const text = tool === "date" ? todayText(now) : "";
     return inside(
       {
         id,
         pageIndex,
         kind: "text",
-        text: tool === "date" ? todayText(now) : "",
-        fontSize: TEXT_SIZE,
+        text,
+        fontSize,
+        font,
+        bold,
+        color,
         x: at.x,
         y: at.y - height / 2,
-        width: 60,
+        width: fontSize * 5,
         height,
       },
       page,
     );
   }
-  let mark:
-    | { readonly kind: "check" | "cross" }
-    | { readonly kind: "signature"; readonly signature: Signature };
-  let width = MARK_SIZE;
-  let height = MARK_SIZE;
-  if (tool === "signature") {
-    if (signature === null) return null;
-    mark = { kind: "signature", signature };
-    const { widthPx, heightPx } = signature.image;
-    // Una firma en una hoja chica no la tapa entera.
-    width = Math.min(SIGNATURE_WIDTH, page.width / 2, (page.height / 2) * (widthPx / heightPx));
-    height = (width * heightPx) / widthPx;
-  } else mark = { kind: tool };
-  return inside(
-    { id, pageIndex, ...mark, width, height, x: at.x - width / 2, y: at.y - height / 2 },
-    page,
-  );
+  const centered = (width: number, height: number) => ({
+    id,
+    pageIndex,
+    width,
+    height,
+    x: at.x - width / 2,
+    y: at.y - height / 2,
+  });
+  if (tool === "check" || tool === "cross") {
+    return inside({ ...centered(MARK_SIZE, MARK_SIZE), kind: tool }, page);
+  }
+  if (picture === null) return null;
+  const { widthPx, heightPx } = picture.image;
+  // En una hoja chica no la tapa entera.
+  const width = Math.min(PICTURE_WIDTH, page.width / 2, (page.height / 2) * (widthPx / heightPx));
+  return inside({ ...centered(width, (width * heightPx) / widthPx), kind: tool, picture }, page);
+}
+
+/**
+ * Lo que se dibujó arrastrando por esos puntos. `null` si casi no se movió. Una
+ * caja nunca mide cero: una línea derecha va por el medio de la suya.
+ */
+export function drawStamp(
+  tool: DrawTool,
+  pageIndex: number,
+  trail: readonly Point[],
+  page: PageSize,
+  { id, style }: { readonly id: string; readonly style: StampStyle },
+): FillStamp | null {
+  const kept = trail.map(({ x, y }) => ({
+    x: clamp(x, 0, page.width),
+    y: clamp(y, 0, page.height),
+  }));
+  const first = kept[0];
+  const last = kept.at(-1);
+  if (first === undefined || last === undefined) return null;
+  const points =
+    tool === "pen"
+      ? kept.reduce<Point[]>((line, point) => {
+          const before = line.at(-1);
+          const near =
+            before !== undefined && Math.hypot(point.x - before.x, point.y - before.y) < PEN_STEP;
+          return near ? line : [...line, point];
+        }, [])
+      : [first, last];
+  const xs = points.map((point) => point.x);
+  const ys = points.map((point) => point.y);
+  const [left, top] = [Math.min(...xs), Math.min(...ys)];
+  const across = Math.max(...xs) - left;
+  const down = Math.max(...ys) - top;
+  if (points.length < 2 || Math.hypot(across, down) < MIN_DRAWN) return null;
+  const width = Math.max(1, across);
+  const height = Math.max(1, down);
+  const box = {
+    id,
+    pageIndex,
+    x: left - (width - across) / 2,
+    y: top - (height - down) / 2,
+    width,
+    height,
+  };
+  const { color, highlight, lineWidth } = style;
+  switch (tool) {
+    case "highlight":
+      return { ...box, kind: tool, color: highlight };
+    case "rect":
+    case "ellipse":
+      return { ...box, kind: tool, color, lineWidth };
+    case "pen":
+    case "line":
+    case "arrow":
+      return {
+        ...box,
+        kind: tool,
+        color,
+        lineWidth,
+        points: points.map(({ x, y }) => ({
+          x: clamp((x - box.x) / width, 0, 1),
+          y: clamp((y - box.y) / height, 0, 1),
+        })),
+      };
+  }
+}
+
+/** El trazo de un lápiz, una línea o una flecha, en puntos desde su caja (Convert_Engine.md §6.18). */
+export function strokePath(stamp: Extract<FillStamp, { points: unknown }>): string {
+  const points = stamp.points.map(({ x, y }) => ({ x: x * stamp.width, y: y * stamp.height }));
+  const write = (line: readonly Point[]) =>
+    `M${line.map(({ x, y }) => `${x.toFixed(2)} ${y.toFixed(2)}`).join("L")}`;
+  const tip = points.at(-1);
+  const before = points.at(-2);
+  if (stamp.kind !== "arrow" || tip === undefined || before === undefined) return write(points);
+  const angle = Math.atan2(tip.y - before.y, tip.x - before.x);
+  const side = 8 + 3 * stamp.lineWidth;
+  const barb = (by: number) => ({
+    x: tip.x - side * Math.cos(angle + by),
+    y: tip.y - side * Math.sin(angle + by),
+  });
+  return write(points) + write([barb(0.5), tip, barb(-0.5)]);
 }
 
 export function moveStamp(stamp: FillStamp, x: number, y: number, page: PageSize): FillStamp {
   return inside({ ...stamp, x, y }, page);
 }
 
-/** Estirar desde la esquina de abajo a la derecha: en proporción. Un texto cambia el tamaño de la letra. */
-export function scaleStamp(stamp: FillStamp, factor: number, page: PageSize): FillStamp {
-  const fits = Math.min(
-    (page.width - stamp.x) / stamp.width,
-    (page.height - stamp.y) / stamp.height,
-  );
-  const least = MIN_SIDE / Math.min(stamp.width, stamp.height);
+/** Una figura se estira libre; lo demás, en proporción. */
+const FREE: ReadonlySet<FillStamp["kind"]> = new Set(["highlight", "rect", "ellipse"]);
+
+/**
+ * Estirar desde la esquina de abajo a la derecha. Un texto cambia el tamaño de
+ * la letra. `across` y `down` son cuántas veces el ancho y el alto de antes.
+ */
+export function scaleStamp(
+  stamp: FillStamp,
+  across: number,
+  down: number,
+  page: PageSize,
+): FillStamp {
+  const widest = (page.width - stamp.x) / stamp.width;
+  const tallest = (page.height - stamp.y) / stamp.height;
+  if (FREE.has(stamp.kind)) {
+    return {
+      ...stamp,
+      width: clamp(stamp.width * across, MIN_SIDE, stamp.width * widest),
+      height: clamp(stamp.height * down, MIN_SIDE, stamp.height * tallest),
+    };
+  }
+  const factor = Math.min(Math.max(across, down, 0.05), widest, tallest);
   if (stamp.kind === "text") {
-    const fontSize = clamp(stamp.fontSize * Math.min(factor, fits), TEXT_SIZES.min, TEXT_SIZES.max);
+    const fontSize = clamp(stamp.fontSize * factor, TEXT_SIZES.min, TEXT_SIZES.max);
     const by = fontSize / stamp.fontSize;
     return { ...stamp, fontSize, width: stamp.width * by, height: stamp.height * by };
   }
-  const by = Math.max(Math.min(factor, fits), Math.min(1, least));
+  // El lado más largo es el que cuenta: una línea derecha no tiene alto.
+  const least = MIN_SIDE / Math.max(stamp.width, stamp.height);
+  const by = Math.max(factor, Math.min(1, least));
   return { ...stamp, width: stamp.width * by, height: stamp.height * by };
+}
+
+/** Le cambia lo que tenga: a una imagen, nada. */
+export function restyleStamp(stamp: FillStamp, patch: Partial<StampStyle>): FillStamp {
+  const { color, highlight, lineWidth, font, fontSize, bold } = patch;
+  switch (stamp.kind) {
+    case "text":
+      return {
+        ...stamp,
+        color: color ?? stamp.color,
+        font: font ?? stamp.font,
+        fontSize: fontSize ?? stamp.fontSize,
+        bold: bold ?? stamp.bold,
+      };
+    case "highlight":
+      return { ...stamp, color: highlight ?? stamp.color };
+    case "rect":
+    case "ellipse":
+    case "pen":
+    case "line":
+    case "arrow":
+      return {
+        ...stamp,
+        color: color ?? stamp.color,
+        lineWidth: lineWidth ?? stamp.lineWidth,
+      };
+    default:
+      return stamp;
+  }
 }
 
 const same = (a: readonly string[], b: readonly string[]) =>
@@ -146,12 +336,25 @@ export function fillContent(
     switch (stamp.kind) {
       case "text": {
         const text = stamp.text.trimEnd();
-        return text === "" ? [] : [{ ...base, kind: "text", text, fontSize: stamp.fontSize }];
+        const { fontSize, font, bold, color } = stamp;
+        return text === "" ? [] : [{ ...base, kind: "text", text, fontSize, font, bold, color }];
       }
       case "signature":
-        return [{ ...base, kind: "image", image: stamp.signature.image }];
-      default:
+      case "image":
+        return [{ ...base, kind: "image", image: stamp.picture.image }];
+      case "check":
+      case "cross":
         return [{ ...base, kind: stamp.kind }];
+      case "highlight":
+        return [{ ...base, kind: "highlight", color: stamp.color }];
+      case "rect":
+      case "ellipse":
+        return [{ ...base, kind: stamp.kind, color: stamp.color, lineWidth: stamp.lineWidth }];
+      default: {
+        const { points, color, lineWidth } = stamp;
+        const arrow = stamp.kind === "arrow" ? { arrow: true as const } : {};
+        return [{ ...base, kind: "path", points, color, lineWidth, ...arrow }];
+      }
     }
   });
   return fields.length + placed.length === 0 ? null : { fields, stamps: placed };

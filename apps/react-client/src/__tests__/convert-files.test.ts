@@ -18,6 +18,7 @@ const files = {
   splitPoints: vi.fn<IFileTools["splitPoints"]>(),
   run: vi.fn<IFileTools["run"]>(),
   close: vi.fn<IFileTools["close"]>(),
+  formFields: vi.fn<IFileTools["formFields"]>(),
 };
 const applyDeferredSettings = vi.fn();
 
@@ -54,6 +55,7 @@ const {
   undoPages,
 } = await import("../core-adapter/fileTools.js");
 const { useConvertStore } = await import("../store/convert.store.js");
+const { useFillStore } = await import("../store/fill.store.js");
 
 function engineError(code: EngineErrorCode, details: Record<string, unknown> = {}): EngineError {
   return EngineError.deserialize({
@@ -83,6 +85,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   files.close.mockResolvedValue();
   files.open.mockImplementation(openAsNamed);
+  files.formFields.mockResolvedValue({ pages: [{ width: 600, height: 800 }], fields: [] });
   openConvertScreen();
 });
 
@@ -473,8 +476,8 @@ describe("las páginas de un PDF (ADR-258 §5 y §10)", () => {
     cutAfter(1, state().sizeCuts ?? []);
     expect(state().pdf).toMatchObject({ splitBy: "cuts", cuts: [1, 2] });
     expect(requestFor("split-pdf", ["a"])).toMatchObject({ split: { by: "cuts", cuts: [1, 2] } });
-    setPdfOptions({ splitBy: "page" });
-    expect(requestFor("split-pdf", ["a"])).toMatchObject({ split: { by: "page" } });
+    setPdfOptions({ splitBy: "every", splitEvery: "1" });
+    expect(requestFor("split-pdf", ["a"])).toMatchObject({ split: { by: "every", count: 1 } });
   });
 
   it("muestra el recorte y descarta el que quedó viejo", async () => {
@@ -494,13 +497,14 @@ describe("las páginas de un PDF (ADR-258 §5 y §10)", () => {
 
   it("arma el pedido de numerar, marcar, proteger y pasar a imágenes", () => {
     setPdfOptions({
-      numberAt: "right",
-      skipFirst: true,
-      watermark: "  COPIA ",
+      numberPages: "2-3",
+      markText: "  COPIA ",
       imageFormat: "jpeg",
     });
-    expect(requestFor("number-pages", ["a"])).toMatchObject({ position: "right", skipFirst: true });
-    expect(requestFor("watermark-pdf", ["a"])).toMatchObject({ text: "COPIA" });
+    expect(requestFor("number-pages", ["a"])).toMatchObject({ numbering: { pages: [1, 2] } });
+    expect(requestFor("watermark-pdf", ["a"])).toMatchObject({
+      watermark: { content: { text: "COPIA" } },
+    });
     expect(requestFor("pdf-to-images", ["a"])).toMatchObject({ format: "jpeg" });
     expect(requestFor("clean-pdf", ["a"])).toMatchObject({ removeHiddenText: false });
     setPdfOptions({ imagesOf: "photos" });
@@ -510,7 +514,7 @@ describe("las páginas de un PDF (ADR-258 §5 y §10)", () => {
     const a4 = { page: "a4", orientation: "portrait", margin: 36 } as const;
     useConvertStore.setState({ images: a4 });
     expect(requestFor("to-pdf", ["a"])).toMatchObject({ images: a4 });
-    setPdfOptions({ watermark: "  " });
+    setPdfOptions({ markText: "  " });
     expect(requestFor("watermark-pdf", ["a"])).toBeNull();
     chooseAction("protect-pdf");
     expect(requestFor("protect-pdf", ["a"])).toBeNull();
@@ -540,5 +544,27 @@ describe("las páginas de un PDF (ADR-258 §5 y §10)", () => {
     });
     await runAction("pdf-to-images");
     expect(files.run).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("volver a un solo PDF con una acción elegida (ADR-272 §6)", () => {
+  it("vuelve a leer las medidas para dibujar la marca", async () => {
+    await addFiles([file("a.pdf")]);
+    chooseAction("number-pages");
+    const id = state().files[0]!.id;
+    await vi.waitFor(() => expect(state().pageSizes?.fileId).toBe(id));
+    await addFiles([file("b.pdf")]);
+    expect(state().pageSizes).toBeNull();
+    useConvertStore.setState({ sheetScale: 1 });
+    removeFile(state().files[1]!.id);
+    expect(state()).toMatchObject({ action: "number-pages", sheetScale: 1.5 });
+    await vi.waitFor(() => expect(state().pageSizes?.fileId).toBe(id));
+  });
+
+  it("vuelve a leer los casilleros para editar", async () => {
+    await addFiles([file("a.pdf"), file("b.pdf")]);
+    chooseAction("fill-pdf");
+    removeFile(state().files[1]!.id);
+    await vi.waitFor(() => expect(useFillStore.getState().form).not.toBeNull());
   });
 });

@@ -1,18 +1,21 @@
 /**
- * Las páginas a tamaño de lectura, para completar y firmar (ADR-258 §8): los
- * casilleros que el PDF ya trae y lo que se pone encima. Todo está en
+ * Las páginas a tamaño de lectura, para editar y firmar (ADR-258 §8 y ADR-272
+ * §1): los casilleros que el PDF ya trae, y lo que se pone o se dibuja encima. Todo está en
  * porcentajes de la página, así sigue al ancho de la ventana.
  */
 
 import type { PdfFormField } from "@anonly/anonymization-core";
 import { XIcon } from "lucide-react";
-import { useLayoutEffect, useRef, type CSSProperties, type PointerEvent } from "react";
+import { useEffect, useLayoutEffect, useRef, type CSSProperties, type PointerEvent } from "react";
 
 import {
   clickPage,
   dragStampTo,
+  drawOnPage,
+  finishDrawing,
   measureStamp,
   nudgeStamp,
+  pickTool,
   removeStamp,
   selectStamp,
   setField,
@@ -28,15 +31,22 @@ import { formatFileSize } from "../export/exportProgressFormat.js";
 import { shortcutHint } from "../toolbar/shortcutHint.js";
 
 import { pageCountLabel } from "./convertModel.js";
-import { LINE_HEIGHT, type FillStamp, type PageSize } from "./fillTools.js";
+import { FONT_CSS } from "./drawStyle.js";
+import {
+  isDrawTool,
+  LINE_HEIGHT,
+  strokePath,
+  type FillStamp,
+  type PageSize,
+  type Point,
+} from "./fillTools.js";
 import { PdfHeader } from "./PdfHeader.js";
 import { usePageImage } from "./usePageImage.js";
 import { useUndoKey } from "./useUndoKey.js";
 
 /** El ancho de la hoja en pantalla, como máximo. */
 const SHEET_WIDTH = 640;
-/** Lo que el motor escribe es Helvetica, y Arial mide lo mismo. */
-const LETTER = { fontFamily: "Helvetica, Arial, sans-serif", lineHeight: LINE_HEIGHT };
+const LETTER = { fontFamily: FONT_CSS.helvetica, lineHeight: LINE_HEIGHT };
 const FIELD =
   "absolute border border-[#93b4f5] bg-[#e8f0fe] text-[#111827] focus:outline-none focus:ring-2 focus:ring-[#2563eb] disabled:border-[#9ca3af] disabled:bg-white";
 
@@ -44,6 +54,16 @@ export function FillPages({ file }: { readonly file: ConvertFile }) {
   const editable = useConvertStore((state) => state.phase === "choose");
   const form = useFillStore((state) => state.form);
   useUndoKey(editable, undoStamps);
+  // Escape suelta la herramienta: si no, no se puede tocar lo que ya está puesto.
+  useEffect(() => {
+    if (!editable) return;
+    const onKey = (event: KeyboardEvent) => {
+      const { tool } = useFillStore.getState();
+      if (event.key === "Escape" && tool !== null) pickTool(tool);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [editable]);
   return (
     <section
       aria-label={file.name}
@@ -82,7 +102,21 @@ function FillPage({
   );
   const fields = useFillStore((state) => state.form?.fields);
   const stamps = useFillStore((state) => state.stamps);
-  const placing = useFillStore((state) => state.tool !== null);
+  const draft = useFillStore((state) => (state.draft?.pageIndex === index ? state.draft : null));
+  const placing = useFillStore((state) => state.tool !== null) && editable;
+  const drawing = useFillStore((state) => isDrawTool(state.tool)) && editable;
+  const trail = useRef<Point[] | null>(null);
+
+  function pointAt(event: { clientX: number; clientY: number; currentTarget: Element }): Point {
+    const box = event.currentTarget.getBoundingClientRect();
+    const scale = page.width / box.width;
+    return { x: (event.clientX - box.left) * scale, y: (event.clientY - box.top) * scale };
+  }
+  function finish(keep: boolean): void {
+    if (trail.current === null) return;
+    trail.current = null;
+    finishDrawing(keep);
+  }
   return (
     <div
       ref={ref}
@@ -90,13 +124,25 @@ function FillPage({
       aria-label={`Página ${index + 1}`}
       onClick={(event) => {
         if (!editable) return;
-        const box = event.currentTarget.getBoundingClientRect();
-        const scale = page.width / box.width;
-        clickPage(index, (event.clientX - box.left) * scale, (event.clientY - box.top) * scale);
+        const { x, y } = pointAt(event);
+        clickPage(index, x, y);
       }}
+      onPointerDown={(event) => {
+        if (!drawing || event.button !== 0) return;
+        event.preventDefault();
+        event.currentTarget.setPointerCapture(event.pointerId);
+        trail.current = [pointAt(event)];
+      }}
+      onPointerMove={(event) => {
+        if (trail.current === null) return;
+        trail.current.push(pointAt(event));
+        drawOnPage(index, trail.current);
+      }}
+      onPointerUp={() => finish(true)}
+      onPointerCancel={() => finish(false)}
       className={`relative w-full shrink-0 bg-white shadow-md [container-type:inline-size] ${
-        placing && editable ? "cursor-crosshair [&_*]:pointer-events-none" : ""
-      }`}
+        placing ? "cursor-crosshair [&_*]:pointer-events-none" : ""
+      } ${drawing ? "touch-none" : ""}`}
       style={{ maxWidth: SHEET_WIDTH, aspectRatio: `${page.width} / ${page.height}` }}
     >
       {image === null ? null : (
@@ -126,6 +172,11 @@ function FillPage({
         stamp.pageIndex === index ? (
           <Stamp key={stamp.id} stamp={stamp} page={page} editable={editable} />
         ) : null,
+      )}
+      {draft === null ? null : (
+        <div aria-hidden className="absolute" style={placeOf(draft, page)}>
+          <StampPicture stamp={draft} />
+        </div>
       )}
     </div>
   );
@@ -257,6 +308,13 @@ const STAMP_NAME: Readonly<Record<FillStamp["kind"], string>> = {
   check: "Tilde",
   cross: "Cruz",
   signature: "Tu firma",
+  image: "Imagen",
+  highlight: "Resaltado",
+  pen: "Dibujo",
+  line: "Línea",
+  arrow: "Flecha",
+  rect: "Recuadro",
+  ellipse: "Círculo",
 };
 const ARROWS: Readonly<Record<string, readonly [number, number]>> = {
   ArrowLeft: [-1, 0],
@@ -264,6 +322,16 @@ const ARROWS: Readonly<Record<string, readonly [number, number]>> = {
   ArrowUp: [0, -1],
   ArrowDown: [0, 1],
 };
+/** Solo se agarran del trazo: adentro de un recuadro se puede tocar lo que haya. */
+const OUTLINED: ReadonlySet<FillStamp["kind"]> = new Set([
+  "rect",
+  "ellipse",
+  "pen",
+  "line",
+  "arrow",
+]);
+/** Cuánto de más se puede errarle a un trazo fino, en puntos. */
+const GRAB = 12;
 /** Con menos que esto fue un clic, no un arrastre. */
 const DRAG_PX = 3;
 
@@ -325,7 +393,7 @@ function Stamp({
     else {
       const wider = (from.width + dx * scale) / from.width;
       const taller = (from.height + dy * scale) / from.height;
-      stretchStamp(from, Math.max(wider, taller, 0.05));
+      stretchStamp(from, wider, taller);
     }
   }
 
@@ -336,6 +404,7 @@ function Stamp({
   return (
     <div
       role="button"
+      data-stamp={stamp.kind}
       tabIndex={editable ? 0 : -1}
       aria-label={`${STAMP_NAME[stamp.kind]}. Con las flechas se mueve y con Suprimir se saca`}
       onClick={(event) => event.stopPropagation()}
@@ -355,6 +424,8 @@ function Stamp({
       onPointerUp={release}
       onPointerCancel={release}
       className={`absolute touch-none focus:outline-none ${editable ? "cursor-grab" : ""} ${
+        OUTLINED.has(stamp.kind) ? "pointer-events-none" : ""
+      } ${
         selected
           ? "rounded-[2px] outline outline-[1.5px] outline-offset-[3px] outline-[#2563eb]"
           : ""
@@ -364,9 +435,53 @@ function Stamp({
     >
       {stamp.kind === "text" ? (
         <StampText stamp={stamp} page={page} editable={editable} />
-      ) : stamp.kind === "signature" ? (
-        <img src={stamp.signature.url} alt="" draggable={false} className="h-full w-full" />
       ) : (
+        <StampPicture stamp={stamp} grabbable={editable} />
+      )}
+      {selected ? (
+        <>
+          <button
+            type="button"
+            aria-label="Sacar de la página"
+            title="Sacar de la página"
+            onPointerDown={(event) => event.stopPropagation()}
+            onClick={() => erase(stamp)}
+            className="pointer-events-auto absolute -right-4 -top-4 flex h-6 w-6 items-center justify-center rounded-full bg-[#111827] text-white"
+          >
+            <XIcon className="h-3 w-3" aria-hidden />
+          </button>
+          <span
+            title="Cambiar el tamaño"
+            onPointerDown={(event) => grab(event, "stretch")}
+            onPointerMove={follow}
+            onPointerUp={release}
+            onPointerCancel={release}
+            className="pointer-events-auto absolute -bottom-2 -right-2 h-3.5 w-3.5 cursor-nwse-resize touch-none rounded-full border-2 border-white bg-[#2563eb]"
+          />
+        </>
+      ) : null}
+    </div>
+  );
+}
+
+/** Todo lo que no es un texto. */
+function StampPicture({
+  stamp,
+  grabbable = false,
+}: {
+  readonly stamp: FillStamp;
+  readonly grabbable?: boolean;
+}) {
+  const { width, height } = stamp;
+  switch (stamp.kind) {
+    case "text":
+      return null;
+    case "signature":
+    case "image":
+      return <img src={stamp.picture.url} alt="" draggable={false} className="h-full w-full" />;
+    case "check":
+    case "cross":
+      return (
         <svg viewBox="0 0 24 24" aria-hidden className="h-full w-full">
           <path
             d={stamp.kind === "check" ? "M3 13 9 20 21 4" : "M4 4 20 20M20 4 4 20"}
@@ -377,31 +492,50 @@ function Stamp({
             strokeLinejoin="round"
           />
         </svg>
-      )}
-      {selected ? (
-        <>
-          <button
-            type="button"
-            aria-label="Sacar de la página"
-            title="Sacar de la página"
-            onPointerDown={(event) => event.stopPropagation()}
-            onClick={() => erase(stamp)}
-            className="absolute -right-4 -top-4 flex h-6 w-6 items-center justify-center rounded-full bg-[#111827] text-white"
-          >
-            <XIcon className="h-3 w-3" aria-hidden />
-          </button>
-          <span
-            title="Cambiar el tamaño"
-            onPointerDown={(event) => grab(event, "stretch")}
-            onPointerMove={follow}
-            onPointerUp={release}
-            onPointerCancel={release}
-            className="absolute -bottom-2 -right-2 h-3.5 w-3.5 cursor-nwse-resize touch-none rounded-full border-2 border-white bg-[#2563eb]"
-          />
-        </>
-      ) : null}
-    </div>
-  );
+      );
+    case "highlight":
+      return (
+        <div
+          className="h-full w-full opacity-50 mix-blend-multiply"
+          style={{ backgroundColor: stamp.color }}
+        />
+      );
+    default: {
+      const line = {
+        fill: "none",
+        stroke: stamp.color,
+        strokeWidth: stamp.lineWidth,
+        strokeLinecap: "round",
+        strokeLinejoin: "round",
+      } as const;
+      const shape = (extra: React.SVGProps<SVGElement>) => {
+        const props = { ...line, ...extra } as object;
+        if (stamp.kind === "rect") return <rect width={width} height={height} {...props} />;
+        if (stamp.kind === "ellipse") {
+          const [rx, ry] = [width / 2, height / 2];
+          return <ellipse cx={rx} cy={ry} rx={rx} ry={ry} {...props} />;
+        }
+        return "points" in stamp ? <path d={strokePath(stamp)} {...props} /> : null;
+      };
+      return (
+        <svg
+          viewBox={`0 0 ${width} ${height}`}
+          preserveAspectRatio="none"
+          aria-hidden
+          className="block h-full w-full overflow-visible"
+        >
+          {shape({})}
+          {grabbable
+            ? shape({
+                stroke: "transparent",
+                strokeWidth: stamp.lineWidth + GRAB,
+                className: "[pointer-events:stroke]",
+              })
+            : null}
+        </svg>
+      );
+    }
+  }
 }
 
 function StampText({
@@ -414,7 +548,7 @@ function StampText({
   readonly editable: boolean;
 }) {
   const ref = useRef<HTMLTextAreaElement>(null);
-  const { id, text, fontSize } = stamp;
+  const { id, text, fontSize, font, bold, color } = stamp;
   // El que se acaba de poner vacío espera que se escriba.
   useLayoutEffect(() => {
     if (ref.current?.value === "") ref.current.focus({ preventScroll: true });
@@ -427,7 +561,7 @@ function StampText({
     const scale = page.width / sheet.getBoundingClientRect().width;
     const own = area.getBoundingClientRect();
     measureStamp(id, own.width * scale, own.height * scale);
-  }, [id, text, fontSize, page]);
+  }, [id, text, fontSize, font, bold, page]);
   return (
     <textarea
       ref={ref}
@@ -438,8 +572,14 @@ function StampText({
       disabled={!editable}
       spellCheck={false}
       onChange={(event) => writeStamp(id, event.target.value)}
-      className="block resize-none overflow-hidden whitespace-pre border-0 bg-transparent p-0 text-black [field-sizing:content] placeholder:text-[#5b6472] focus:outline-none"
-      style={{ ...LETTER, fontSize: points(fontSize, page) }}
+      className="block resize-none overflow-hidden whitespace-pre border-0 bg-transparent p-0 [field-sizing:content] placeholder:text-[#5b6472] focus:outline-none"
+      style={{
+        fontFamily: FONT_CSS[font],
+        fontWeight: bold ? 700 : 400,
+        lineHeight: LINE_HEIGHT,
+        color,
+        fontSize: points(fontSize, page),
+      }}
     />
   );
 }

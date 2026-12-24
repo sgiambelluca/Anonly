@@ -68,7 +68,7 @@ describe("«Convertir archivos»: qué se ofrece (ADR-257 §1)", () => {
     expect(menuFor([opened("pdf")]).map((group) => group.title)).toEqual([
       "Pasar a",
       "Páginas",
-      "Completar y proteger",
+      "Editar y proteger",
       "Archivo",
     ]);
     expect(menuFor([opened("pdf"), opened("pdf")]).map((group) => group.title)).toEqual([

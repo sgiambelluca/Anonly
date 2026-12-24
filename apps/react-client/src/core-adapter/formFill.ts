@@ -1,25 +1,29 @@
 /**
- * `formFill.ts` — completar y firmar un PDF (ADR-258 §8): los casilleros que ya
- * trae, y lo que el usuario pone encima. La firma vive en memoria mientras la
+ * `formFill.ts` — editar y firmar un PDF (ADR-258 §8 y ADR-272 §1): los
+ * casilleros que ya trae, y lo que el usuario pone encima. La firma vive en memoria mientras la
  * pantalla está abierta.
  */
 
 import {
+  drawStamp,
   fillContent,
+  isDrawTool,
   liftInk,
   moveStamp,
   placeStamp,
+  restyleStamp,
   scaleStamp,
   type FillStamp,
-  type Signature,
+  type Point,
+  type StampStyle,
   type StampTool,
 } from "../components/convert/fillTools.js";
 import { EMPTY_FILL_STATE, useFillStore } from "../store/fill.store.js";
 
+import { forgetImages, keepCanvas, readImage } from "./pickedImages.js";
+
 import { getCoreWhenReady } from "./index.js";
 
-/** Las firmas de esta visita: una que se cambió puede seguir puesta en la página. */
-let signatureUrls: string[] = [];
 /** Para deshacer lo que se puso en la página. */
 let before: (readonly FillStamp[])[] = [];
 
@@ -27,14 +31,13 @@ let before: (readonly FillStamp[])[] = [];
 export function resetFill(fileId: string | null = null): void {
   if (useFillStore.getState().fileId === fileId && fileId !== null) return;
   before = [];
-  const { signature } = useFillStore.getState();
-  useFillStore.setState({ ...EMPTY_FILL_STATE, fileId, signature });
+  const { signature, style } = useFillStore.getState();
+  useFillStore.setState({ ...EMPTY_FILL_STATE, fileId, signature, style });
 }
 
 /** Al salir de la pantalla se va también la firma. */
 export function forgetSignature(): void {
-  for (const url of signatureUrls) URL.revokeObjectURL(url);
-  signatureUrls = [];
+  forgetImages();
   before = [];
   useFillStore.setState(EMPTY_FILL_STATE);
 }
@@ -68,6 +71,8 @@ export function pickTool(tool: StampTool): void {
   useFillStore.setState((state) => ({
     tool: state.tool === tool ? null : tool,
     selected: null,
+    // Soltarla a mitad de un trazo lo descarta.
+    draft: null,
   }));
 }
 
@@ -83,16 +88,61 @@ export function selectStamp(id: string | null): void {
   });
 }
 
+/** Elige la imagen que se va a poner. `false` si no se pudo leer. */
+export async function pickPicture(file: File): Promise<boolean> {
+  const picture = await readImage(file);
+  if (picture === null) return false;
+  useFillStore.setState({ picture, tool: "image", selected: null });
+  return true;
+}
+
+/** Cambia cómo sale lo próximo y, si hay algo marcado, también eso. */
+export function setStampStyle(patch: Partial<StampStyle>): void {
+  const { selected, stamps } = useFillStore.getState();
+  if (selected !== null) before.push(stamps);
+  useFillStore.setState((state) => ({
+    style: { ...state.style, ...patch },
+    stamps: state.stamps.map((stamp) =>
+      stamp.id === selected ? restyleStamp(stamp, patch) : stamp,
+    ),
+  }));
+}
+
 /** Un clic en la página: pone lo elegido, o suelta lo que estaba marcado. */
 export function clickPage(pageIndex: number, x: number, y: number): void {
-  const { form, tool, signature, stamps } = useFillStore.getState();
+  const { form, tool, signature, picture, stamps, style } = useFillStore.getState();
   const page = form?.pages[pageIndex];
+  if (isDrawTool(tool)) return;
   if (tool === null || page === undefined) return selectStamp(null);
   const id = crypto.randomUUID();
-  const stamp = placeStamp(tool, { pageIndex, x, y }, page, { id, now: new Date(), signature });
+  const stamp = placeStamp(tool, { pageIndex, x, y }, page, {
+    id,
+    now: new Date(),
+    picture: tool === "image" ? picture : signature,
+    style,
+  });
   if (stamp === null) return;
   before.push(stamps);
   useFillStore.setState({ stamps: [...stamps, stamp], tool: null, selected: id });
+}
+
+/** Lo que se lleva dibujado, mientras se arrastra. */
+export function drawOnPage(pageIndex: number, trail: readonly Point[]): void {
+  const { form, tool, style } = useFillStore.getState();
+  const page = form?.pages[pageIndex];
+  if (!isDrawTool(tool) || page === undefined) return;
+  useFillStore.setState({
+    draft: drawStamp(tool, pageIndex, trail, page, { id: crypto.randomUUID(), style }),
+    selected: null,
+  });
+}
+
+/** Al soltar. La herramienta sigue elegida, para dibujar otra. */
+export function finishDrawing(keep: boolean): void {
+  const { draft, stamps } = useFillStore.getState();
+  if (draft === null || !keep) return useFillStore.setState({ draft: null });
+  before.push(stamps);
+  useFillStore.setState({ stamps: [...stamps, draft], draft: null, selected: draft.id });
 }
 
 function change(id: string, next: (stamp: FillStamp) => FillStamp): void {
@@ -114,8 +164,8 @@ export function dragStampTo(id: string, x: number, y: number): void {
 }
 
 /** Siempre desde cómo estaba al empezar a estirar. */
-export function stretchStamp(start: FillStamp, factor: number): void {
-  change(start.id, () => scaleStamp(start, factor, pageOf(start)));
+export function stretchStamp(start: FillStamp, across: number, down: number): void {
+  change(start.id, () => scaleStamp(start, across, down, pageOf(start)));
 }
 
 /** Con el teclado. */
@@ -145,7 +195,19 @@ export function removeStamp(id: string): void {
 
 export function undoStamps(): void {
   const stamps = before.pop();
-  if (stamps !== undefined) useFillStore.setState({ stamps, selected: null });
+  if (stamps === undefined) return;
+  // Escribir no es un paso: lo escrito después se conserva.
+  const written = new Map(
+    useFillStore
+      .getState()
+      .stamps.flatMap((stamp) => (stamp.kind === "text" ? [[stamp.id, stamp.text]] : [])),
+  );
+  useFillStore.setState({
+    stamps: stamps.map((stamp) =>
+      stamp.kind === "text" ? { ...stamp, text: written.get(stamp.id) ?? stamp.text } : stamp,
+    ),
+    selected: null,
+  });
 }
 
 // ─── La firma ───
@@ -160,18 +222,7 @@ async function keepSignature(
 ): Promise<void> {
   const cut = new OffscreenCanvas(box.width, box.height);
   cut.getContext("2d")?.drawImage(canvas, -box.x, -box.y);
-  const blob = await cut.convertToBlob({ type: "image/png" });
-  const signature: Signature = {
-    url: URL.createObjectURL(blob),
-    image: {
-      bytes: await blob.arrayBuffer(),
-      format: "png",
-      widthPx: box.width,
-      heightPx: box.height,
-    },
-  };
-  signatureUrls.push(signature.url);
-  useFillStore.setState({ signature });
+  useFillStore.setState({ signature: await keepCanvas(cut) });
 }
 
 /** `path` es lo dibujado en un recuadro de `width` × `height`. */
