@@ -15,6 +15,8 @@ vi.mock("tesseract.js", () => ({
 }));
 
 import { OcrEngine } from "../ocr.engine.js";
+import { OcrTimeoutError } from "../ocr.errors.js";
+import { kernelDispose, kernelRecognize } from "../worker/kernel.js";
 
 import {
   createEncodedPageImage,
@@ -195,6 +197,80 @@ describe("segunda lectura (ADR-264)", () => {
     paint(faint);
     const high = await read({ body, second: [80] });
     expect(high.output.words.map((word) => word.confidence)).toEqual([0.95, 0.8]);
+  });
+
+  it("a doubtful word stays when the new one barely touches it", async () => {
+    const faint = { x: 60, y: 160, width: 96, height: 8, shade: 215 };
+    // La lectura nueva solo le pisa los dos puntos de arriba.
+    const doubtful = { confidence: 40, box: { x: 70, y: 166, width: 30, height: 12 } };
+    paint(faint);
+    const { output } = await read({
+      body: [{ confidence: 95, box: BODY }, doubtful],
+      second: [92],
+    });
+    expect(output.words.map((word) => word.confidence)).toEqual([0.95, 0.4, 0.92]);
+  });
+
+  it("a page after a cancelled second reading keeps its deadline and its cancel", async () => {
+    // Como Tesseract: de a un pedido, y uno nuevo espera al anterior.
+    let queue: Promise<unknown> = Promise.resolve();
+    const serial = <T>(job: () => Promise<T>): Promise<T> => {
+      const result = queue.then(job);
+      queue = result.catch(() => undefined);
+      return result;
+    };
+    let finish = (): void => undefined;
+    let hang = false;
+    const recognize = vi.fn((image: unknown) =>
+      serial(async () => {
+        if (hang && isSecond(image)) {
+          await new Promise<void>((resolve) => (finish = resolve));
+        }
+        return { jobId: "j", data: mockRecognizeData([]) };
+      }),
+    );
+    vi.mocked(createWorker).mockResolvedValue(
+      mockTesseractWorker(mockRecognizeData([]), {
+        recognize,
+        setParameters: vi.fn(() => serial(() => Promise.resolve({ jobId: "p", data: null }))),
+      }),
+    );
+    const payload: OcrPagePayload = {
+      documentId: "doc-264",
+      pageIndex: 0,
+      image: createEncodedPageImage(WIDTH, HEIGHT),
+      dpi: DPI,
+      languages: ["spa"],
+      orientation: 0,
+    };
+    const run = (page: Partial<OcrPagePayload>, timeoutMs: number, controller: AbortController) =>
+      kernelRecognize({ ...payload, ...page }, { timeoutMs, abortSignal: controller.signal });
+    await kernelDispose();
+    try {
+      hang = true;
+      paint({ x: 60, y: 160, width: 96, height: 8, shade: 215 });
+      const first = new AbortController();
+      const cancelled = run({ known: [] }, 50_000, first);
+      await vi.waitFor(() => expect(recognize).toHaveBeenCalled());
+      first.abort();
+      await expect(cancelled).rejects.toBeInstanceOf(CancelledError);
+
+      await expect(run({ pageIndex: 1 }, 20, new AbortController())).rejects.toBeInstanceOf(
+        OcrTimeoutError,
+      );
+      // Con otra resolución, el primer cambio que espera es el del DPI.
+      const next = new AbortController();
+      const waiting = run({ pageIndex: 2, dpi: 2 * DPI }, 50_000, next);
+      setTimeout(() => next.abort(), 20);
+      await expect(waiting).rejects.toBeInstanceOf(CancelledError);
+
+      hang = false;
+      finish();
+      await expect(run({ pageIndex: 3 }, 50_000, new AbortController())).resolves.toBeDefined();
+    } finally {
+      finish();
+      await kernelDispose();
+    }
   });
 
   it("sideways words keep the lower floor of ADR-121", async () => {

@@ -64,6 +64,62 @@ describe("tinta que la pasada principal no leyó (ADR-264)", () => {
     expect((rows[0]?.y ?? 0) + (rows[0]?.height ?? 0)).toBeGreaterThanOrEqual(88);
   });
 
+  it("a faint paragraph is read and a faint photo is not", () => {
+    const dpi = 200;
+    const px = (points: number): number => Math.round((points * dpi) / 72);
+    /** Renglones de «letras»: bloques claros, algunos con descendente. */
+    const paragraph = (lines: number, body: number, pitch: number, degrees: number): Ink[] => {
+      const inks: Ink[] = [];
+      const glyph = Math.round(px(body) * 0.4);
+      const slope = Math.tan((degrees * Math.PI) / 180);
+      for (let line = 0; line < lines; line++) {
+        for (let n = 0, x = 100; x < 1100; n++, x += glyph + 4) {
+          if (n % 7 === 6) continue; // el espacio entre palabras
+          const tail = n % 5 === 0 ? Math.round(px(body) * 0.2) : 0;
+          const y = 100 + Math.round(line * px(pitch) + (x - 100) * slope);
+          const height = Math.round(px(body) * 0.72) + tail;
+          inks.push({ x, y, width: glyph, height, shade: 212 });
+        }
+      }
+      return inks;
+    };
+    // Sin el cuerpo oscuro, el corte de la hoja caería en el gris claro.
+    const body: Ink = { x: 100, y: 20, width: 900, height: 40, shade: 10 };
+    for (const lines of [3, 4, 6]) {
+      for (const [size, pitch] of [
+        [8, 9.6],
+        [10, 12],
+        [12, 18],
+      ] as const) {
+        for (const degrees of [0, 1]) {
+          const inks = paragraph(lines, size, pitch, degrees);
+          const image = page(1300, 600, [body, ...inks]);
+          const rows = faintRows(image, levelsOf(image), dpi);
+          const label = `${lines} renglones, cuerpo ${size}, ${degrees}°`;
+          for (const { y, height } of inks) {
+            const covered = rows.some((r) => r.y <= y && r.y + r.height >= y + height);
+            expect(covered, label).toBe(true);
+          }
+        }
+      }
+    }
+
+    const photo = page(1300, 600, [body, { x: 100, y: 100, width: 600, height: 300, shade: 215 }]);
+    expect(faintRows(photo, levelsOf(photo), dpi)).toEqual([]);
+    // Una mancha con degradado: más clara hacia abajo, sin filas vacías en el medio.
+    const stain = page(1300, 600, [
+      body,
+      ...Array.from({ length: 300 }, (_, i) => ({
+        x: 100,
+        y: 100 + i,
+        width: 600,
+        height: 1,
+        shade: 200 + Math.floor(i / 12),
+      })),
+    ]);
+    expect(faintRows(stain, levelsOf(stain), dpi)).toEqual([]);
+  });
+
   it("finds sideways ink in the margins, small and large apart, and not in the middle", () => {
     const stamp: Ink = { x: 900, y: 100, width: 10, height: 80, shade: 10 };
     const middle: Ink = { x: 400, y: 300, width: 160, height: 500, shade: 10 };

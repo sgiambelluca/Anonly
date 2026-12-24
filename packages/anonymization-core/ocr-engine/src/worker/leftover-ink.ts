@@ -36,8 +36,10 @@ const MIN_CONTRAST = 20;
 const CELL_INCHES = 0.08;
 /** Fracción de la celda con tinta para que cuente: menos es polvo del escáner. */
 const MIN_CELL_INK = 0.047;
-/** Un renglón claro no pasa este alto; más es una foto o una mancha. */
+/** Un renglón claro no pasa este alto; más es un párrafo, una foto o una mancha. */
 const MAX_ROW_CELLS = 5;
+/** Ancho del tajo en el que se buscan los renglones de un grupo alto. */
+const SLICE_INCHES = 0.5;
 const MIN_CELLS = 3;
 /** Lo que ocupa a cada lado de la hoja lo que se toma por margen. */
 const MARGIN_RATIO = 0.2;
@@ -155,12 +157,55 @@ function groupCells(
 }
 
 /**
+ * Si un grupo alto es un párrafo: en la mayoría de los tajos con tinta, esta se
+ * corta en dos renglones o más, ninguno alto, con filas sin tinta en el medio.
+ * Una foto o una mancha tiene tinta de corrido.
+ */
+function isParagraph(
+  { data, width, height }: GrayImage,
+  { paper, cut }: Levels,
+  dpi: number,
+  { left, right, top, bottom }: Group,
+  dark: Uint8Array,
+): boolean {
+  const cell = cellOf(dpi);
+  const columns = Math.ceil(width / cell);
+  const slice = Math.round(dpi * SLICE_INCHES);
+  const end = Math.min(width, (right + 1) * cell);
+  const floor = Math.min(height, (bottom + 1) * cell);
+  let inked = 0;
+  let lined = 0;
+  for (let from = left * cell; from < end; from += slice) {
+    const to = Math.min(end, from + slice);
+    let rows = 0;
+    let tallest = 0;
+    let run = 0;
+    for (let y = top * cell; y < floor; y += 1) {
+      const row = Math.floor(y / cell) * columns;
+      let ink = false;
+      for (let x = from; x < to && !ink; x += 1) {
+        const shade = data[y * width + x] as number;
+        ink = shade > cut && shade < paper - MIN_CONTRAST && dark[row + Math.floor(x / cell)] === 0;
+      }
+      if (ink && run === 0) rows += 1;
+      run = ink ? run + 1 : 0;
+      tallest = Math.max(tallest, run);
+    }
+    if (rows === 0) continue;
+    inked += 1;
+    if (rows >= 2 && tallest <= MAX_ROW_CELLS * cell) lined += 1;
+  }
+  return lined * 2 > inked;
+}
+
+/**
  * Los renglones de tinta más clara que el corte, a todo el ancho de la hoja. Una
  * celda con algo de tinta oscura no cuenta: es el borde suavizado de una letra
  * que la pasada principal ya vio.
  */
-export function faintRows(image: GrayImage, { paper, cut }: Levels, dpi: number): Crop[] {
+export function faintRows(image: GrayImage, levels: Levels, dpi: number): Crop[] {
   const { data, width, height } = image;
+  const { paper, cut } = levels;
   const cell = cellOf(dpi);
   const columns = Math.ceil(width / cell);
   const rows = Math.ceil(height / cell);
@@ -181,11 +226,11 @@ export function faintRows(image: GrayImage, { paper, cut }: Levels, dpi: number)
   );
   const pad = Math.round(cell / 2);
   const bands: { y: number; bottom: number }[] = [];
-  for (const { left, right, top, bottom, cells } of groupCells(marked, columns, rows, 2, 1).sort(
-    (a, b) => a.top - b.top,
-  )) {
+  for (const group of groupCells(marked, columns, rows, 2, 1).sort((a, b) => a.top - b.top)) {
+    const { left, right, top, bottom, cells } = group;
     const tall = bottom - top + 1;
-    if (cells < MIN_CELLS || tall > MAX_ROW_CELLS || right - left + 1 <= tall) continue;
+    if (cells < MIN_CELLS || right - left + 1 <= tall) continue;
+    if (tall > MAX_ROW_CELLS && !isParagraph(image, levels, dpi, group, dark)) continue;
     const y = Math.max(0, top * cell - pad);
     const end = Math.min(height, (bottom + 1) * cell + pad);
     const last = bands.at(-1);

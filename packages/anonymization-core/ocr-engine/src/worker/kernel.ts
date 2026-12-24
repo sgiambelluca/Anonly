@@ -160,7 +160,8 @@ type Thresholding = "0" | "1";
 const ONE_CUT: Thresholding = "0";
 const BY_ZONES: Thresholding = "1";
 /** ADR-264 §3: último `thresholding_method` aplicado. Una instancia nueva nace con uno solo. */
-let appliedThresholding: Thresholding = ONE_CUT;
+/** `null` es que no se sabe: un cambio de modo quedó a medias. */
+let appliedThresholding: Thresholding | null = ONE_CUT;
 /** ADR-112 §1: si la instancia vigente ya tiene aplicado `PAGE_SEG_MODE`. */
 let pageSegModeApplied = false;
 
@@ -232,12 +233,25 @@ async function ensureWorkerLoaded(languages: ReadonlyArray<string>): Promise<voi
  * rechaza no debe voltear la página. Sin el modo aplicado se reconoce con el
  * default de Tesseract, que es exactamente el comportamiento previo al ADR.
  */
-async function ensurePageSegModeApplied(): Promise<void> {
+async function ensurePageSegModeApplied(
+  documentId: string,
+  pageIndex: number,
+  opts: KernelRecognizeOptions,
+): Promise<void> {
   if (worker === null || pageSegModeApplied) return;
+  const activeWorker = worker;
   try {
-    await worker.setParameters({ tessedit_pageseg_mode: PAGE_SEG_MODE });
+    await withinDeadline(
+      () => activeWorker.setParameters({ tessedit_pageseg_mode: PAGE_SEG_MODE }),
+      documentId,
+      pageIndex,
+      opts.timeoutMs,
+      opts.abortSignal,
+    );
     pageSegModeApplied = true;
-  } catch {
+  } catch (err: unknown) {
+    // Con plazo y cancelación, como el DPI (caso 65).
+    if (err instanceof CancelledError || err instanceof OcrTimeoutError) throw err;
     // best-effort: seguir reconociendo con el modo default.
   }
 }
@@ -308,9 +322,8 @@ function releaseCanvasBackingStore(canvas: OffscreenCanvas): void {
  * `kernelRecognizeRotated` (orientación ≠ 0, el ~1 % de las páginas, ver más
  * abajo), donde el enderezado de ADR-120 necesita la página entera en
  * píxeles. El camino con orientación 0 (`kernelRecognizeUpright`) nunca pasa
- * por acá: el reconocimiento principal usa el `Blob` directo y las franjas de
- * margen decodifican solo su recorte (`decodeStrip`) — cero superficies de
- * página completa.
+ * por acá: el reconocimiento principal usa el `Blob` directo, sin ninguna
+ * superficie de página completa.
  */
 async function decodeEncodedImage(
   image: EncodedPageImage,
@@ -422,23 +435,55 @@ function clampConfidence(value: number): number {
  * la estimaba de la imagen. Se aplica cuando cambia respecto de la instancia
  * vigente: el worker vive entre páginas y el dpi viaja por payload.
  * Best-effort — un `setParameters` que rechaza no debe voltear la página.
+ *
+ * Tesseract atiende de a un pedido: detrás de una lectura abandonada, un cambio
+ * de parámetro espera a que ella termine. Por eso lleva el plazo y la
+ * cancelación de una lectura (OCR_Engine.md §13 caso 65), que sí voltean.
  */
-async function ensureDpiApplied(dpi: number): Promise<void> {
+async function ensureDpiApplied(
+  dpi: number,
+  documentId: string,
+  pageIndex: number,
+  opts: KernelRecognizeOptions,
+): Promise<void> {
   if (worker === null || appliedDpi === dpi) return;
+  const activeWorker = worker;
+  appliedDpi = null;
   try {
-    await worker.setParameters({ user_defined_dpi: String(dpi) });
+    await withinDeadline(
+      () => activeWorker.setParameters({ user_defined_dpi: String(dpi) }),
+      documentId,
+      pageIndex,
+      opts.timeoutMs,
+      opts.abortSignal,
+    );
     appliedDpi = dpi;
-  } catch {
+  } catch (err: unknown) {
+    if (err instanceof CancelledError || err instanceof OcrTimeoutError) throw err;
     // best-effort: seguir reconociendo con la estimación de Tesseract.
   }
 }
 
-async function ensureThresholding(method: Thresholding): Promise<void> {
+async function ensureThresholding(
+  method: Thresholding,
+  documentId: string,
+  pageIndex: number,
+  opts: KernelRecognizeOptions,
+): Promise<void> {
   if (worker === null || appliedThresholding === method) return;
+  const activeWorker = worker;
+  appliedThresholding = null;
   try {
-    await worker.setParameters({ thresholding_method: method });
+    await withinDeadline(
+      () => activeWorker.setParameters({ thresholding_method: method }),
+      documentId,
+      pageIndex,
+      opts.timeoutMs,
+      opts.abortSignal,
+    );
     appliedThresholding = method;
-  } catch {
+  } catch (err: unknown) {
+    if (err instanceof CancelledError || err instanceof OcrTimeoutError) throw err;
     // best-effort, como el DPI: se lee con el modo que haya.
   }
 }
@@ -740,25 +785,14 @@ export function wordBoxInUpright(
   return unrotateBbox(pixels, ((360 - orientation) % 360) as Rotation, uprightWidth, uprightHeight);
 }
 
-/*
- * ADR-160 §1: `image` acepta también `Blob` — el camino común (orientación 0)
- * le pasa a `recognize()` el blob codificado directo, sin canvas de por
- * medio. El camino lento (orientación ≠ 0) y las franjas de margen siguen
- * pasando un `OffscreenCanvas` (`toTesseractImage`), porque necesitan la
- * rotación de píxeles que solo corre sobre `ImageData`.
- */
-async function recognizeWithTimeout(
-  image: OffscreenCanvas | Blob,
+/** Espera un pedido a Tesseract hasta el plazo o la cancelación, lo que llegue antes. */
+async function withinDeadline<T>(
+  start: () => Promise<T>,
   documentId: string,
   pageIndex: number,
   timeoutMs: number,
   abortSignal: AbortSignal,
-): Promise<unknown> {
-  if (worker === null) {
-    throw new OcrModelMissingError([], "El worker de Tesseract no está inicializado.");
-  }
-  const activeWorker = worker;
-
+): Promise<T> {
   let timeoutId: ReturnType<typeof setTimeout> | undefined;
   const timeoutPromise = new Promise<never>((_, reject) => {
     timeoutId = setTimeout(() => {
@@ -777,27 +811,57 @@ async function recognizeWithTimeout(
   });
 
   try {
-    // El callback de progreso de Tesseract es el checkpoint de cancelación
-    // documentado (OCR_Engine.md §12); tesseract.js no expone una API pública
-    // de cancelación por-job, así que el mecanismo real de "dejar de esperar"
-    // es este Promise.race contra el AbortSignal — la computación WASM en
-    // curso no se interrumpe, el caller simplemente deja de esperarla.
-    const job = Promise.resolve().then(() => activeWorker.recognize(image, {}, { blocks: true }));
-    // Un timeout/cancel solo deja de esperar; Tesseract no expone cancelación
-    // por job y todavía puede estar leyendo el canvas. Liberarlo al terminar
-    // el job real evita invalidar su input en ese caso.
-    if (typeof OffscreenCanvas !== "undefined" && image instanceof OffscreenCanvas) {
-      void job.then(
-        () => releaseCanvasBackingStore(image),
-        () => releaseCanvasBackingStore(image),
-      );
-    }
-    const result = await Promise.race([job, timeoutPromise, abortPromise]);
-    return result.data;
+    return await Promise.race([Promise.resolve().then(start), timeoutPromise, abortPromise]);
   } finally {
     if (timeoutId !== undefined) clearTimeout(timeoutId);
     if (onAbort !== undefined) abortSignal.removeEventListener("abort", onAbort);
   }
+}
+
+/*
+ * ADR-160 §1: `image` acepta también `Blob` — el camino común (orientación 0)
+ * le pasa a `recognize()` el blob codificado directo, sin canvas de por
+ * medio. El camino lento (orientación ≠ 0) sigue pasando un `OffscreenCanvas`
+ * (`toTesseractImage`), porque necesita la rotación de píxeles que solo corre
+ * sobre `ImageData`.
+ */
+async function recognizeWithTimeout(
+  image: OffscreenCanvas | Blob,
+  documentId: string,
+  pageIndex: number,
+  timeoutMs: number,
+  abortSignal: AbortSignal,
+): Promise<unknown> {
+  if (worker === null) {
+    throw new OcrModelMissingError([], "El worker de Tesseract no está inicializado.");
+  }
+  const activeWorker = worker;
+
+  // El callback de progreso de Tesseract es el checkpoint de cancelación
+  // documentado (OCR_Engine.md §12); tesseract.js no expone una API pública
+  // de cancelación por-job, así que el mecanismo real de "dejar de esperar"
+  // es el Promise.race contra el AbortSignal — la computación WASM en curso
+  // no se interrumpe, el caller simplemente deja de esperarla.
+  const result = await withinDeadline(
+    () => {
+      const job = activeWorker.recognize(image, {}, { blocks: true });
+      // Un timeout/cancel solo deja de esperar y Tesseract todavía puede estar
+      // leyendo el canvas. Liberarlo al terminar el job real evita invalidar su
+      // input en ese caso.
+      if (typeof OffscreenCanvas !== "undefined" && image instanceof OffscreenCanvas) {
+        void job.then(
+          () => releaseCanvasBackingStore(image),
+          () => releaseCanvasBackingStore(image),
+        );
+      }
+      return job;
+    },
+    documentId,
+    pageIndex,
+    timeoutMs,
+    abortSignal,
+  );
+  return result.data;
 }
 
 /** Filas que se leen del canvas por vez: la hoja entera en RGBA no se arma nunca. */
@@ -851,6 +915,13 @@ function overlap(a: BoundingBox, b: BoundingBox): boolean {
   );
 }
 
+/** Si `cover` le tapa a `box` la mitad de su superficie o más. */
+function coversHalf(cover: BoundingBox, box: BoundingBox): boolean {
+  const width = Math.min(cover.x + cover.width, box.x + box.width) - Math.max(cover.x, box.x);
+  const height = Math.min(cover.y + cover.height, box.y + box.height) - Math.max(cover.y, box.y);
+  return width > 0 && height > 0 && width * height * 2 >= box.width * box.height;
+}
+
 /** Una palabra de la segunda lectura, con su caja en píxeles de la hoja enderezada. */
 interface Leftover {
   readonly word: Word;
@@ -860,7 +931,7 @@ interface Leftover {
 /**
  * ADR-264: lee la tinta que la pasada principal no explicó. `payload.known`
  * son las palabras que ya se leyeron. Devuelve esas mismas y las nuevas; una
- * palabra dudosa se va si una nueva cae encima.
+ * palabra dudosa se va si una nueva le tapa la mitad o más.
  *
  * Ninguna lectura que falle cuesta la hoja: lo ya leído vuelve igual.
  */
@@ -888,10 +959,11 @@ async function recognizeLeftovers(
     const floor = turn === 0 ? FAINT_MIN_CONFIDENCE : SIDEWAYS_MIN_CONFIDENCE;
     if (crops.length === 0) return [];
     if (opts.abortSignal.aborted) throw new CancelledError(documentId);
-    const joined = joinCrops(page, crops, levels.paper, direction);
+    let joined: GrayImage;
     let data: unknown;
     try {
-      await ensureThresholding(thresholding);
+      joined = joinCrops(page, crops, levels.paper, direction);
+      await ensureThresholding(thresholding, documentId, pageIndex, opts);
       data = await recognizeWithTimeout(
         toPgm(turnGray(joined, turn)),
         documentId,
@@ -953,7 +1025,7 @@ async function recognizeLeftovers(
   keep(sideways);
 
   const kept = known.filter(
-    (word, i) => isSure(word) || !found.some(({ box }) => overlap(box, boxes[i] as BoundingBox)),
+    (word, i) => isSure(word) || !found.some(({ box }) => coversHalf(box, boxes[i] as BoundingBox)),
   );
   return [...kept, ...found.map(({ word }) => word)];
 }
@@ -999,8 +1071,7 @@ export interface KernelOcrResult {
  * ADR-160 §1/§3: camino común — orientación 0, ~99 % de las páginas. Nunca
  * decodifica la página: `recognize()` recibe el blob codificado directo
  * (los píxeles que llegan al core son bit a bit los mismos que produce hoy
- * `convertToBlob()`, porque PNG es sin pérdida) y las franjas de margen
- * decodifican solo su recorte (`decodeStrip`). Cero `OffscreenCanvas` de
+ * `convertToBlob()`, porque PNG es sin pérdida). Cero `OffscreenCanvas` de
  * página completa.
  */
 async function kernelRecognizeUpright(
@@ -1125,15 +1196,15 @@ export async function kernelRecognize(
   await ensureWorkerLoaded(languages);
   // ADR-090 §2: se le informa a Tesseract el dpi EFECTIVO de la imagen que va
   // a leer — el de la imagen ya agrandada, no el original.
-  await ensureDpiApplied(dpi * upscale);
-  await ensurePageSegModeApplied();
+  await ensureDpiApplied(dpi * upscale, documentId, pageIndex, opts);
+  await ensurePageSegModeApplied(documentId, pageIndex, opts);
 
   if (opts.abortSignal.aborted) throw new CancelledError(documentId);
 
   if (payload.known !== undefined) {
     return { words: await recognizeLeftovers(payload, payload.known, opts), confidence: 0 };
   }
-  await ensureThresholding(ONE_CUT);
+  await ensureThresholding(ONE_CUT, documentId, pageIndex, opts);
   if (payload.sample === true) return recognizeSample(payload, opts);
 
   // ADR-190 §2 paso 4: agrandar exige decodificar la imagen completa (no hay

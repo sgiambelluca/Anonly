@@ -93,7 +93,7 @@ const LOW_CONFIDENCE_THRESHOLD = 0.5;
 const DISPATCH_PRIORITY = 90;
 
 // ADR-190 §2: "lectura fiable" es la que tiene al menos una palabra con
-// confianza ≥ 60 — el mismo umbral que `ROTATED_MIN_CONFIDENCE` de
+// confianza ≥ 60 — el mismo umbral que `SIDEWAYS_MIN_CONFIDENCE` de
 // `worker/kernel.ts`, pero normalizado a [0,1] (acá `Word.confidence` ya
 // viene normalizado, no en la escala 0-100 cruda de Tesseract). Duplicado a
 // propósito y no importado: `worker/kernel.ts` se carga perezosamente
@@ -1195,6 +1195,11 @@ export class OcrEngine implements IEngine {
     // asienta (éxito, fallo definitivo o cancelación) — nunca antes.
     await budget.reserve(request.estimatedBytes, request.documentId, ctx.abortSignal);
     try {
+      // ADR-255: la pausa pudo llegar mientras se esperaba memoria.
+      const pause = ctx.waitForResume?.();
+      if (pause) await pause;
+      if (ctx.abortSignal.aborted) throw new CancelledError(request.documentId);
+
       let image: EncodedPageImage;
       try {
         image = await produce(request, ctx.abortSignal);

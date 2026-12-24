@@ -743,6 +743,51 @@ describe("OcrEngine — edge case tests", () => {
     });
   });
 
+  // Caso 66 (§13, ADR-255): la pausa que llega mientras se espera memoria.
+  describe("Caso 66: pausa del análisis", () => {
+    it("a pause set while waiting for memory asks for no more images", async () => {
+      const held: (() => void)[] = [];
+      const pooled = new OcrEngine(
+        {
+          dispatch: <T>() =>
+            new Promise<T>((resolve) =>
+              held.push(() => resolve({ words: [], confidence: 0 } as T)),
+            ),
+          releaseIdleWorkers: () => false,
+        },
+        {
+          dispatch: () => Promise.resolve({ orientation: 0, inkRatio: 0, osdHadVerdict: true }),
+          releaseIdleWorkers: () => false,
+        } as ConstructorParameters<typeof OcrEngine>[1],
+      );
+      let resume: (() => void) | undefined;
+      let paused: Promise<void> | undefined;
+      const context = { ...ctx, waitForResume: () => paused };
+      await pooled.init(context);
+      const produce = vi.fn(createImageProducer());
+      // Cada imagen llena sola el presupuesto: la segunda espera memoria.
+      const estimatedBytes = context.config.ocr.maxLiveImageBytes;
+      const session = pooled.processSession(
+        [0, 1].map((page) => createValidOcrPageRequest("doc-pause", page, { estimatedBytes })),
+        produce,
+        context,
+      );
+      await vi.waitFor(() => expect(held).toHaveLength(1));
+
+      paused = new Promise<void>((resolve) => (resume = resolve));
+      held[0]?.();
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      expect(produce).toHaveBeenCalledTimes(1);
+
+      paused = undefined;
+      resume?.();
+      await vi.waitFor(() => expect(held).toHaveLength(2));
+      held[1]?.();
+      await expect(session).resolves.toHaveLength(2);
+      await pooled.dispose();
+    });
+  });
+
   // Caso 18 (§13, ADR-143 §4): un fallo del productor (Render) recibe el
   // mismo tratamiento que un fallo de página, con el `code` del error
   // original en `details`. OCR no reintenta la producción por su cuenta.
