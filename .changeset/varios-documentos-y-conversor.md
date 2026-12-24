@@ -12,4 +12,5 @@
 - Un PDF escaneado con una marca de agua o un sello encima ahora se lee con OCR. Antes Anonly buscaba datos solo en la marca, y lo que estaba en la foto quedaba sin tapar. Si anonimizaste un documento así con una versión anterior, revisalo.
 - Un PDF con páginas giradas y texto ahora se puede anonimizar. Antes no se podía abrir.
 - En Windows, el clic derecho sobre un archivo suma «Convertir con Anonly».
-- Cambia la lectura de escaneos y la posición de algunos textos: el mismo documento puede dar un resultado distinto que en la versión anterior. Se corrigió un caso en que el tapado podía quedar corrido cuando un renglón estaba escrito en varios pedazos.
+- Cambia la lectura de escaneos y la posición de algunos textos: el mismo documento puede dar un resultado distinto que en la versión anterior. Se corrigieron casos en que el tapado podía quedar corrido: renglones escritos en varios pedazos, texto subido o bajado, letras con espaciado propio, y sellos o anotaciones con su propia medida.
+- Cancelar una exportación ya no puede dejar un archivo que se confunda con el de la exportación siguiente.
