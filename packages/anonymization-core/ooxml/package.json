@@ -1,6 +1,6 @@
 {
   "name": "@anonly/ooxml",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "description": "Paquete puro que limpia un Word al entrar, lee su texto, lo alinea con el de las páginas y escribe y verifica el Word limpio (ADR-243). No es un motor.",
   "type": "module",
   "license": "MIT",
