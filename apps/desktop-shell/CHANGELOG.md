@@ -1,5 +1,11 @@
 # @anonly/desktop-shell
 
+## 1.3.1
+
+### Patch Changes
+
+- 2500820: Al convertir un escaneo, Anonly ofrece revisar las palabras que leyó con dudas.
+
 ## 1.3.0
 
 ### Minor Changes
