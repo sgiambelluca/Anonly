@@ -181,9 +181,8 @@ test("un solo PDF muestra sus páginas, y uno con contraseña la pide", async ({
   await expect(pages.getByRole("listitem")).toHaveCount(10, { timeout: 60_000 });
   await expect(pages.locator("img").first()).toBeVisible({ timeout: 30_000 });
 
-  await page.getByRole("button", { name: "Agregar", exact: true }).click();
   const chooser = page.waitForEvent("filechooser");
-  await page.getByRole("button", { name: /^Otros archivos/ }).click();
+  await page.getByRole("button", { name: "Agregar archivos", exact: true }).click();
   await (await chooser).setFiles(await pdf("Protegido.pdf", "tests/fixtures/protected.pdf"));
   const dialog = page.getByRole("dialog", { name: /^Protegido\.pdf tiene contraseña$/ });
   await dialog.getByLabel("Contraseña").fill("incorrecta");
@@ -319,7 +318,7 @@ test("ordena, borra e inserta páginas, y separa donde se marca", async ({
   await button(page, "Separar en partes").click();
   await expect(button(page, "Separar")).toBeDisabled();
   await sheets.getByRole("button", { name: "Cortar después de la página 3" }).click();
-  await expect(panel(page).getByText("Quedan 2 partes")).toBeVisible();
+  await expect(panel(page).getByText("Salen 2 PDF")).toBeVisible();
   await button(page, "Separar").click();
   await expect(panel(page).getByText("Los 2 PDF están listos")).toBeVisible({ timeout: 90_000 });
 });
@@ -348,9 +347,8 @@ test("agrega páginas desde el menú y agranda las hojas", async ({ page }) => {
   // Con otro tamaño, las hojas a la vista siguen teniendo su imagen.
   await expect(sheets.getByRole("listitem").first().locator("img")).toBeVisible();
 
-  await onGrid("Agregar").click();
   const chooser = page.waitForEvent("filechooser");
-  await page.getByRole("button", { name: /^Páginas de otro PDF/ }).click();
+  await button(page, "Agregar páginas de otro PDF").click();
   await (await chooser).setFiles(await reportPdf());
   await expect(page.getByText("11 páginas, con 1 de Informe.pdf")).toBeVisible();
   await expect(panel(page).getByRole("heading", { name: "Ordenar, girar o borrar" })).toBeVisible();
@@ -403,6 +401,49 @@ test("recorta, numera, marca y pasa a imágenes", async ({ page, electronApp }, 
   numbered.forEach((text, index) => expect(text).toMatch(new RegExp(`${index + 1}$`)));
   const marked = await pageTexts(await apply("Marca de agua", "Poner la marca", "m.pdf"));
   for (const text of marked) expect(text).toContain("BORRADOR");
+
+  // Con otras opciones: solo algunas páginas, y con la vista previa en las hojas.
+  await button(page, "Numerar").click();
+  await button(page, "Página 1").click();
+  await panel(page).getByRole("combobox", { name: "Qué páginas" }).click();
+  await page.getByRole("option", { name: "Solo algunas" }).click();
+  await expect(button(page, "Numerar")).toBeDisabled();
+  await panel(page).getByLabel("Cuáles").fill("2-3, 10");
+  await panel(page).getByLabel("Empezar en").fill("5");
+  const shown = page.getByRole("list", { name: "Páginas" }).locator("[data-page-mark]");
+  await expect(shown).toHaveText(["Página 5", "Página 6", "Página 13"]);
+  await button(page, "Volver a las opciones").click();
+  const some = await pageTexts(await apply("Numerar", "Numerar", "s.pdf"));
+  expect(some.map((text) => /Página (\d+)$/.exec(text)?.[1] ?? null)).toEqual([
+    null,
+    "5",
+    "6",
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    "13",
+  ]);
+
+  await button(page, "Separar en partes").click();
+  await panel(page).getByText("Por rangos", { exact: true }).click();
+  await panel(page).getByLabel("Rango 1, hasta").fill("3");
+  await button(page, "Otro rango").click();
+  await expect(panel(page).getByLabel("Rango 2, desde")).toHaveValue("4");
+  await expect(panel(page).getByText("Salen 2 PDF")).toBeVisible();
+  await panel(page).getByLabel("Rango 2, desde").fill("9");
+  await panel(page).getByLabel("Juntar los rangos en un solo PDF").click();
+  await button(page, "Separar").click();
+  await expect(panel(page).getByText("El PDF está listo")).toBeVisible({ timeout: 90_000 });
+  const joined = await captureDownload(
+    electronApp,
+    () => button(page, "Guardar").click(),
+    info.outputPath("rangos.pdf"),
+  );
+  expect((await PDFDocument.load(joined)).getPageCount()).toBe(5);
+  await button(page, "Hacer otra cosa con este archivo").click();
 
   await button(page, "Pasar a imágenes").click();
   await button(page, "Pasar a imágenes").click();
