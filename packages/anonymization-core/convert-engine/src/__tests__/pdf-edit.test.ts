@@ -4,11 +4,19 @@
  * caso abre el PDF que sale.
  */
 
+import { deflateSync } from "node:zlib";
+
 import {
   EngineErrorCode,
   InvalidInputError,
+  numberOrigin,
+  pageNumbers,
+  watermarkPlacements,
   type BoundingBox,
   type EngineContext,
+  type PdfNumbering,
+  type PdfSplit,
+  type PdfWatermark,
 } from "@anonly/shared";
 import {
   decodePDFRawStream,
@@ -20,6 +28,7 @@ import {
   PDFName,
   PDFRawStream,
   PDFString,
+  StandardFonts,
   type PDFRef,
 } from "@cantoo/pdf-lib";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -115,6 +124,63 @@ function textMatrices(content: string): number[][] {
   );
 }
 
+const NUMBERING: PdfNumbering = {
+  vertical: "bottom",
+  horizontal: "right",
+  margin: 30,
+  template: "{n}",
+  first: 2,
+  facing: false,
+  style: { font: "helvetica", fontSize: 10, color: "#336699" },
+};
+
+const numbering = (extra: Partial<PdfNumbering> = {}): PdfEdit => ({
+  tool: "number",
+  numbering: { ...NUMBERING, ...extra },
+});
+
+const MARK: PdfWatermark = {
+  content: { kind: "text", text: "BORRADOR", color: "#808080" },
+  direction: "diagonal",
+  repeat: false,
+  size: 0.8,
+  opacity: 0.25,
+  layer: "above",
+};
+
+const watermark = (extra: Partial<PdfWatermark> = {}): PdfEdit => ({
+  tool: "watermark",
+  watermark: { ...MARK, ...extra },
+});
+
+const textMark = (text: string): PdfEdit =>
+  watermark({ content: { kind: "text", text, color: "#808080" } });
+
+/** Un PNG RGB de 4 por 2 que se puede decodificar de verdad. El CRC no se comprueba. */
+function realPng(): ArrayBuffer {
+  const chunk = (type: string, body: Uint8Array): Buffer => {
+    const size = Buffer.alloc(4);
+    size.writeUInt32BE(body.length);
+    return Buffer.concat([size, Buffer.from(type), body, Buffer.alloc(4)]);
+  };
+  const header = Uint8Array.of(0, 0, 0, 4, 0, 0, 0, 2, 8, 2, 0, 0, 0);
+  const png = Buffer.concat([
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+    chunk("IHDR", header),
+    // Cada renglón: el filtro y cuatro píxeles.
+    chunk("IDAT", deflateSync(new Uint8Array(2 * 13))),
+    chunk("IEND", new Uint8Array(0)),
+  ]);
+  return Uint8Array.from(png).buffer;
+}
+
+/** La matriz de cada `cm` seguido de un `Do` de la marca. */
+function markMatrices(content: string): number[][] {
+  return [...content.matchAll(/((?:-?[\d.eE+-]+ ){6})cm\s+\/Marca[\w-]* Do/g)].map((match) =>
+    (match[1] ?? "").trim().split(" ").map(Number),
+  );
+}
+
 describe("ConvertEngine: herramientas de páginas", () => {
   let engine: ConvertEngine;
   let ctx: EngineContext;
@@ -161,7 +227,7 @@ describe("ConvertEngine: herramientas de páginas", () => {
 
   it("editPdf decodes its outputs", async () => {
     const pdf = await markedPdf(["a", "b"]);
-    const output = await edit({ tool: "split", split: { by: "page" } }, pdf);
+    const output = await edit({ tool: "split", split: { by: "every", count: 1 } }, pdf);
     expect(decodeEditPdfOutput(output).parts).toHaveLength(2);
     expect(decodeEditPdfOutput({ parts: [{ pdf, overLimit: true }] }).parts[0]?.overLimit).toBe(
       true,
@@ -295,7 +361,7 @@ describe("ConvertEngine: herramientas de páginas", () => {
     page.node.set(name("Contents"), context.obj(streams));
 
     const { parts } = await edit(
-      { tool: "split", split: { by: "page" } },
+      { tool: "split", split: { by: "every", count: 1 } },
       (await doc.save()).slice().buffer,
     );
 
@@ -367,7 +433,7 @@ describe("ConvertEngine: herramientas de páginas", () => {
       { tool: "merge", documentId: "f", sources: [{ buffer: source.slice(0) }] },
       ctx,
     );
-    const split = await edit({ tool: "split", split: { by: "page" } }, source.slice(0));
+    const split = await edit({ tool: "split", split: { by: "every", count: 1 } }, source.slice(0));
     const arranged = await single({ tool: "arrange", pages: [keep(0), keep(0)] }, source.slice(0));
 
     for (const out of [merged.pdf, split.parts[0]?.pdf as ArrayBuffer, arranged]) {
@@ -384,7 +450,8 @@ describe("ConvertEngine: herramientas de páginas", () => {
       { tool: "merge", documentId: "f", sources: [{ buffer: inheriting.slice(0) }] },
       ctx,
     );
-    const parts = (await edit({ tool: "split", split: { by: "page" } }, inheriting)).parts;
+    const parts = (await edit({ tool: "split", split: { by: "every", count: 1 } }, inheriting))
+      .parts;
     for (const [pdf, index, visible] of [
       [together.pdf, 0, true],
       [together.pdf, 1, false],
@@ -403,7 +470,9 @@ describe("ConvertEngine: herramientas de páginas", () => {
         ctx,
       ),
     ).rejects.toMatchObject({ details: { tool: "merge", reason: "write" } });
-    await expect(edit({ tool: "split", split: { by: "page" } }, broken)).rejects.toMatchObject({
+    await expect(
+      edit({ tool: "split", split: { by: "every", count: 1 } }, broken),
+    ).rejects.toMatchObject({
       details: { tool: "split", reason: "write" },
     });
   });
@@ -555,70 +624,273 @@ describe("ConvertEngine: herramientas de páginas", () => {
     await expect(edit({ tool: "crop", boxes: [box] }, pdf)).rejects.toThrow(InvalidInputError);
   });
 
-  it("numbers follow the visible edge and skip the first page", async () => {
+  it("numbers follow numberOrigin on a rotated and cropped page", async () => {
     const doc = await PDFDocument.create();
     for (const rotation of [0, 0, 90, 180, 270]) {
       addMarkedPage(doc, "p", { rotation });
+      doc.getPage(doc.getPageCount() - 1).setCropBox(10, 20, 150, 250);
     }
     const pdf = (await doc.save()).slice().buffer;
+    const reference = await PDFDocument.create();
+    const font = await reference.embedFont(StandardFonts.Helvetica);
+    const options = { ...NUMBERING, pages: [1, 2, 3, 4] };
 
-    const out = await single({ tool: "number", position: "right", skipFirst: true }, pdf);
+    const out = await single({ tool: "number", numbering: options }, pdf);
 
     const pages = await pageTexts(out);
     expect(textMatrices(pages[0] ?? "")).toEqual([]);
-    // Helvetica a 10 pt: «2», «3», «4» y «5» miden 5,56.
-    const expected = [
-      [200 - 36 - 5.56, 24],
-      [200 - 24, 300 - 36 - 5.56],
-      [36 + 5.56, 300 - 24],
-      [24, 36 + 5.56],
-    ];
-    for (const [i, [x, y]] of expected.entries()) {
-      const [a, b, , , e, f] = textMatrices(pages[i + 1] ?? "")[0] ?? [];
-      const angle = Math.round((Math.atan2(b ?? 0, a ?? 0) * 180) / Math.PI);
-      expect((angle + 360) % 360).toBe([0, 90, 180, 270][i]);
-      expect(e).toBeCloseTo(x ?? 0, 2);
-      expect(f).toBeCloseTo(y ?? 0, 2);
+    for (const { pageIndex, label, horizontal } of pageNumbers(5, options)) {
+      const angle = [0, 0, 90, 180, 270][pageIndex] as number;
+      const sideways = angle === 90 || angle === 270;
+      const size = sideways ? { width: 250, height: 150 } : { width: 150, height: 250 };
+      const width = font.widthOfTextAtSize(label, 10);
+      const { x, y } = numberOrigin(size, width, horizontal, options);
+      // Del marco que se ve al del PDF, con la caja visible en (10, 20).
+      const expected =
+        angle === 90
+          ? [10 + y, 20 + x]
+          : angle === 180
+            ? [160 - x, 20 + y]
+            : angle === 270
+              ? [160 - y, 270 - x]
+              : [10 + x, 270 - y];
+      const [a, b, , , e, f] = textMatrices(pages[pageIndex] ?? "")[0] ?? [];
+      const drawn = Math.round((Math.atan2(b ?? 0, a ?? 0) * 180) / Math.PI);
+      expect((drawn + 360) % 360).toBe(angle);
+      expect(e).toBeCloseTo(expected[0] ?? 0, 2);
+      expect(f).toBeCloseTo(expected[1] ?? 0, 2);
     }
+    // La primera numerada lleva el número de `first`.
     expect(pages[1]).toContain("<32> Tj");
 
-    const centered = await single({ tool: "number", position: "center", skipFirst: false }, pdf);
-    const [, , , , x] = textMatrices((await pageTexts(centered))[0] ?? "")[0] ?? [];
-    expect(x).toBeCloseTo((200 - 5.56) / 2, 2);
+    const top = await single(numbering({ vertical: "top", horizontal: "center" }), pdf);
+    const [, , , , x, y] = textMatrices((await pageTexts(top))[0] ?? "")[0] ?? [];
+    expect(x).toBeCloseTo(10 + (150 - font.widthOfTextAtSize("2", 10)) / 2, 2);
+    expect(y).toBeCloseTo(270 - 30 - 7.2, 2);
   });
 
-  it("the watermark is centered and rejects letters without a glyph", async () => {
-    const pdf = await markedPdf(["a"], { size: [300, 400] });
+  it("numbers use the chosen font, color and pages", async () => {
+    const pdf = await markedPdf(["a", "b", "c", "d"]);
 
-    const out = await single({ tool: "watermark", text: "BORRADOR" }, pdf);
-
-    const [content] = await pageTexts(out);
-    const [a = 0, b = 0, , , e = 0, f = 0] = textMatrices(content ?? "")[0] ?? [];
-    expect((Math.atan2(b, a) * 180) / Math.PI).toBeCloseTo(
-      (Math.atan2(400, 300) * 180) / Math.PI,
-      3,
+    const out = await single(
+      numbering({
+        template: "{n} de {total}",
+        first: 1,
+        facing: true,
+        horizontal: "left",
+        pages: [1, 3],
+        style: { font: "times", fontSize: 18, color: "#ff0000" },
+      }),
+      pdf,
     );
-    const doc = await PDFDocument.create();
-    const font = await doc.embedFont("Helvetica-Bold");
-    const size = Number(/ ([\d.]+) Tf/.exec(content ?? "")?.[1]);
-    const textWidth = font.widthOfTextAtSize("BORRADOR", size);
-    expect(textWidth).toBeCloseTo(0.7 * 500, 3);
-    // El centro del texto cae en el centro de la página.
-    const cos = a;
-    const sin = b;
-    expect(e + (cos * textWidth) / 2 - sin * size * 0.36).toBeCloseTo(150, 2);
-    expect(f + (sin * textWidth) / 2 + cos * size * 0.36).toBeCloseTo(200, 2);
-    expect(await everything(out)).toContain("/ca 0.25");
 
-    const short = await single({ tool: "watermark", text: "A" }, pdf);
-    expect((await pageTexts(short))[0]).toContain(" 96 Tf");
+    const pages = await pageTexts(out);
+    expect(pages.map((content) => textMatrices(content).length)).toEqual([0, 1, 0, 1]);
+    const hex = (text: string): string => `<${Buffer.from(text).toString("hex").toUpperCase()}> Tj`;
+    expect(pages[1]).toContain(hex("1 de 3"));
+    expect(pages[3]).toContain(hex("3 de 3"));
+    expect(pages[1]).toContain("1 0 0 rg");
+    expect(pages[1]).toContain(" 18 Tf");
+    // Doble faz: en las pares, el lado se cambia.
+    expect(textMatrices(pages[1] ?? "")[0]?.[4]).toBeGreaterThan(100);
+    const inside = await everything(out);
+    expect(inside).toContain("/Times-Roman");
+    expect(inside).not.toContain("/Helvetica");
 
-    await expect(edit({ tool: "watermark", text: "черновик" }, pdf)).rejects.toMatchObject({
-      code: EngineErrorCode.PDF_TOOL_FAILED,
-      details: { tool: "watermark", reason: "font" },
+    const courier = await single(
+      numbering({ style: { font: "courier", fontSize: 10, color: "#000000" } }),
+      pdf,
+    );
+    expect(await everything(courier)).toContain("/Courier");
+  });
+
+  it("the watermark follows watermarkPlacements and rejects letters without a glyph", async () => {
+    const pdf = await markedPdf(["a"], { size: [300, 400] });
+    const reference = await PDFDocument.create();
+    const font = await reference.embedFont(StandardFonts.HelveticaBold);
+    const aspect = font.widthOfTextAtSize("BORRADOR", 1);
+    const page = { width: 300, height: 400 };
+
+    for (const [direction, repeat] of [
+      ["diagonal", false],
+      ["horizontal", true],
+      ["vertical", false],
+    ] as const) {
+      const out = await single(watermark({ direction, repeat }), pdf);
+      const [content = ""] = await pageTexts(out);
+      const places = watermarkPlacements(page, aspect, { direction, repeat, size: 0.8 });
+      const matrices = textMatrices(content);
+      expect(matrices).toHaveLength(places.length);
+      for (const [i, place] of places.entries()) {
+        const [a = 0, b = 0, , , e = 0, f = 0] = matrices[i] ?? [];
+        const radians = (place.angle * Math.PI) / 180;
+        expect(a).toBeCloseTo(Math.cos(radians), 3);
+        expect(b).toBeCloseTo(Math.sin(radians), 3);
+        // El centro del texto, a media altura de las mayúsculas, cae en el lugar.
+        const half = place.width / 2;
+        const middle = place.height * 0.36;
+        expect(e + a * half - b * middle).toBeCloseTo(place.x, 2);
+        expect(f + b * half + a * middle).toBeCloseTo(400 - place.y, 2);
+        expect(Number(/ ([\d.]+) Tf/.exec(content)?.[1])).toBeCloseTo(place.height, 3);
+      }
+      const inside = await everything(out);
+      expect(inside).toContain("/ca 0.25");
+      expect(inside).toContain("/Helvetica-Bold");
+    }
+
+    // En una página girada, el ángulo se suma al giro.
+    const turned = await single(
+      watermark({ direction: "horizontal" }),
+      await markedPdf(["a"], { size: [300, 400], rotation: 90 }),
+    );
+    const [a = 0, b = 0] = textMatrices((await pageTexts(turned))[0] ?? "")[0] ?? [];
+    expect([Math.round(a), Math.round(b)]).toEqual([0, 1]);
+
+    for (const text of ["черновик", "dos\nrenglones"]) {
+      await expect(edit(textMark(text), pdf)).rejects.toMatchObject({
+        code: EngineErrorCode.PDF_TOOL_FAILED,
+        details: { tool: "watermark", reason: "font" },
+      });
+    }
+    await expect(edit(numbering({ template: "Ж {n}" }), pdf)).rejects.toMatchObject({
+      details: { tool: "number", reason: "font" },
     });
-    for (const text of ["", "x".repeat(61)]) {
-      await expect(edit({ tool: "watermark", text }, pdf)).rejects.toThrow(InvalidInputError);
+  });
+
+  it("an image watermark is embedded once", async () => {
+    const pdf = await markedPdf(["a", "b"], { size: [300, 400] });
+    const image = {
+      bytes: realPng(),
+      format: "png" as const,
+      widthPx: 4,
+      heightPx: 2,
+    };
+
+    const out = await single(
+      watermark({ content: { kind: "image", image }, direction: "horizontal", repeat: true }),
+      pdf,
+    );
+
+    const images = (await PDFDocument.load(out)).context
+      .enumerateIndirectObjects()
+      .filter(
+        ([, object]) =>
+          object instanceof PDFRawStream && object.dict.lookup(name("Subtype")) === name("Image"),
+      );
+    expect(images).toHaveLength(1);
+    const places = watermarkPlacements({ width: 300, height: 400 }, 2, {
+      direction: "horizontal",
+      repeat: true,
+      size: 0.8,
+    });
+    for (const content of await pageTexts(out)) {
+      const matrices = markMatrices(content);
+      expect(matrices).toHaveLength(places.length);
+      for (const [i, place] of places.entries()) {
+        const [a, b, c, d, e, f] = matrices[i] ?? [];
+        expect(a).toBeCloseTo(place.width, 2);
+        expect(b).toBeCloseTo(0, 2);
+        expect(c).toBeCloseTo(0, 2);
+        expect(d).toBeCloseTo(place.height, 2);
+        expect(e).toBeCloseTo(place.x - place.width / 2, 2);
+        expect(f).toBeCloseTo(400 - place.y - place.height / 2, 2);
+      }
+    }
+    expect(await everything(out)).toContain("/ca 0.25");
+    // Quien pide conserva su imagen.
+    expect(image.bytes.byteLength).toBeGreaterThan(0);
+  });
+
+  it("a watermark below is drawn before the page content", async () => {
+    const doc = await PDFDocument.create();
+    addMarkedPage(doc, "a");
+    addMarkedPage(doc, "b");
+    // Un solo arreglo de contenidos para las dos: la marca no puede salir doble.
+    const contents = doc.context.register(doc.getPage(0).node.Contents() as PDFArray);
+    for (const page of doc.getPages()) page.node.set(name("Contents"), contents);
+    const pdf = (await doc.save()).slice().buffer;
+    const marked = "BORRADOR";
+    const shown = `<${Buffer.from(marked).toString("hex").toUpperCase()}> Tj`;
+
+    const below = await single(watermark({ layer: "below" }), pdf);
+    const above = await single(watermark({ layer: "above" }), pdf);
+
+    for (const content of await pageTexts(below)) {
+      expect(content.split(shown)).toHaveLength(2);
+      expect(content.indexOf(shown)).toBeLessThan(content.indexOf("% marca-a"));
+      // Antes de la marca no hay nada del original, y sus `q` cierran antes de empezarlo.
+      const before = content.slice(0, content.indexOf("% marca-a"));
+      expect(before.trimStart().startsWith("q")).toBe(true);
+      const depth = [...before.slice(0, before.lastIndexOf("ET")).matchAll(/^[qQ]$/gm)];
+      expect(depth.map((match) => match[0])).toEqual(["q"]);
+      const all = [...content.matchAll(/^[qQ]$/gm)].map((match) => match[0]);
+      expect(all.filter((op) => op === "q")).toHaveLength(all.filter((op) => op === "Q").length);
+    }
+    for (const content of await pageTexts(above)) {
+      expect(content.indexOf(shown)).toBeGreaterThan(content.indexOf("% marca-a"));
+    }
+
+    // Una página sin contenido también la lleva.
+    const empty = await PDFDocument.create();
+    empty.addPage([100, 100]);
+    const blank = await single(watermark({ layer: "below" }), (await empty.save()).slice().buffer);
+    expect((await pageTexts(blank))[0]).toContain(shown);
+  });
+
+  it("marks on pages the file does not have are ignored", async () => {
+    const pdf = await markedPdf(["a", "b"]);
+
+    const numbered = await single(numbering({ first: 1, pages: [-1, 1, 7] }), pdf);
+    const marked = await single(watermark({ pages: [0, 9] }), pdf);
+    const none = await single(watermark({ pages: [] }), pdf);
+
+    expect((await pageTexts(numbered)).map((text) => textMatrices(text).length)).toEqual([0, 1]);
+    expect((await pageTexts(marked)).map((text) => textMatrices(text).length)).toEqual([1, 0]);
+    expect((await pageTexts(none)).map((text) => textMatrices(text).length)).toEqual([0, 0]);
+    expect(await markersOf(none)).toEqual(["a", "b"]);
+  });
+
+  it("numbering and watermark options out of range are rejected", async () => {
+    const pdf = await markedPdf(["a"]);
+    const style = NUMBERING.style;
+    const bad: ReadonlyArray<object> = [
+      { vertical: "middle" },
+      { horizontal: "inside" },
+      { margin: -1 },
+      { margin: Number.NaN },
+      { template: "" },
+      { template: "x".repeat(61) },
+      { first: 1.5 },
+      { facing: "no" },
+      { style: { ...style, font: "arial" } },
+      { style: { ...style, fontSize: 0 } },
+      { style: { ...style, color: "red" } },
+      { pages: [0.5] },
+      { pages: "todas" },
+    ];
+    const badMarks: ReadonlyArray<object> = [
+      { content: { kind: "text", text: "", color: "#000000" } },
+      { content: { kind: "text", text: "x".repeat(61), color: "#000000" } },
+      { content: { kind: "text", text: "a", color: "#000" } },
+      { content: { kind: "image", image: { bytes: new ArrayBuffer(0), format: "png" } } },
+      { content: { kind: "video" } },
+      { direction: "up" },
+      { repeat: 1 },
+      { size: 0.04 },
+      { size: 1.01 },
+      { opacity: 0 },
+      { opacity: 2 },
+      { layer: "middle" },
+      { pages: ["1"] },
+    ];
+    const edits = [
+      ...bad.map((extra) => numbering(extra as Partial<PdfNumbering>)),
+      ...badMarks.map((extra) => watermark(extra as Partial<PdfWatermark>)),
+      { tool: "number" } as object as PdfEdit,
+      { tool: "watermark" } as object as PdfEdit,
+    ];
+    for (const change of edits) {
+      await expect(edit(change, pdf)).rejects.toThrow(InvalidInputError);
     }
   });
 
@@ -626,7 +898,7 @@ describe("ConvertEngine: herramientas de páginas", () => {
   const EDITS: ReadonlyArray<PdfEdit> = [
     { tool: "arrange", pages: [keep(1), keep(0)] },
     { tool: "arrange", pages: [keep(0)] },
-    { tool: "split", split: { by: "page" } },
+    { tool: "split", split: { by: "every", count: 1 } },
     {
       tool: "crop",
       boxes: [
@@ -634,8 +906,8 @@ describe("ConvertEngine: herramientas de páginas", () => {
         { x: 0, y: 0, width: 100, height: 100 },
       ],
     },
-    { tool: "number", position: "center", skipFirst: false },
-    { tool: "watermark", text: "COPIA" },
+    numbering({ first: 1 }),
+    textMark("COPIA"),
   ];
 
   async function protectedPdf(userPassword: string): Promise<ArrayBuffer> {
@@ -685,10 +957,7 @@ describe("ConvertEngine: herramientas de páginas", () => {
     }
 
     // Las cadenas del catálogo no salen como basura.
-    const out = await single(
-      { tool: "number", position: "center", skipFirst: false },
-      { buffer: opening.slice(0), password: PDF_PASSWORD },
-    );
+    const out = await single(numbering(), { buffer: opening.slice(0), password: PDF_PASSWORD });
     const reopened = await PDFDocument.load(out, { password: PDF_PASSWORD });
     const lang = reopened.catalog.lookup(name("Lang"));
     expect(lang instanceof PDFString || lang instanceof PDFHexString ? lang.decodeText() : "").toBe(
@@ -743,7 +1012,7 @@ describe("ConvertEngine: herramientas de páginas", () => {
       ["b", "c"],
       ["d"],
     ]);
-    expect(await markers({ tool: "split", split: { by: "page" } })).toEqual([
+    expect(await markers({ tool: "split", split: { by: "every", count: 1 } })).toEqual([
       ["a"],
       ["b"],
       ["c"],
@@ -767,6 +1036,72 @@ describe("ConvertEngine: herramientas de páginas", () => {
     await expect(edit({ tool: "split", split: { by: "size", maxBytes: 0 } }, pdf)).rejects.toThrow(
       InvalidInputError,
     );
+  });
+
+  async function parts(split: PdfSplit, pdf: ArrayBuffer): Promise<string[][]> {
+    const out = await edit({ tool: "split", split }, pdf);
+    return Promise.all(out.parts.map((part) => markersOf(part.pdf)));
+  }
+
+  it("split every few pages leaves the rest in the last part", async () => {
+    const pdf = await markedPdf(["a", "b", "c", "d", "e"]);
+
+    expect(await parts({ by: "every", count: 2 }, pdf)).toEqual([["a", "b"], ["c", "d"], ["e"]]);
+    expect(await parts({ by: "every", count: 5 }, pdf)).toEqual([["a", "b", "c", "d", "e"]]);
+    expect(await parts({ by: "every", count: 50 }, pdf)).toEqual([["a", "b", "c", "d", "e"]]);
+    for (const count of [0, -1, 1.5]) {
+      await expect(edit({ tool: "split", split: { by: "every", count } }, pdf)).rejects.toThrow(
+        InvalidInputError,
+      );
+    }
+  });
+
+  it("split by ranges keeps the order and can join them", async () => {
+    const pdf = await markedPdf(["a", "b", "c", "d"]);
+    // Se repiten páginas, y los rangos van en el orden de la lista.
+    const ranges = [
+      { from: 2, to: 3 },
+      { from: 0, to: 1 },
+      { from: 2, to: 2 },
+      { from: 0, to: 0 },
+    ];
+
+    expect(await parts({ by: "ranges", ranges, join: false }, pdf)).toEqual([
+      ["c", "d"],
+      ["a", "b"],
+      ["c"],
+      ["a"],
+    ]);
+    const joined = await single(
+      { tool: "split", split: { by: "ranges", ranges, join: true } },
+      pdf,
+    );
+    expect(await markersOf(joined)).toEqual(["c", "d", "a", "b", "c", "a"]);
+    const result = await PDFDocument.load(joined);
+    // Cada repetición es una página propia, con su contenido.
+    expect(new Set(result.getPages().map((page) => page.ref)).size).toBe(6);
+    result.getPage(2).setRotation(degrees(90));
+    expect(result.getPage(5).getRotation().angle).toBe(0);
+  });
+
+  it("split rejects ranges outside the file", async () => {
+    const pdf = await markedPdf(["a", "b"]);
+    const bad: ReadonlyArray<object> = [
+      { ranges: [], join: false },
+      { ranges: [{ from: 1, to: 0 }], join: false },
+      { ranges: [{ from: -1, to: 0 }], join: false },
+      { ranges: [{ from: 0, to: 2 }], join: true },
+      { ranges: [{ from: 0.5, to: 1 }], join: false },
+      { ranges: [{ from: 0, to: 0 }, { from: 1 }], join: false },
+      { ranges: [{ from: 0, to: 0 }] },
+      { join: false },
+    ];
+    for (const by of bad) {
+      const split = { by: "ranges", ...by } as object as PdfSplit;
+      await expect(edit({ tool: "split", split }, pdf)).rejects.toThrow(InvalidInputError);
+    }
+    const unknown = { by: "page" } as object as PdfSplit;
+    await expect(edit({ tool: "split", split: unknown }, pdf)).rejects.toThrow(InvalidInputError);
   });
 
   it("splitPoints matches the parts that editPdf writes", async () => {
@@ -840,7 +1175,7 @@ describe("ConvertEngine: herramientas de páginas", () => {
       expect(inside).toContain("0 0 1 rg 0 0 50 20 re f");
     }
 
-    const kept = await single({ tool: "number", position: "center", skipFirst: true }, pdf);
+    const kept = await single(numbering({ pages: [1] }), pdf);
     const result = await PDFDocument.load(kept);
     expect(
       result

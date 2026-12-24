@@ -24,7 +24,6 @@ import {
 } from "@anonly/shared";
 import {
   degrees,
-  grayscale,
   PDFArray,
   PDFCatalog,
   PDFDict,
@@ -38,8 +37,6 @@ import {
   PDFRef,
   PDFStream,
   PDFString,
-  StandardFonts,
-  type PDFFont,
   type PDFObject,
   type PDFPage,
   type SecurityOptions,
@@ -60,6 +57,7 @@ import { sweepOrphans } from "./pdf-clean.js";
 import { compressDocument, type CompressPreset } from "./pdf-compress.js";
 import { hasText, prunePage } from "./pdf-content.js";
 import { fillDocument, flattenForm } from "./pdf-fill.js";
+import { numberPages, watermarkPages } from "./pdf-marks.js";
 import {
   arrayAt,
   dictAt,
@@ -67,7 +65,6 @@ import {
   inherited,
   openPdf,
   permissionsOf,
-  seenSize,
   stampAppearance,
   toPdfPoint,
 } from "./pdf-tools.js";
@@ -80,12 +77,6 @@ export interface EditLimits {
   readonly checkpoint: () => Promise<void>;
 }
 
-const WATERMARK_MAX_CHARS = 60;
-const WATERMARK_MAX_SIZE = 96;
-const WATERMARK_DIAGONAL_SHARE = 0.7;
-const NUMBER_SIZE = 10;
-const NUMBER_BASELINE = 24;
-const NUMBER_RIGHT_MARGIN = 36;
 /** Lo que pesa el armazón de un PDF sin páginas, para estimar una parte. */
 const EMPTY_PDF_BYTES = 1000;
 
@@ -403,32 +394,72 @@ function assertMaxBytes(maxBytes: number, documentId: string): void {
   }
 }
 
+/** Como `Array.isArray`, sin que el tipo declarado pase a `any`. */
+const isList = (value: unknown): boolean => Array.isArray(value);
+
+/** Las páginas de cada parte, desde 0, con lo pedido ya comprobado. */
+async function partsOf(
+  source: Source,
+  by: PdfSplit,
+  documentId: string,
+  limits: EditLimits,
+): Promise<ReadonlyArray<ReadonlyArray<number>>> {
+  const count = source.doc.getPageCount();
+  const invalid = (what: string): never => {
+    throw new InvalidInputError(`${what} no es válido.`, { documentId });
+  };
+  const cutting = (cuts: ReadonlyArray<number>): ReadonlyArray<ReadonlyArray<number>> => {
+    const starts = [0, ...cuts];
+    return starts.map((from, i) => range(from, starts[i + 1] ?? count));
+  };
+  if (by.by === "cuts") {
+    const { cuts } = by;
+    const ordered = cuts.every(
+      (cut, i) => Number.isInteger(cut) && cut > (cuts[i - 1] ?? 0) && cut < count,
+    );
+    return ordered ? cutting(cuts) : invalid("cuts");
+  }
+  if (by.by === "every") {
+    const { count: every } = by;
+    if (!Number.isInteger(every) || every < 1) return invalid("count");
+    return cutting(range(1, Math.ceil(count / every)).map((i) => i * every));
+  }
+  if (by.by === "ranges") {
+    const { ranges, join } = by;
+    const inside =
+      isList(ranges) &&
+      ranges.length > 0 &&
+      ranges.every(
+        (r) =>
+          Number.isInteger(r?.from) &&
+          Number.isInteger(r.to) &&
+          r.from >= 0 &&
+          r.from <= r.to &&
+          r.to < count,
+      );
+    if (!inside || typeof join !== "boolean") return invalid("ranges");
+    const each = ranges.map(({ from, to }) => range(from, to + 1));
+    if (!join) return each;
+    // Con rangos repetidos puede salir más largo que el original.
+    if (each.flat().length > limits.maxPageCount) throw new PdfToolFailedError("split", "pages");
+    return [each.flat()];
+  }
+  if (by.by !== "size") return invalid("split");
+  assertMaxBytes(by.maxBytes, documentId);
+  return cutting(await cutsBySize(source, by.maxBytes, limits));
+}
+
 async function split(
   source: Source,
   by: PdfSplit,
   documentId: string,
   limits: EditLimits,
 ): Promise<EditPdfOutput> {
-  const count = source.doc.getPageCount();
-  let cuts: ReadonlyArray<number>;
-  if (by.by === "page") cuts = range(1, count);
-  else if (by.by === "cuts") {
-    cuts = by.cuts;
-    const ordered = cuts.every(
-      (cut, i) => Number.isInteger(cut) && cut > (cuts[i - 1] ?? 0) && cut < count,
-    );
-    if (!ordered) throw new InvalidInputError("cuts no es válido.", { documentId });
-  } else {
-    assertMaxBytes(by.maxBytes, documentId);
-    cuts = await cutsBySize(source, by.maxBytes, limits);
-  }
   const parts: { pdf: ArrayBuffer; overLimit?: true }[] = [];
-  const starts = [0, ...cuts];
-  for (const [i, from] of starts.entries()) {
+  for (const indices of await partsOf(source, by, documentId, limits)) {
     await limits.checkpoint();
-    const to = starts[i + 1] ?? count;
-    const pdf = await buildPart(source, range(from, to));
-    const over = by.by === "size" && to - from === 1 && pdf.byteLength > by.maxBytes;
+    const pdf = await buildPart(source, indices);
+    const over = by.by === "size" && indices.length === 1 && pdf.byteLength > by.maxBytes;
     parts.push({ pdf, ...(over ? { overLimit: true as const } : {}) });
   }
   return { parts };
@@ -533,58 +564,6 @@ function cropPage(page: PDFPage, box: BoundingBox): void {
   if (width > 0 && height > 0) page.setCropBox(left, bottom, width, height);
 }
 
-function numberPage(
-  page: PDFPage,
-  font: PDFFont,
-  label: string,
-  position: "center" | "right",
-): void {
-  const frame = frameOf(page);
-  const seen = seenSize(frame);
-  const textWidth = font.widthOfTextAtSize(label, NUMBER_SIZE);
-  const vx =
-    position === "right"
-      ? seen.width - NUMBER_RIGHT_MARGIN - textWidth
-      : (seen.width - textWidth) / 2;
-  const at = toPdfPoint(frame, vx, seen.height - NUMBER_BASELINE);
-  page.drawText(label, {
-    ...at,
-    font,
-    size: NUMBER_SIZE,
-    color: grayscale(0.2),
-    rotate: degrees(frame.angle),
-  });
-}
-
-function watermarkPage(page: PDFPage, font: PDFFont, text: string): void {
-  const frame = frameOf(page);
-  const seen = seenSize(frame);
-  const diagonal = Math.hypot(seen.width, seen.height);
-  const size = Math.min(
-    WATERMARK_MAX_SIZE,
-    (diagonal * WATERMARK_DIAGONAL_SHARE) / font.widthOfTextAtSize(text, 1),
-  );
-  const half = font.widthOfTextAtSize(text, size) / 2;
-  // La mitad de la altura de las mayúsculas de Helvetica.
-  const middle = size * 0.36;
-  const slope = Math.atan2(seen.height, seen.width);
-  const cos = Math.cos(slope);
-  const sin = Math.sin(slope);
-  const at = toPdfPoint(
-    frame,
-    seen.width / 2 - cos * half + sin * middle,
-    seen.height / 2 + sin * half + cos * middle,
-  );
-  page.drawText(text, {
-    ...at,
-    font,
-    size,
-    color: grayscale(0.5),
-    opacity: 0.25,
-    rotate: degrees((slope * 180) / Math.PI + frame.angle),
-  });
-}
-
 // ─── Entrada ───
 
 /** Los cambios que van sobre el mismo documento y conservan todo lo demás. */
@@ -614,27 +593,9 @@ async function changeInPlace(
     }
     edit.boxes.forEach((box, i) => cropPage(pages[i] as PDFPage, box));
   } else if (edit.tool === "number") {
-    const font = await doc.embedFont(StandardFonts.Helvetica);
-    for (const [i, page] of pages.entries()) {
-      if (edit.skipFirst && i === 0) continue;
-      await limits.checkpoint();
-      numberPage(page, font, String(i + 1), edit.position);
-    }
+    await numberPages(doc, edit.numbering, documentId, limits.checkpoint);
   } else if (edit.tool === "watermark") {
-    const { text } = edit;
-    if (typeof text !== "string" || text.length < 1 || text.length > WATERMARK_MAX_CHARS) {
-      throw new InvalidInputError("El texto va de 1 a 60 caracteres.", { documentId });
-    }
-    const font = await doc.embedFont(StandardFonts.HelveticaBold);
-    // La librería pone «?» sin avisar: hay que preguntar antes.
-    const glyphs = new Set(font.getCharacterSet());
-    if (!Array.from(text).every((char) => glyphs.has(char.codePointAt(0) ?? 0))) {
-      throw new PdfToolFailedError("watermark", "font");
-    }
-    for (const page of pages) {
-      await limits.checkpoint();
-      watermarkPage(page, font, text);
-    }
+    await watermarkPages(doc, edit.watermark, documentId, limits.checkpoint);
   } else if (edit.tool === "protect") {
     const { password, restrict } = edit;
     if (typeof password !== "string" || password.length === 0) {

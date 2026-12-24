@@ -9,8 +9,10 @@ import type {
   OfficePdfOptions,
   PdfCompression,
   PdfFieldValue,
+  PdfNumbering,
   PdfSplit,
   PdfStamp,
+  PdfWatermark,
   TextLayerWord,
   Word,
 } from "@anonly/shared";
@@ -181,8 +183,8 @@ export type PdfEdit =
     }
   | { readonly tool: "split"; readonly split: PdfSplit }
   | { readonly tool: "crop"; readonly boxes: ReadonlyArray<BoundingBox> } // una por página, como se ve
-  | { readonly tool: "number"; readonly position: "center" | "right"; readonly skipFirst: boolean }
-  | { readonly tool: "watermark"; readonly text: string }
+  | { readonly tool: "number"; readonly numbering: PdfNumbering }
+  | { readonly tool: "watermark"; readonly watermark: PdfWatermark }
   | { readonly tool: "protect"; readonly password: string; readonly restrict: boolean }
   | { readonly tool: "unprotect" }
   | { readonly tool: "clean"; readonly removeHiddenText: boolean } // §6.13
