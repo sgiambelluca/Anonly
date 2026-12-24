@@ -7,6 +7,7 @@ const files = {
   open: vi.fn<IFileTools["open"]>(),
   run: vi.fn<IFileTools["run"]>(),
   close: vi.fn<IFileTools["close"]>(),
+  compare: vi.fn<IFileTools["compare"]>(),
   scannedPages: vi.fn<IFileTools["scannedPages"]>(),
   correctScan: vi.fn<IFileTools["correctScan"]>(),
 };
@@ -184,6 +185,64 @@ describe("revisar las palabras dudosas (ADR-273)", () => {
     expect(files.correctScan).toHaveBeenLastCalledWith(convert().files[0]?.id, []);
     undoWord();
     expect(review().open).toBe(false);
+  });
+
+  it("una por una, en cualquier orden, cada decisión queda en su lugar", async () => {
+    await runAction("pdf-to-word");
+    openReview();
+    goToWord(review().current ?? "", 1);
+    applyWord("A", false);
+    // Sigue la otra vez que aparece, no la palabra siguiente.
+    expect(review().items.find(({ key }) => key === review().current)).toMatchObject({
+      text: null,
+      places: [{ wordIndex: 1 }],
+    });
+    applyWord("B", false);
+    await finishReview();
+    expect(files.correctScan).toHaveBeenLastCalledWith(convert().files[0]?.id, [
+      { pageIndex: 0, wordIndex: 3, text: "A" },
+      { pageIndex: 0, wordIndex: 1, text: "B" },
+    ]);
+  });
+
+  it("si después se lee una hoja que faltaba, lo corregido no se revierte", async () => {
+    files.scannedPages.mockResolvedValue([scanned(0, ["el", "tribunai", "barro", "tribunai"])]);
+    await runAction("pdf-to-word");
+    openReview();
+    applyWord("tribunal", true);
+    await finishReview();
+    files.scannedPages.mockResolvedValue([
+      scanned(0, ["el", "tribunai", "barro", "tribunai"]),
+      scanned(1, ["tribunai"]),
+    ]);
+    searchDoubtful.mockResolvedValueOnce([
+      [
+        {
+          read: "tribunai",
+          known: false,
+          suggestions: ["tribunal"],
+          places: [place(0, 1), place(0, 3), place(1, 0)],
+        },
+      ],
+    ]);
+    await runAction("pdf-to-text");
+    expect(reads()).toEqual([
+      ["tribunai", "tribunal"],
+      ["tribunai", null],
+    ]);
+    await runAction("pdf-to-text");
+    expect(files.correctScan).toHaveBeenCalledTimes(1);
+  });
+
+  it("comparar usa lo corregido", async () => {
+    await runAction("pdf-to-word");
+    openReview();
+    applyWord("tribunal", true);
+    await addFiles([new File(["x"], "b.pdf")]);
+    files.compare.mockRejectedValueOnce(new Error("alcanza con la llamada"));
+    await runAction("compare");
+    expect(files.compare).toHaveBeenCalledTimes(1);
+    expect(files.correctScan).toHaveBeenCalledTimes(1);
   });
 
   it("no ofrece las de una hoja que quedó como imagen", async () => {
