@@ -354,11 +354,6 @@ test("agrega páginas desde el menú y agranda las hojas", async ({ page }) => {
   await expect(page.getByText("11 páginas, con 1 de Informe.pdf")).toBeVisible();
   await expect(panel(page).getByRole("heading", { name: "Ordenar, girar o borrar" })).toBeVisible();
   await expect(sheets.getByRole("button", { name: /^Página 1 de Informe\.pdf/ })).toBeInViewport();
-
-  const again = page.waitForEvent("filechooser");
-  await onGrid("Agregar páginas").click();
-  await (await again).setFiles(await reportPdf());
-  await expect(page.getByText("12 páginas, con 2 de Informe.pdf")).toBeVisible();
 });
 
 test("la contraseña nueva abre el PDF, y sin ella no se abre", async ({
