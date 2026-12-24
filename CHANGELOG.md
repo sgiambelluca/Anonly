@@ -16,7 +16,9 @@ Acá se resumen los cambios para quienes usan Anonly. Al correr `pnpm run versio
 ### Convertir archivos
 
 - Desde Inicio, **Convertir archivos** pasa un PDF a Word, Excel, PowerPoint, imágenes, texto o Markdown, y un archivo de Office o una imagen a PDF. Todo se hace en tu equipo.
-- En la misma pantalla podés unir, separar, ordenar, recortar, numerar, comprimir, comparar, completar y firmar, limpiar, reparar, poner o sacar la contraseña, pasar a PDF/A y hacer que un escaneo se pueda buscar.
+- **Editar y firmar** un PDF: escribí, resaltá, dibujá, poné imágenes o tu firma, y completá formularios.
+- También podés unir, ordenar, recortar, comprimir, comparar, limpiar, reparar, poner o sacar la contraseña, pasar a PDF/A y hacer que un escaneo se pueda buscar.
+- Separá por rangos, cada tantas páginas o por peso. Numerá y poné una marca de agua, de texto o con tu logo, y mirá cómo queda antes de guardar.
 - En Windows, el clic derecho sobre un archivo suma **Convertir con Anonly**.
 - **Convertir no anonimiza**: el archivo sale con todo su contenido.
 
@@ -33,6 +35,7 @@ Acá se resumen los cambios para quienes usan Anonly. Al correr `pnpm run versio
 - Revisá la copia antes de compartirla. El reconocimiento puede omitir datos en imágenes borrosas.
 - Una página escaneada que ya trae 200 letras o más de texto, o que viene cortada en tiras, puede leerse solo por ese texto y no por la foto. Consultá [las limitaciones](./README.md#limitaciones-conocidas).
 - **Hacer que se pueda buscar** se ofrece solo para páginas sin ningún texto: no alcanza a un escaneo con un sello.
+- **Editar y firmar** agrega cosas encima de la página, pero no cambia el texto que el PDF ya trae. Para corregirlo, pasalo a Word.
 - Un PDF pasado a Word, Excel o PowerPoint se rearma a partir de la página. Puede necesitar retoques, sobre todo si es un escaneo.
 
 ## 1.2.0

@@ -8,6 +8,7 @@ import type {
   OfficePdfOptions,
   OpenedFile,
   PageCrop,
+  PdfPageSize,
 } from "@anonly/anonymization-core";
 import { create } from "zustand";
 
@@ -63,6 +64,11 @@ export interface ConvertState {
   readonly newPassword: string;
   /** Las páginas del único PDF, como van a quedar. */
   readonly pages: readonly GridPage[];
+  /** Cuánto mide cada página del único PDF, en puntos; `null` si no se leyó. */
+  readonly pageSizes: {
+    readonly fileId: string;
+    readonly pages: readonly PdfPageSize[];
+  } | null;
   /** El zoom de la grilla de páginas. */
   readonly sheetScale: SheetScale;
   /** Los PDF de los que se insertaron páginas: abiertos, pero fuera de la lista. */
@@ -95,6 +101,7 @@ export const EMPTY_CONVERT_STATE: ConvertState = {
   pdf: DEFAULT_PDF_OPTIONS,
   newPassword: "",
   pages: [],
+  pageSizes: null,
   sheetScale: 1,
   guests: new Map(),
   crops: null,
