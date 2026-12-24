@@ -68,7 +68,8 @@ test("revisa las palabras dudosas de un escaneo", async ({ page, electronApp }, 
   await expect(panel(page).getByRole("radio", { name: "sentencia" })).toBeChecked();
   await expect(panel(page).getByRole("img").locator("img")).toBeVisible({ timeout: 60_000 });
   await button(page, "Aplicar").click();
-  await expect(page.getByText("«sentenzia» pasa a «sentencia»")).toBeVisible();
+  // `exact`: por un instante el aviso tiene además una copia para lectores de pantalla.
+  await expect(page.getByText("«sentenzia» pasa a «sentencia»", { exact: true })).toBeVisible();
   // Deshacer vuelve a esa palabra; otra vez, y sigue.
   await expect(panel(page).getByText("Anonly leyó «clidnte»")).toBeVisible();
   await page.keyboard.press("Control+z");
