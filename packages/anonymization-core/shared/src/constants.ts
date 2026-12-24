@@ -179,8 +179,8 @@ export const HIDDEN_LAYER_COVERING_IMAGE_COVERAGE = 0.5;
 
 /**
  * Fusión de las dos fuentes de un escaneo con capa invisible (ADR-245 §4):
- * fracción del área de la caja más chica en que se pisan. Constante del
- * Grouping Engine.
+ * fracción del área de la caja más chica en que se pisan. La usan el Grouping
+ * Engine y el PDF Engine.
  */
 export const HIDDEN_LAYER_FUSION_MIN_OVERLAP = 0.5;
 
