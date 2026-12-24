@@ -42,6 +42,8 @@
 
 > **1.3 / ADR-258 §9, pasos 3 (segunda parte) a 8 (2026-12-23)**: limpiar, extraer imágenes, hacer buscable, comprimir, PDF/A, reparar, formatos viejos, completar y firmar, comparar y PowerPoint. §3.6 gana once variantes de `FileToolRequest`, `IFileTools.formFields` y `compare`, `OpenFileInput.repair`, cuatro campos de `OpenedFile`, tres de `FileToolOutput` y `LegacyOfficeFormat`; `OfficePdfOptions.excelSheetPerPage` pasa a `excelFit`, y `to-pdf` y `merge-pdf` ganan `images`. §3.6.1 gana `LayoutPage.unread`. §4, valores nuevos en los `details` de `PDF_TOOL_FAILED`; §5, `WorkerJobType` `"compare-files"`. Una página que el OCR no pudo leer ya no hace fallar el archivo. Sin eventos ni códigos nuevos.
 
+> **1.3 / ADR-272 (2026-12-24)**: editar un PDF y más opciones de página. En §3.6, `number-pages` lleva `PdfNumbering` y `watermark-pdf`, `PdfWatermark`; `PdfSplit` gana `"every"` y `"ranges"` y pierde `"page"`; `PdfStamp` gana color, letra y cuatro formas. §3.6.2 declara las funciones puras de `page-marks.ts`. Sin eventos ni códigos nuevos.
+
 > **1.3 / ADR-258 §9, paso 3, primera parte (2026-12-22)**: las páginas de un PDF, la contraseña y pasar a imágenes. §3.6 gana ocho variantes de `FileToolRequest`, `IFileTools.cropBoxes` y `splitPoints`, `FileToolProgress.pages` y `FileToolOutput.part`; §4, valores nuevos en los `details` de `PDF_TOOL_FAILED`; §5, `WorkerJobType` `"recode-image"`; §6, su default. Un resultado conserva la contraseña de su PDF. Sin eventos nuevos.
 
 ---
@@ -638,8 +640,8 @@ export type FileToolRequest =
   | { readonly kind: "arrange-pages"; readonly fileIds: ReadonlyArray<string>; readonly pages: ReadonlyArray<ArrangedPage> }
   | { readonly kind: "split-pdf"; readonly fileIds: ReadonlyArray<string>; readonly split: PdfSplit }
   | { readonly kind: "crop-pages"; readonly fileIds: ReadonlyArray<string>; readonly crop: PdfCrop }
-  | { readonly kind: "number-pages"; readonly fileIds: ReadonlyArray<string>; readonly position: "center" | "right"; readonly skipFirst: boolean }
-  | { readonly kind: "watermark-pdf"; readonly fileIds: ReadonlyArray<string>; readonly text: string } // 1 a 60 caracteres
+  | { readonly kind: "number-pages"; readonly fileIds: ReadonlyArray<string>; readonly numbering: PdfNumbering }
+  | { readonly kind: "watermark-pdf"; readonly fileIds: ReadonlyArray<string>; readonly watermark: PdfWatermark }
   // restrict: se abre sin pedirla, pero no deja imprimir ni copiar.
   | { readonly kind: "protect-pdf"; readonly fileIds: ReadonlyArray<string>; readonly password: string; readonly restrict: boolean }
   | { readonly kind: "unprotect-pdf"; readonly fileIds: ReadonlyArray<string> }
@@ -692,10 +694,56 @@ export interface PdfFieldValue {
 
 // Lo que se pone encima de la página.
 export type PdfStamp = { readonly pageIndex: number; readonly bbox: BoundingBox } & (
-  | { readonly kind: "text"; readonly text: string; readonly fontSize: number }
+  | ({ readonly kind: "text"; readonly text: string; readonly bold: boolean } & PdfTextStyle)
   | { readonly kind: "check" | "cross" }
-  | { readonly kind: "image"; readonly image: EncodedPageImage } // la firma; PNG con su transparencia
+  // La firma o una imagen; con su transparencia si es PNG.
+  | { readonly kind: "image"; readonly image: EncodedPageImage }
+  | { readonly kind: "highlight"; readonly color: string } // deja leer lo de abajo
+  | { readonly kind: "rect" | "ellipse"; readonly color: string; readonly lineWidth: number } // solo el borde
+  // Lápiz, línea o flecha. Cada punto, de 0 a 1 en su caja; con arrow, la punta va en el último.
+  | {
+      readonly kind: "path";
+      readonly points: ReadonlyArray<{ readonly x: number; readonly y: number }>;
+      readonly color: string;
+      readonly lineWidth: number;
+      readonly arrow?: true;
+    }
 );
+
+// Las letras que todo lector de PDF ya trae: no se incrusta ninguna.
+export type PdfFontFamily = "helvetica" | "times" | "courier";
+
+export interface PdfTextStyle {
+  readonly font: PdfFontFamily;
+  readonly fontSize: number; // puntos
+  readonly color: string; // "#rrggbb"
+}
+
+// ADR-272 §2. Medidas en puntos, desde el borde que se ve.
+export interface PdfNumbering {
+  readonly vertical: "top" | "bottom";
+  readonly horizontal: "left" | "center" | "right";
+  readonly margin: number;
+  readonly template: string; // 1 a 60 caracteres; {n} es el número y {total}, el último
+  readonly first: number; // el número de la primera página numerada
+  readonly facing: boolean; // doble faz: en las páginas pares, left y right se cambian
+  readonly style: PdfTextStyle;
+  // Desde 0. Ausente: todas. Las que el archivo no tiene se ignoran.
+  readonly pages?: ReadonlyArray<number>;
+}
+
+// ADR-272 §3.
+export interface PdfWatermark {
+  readonly content:
+    | { readonly kind: "text"; readonly text: string; readonly color: string } // 1 a 60 caracteres
+    | { readonly kind: "image"; readonly image: EncodedPageImage };
+  readonly direction: "diagonal" | "horizontal" | "vertical";
+  readonly repeat: boolean;
+  readonly size: number; // de 0,05 a 1: la parte de lo más grande que entra
+  readonly opacity: number; // de 0,05 a 1
+  readonly layer: "above" | "below";
+  readonly pages?: ReadonlyArray<number>; // como en PdfNumbering
+}
 
 export interface CompareInput {
   readonly originalId: string;
@@ -730,8 +778,16 @@ export interface ArrangedPage {
 }
 
 export type PdfSplit =
-  | { readonly by: "cuts"; readonly cuts: ReadonlyArray<number> } // la página que abre cada parte nueva, de 1 a pageCount - 1, en orden
-  | { readonly by: "page" }
+  // La página que abre cada parte nueva, de 1 a pageCount - 1, en orden.
+  | { readonly by: "cuts"; readonly cuts: ReadonlyArray<number> }
+  | { readonly by: "every"; readonly count: number } // la última parte puede tener menos
+  // Las páginas from a to, desde 0 y con las dos incluidas. En el orden de la lista; se pueden repetir.
+  // Con join, un solo PDF.
+  | {
+      readonly by: "ranges";
+      readonly ranges: ReadonlyArray<{ readonly from: number; readonly to: number }>;
+      readonly join: boolean;
+    }
   | { readonly by: "size"; readonly maxBytes: number };
 
 export type PdfCrop = { readonly mode: "content" } | { readonly mode: "margin"; readonly points: number };
@@ -895,6 +951,33 @@ export interface LayoutPage {
   readonly unread?: true;                                   // con needsOcr y sin ocrWords: el OCR no la pudo leer
   readonly drawingImages: ReadonlyArray<EncodedPageImage>;  // una por layout.drawings, en orden
 }
+```
+
+#### 3.6.2 Dónde cae un número o una marca (`page-marks.ts`, ADR-272 §6)
+
+Funciones puras de `@anonly/shared`. Las usan el motor, para escribir, y la pantalla, para mostrar antes de aplicar. En puntos, como se ve la página.
+
+```ts
+export interface PageNumber {
+  readonly pageIndex: number;
+  readonly label: string;
+  readonly horizontal: "left" | "center" | "right"; // ya espejado si facing
+}
+// Solo las páginas que llevan número, en orden.
+export function pageNumbers(pageCount: number, numbering: PdfNumbering): ReadonlyArray<PageNumber>;
+
+// Dónde empieza el texto (x) y su línea de base (y).
+export function numberOrigin(page: PdfPageSize, textWidth: number, at: PageNumber["horizontal"], numbering: PdfNumbering): { readonly x: number; readonly y: number };
+
+export interface MarkPlacement {
+  readonly x: number;      // el centro
+  readonly y: number;
+  readonly width: number;  // sin girar
+  readonly height: number;
+  readonly angle: number;  // grados, en sentido contrario al reloj
+}
+// aspect: el ancho de la marca dividido por su alto, sin girar.
+export function watermarkPlacements(page: PdfPageSize, aspect: number, mark: Pick<PdfWatermark, "direction" | "repeat" | "size">): ReadonlyArray<MarkPlacement>;
 ```
 
 ---
