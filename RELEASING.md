@@ -94,8 +94,8 @@ avanzó, y abrí su PR hacia `main` con merge commit.
 ```bash
 git switch main
 git pull --ff-only origin main
-git tag v1.2.0
-git push origin v1.2.0
+git tag v1.3.0
+git push origin v1.3.0
 ```
 
 `.github/workflows/release.yml` buildea en un runner de macOS y uno de
@@ -137,8 +137,8 @@ certificado, el verificador exige las dos firmas; la Ed25519 no se retira.
 
 **El release se crea como borrador.** El tag lo arma; publicarlo lo decidís
 vos, desde la página del release. Hasta entonces ningún usuario lo recibe.
-Antes de publicar la 1.2.0, revisá las notas automáticas del borrador y sumá
-el [resumen para usuarios](./CHANGELOG.md#120), incluidos el cambio de
+Antes de publicar la 1.3.0, revisá las notas automáticas del borrador y sumá
+el [resumen para usuarios](./CHANGELOG.md#130), incluidos el cambio de
 detección y las limitaciones conocidas.
 
 `workflow_dispatch`, seleccionado sobre `main` o `develop`, corre todo el
