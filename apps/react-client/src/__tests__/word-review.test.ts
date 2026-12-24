@@ -123,7 +123,7 @@ describe("revisar las palabras dudosas (ADR-273)", () => {
   it("si la búsqueda falla, el archivo sale igual", async () => {
     searchDoubtful.mockRejectedValueOnce(new Error("sin diccionario"));
     await runAction("pdf-to-word");
-    expect(convert()).toMatchObject({ phase: "done", outputs: [{ name: "a.docx" }] });
+    expect(convert()).toMatchObject({ phase: "done", outputs: [{ extension: "docx" }] });
     expect(review().items).toEqual([]);
   });
 
