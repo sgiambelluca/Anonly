@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises";
 
 import { PDFDocument, StandardFonts } from "pdf-lib";
-import { getDocument } from "pdfjs-dist/legacy/build/pdf.mjs";
+import { getDocument, OPS } from "pdfjs-dist/legacy/build/pdf.mjs";
 
 import { openDocumentFile, openDocumentMime } from "../fixtures/open-document.js";
 
@@ -134,13 +134,13 @@ test("completa un formulario, le suma un texto y lo deja fijo", async ({
       buffer: Buffer.from(await source.save()),
     },
   ]);
-  await button(page, "Completar y firmar").click({ timeout: 60_000 });
+  await button(page, "Editar y firmar").click({ timeout: 60_000 });
   await page.getByLabel("nombre", { exact: true }).fill("PERSONA DE PRUEBA");
   await page.getByLabel("acepta", { exact: true }).check();
   await button(page, "Texto").click();
   await page.getByRole("group", { name: "Página 1" }).click({ position: { x: 100, y: 300 } });
   await page.getByRole("textbox", { name: "Texto agregado" }).fill("AGREGADO A MANO");
-  await button(page, "Terminar").click();
+  await button(page, "Guardar el PDF").click();
   await expect(panel(page).getByText("El PDF está listo")).toBeVisible({ timeout: 90_000 });
   const bytes = await captureDownload(
     electronApp,
@@ -153,6 +153,79 @@ test("completa un formulario, le suma un texto y lo deja fijo", async ({
   const opened = await getDocument({ data: Uint8Array.from(bytes), verbosity: 0 }).promise;
   expect(await opened.getFieldObjects()).toBeNull();
   await opened.destroy();
+});
+
+/** Cuántas veces dibuja algo cada operador en la primera página. */
+async function drawn(bytes: Uint8Array): Promise<ReadonlyMap<string, number>> {
+  const opened = await getDocument({ data: Uint8Array.from(bytes), verbosity: 0 }).promise;
+  try {
+    const { fnArray } = await (await opened.getPage(1)).getOperatorList();
+    const names = new Map(Object.entries(OPS).map(([name, code]) => [code as number, name]));
+    const counts = new Map<string, number>();
+    for (const code of fnArray) {
+      const name = names.get(code) ?? "";
+      counts.set(name, (counts.get(name) ?? 0) + 1);
+    }
+    return counts;
+  } finally {
+    await opened.destroy();
+  }
+}
+
+test("dibuja, escribe y pone una imagen sobre un PDF", async ({ page, electronApp }, info) => {
+  await openConverter(page, [await linesPdf("Nota.pdf", ["Un renglón cualquiera."])]);
+  await button(page, "Editar y firmar").click({ timeout: 60_000 });
+  const sheet = page.getByRole("group", { name: "Página 1", exact: true });
+  await expect(sheet).toBeVisible({ timeout: 30_000 });
+  const stamps = sheet.locator("[data-stamp]");
+  const box = await sheet.boundingBox();
+  if (box === null) throw new Error("sin página");
+  const draw = async (
+    tool: string,
+    from: readonly [number, number],
+    to: readonly [number, number],
+  ) => {
+    await button(page, tool).click();
+    await page.mouse.move(box.x + from[0], box.y + from[1]);
+    await page.mouse.down();
+    await page.mouse.move(box.x + to[0], box.y + to[1], { steps: 5 });
+    await page.mouse.up();
+  };
+  await draw("Resaltar", [60, 80], [260, 100]);
+  await draw("Flecha", [300, 300], [200, 200]);
+  await button(page, "Rojo").click();
+  await draw("Recuadro", [60, 220], [180, 280]);
+  await expect(stamps).toHaveCount(3);
+  // Escape suelta la herramienta, y recién ahí se puede tocar lo que ya está.
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("ControlOrMeta+z");
+  await expect(stamps).toHaveCount(2);
+
+  await button(page, "Texto").click();
+  await sheet.click({ position: { x: 320, y: 60 } });
+  await page.getByRole("textbox", { name: "Texto agregado" }).fill("REVISADO");
+  await button(page, "Negrita").click();
+  const chooser = page.waitForEvent("filechooser");
+  await button(page, "Imagen").click();
+  await (
+    await chooser
+  ).setFiles({ name: "Logo.png", mimeType: "image/png", buffer: await page.screenshot() });
+  await expect(button(page, "Imagen")).toHaveAttribute("aria-pressed", "true");
+  await sheet.click({ position: { x: 300, y: 330 } });
+  await expect(stamps).toHaveCount(4);
+
+  await button(page, "Guardar el PDF").click();
+  await expect(panel(page).getByText("El PDF está listo")).toBeVisible({ timeout: 90_000 });
+  const bytes = await captureDownload(
+    electronApp,
+    () => button(page, "Guardar").click(),
+    info.outputPath("editado.pdf"),
+  );
+  expect((await pageTexts(bytes))[0]).toContain("REVISADO");
+  const operators = await drawn(bytes);
+  expect(operators.get("paintImageXObject")).toBe(1);
+  expect(operators.get("setGState")).toBeGreaterThan(0);
+  expect(operators.get("constructPath")).toBeGreaterThanOrEqual(2);
 });
 
 /** Una página con esos renglones. */
