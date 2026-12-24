@@ -20,7 +20,7 @@
     "sparkle:build": "bash native/scripts/build-sparkle-universal.sh"
   },
   "devDependencies": {
-    "@types/node": "^22.20.8",
+    "@types/node": "^26.6.12",
     "electron": "^44.9.1",
     "electron-builder": "^26.15.3",
     "node-addon-api": "^8.9.2",
