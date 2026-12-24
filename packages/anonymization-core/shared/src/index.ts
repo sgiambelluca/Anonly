@@ -361,6 +361,8 @@ export type {
   PdfStamp,
   PdfTextStyle,
   PdfWatermark,
+  ScanCorrection,
+  ScannedPage,
 } from "./file-tools.js";
 export { numberOrigin, pageNumbers, watermarkPlacements } from "./page-marks.js";
 export type { MarkPlacement, PageNumber } from "./page-marks.js";

@@ -42,6 +42,8 @@
 
 > **1.3 / ADR-258 §9, pasos 3 (segunda parte) a 8 (2026-12-23)**: limpiar, extraer imágenes, hacer buscable, comprimir, PDF/A, reparar, formatos viejos, completar y firmar, comparar y PowerPoint. §3.6 gana once variantes de `FileToolRequest`, `IFileTools.formFields` y `compare`, `OpenFileInput.repair`, cuatro campos de `OpenedFile`, tres de `FileToolOutput` y `LegacyOfficeFormat`; `OfficePdfOptions.excelSheetPerPage` pasa a `excelFit`, y `to-pdf` y `merge-pdf` ganan `images`. §3.6.1 gana `LayoutPage.unread`. §4, valores nuevos en los `details` de `PDF_TOOL_FAILED`; §5, `WorkerJobType` `"compare-files"`. Una página que el OCR no pudo leer ya no hace fallar el archivo. Sin eventos ni códigos nuevos.
 
+> **1.3.1 / ADR-273 (2026-12-24)**: revisar las palabras dudosas de un escaneo. §3.6 gana `IFileTools.scannedPages` y `correctScan`, y los tipos `ScannedPage` y `ScanCorrection`. Sin eventos ni códigos nuevos.
+
 > **1.3 / ADR-272 (2026-12-24)**: editar un PDF y más opciones de página. En §3.6, `number-pages` lleva `PdfNumbering` y `watermark-pdf`, `PdfWatermark`; `PdfSplit` gana `"every"` y `"ranges"` y pierde `"page"`; `PdfStamp` gana color, letra y cuatro formas. §3.6.2 declara las funciones puras de `page-marks.ts`. Sin eventos ni códigos nuevos.
 
 > **1.3 / ADR-258 §9, paso 3, primera parte (2026-12-22)**: las páginas de un PDF, la contraseña y pasar a imágenes. §3.6 gana ocho variantes de `FileToolRequest`, `IFileTools.cropBoxes` y `splitPoints`, `FileToolProgress.pages` y `FileToolOutput.part`; §4, valores nuevos en los `details` de `PDF_TOOL_FAILED`; §5, `WorkerJobType` `"recode-image"`; §6, su default. Un resultado conserva la contraseña de su PDF. Sin eventos nuevos.
@@ -595,6 +597,13 @@ export interface IFileTools {
   splitPoints(fileId: string, maxBytes: number): Promise<ReadonlyArray<number>>;
   // Los casilleros de un PDF y el tamaño de sus páginas, para dibujarlos encima. Solo con un PDF.
   formFields(fileId: string): Promise<PdfForm>;
+  // Lo que el OCR leyó de las hojas de un PDF desde que se abrió, sin las correcciones y en orden de
+  // página. Vacío si todavía no se leyó ninguna: no lee por su cuenta. Solo con un PDF.
+  scannedPages(fileId: string): Promise<ReadonlyArray<ScannedPage>>;
+  // Reemplaza todas las correcciones del archivo; [] las quita. Valen para cada run y compare que
+  // siga, hasta close. Con un índice que no existe, un texto vacío o una palabra repetida,
+  // InvalidInputError, y quedan las anteriores. Solo con un PDF.
+  correctScan(fileId: string, corrections: ReadonlyArray<ScanCorrection>): Promise<void>;
   // Las diferencias entre dos PDF abiertos. No genera un archivo. Cuenta como un
   // run: de a uno por vez, y se cancela igual.
   compare(input: CompareInput, options?: FileToolRunOptions): Promise<FileComparison>;
@@ -797,6 +806,21 @@ export interface PageCrop {
   readonly bbox: BoundingBox;
   readonly width: number;
   readonly height: number;
+}
+
+// Una hoja leída por OCR: su medida en puntos, como se ve, y las palabras tal como se leyeron.
+export interface ScannedPage {
+  readonly pageIndex: number;
+  readonly width: number;
+  readonly height: number;
+  readonly words: ReadonlyArray<Word>;
+}
+
+// wordIndex es la posición en ScannedPage.words. La palabra conserva su lugar y su confianza.
+export interface ScanCorrection {
+  readonly pageIndex: number;
+  readonly wordIndex: number;
+  readonly text: string;
 }
 
 export type ExcelSheetsMode = "per-table" | "single"; // una hoja por tabla, o todas en una

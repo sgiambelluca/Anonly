@@ -877,6 +877,10 @@ pantalla. Lo escribe `core-adapter/fileTools.ts`, que abre los archivos de a uno
 - **Editar y firmar** (ADR-258 §8 y ADR-272 §1) lleva `fill.store.ts`: el formulario, los valores, lo puesto o dibujado en las
   páginas, la letra y el color, y la firma. Las imágenes elegidas están en memoria (`core-adapter/pickedImages.ts`). Lo escribe `core-adapter/formFill.ts`. La firma se olvida al salir de la pantalla.
 - **Comparar** lleva `compare.store.ts`: el resultado y la diferencia elegida.
+- **Las palabras dudosas** (ADR-273) lleva `review.store.ts`: las palabras, lo decidido en cada una y cuál se mira. Lo escribe
+  `core-adapter/wordReview.ts`, que al terminar una conversión pide `scannedPages` y las busca en un Web Worker con el diccionario.
+  El resultado se muestra cuando la lista está, para que nada se corra; el worker se cierra ahí. Lo decidido se conserva al hacer otra
+  cosa con el mismo archivo, y se olvida al quitarlo.
 - **«Convertir con Anonly»** (ADR-258 §12): `core-adapter/convertRequests.ts` es el único que usa `window.anonlyShell`. Pide el
   contenido de a un archivo, y con un documento abierto o una conversión en curso deja los tokens esperando.
 - **Salir o vaciar** cancela lo que corre y suelta los archivos. Lo que termine después se descarta.
