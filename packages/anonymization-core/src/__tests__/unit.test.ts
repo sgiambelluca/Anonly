@@ -5318,4 +5318,23 @@ describe("Orchestrator — la opción de la capa invisible en reanalyze (ADR-245
     ]);
     expect(orchestrator.getPageWords("doc-1", 0)).toEqual([createLayerWord(0)]);
   });
+
+  it("turning readHiddenLayer off keeps a sparse scan on its OCR (ADR-270)", async () => {
+    const sparse = createPage({
+      index: 0,
+      requiresOCR: true,
+      hiddenLayer: { words: [createLayerWord(0)], text: "capa", sparse: true },
+    });
+    const { orchestrator, engines, ocrCalls } = await createHiddenLayerHarness({
+      readHiddenLayer: true,
+      pages: [sparse],
+      textlessPages: [0],
+    });
+
+    await orchestrator.reanalyze("doc-1", { ocr: { languages, readHiddenLayer: false } });
+
+    expect(ocrCalls).toEqual([]);
+    expect(engines.grouping.dropOccurrences).not.toHaveBeenCalled();
+    expect(orchestrator.getPageWords("doc-1", 0)).toEqual([createOcrWordFor(0)]);
+  });
 });

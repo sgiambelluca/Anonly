@@ -287,6 +287,7 @@ describe("files, de un PDF a otro formato (Orchestrator.md §6.1)", () => {
         languages,
         estimatedBytes:
           Math.ceil((page.width * dpi) / 72) * Math.ceil((page.height * dpi) / 72) * 4,
+        skipPhotoTurns: true,
       })),
     );
     expect(rasterize.mock.calls.map((c) => [c[0], c[1], c[2], c[4]])).toEqual([
@@ -423,6 +424,60 @@ describe("files, de un PDF a otro formato (Orchestrator.md §6.1)", () => {
     const workerPool = session.mock.calls[0]?.[2].config.workerPool;
     expect(workerPool?.maxRetries["ocr-page"]).toBe(0);
     expect(createEngineConfig().workerPool.maxRetries["ocr-page"]).toBeGreaterThan(0);
+    await files.dispose();
+  });
+
+  it("files.run reads each scanned page once while the file is open", async () => {
+    const { files, read, write, session, releaseOcr, openPdf } = setup();
+    await openPdf("a");
+    read.mockResolvedValue(SCANNED);
+    fakeOcr(session);
+    await files.run({ kind: "pdf-to-word", fileIds: ["a"] });
+    const progress: FileToolProgress[] = [];
+
+    await files.run(
+      { kind: "pdf-to-text", fileIds: ["a"] },
+      { onProgress: (p) => progress.push(p) },
+    );
+
+    expect(session).toHaveBeenCalledTimes(1);
+    expect(releaseOcr).toHaveBeenCalledTimes(1);
+    expect(progress).toStrictEqual([{ fileId: "a", done: 1, total: 1 }]);
+    expect(write.mock.calls[1]?.[0].pages.map((page) => page.ocrWords)).toEqual(
+      write.mock.calls[0]?.[0].pages.map((page) => page.ocrWords),
+    );
+
+    // Otro archivo, y el mismo id después de cerrarlo, se leen de cero.
+    await openPdf("b");
+    await files.run({ kind: "pdf-to-text", fileIds: ["b"] });
+    await files.close("a");
+    await openPdf("a");
+    await files.run({ kind: "pdf-to-text", fileIds: ["a"] });
+    expect(session.mock.calls.map(([requests]) => requests.length)).toEqual([2, 2, 2]);
+    await files.dispose();
+  });
+
+  it("files.run tries an unread page again and keeps the ones already read", async () => {
+    const { files, read, write, session, openPdf } = setup();
+    await openPdf("a");
+    read.mockResolvedValue(SCANNED);
+    fakeOcr(session, new Set([1]));
+    const convert = () => files.run({ kind: "pdf-to-text", fileIds: ["a"] });
+    const lastPages = () => write.mock.calls.at(-1)?.[0].pages ?? [];
+    await convert();
+
+    // Vuelve a fallar, y es la única que se pidió: el archivo sale igual.
+    expect((await convert()).failures).toEqual([]);
+    expect(session.mock.calls[1]?.[0].map(({ pageIndex }) => pageIndex)).toEqual([1]);
+    expect(lastPages().map((page) => page.unread)).toEqual([undefined, true, undefined]);
+    expect(lastPages()[2]?.ocrWords).toHaveLength(1);
+
+    fakeOcr(session);
+    await convert();
+    expect(session.mock.calls[2]?.[0].map(({ pageIndex }) => pageIndex)).toEqual([1]);
+    expect(lastPages().map((page) => page.ocrWords?.[0]?.text)).toEqual([undefined, "p1", "p2"]);
+    await convert();
+    expect(session).toHaveBeenCalledTimes(3);
     await files.dispose();
   });
 

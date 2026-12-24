@@ -1614,7 +1614,10 @@ export class PipelineOrchestrator implements IPipelineOrchestrator {
         : [];
     const flipOff =
       change.readHiddenLayer === false
-        ? document.pages.filter((page) => page.hiddenLayer !== undefined).map((p) => p.index)
+        ? document.pages
+            // ADR-270 §3: un escaneo con poco texto se lee con OCR también con la opción apagada.
+            .filter((page) => page.hiddenLayer !== undefined && page.hiddenLayer.sparse !== true)
+            .map((p) => p.index)
         : [];
     const flipped = new Set<number>([...flipOn, ...flipOff]);
     const byIndex = (a: number, b: number): number => a - b;

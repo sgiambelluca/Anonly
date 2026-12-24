@@ -6,8 +6,8 @@
 
 **Componente**: Orchestrator + façade `@anonly/anonymization-core` (no es un motor: **no tiene `EngineId`** y no implementa `IEngine`; este spec adapta la plantilla de 15 secciones de `ai/Module_Specification_Template.md` a un componente host)
 **Ubicación**: `packages/anonymization-core/src/`
-**Versión del spec**: 1.21.1
-**Última actualización**: 2026-12-17
+**Versión del spec**: 1.21.2
+**Última actualización**: 2026-12-24
 
 > **Nota (v1.21.0, ADR-249, 2026-12-17 — el resumen del documento para la interfaz)**: `IPipelineOrchestrator` gana `getDocumentOverview(documentId)`, que devuelve lo que la UI necesita del `Document` retenido sin las palabras. Ver §6, §14 y el ítem 48 de §15.
 
@@ -288,6 +288,7 @@ no comparten estado, y `createCore` construye los dos.
   la clave y `ManagedPoolKey` la excluye, como la orientación del OCR. Al terminar cada `run`, bien, mal o
   cancelado, se termina el worker para devolver la memoria de LibreOffice. Si un `open` lo está usando, se
   termina apenas ese `open` responde. La pantalla no deja convertir mientras se abre un archivo.
+  LibreOffice se abre una sola vez por `run` y no queda abierto para la conversión siguiente.
 - **`open`**: `detectSourceFormat` sobre los bytes, la misma función que `importDocument`. Un Office cifrado se
   descifra con `decrypt-office` y se retiene el paquete en claro. Un PDF pasa por `pdf-tool` con `tool: "inspect"` y
   se carga en el Render Engine con el `fileId`. Si algo falla, no queda nada retenido.
@@ -310,6 +311,9 @@ no comparten estado, y `createCore` construye los dos.
      `OCR_PAGE_FAILED`, esa página va con `unread` y el archivo sigue: una fotocopia manchada no puede hacer perder las otras
      cien. Si fallan todas, o con otro error, como `OCR_MODEL_MISSING`, falla el archivo. Lo que no se leyó vuelve en
      `imagePages` o `unreadPages`, nunca en silencio.
+     Cada pedido lleva `skipPhotoTurns`: una foto no se prueba en los cuatro ángulos (ADR-268). La anonimización no lo manda.
+     **Lo leído se guarda hasta `close`** (ADR-267): otra conversión del mismo archivo manda al OCR solo las hojas que faltan, y el
+     progreso cuenta solo esas. La que no se pudo leer se intenta de nuevo; si vuelve a fallar, el archivo sale con las demás.
   3. Cada zona de `drawings` se dibuja con `render.rasterizePage` y su `region`, a 220 ppp. Para Excel y Markdown no hay
      dibujos, pero una página con `needsOcr` va con la hoja entera como dibujo, a 150 ppp: de esa foto salen las líneas
      de sus tablas (`Convert_Engine.md` §6.10). Una zona que falla se
@@ -377,6 +381,8 @@ no comparten estado, y `createCore` construye los dos.
 | `files.run keeps going when a scanned page cannot be read` | `file-tools-layout.test.ts` |
 | `files.run fails when no scanned page can be read` | `file-tools-layout.test.ts` |
 | `files.run does not retry a page that timed out` | `file-tools-layout.test.ts` |
+| `files.run reads each scanned page once while the file is open` | `file-tools-layout.test.ts` |
+| `files.run tries an unread page again and keeps the ones already read` | `file-tools-layout.test.ts` |
 | `files.run rasterizes drawings only for Word and for scans` | `file-tools-layout.test.ts` |
 | `files.run rejects a non-PDF in a PDF conversion` | `file-tools-layout.test.ts` |
 | `the PDF workers end before the scanned pages are read` | `file-tools-layout.test.ts` |
@@ -577,7 +583,7 @@ actual, sin rasterizar el documento entero ni emitir otro PIPELINE_READY.
 55. **El pool de NER se da de baja al empezar la etapa de OCR** (ADR-231): `runOcrStage` llama a `engines.ner.releaseIdleWorkers()` una sola vez, antes de despachar la primera página de OCR, en el camino del pipeline y en el de `reanalyze` que lo reutiliza. Un documento sin `textlessPages` ni `ocrRegions` no entra a `runOcrStage` y no llama a la baja. La guarda vive en el motor. La baja no lanza en la práctica (`WorkerPool.releaseIdleWorkers` solo termina workers ociosos); si lanzara, escalaría como cualquier fallo de la etapa, igual que la baja de OCR del `finally` (ADR-157). La baja de OCR del `finally` (ADR-157) no cambia.
 
 56. **`reanalyze` con `ocr.readHiddenLayer: false → true`** (ADR-245 §5): las páginas con `hiddenLayerInWords` van al OCR de página entera. Stage → `OCRing`; cada página se rasteriza y se OCR-ea con su capa todavía en `words`, y **cuando su OCR terminó** el Orchestrator aplica juntos `applyHiddenLayerOption(document, pageIndex, true)` y `fuseOcrPage`. Stage → `Detecting`: `dropOccurrences` de esas páginas, Regex sobre el documento completo (el dedup de Grouping descarta los duplicados de las páginas intactas) y NER solo sobre esas páginas si está activo, cada uno sobre `text` y sobre `hiddenLayer` → `Ready`. Sin páginas con `hiddenLayerInWords`: actualiza la config efectiva y no hace nada más. **Región retenida** (precisión del 2026-12-15): durante el pase, la región de OCR retenida de esas páginas sale de las regiones retenidas, para que sigan disjuntas (ADR-065 §4); se restaura si el pase se cancela o falla, y no se recalcula si después se apaga la opción.
-57. **`reanalyze` con `ocr.readHiddenLayer: true → false`**: las páginas con `hiddenLayer` vuelven a la capa con `applyHiddenLayerOption(document, pageIndex, false)`, que descarta sus palabras de OCR. Sin OCR: stage → `Detecting`, `dropOccurrences` de esas páginas, Regex sobre el documento completo y NER solo sobre esas páginas si está activo → `Ready`. Sin páginas con `hiddenLayer`: actualiza la config efectiva y no hace nada más.
+57. **`reanalyze` con `ocr.readHiddenLayer: true → false`**: las páginas con `hiddenLayer` vuelven a la capa con `applyHiddenLayerOption(document, pageIndex, false)`, que descarta sus palabras de OCR. Sin OCR: stage → `Detecting`, `dropOccurrences` de esas páginas, Regex sobre el documento completo y NER solo sobre esas páginas si está activo → `Ready`. Sin páginas con `hiddenLayer`: actualiza la config efectiva y no hace nada más. Una con `hiddenLayer.sparse` (ADR-270) no cuenta: sigue con su OCR.
 58. **Cancelar el caso 56 en `OCRing`**: las páginas de este pase que ya pasaron vuelven a la capa con `applyHiddenLayerOption(…, false)`, no se descarta ninguna ocurrencia y la config efectiva vuelve a `readHiddenLayer: false`. El documento queda como antes del `reanalyze`, con el stage `Ready` del caso 22. Una página nunca queda sin palabras y sin sus ocurrencias. En `Detecting`, la cancelación es la del caso 22.
 59. **`ocr` con `languages` y `readHiddenLayer` cambiados en el mismo patch**: un solo pase. Las páginas que la opción manda al OCR se suman a las del caso 20, y las que vuelven a la capa no se OCR-ean. Con solo `readHiddenLayer` cambiado, `languages` llega igual a la config efectiva y no dispara el caso 20.
 60. **Importar con `readHiddenLayer: true`** (ADR-245 §3): `PdfEngineInput.readHiddenLayer` viene de la config efectiva. Una página reconocida está en `textlessPages`, pasa por la etapa de OCR como cualquier escaneo, y después de `fuseOcrPage` conserva `hiddenLayer`. Con `false`, la página no va al OCR y lleva `hiddenLayerInWords`.
@@ -765,6 +771,7 @@ la nueva clave. Fakes remotos resuelven el sobre real, no ejecutan run().
 | `reanalyze through OCR releases idle NER workers before its OCR stage (ADR-231)` | `unit.test.ts` | unit | caso 55: `runReanalyzeOcrFlow` reutiliza `runOcrStage` y hereda la llamada |
 | `turning readHiddenLayer on sends the recognized pages through OCR (ADR-245)` | `unit.test.ts` | unit | caso 56: el paso de cada página va junto con su `fuseOcrPage`; Regex sobre el documento completo y NER solo sobre esas páginas, como dice el caso |
 | `turning readHiddenLayer off puts the layer back without OCR (ADR-245)` | `unit.test.ts` | unit | caso 57 |
+| `turning readHiddenLayer off keeps a sparse scan on its OCR (ADR-270)` | `unit.test.ts` | unit | caso 57, un escaneo con poco texto |
 | `cancelling a readHiddenLayer reanalyze in OCRing leaves the document as it was (ADR-245)` | `edge.test.ts` | edge | caso 58: ninguna página sin palabras ni sin ocurrencias; config efectiva de vuelta |
 | `languages and readHiddenLayer in one patch run a single pass (ADR-245)` | `edge.test.ts` | edge | caso 59 |
 | `the import passes readHiddenLayer from the effective config (ADR-245)` | `contract.test.ts` | contract | caso 60, con las dos posiciones |

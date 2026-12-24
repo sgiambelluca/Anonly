@@ -172,6 +172,8 @@ type FileEntry = RetainedFile &
         readonly cropCache: Map<string, ReadonlyArray<PageCrop>>;
         /** Los casilleros, una vez leídos. */
         readonly formCache: { form?: PdfForm };
+        /** Las palabras del OCR de las hojas ya leídas (ADR-267). */
+        readonly scanCache: Map<number, ReadonlyArray<Word>>;
       }
     | { readonly kind: "image"; readonly format: ImageFormat }
     | { readonly kind: "office"; readonly format: OfficeFormat }
@@ -664,6 +666,7 @@ export class FileTools implements IFileTools {
       pageSizes: new Map(),
       cropCache: new Map(),
       formCache: {},
+      scanCache: new Map(),
     };
   }
 
@@ -918,6 +921,7 @@ export class FileTools implements IFileTools {
    * Las palabras de las páginas con `needsOcr`. El OCR es el de la aplicación,
    * pero sus eventos van a un bus propio y sus palabras a una caché propia. La
    * página que no se puede leer no está en el resultado, y se informa con el archivo.
+   * Lo leído se guarda hasta `close` (ADR-267).
    */
   private async readScans(
     fileId: string,
@@ -928,17 +932,32 @@ export class FileTools implements IFileTools {
     const { logger, config } = this.options;
     const { ocr, render } = this.options.engines;
     const { dpi: fullDpi, languages, maxLiveImageBytes } = config.ocr;
+    // Al reparar, el archivo todavía no está abierto y no hay dónde guardar.
+    const entry = this.files.get(fileId);
+    const kept = entry?.kind === "pdf" ? entry.scanCache : new Map<number, ReadonlyArray<Word>>();
+    const words = new Map<number, ReadonlyArray<Word>>();
+    for (const { pageIndex, needsOcr } of layouts) {
+      const read = kept.get(pageIndex);
+      if (needsOcr && read !== undefined) words.set(pageIndex, read);
+    }
     const requests: ReadonlyArray<OcrPageRequest> = layouts
-      .filter((layout) => layout.needsOcr)
+      .filter((layout) => layout.needsOcr && !words.has(layout.pageIndex))
       .map(({ pageIndex, width, height }) => {
         // Una hoja grande (A2 o más) baja los ppp hasta entrar en la memoria del OCR.
         const fits = Math.sqrt(maxLiveImageBytes / (width * height * 4)) * 72;
         const dpi = Math.min(fullDpi, SCAN_DPI, Math.floor(fits * 0.99));
         const scale = dpi / 72;
         const estimatedBytes = Math.ceil(width * scale) * Math.ceil(height * scale) * 4;
-        return { documentId: fileId, pageIndex, dpi, languages, estimatedBytes };
+        return {
+          documentId: fileId,
+          pageIndex,
+          dpi,
+          languages,
+          estimatedBytes,
+          skipPhotoTurns: true,
+        };
       });
-    if (requests.length === 0) return new Map();
+    if (requests.length === 0) return words;
     // Leer escaneos es lo que más memoria pide: lo que no se usa mientras tanto se suelta.
     this.pdfPool?.releaseIdleWorkers();
     this.pool?.releaseIdleWorkers();
@@ -972,10 +991,14 @@ export class FileTools implements IFileTools {
     try {
       const outputs = await ocr.processSession(requests, produce, ctx);
       const ofThePage = failure === undefined || UNREADABLE_PAGE.has(failure.code);
-      if (!ofThePage || outputs.length === 0) {
+      if (!ofThePage || outputs.length + words.size === 0) {
         throw failure ?? new InvalidInputError("El OCR no leyó ninguna página.", { fileId });
       }
-      return new Map(outputs.map((output) => [output.pageIndex, output.words]));
+      for (const output of outputs) {
+        words.set(output.pageIndex, output.words);
+        kept.set(output.pageIndex, output.words);
+      }
+      return words;
     } finally {
       ocr.releaseIdleWorkers();
       bus.dispose();
