@@ -323,6 +323,44 @@ test("ordena, borra e inserta páginas, y separa donde se marca", async ({
   await expect(panel(page).getByText("Los 2 PDF están listos")).toBeVisible({ timeout: 90_000 });
 });
 
+test("agrega páginas desde el menú y agranda las hojas", async ({ page }) => {
+  await openConverter(page, [await pdf("Anexo.pdf", "tests/fixtures/text-10p.pdf")]);
+  const sheets = page.getByRole("list", { name: "Páginas" });
+  await expect(sheets.getByRole("listitem")).toHaveCount(10, { timeout: 60_000 });
+
+  // Estos botones están sobre las hojas, y no en el panel.
+  const onGrid = (name: string) => page.getByRole("button", { name, exact: true });
+  const bigger = onGrid("Agrandar las páginas");
+  await expect(onGrid("Achicar las páginas")).toBeDisabled();
+  const width = async () => (await sheets.getByRole("listitem").first().boundingBox())?.width ?? 0;
+  const before = await width();
+  await bigger.click();
+  await bigger.click();
+  // El lugar entre dos hojas (36 px) no crece.
+  expect(await width()).toBeCloseTo((before - 36) * 2 + 36, 0);
+
+  // Más allá del tope el botón se apaga, y el foco queda en el otro.
+  await bigger.press("Enter");
+  await bigger.press("Enter");
+  await expect(bigger).toBeDisabled();
+  await expect(onGrid("Achicar las páginas")).toBeFocused();
+  // Con otro tamaño, las hojas a la vista siguen teniendo su imagen.
+  await expect(sheets.getByRole("listitem").first().locator("img")).toBeVisible();
+
+  await onGrid("Agregar").click();
+  const chooser = page.waitForEvent("filechooser");
+  await page.getByRole("button", { name: /^Páginas de otro PDF/ }).click();
+  await (await chooser).setFiles(await reportPdf());
+  await expect(page.getByText("11 páginas, con 1 de Informe.pdf")).toBeVisible();
+  await expect(panel(page).getByRole("heading", { name: "Ordenar, girar o borrar" })).toBeVisible();
+  await expect(sheets.getByRole("button", { name: /^Página 1 de Informe\.pdf/ })).toBeInViewport();
+
+  const again = page.waitForEvent("filechooser");
+  await onGrid("Agregar páginas").click();
+  await (await again).setFiles(await reportPdf());
+  await expect(page.getByText("12 páginas, con 2 de Informe.pdf")).toBeVisible();
+});
+
 test("la contraseña nueva abre el PDF, y sin ella no se abre", async ({
   page,
   electronApp,
