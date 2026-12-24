@@ -28,6 +28,7 @@ import {
   collectProblems,
   createBundleRegistry,
   findBackupForName,
+  findChosenLicense,
   isLicenseFileName,
   isNoticeFileName,
   readAuthorField,
@@ -135,6 +136,22 @@ function withBackup(
   return {
     licenseFiles: [read(backup.licenseFile)],
     noticeFiles: backup.noticeFile === undefined ? noticeFiles : [read(backup.noticeFile)],
+  };
+}
+
+/** Bajo qué licencia va, y con qué texto, un paquete que da a elegir (ADR-273 §5). */
+function withChosenLicense(entry: LicenseEntry): LicenseEntry {
+  const chosen = findChosenLicense(entry.name);
+  if (chosen === null) return entry;
+  const texts = chosen.texts.map((file) => ({
+    name: basename(file),
+    text: readFileSync(join(REPO_ROOT, file), "utf8"),
+  }));
+  return {
+    ...entry,
+    license: chosen.license,
+    note: chosen.note,
+    licenseFiles: [...entry.licenseFiles, ...texts],
   };
 }
 
@@ -390,16 +407,18 @@ export function thirdPartyLicenses(): { readonly main: Plugin; readonly worker: 
       const lockIds = readLockAssetIds();
       const problems = [...collectProblems([...packages.values()], lockIds)];
 
-      const entries: LicenseEntry[] = [...packages.values()].map((pkg) => ({
-        name: pkg.name,
-        version: pkg.version,
-        license: pkg.license ?? "",
-        ...withBackup(pkg.name, pkg.version, pkg.licenseFiles, pkg.noticeFiles, {
-          license: pkg.license,
-          author: pkg.author ?? null,
-          repository: pkg.repository ?? null,
-        }),
-      }));
+      const entries: LicenseEntry[] = [...packages.values()]
+        .map((pkg) => ({
+          name: pkg.name,
+          version: pkg.version,
+          license: pkg.license ?? "",
+          ...withBackup(pkg.name, pkg.version, pkg.licenseFiles, pkg.noticeFiles, {
+            license: pkg.license,
+            author: pkg.author ?? null,
+            repository: pkg.repository ?? null,
+          }),
+        }))
+        .map(withChosenLicense);
       for (const family of ASSET_FAMILIES) {
         for (const component of family.components) {
           const resolved = resolveStaticComponent(component);

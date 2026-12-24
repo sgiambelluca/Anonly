@@ -72,6 +72,18 @@ export const THIRD_PARTY_SOFTWARE: ReadonlyArray<ThirdPartySoftware> = [
     license: "Apache-2.0",
   },
   {
+    id: "dictionary-es-ar",
+    name: "Diccionario de español de Argentina",
+    usedFor: "Marcar las palabras dudosas de un escaneo (RLA-ES, el de LibreOffice).",
+    license: "MPL-1.1",
+  },
+  {
+    id: "nspell",
+    name: "nspell",
+    usedFor: "Buscar palabras en ese diccionario.",
+    license: "MIT",
+  },
+  {
     id: "transformers-js",
     name: "Transformers.js",
     usedFor: "Ejecutar el modelo que detecta nombres y organizaciones.",

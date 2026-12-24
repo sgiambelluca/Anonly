@@ -105,7 +105,7 @@ describe("extractPackageFromModuleId", () => {
 });
 
 describe("licencias admitidas y archivos de licencia", () => {
-  it("la lista admitida es la de ADR-196 §3", () => {
+  it("la lista admitida es la de ADR-196 §3 y ADR-273 §5", () => {
     expect(ALLOWED_LICENSES).toEqual([
       "MIT",
       "ISC",
@@ -116,6 +116,7 @@ describe("licencias admitidas y archivos de licencia", () => {
       "Zlib",
       "BlueOak-1.0.0",
       "Python-2.0",
+      "MPL-1.1",
     ]);
     expect(isAllowedLicense("MIT")).toBe(true);
     expect(isAllowedLicense("Zlib")).toBe(true);
@@ -695,6 +696,9 @@ describe("dist/licenses/THIRD_PARTY_LICENSES.txt", () => {
     tesseract: /^tesseract\.js-core \S+$/m,
     "tesseract-data": /^tessdata /m,
     sparkle: /^Sparkle \S+$/m,
+    // Con el texto de la licencia elegida, que el paquete no trae (ADR-273 §5).
+    "dictionary-es-ar": /^dictionary-es-ar \S+$[\s\S]*^\[MPL-1\.1\.txt\]$/m,
+    nspell: /^nspell \S+$/m,
     "transformers-js": /^@huggingface\/transformers \S+$/m,
     "onnx-runtime": /^onnxruntime-web \S+$/m,
     "ner-model": /^bert-base-multilingual-cased-ner-hrl /m,
