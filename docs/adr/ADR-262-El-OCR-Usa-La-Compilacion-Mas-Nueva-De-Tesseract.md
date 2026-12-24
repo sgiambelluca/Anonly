@@ -1,6 +1,6 @@
 # ADR-262: El OCR usa la compilación más nueva de Tesseract
 
-- Estado: Pendiente de aprobación (implementado)
+- Estado: Aceptado por el mantenedor el 2026-12-24
 - Fecha: 2026-12-23
 - Alcance: `ocr-engine`, `assets.lock.json`, licencias, verificación del export
 - Relacionados: [ADR-018](ADR-018-First-Party-Assets.md),

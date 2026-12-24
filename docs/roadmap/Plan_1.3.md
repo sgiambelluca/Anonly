@@ -53,15 +53,16 @@ y la que está viendo el usuario.
 
 ## Memoria de las pestañas
 
-Se prueba la [suspensión de vistas previas](../adr/ADR-253-Suspension-De-Vistas-Previas.md).
+Las pestañas inactivas
+[suspenden su vista previa](../adr/ADR-253-Suspension-De-Vistas-Previas.md), en cualquier equipo.
 Las pestañas que nunca se abrieron difieren el dibujo. Al volver a una
 pestaña suspendida se reutiliza su análisis en RAM. La cola no crea archivos de
-sesión. El presupuesto de la vista reciente es provisional.
+sesión.
 La [primera campaña de memoria](./mediciones/transversal/Memoria_Pestanas_2026-12-20.md)
 cubrió hasta 20 pestañas en el perfil Intermedio. El mayor pico observado
 fue de 2.523 MiB con PDF escaneados.
-Queda repetir la misma campaña en una computadora con 8 GB de RAM,
-el mínimo admitido, mediante [`pnpm test:tab-memory`](../../tests/perf/README.md#memoria-de-las-pestañas-de-la-13).
+Se puede repetir con [`pnpm test:tab-memory`](../../tests/perf/README.md#memoria-de-las-pestañas-de-la-13); el mantenedor
+decidió el 24 de diciembre que no hace falta para publicar.
 
 ### Exportación durante otro análisis
 
@@ -101,7 +102,7 @@ dentro del análisis. La interfaz aprobada ese día integra los controles
 | Área | Estado y verificación |
 |---|---|
 | Alcance de la pausa | Implementada en el Core y el adaptador. La interfaz usa `pauseWork(paused)`, que une `pauseAnalysis` y `pauseQueue`. Las dos siguen separadas en el adaptador. |
-| Memoria por perfil | Repetir la campaña en el mínimo de 8 GB y ampliar la medición por perfil. Incluir colas mixtas, documentos largos, imágenes, Office, OCR y exportación simultánea. Medir pico, reposo y memoria tras cerrar. Ajustar el presupuesto de vistas con esos datos. |
+| Memoria por perfil | Cerrado el 24 de diciembre: la suspensión de las pestañas inactivas queda siempre (ADR-253), sin esperar otra medición. |
 | Conversión de Office | El mantenedor eligió el 2026-12-22 convertir el primero solo y el resto en un lote, para poder revisar cuanto antes. Medido: el conjunto termina entre un 18 % y un 61 % antes, sin demorar el primero. Con Word llenos de fotos el lote demora 25 s el segundo, así que lleva un tope por peso, de 5 MB: [ADR-260](../adr/ADR-260-Los-Word-De-La-Cola-Se-Convierten-En-Lote.md). Implementado y probado en la app con LibreOffice: el primero va solo y los tres siguientes lo abren una sola vez. Falta repetir la medición de tiempo y de memoria con la versión final. |
 | Cancelar una exportación | Corregido el 2026-12-22: el documento quedaba en `Cancelled`, sin poder exportarse. Ahora vuelve a la etapa que tenía (`Orchestrator.md` §13, caso 9). |
 | Posición del texto | Corregida el 2026-12-22: con un renglón escrito en varios pedazos, el tapado podía ir a otro lugar. El error también está en la 1.2.0. El mantenedor decidió ese día que la corrección sale con la 1.3: [ADR-259](../adr/ADR-259-El-Texto-Escrito-Corre-La-Posicion.md). |
@@ -129,19 +130,31 @@ Límites conocidos del paso 2:
 - Un membrete a dos columnas sale con sus renglones uno debajo del otro.
 - Falta abrir los resultados en Word y en Excel de Microsoft.
 
-Velocidad y memoria, el 23 de diciembre:
+Velocidad y memoria. **La optimización de la 1.3 se cerró el 24 de diciembre**, por decisión del mantenedor. Las mejoras que
+quedaron sin hacer (M1 a M6 y A1 a A3 de las
+[propuestas](./rendimiento/Propuestas_Conversor_Y_Deteccion_2026-12-23.md)) van en versiones siguientes.
 
 - **Un escaneo largo ya entra en memoria.** Pasar a Word unas 100 hojas escaneadas llegaba a unos 4 GB y ahora queda cerca
-  de 2,4. Falta confirmarlo en una computadora de 8 GB.
+  de 2,4. Confirmado el 24 de diciembre en una Mac de 8 GB: un documento de 97 hojas leídas quedó por debajo de 2 GB.
 - **Tarda menos de la mitad.** Qué se cambió, cuánto gana cada cosa y qué se probó y no quedó está en el
   [informe del conversor](./mediciones/transversal/Conversor_2026-12-23.md).
-- **Hay seis ADR pendientes de aprobación**, ya implementados: [261](../adr/ADR-261-Los-Lienzos-Se-Sueltan-Apenas-Se-Usan.md),
+- **El mantenedor aprobó los nueve ADR de la campaña** el 24 de diciembre, con la
+  anonimización ya medida contra la 1.2: [261](../adr/ADR-261-Los-Lienzos-Se-Sueltan-Apenas-Se-Usan.md),
   [262](../adr/ADR-262-El-OCR-Usa-La-Compilacion-Mas-Nueva-De-Tesseract.md),
   [263](../adr/ADR-263-El-Plazo-Del-Conversor-Se-Renueva-Mientras-Avanza.md),
   [264](../adr/ADR-264-El-OCR-Lee-Una-Segunda-Vez-Solo-La-Tinta-Que-Falto.md),
-  [265](../adr/ADR-265-Una-Hoja-Dudosa-No-Se-Lee-Entera-En-Los-Cuatro-Angulos.md) y
-  [266](../adr/ADR-266-La-Hoja-Siguiente-Se-Prepara-En-Todos-Los-Perfiles.md). También la enmienda del mismo día a
+  [265](../adr/ADR-265-Una-Hoja-Dudosa-No-Se-Lee-Entera-En-Los-Cuatro-Angulos.md),
+  [266](../adr/ADR-266-La-Hoja-Siguiente-Se-Prepara-En-Todos-Los-Perfiles.md),
+  [267](../adr/ADR-267-Un-Escaneo-Abierto-Se-Lee-Una-Sola-Vez.md),
+  [268](../adr/ADR-268-Una-Foto-No-Se-Gira-Al-Convertir.md) y
+  [269](../adr/ADR-269-Un-Al-Reves-Dudoso-Se-Lee-Primero-Derecho.md). También la enmienda del mismo día a
   [ADR-190](../adr/ADR-190-Una-Pagina-Con-Tinta-No-Sale-Vacia-En-Silencio.md).
+- **Un escaneo con un sello o una marca encima se lee con OCR**
+  ([ADR-270](../adr/ADR-270-Un-Escaneo-Con-Un-Sello-Se-Lee-Con-OCR.md), aceptado e implementado el 24 de diciembre). Al
+  anonimizar, la foto quedaba sin leer y sin aviso. Se encontró al
+  [comparar la anonimización con la 1.2](./mediciones/transversal/Anonimizacion_1.3_Contra_1.2_2026-12-24.md).
+- **Una página girada con texto se anonimiza** ([ADR-271](../adr/ADR-271-Una-Pagina-Girada-Con-Texto-Se-Anonimiza.md)). Antes, una sola
+  hacía rechazar el documento entero.
 - **La confianza del OCR**, comprobada el 23 de diciembre con 50 hojas de texto conocido, degradadas a cinco calidades. La
   confianza media de una hoja sigue a las palabras acertadas (correlación de 0,95): con 0,9 o más acierta el 97 %; entre
   0,8 y 0,85, el 85 %; entre 0,7 y 0,75, el 68 %; por debajo de 0,6, menos del 45 %. El corte de 0,8 queda
@@ -170,16 +183,22 @@ tanda por vez; las pantallas van en paralelo, en la sesión principal:
 
 Comprobado en la aplicación: nuestro LibreOffice escribe `.docx`, `.xlsx` y `.pptx` y conserva el texto (tanda D).
 
-Falta antes de publicar: validar el PDF/A con veraPDF (tanda C), abrir los resultados en Word, Excel y PowerPoint de
+Probado en macOS el 23 de diciembre, con la app empaquetada en una MacBook Air M1 de 8 GB: pasan 138 de las 140 pruebas
+de punta a punta y las otras dos se saltean ahí. En el camino se corrigieron el panel de entidades, que había dejado de ser
+un `aside` para los lectores de pantalla, y deshacer en «Convertir archivos», que en Mac no respondía a `⌘Z`.
+
+El PDF/A del conversor tiene su propia prueba con veraPDF, `tests/pdfa/convert-pdfa.test.ts`, que corre con
+`pnpm test:pdfa` y en CI. Todavía no se corrió con el validador.
+
+Falta antes de publicar: ver esa prueba en verde (tanda C), abrir los resultados en Word, Excel y PowerPoint de
 Microsoft, y probar el clic derecho con el instalador puesto (tanda H).
 
-## Pendiente de investigación con documentos reales
+## Pendiente de investigación
 
 Evaluar en una campaña posterior la reconstrucción de texto buscable en
-escaneos con capa invisible. Usar una muestra real más amplia y variada,
+escaneos con capa invisible. Usar una muestra más amplia y variada,
 con colas largas, documentos de distintos tamaños y calidad de imagen,
-y exportaciones mientras se procesan otros archivos. Trabajar localmente
-y publicar únicamente resultados agregados.
+y exportaciones mientras se procesan otros archivos. Publicar únicamente resultados agregados.
 
 Comparar la salida actual de solo imagen con OCR sobre los píxeles finales
 ya anonimizados. Nunca reutilizar la capa de origen. Comprobar el texto

@@ -2,7 +2,8 @@
 
 # ADR-253 — Suspensión de vistas previas
 
-**Estado** En prueba para la 1.3.
+**Estado** Aceptado por el mantenedor el 2026-12-24 e implementado. La suspensión de las pestañas que no se están mirando
+queda siempre, en cualquier equipo: cuidar la memoria del usuario no depende de una medición.
 
 ## Qué conservar
 
@@ -10,8 +11,7 @@ Aunque la caché de Render tenga un límite, cada sesión puede retener sus prop
 URL de imágenes y copias del PDF en los workers. El visor activo y los trabajos
 en curso necesitan sus recursos. Al cambiar de pestaña se conserva como máximo
 la última vista inactiva usada (LRU), si sus imágenes estimadas caben en
-64 MiB. Es un presupuesto inicial para probar el cambio rápido entre dos
-documentos. Se estima ancho × alto × escala² × 4 por imagen. Esta cuenta
+64 MiB, para cambiar rápido entre dos documentos. Se estima ancho × alto × escala² × 4 por imagen. Esta cuenta
 orienta la expulsión y no mide la memoria del proceso.
 
 ## Ciclo de vida

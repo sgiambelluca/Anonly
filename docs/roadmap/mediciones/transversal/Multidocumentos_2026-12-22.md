@@ -25,7 +25,7 @@ pnpm test:tab-validation
 Los datos son sintéticos. Se conservaron las densidades de la
 [muestra de referencia](./Memoria_Pestanas_2026-12-20.md) mediante
 [perfiles de caracteres por página](../../../../tests/perf/support/tabPdf.ts).
-Esta prueba no mide la precisión de NER en expedientes reales.
+Esta prueba no mide la precisión de NER.
 
 ## Conversión de Word
 

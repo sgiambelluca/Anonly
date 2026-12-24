@@ -1,6 +1,6 @@
 # ADR-264: El OCR lee una segunda vez, solo la tinta que faltó
 
-- Estado: Pendiente de aprobación (implementado)
+- Estado: Aceptado por el mantenedor el 2026-12-24
 - Fecha: 2026-12-23
 - Alcance: `ocr-engine` y un campo opcional de `OcrPagePayload` (`Contracts.md` §7.1)
 - Relacionados: [ADR-121](ADR-121-El-Sello-Rotado-Vive-En-El-Margen.md),

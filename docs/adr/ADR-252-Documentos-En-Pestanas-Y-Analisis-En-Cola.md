@@ -2,7 +2,7 @@
 
 # ADR-252 — Documentos en pestañas y análisis en cola
 
-**Estado** En desarrollo, 2026-12-19. **Enmendado por ADR-256** (2026-12-22): §1 y §4: las pestañas se
+**Estado** Aceptado por el mantenedor el 2026-12-24 e implementado. **Enmendado por ADR-256** (2026-12-22): §1 y §4: las pestañas se
 ven desde el primer análisis, y la × de cada una cierra el documento.
 
 ## 1. Decisión de producto

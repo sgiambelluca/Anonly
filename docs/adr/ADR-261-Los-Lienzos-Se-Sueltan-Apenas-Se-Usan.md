@@ -1,6 +1,6 @@
 # ADR-261: Los lienzos se sueltan apenas se usan
 
-- Estado: Pendiente de aprobación (implementado)
+- Estado: Aceptado por el mantenedor el 2026-12-24
 - Fecha: 2026-12-23
 - Alcance: `render-engine`, `pdf-engine`, `ocr-engine`, `convert-engine`, façade
 - Relacionados: [ADR-158](ADR-158-El-Raster-De-OCR-Viaja-Codificado.md),

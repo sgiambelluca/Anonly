@@ -1,6 +1,6 @@
 # ADR-263: El plazo del conversor se renueva mientras avanza
 
-- Estado: Pendiente de aprobación (implementado)
+- Estado: Aceptado por el mantenedor el 2026-12-24
 - Fecha: 2026-12-23
 - Alcance: `convert-engine`
 - Relacionados: [ADR-257](ADR-257-Convertir-Archivos-Es-Una-Pantalla-Propia.md),

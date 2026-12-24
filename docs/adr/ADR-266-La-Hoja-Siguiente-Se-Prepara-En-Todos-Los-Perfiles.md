@@ -1,6 +1,6 @@
 # ADR-266: La hoja siguiente se prepara en todos los perfiles
 
-- Estado: Pendiente de aprobación (implementado)
+- Estado: Aceptado por el mantenedor el 2026-12-24
 - Fecha: 2026-12-23
 - Alcance: `ocr-engine`. Sin cambios de contrato
 - Relacionados: [ADR-164](ADR-164-Un-OSD-Compartido-Por-Core.md),

@@ -484,7 +484,7 @@ La cola de varios documentos queda para la 1.3 (§6). La interfaz en inglés y l
 
 ## 6. 1.3 — Varios documentos
 
-[Plan de la 1.3](./Plan_1.3.md) · **En desarrollo** ([ADR-252](../adr/ADR-252-Documentos-En-Pestanas-Y-Analisis-En-Cola.md)).
+[Plan de la 1.3](./Plan_1.3.md) · **Implementada, sin publicar** ([ADR-252](../adr/ADR-252-Documentos-En-Pestanas-Y-Analisis-En-Cola.md)).
 El mantenedor eligió pestañas independientes. Al terminar un análisis
 empieza el siguiente sin esperar la revisión, la exportación ni el cierre.
 
@@ -554,7 +554,7 @@ referencia y la aplicación sigue usando CPU por defecto.
     andando: se vuelve a abrir el conversor, o se espera al final.
 - **Escaneos con texto invisible.** Se conserva la exportación de esas
   páginas como imagen (ADR-244 §4). El ensayo de OCR sobre la imagen ya
-  anonimizada queda para una [campaña posterior con documentos reales](./Plan_1.3.md#pendiente-de-investigación-con-documentos-reales).
+  anonimizada queda para una [campaña posterior](./Plan_1.3.md#pendiente-de-investigación).
 - **C-2b, posible optimización de la cola.** Con la cola, el documento
   siguiente arranca con el modelo de NER del anterior cargado: es el caso
   caliente. C-2 (ADR-231) suelta el modelo al empezar el OCR. La variante C-2b

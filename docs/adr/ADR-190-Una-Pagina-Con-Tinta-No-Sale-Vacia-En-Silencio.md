@@ -2,7 +2,7 @@
 
 # ADR-190 — Una página con tinta no sale vacía en silencio
 
-- **Estado**: Aceptado e implementado hasta la enmienda de recuperación OSD del 2026-09-28. Enmienda RC aceptada por el humano el 2026-10-10, código, E2E, calidad, costo y caracterización M-O1 700/700 confirmados; revisión integral pendiente. Campaña de §7 ejecutada; cap nativo de ADR-163 conservado y costo residual aceptados por decisión humana. Riesgo residual de basura confiable con veredicto OSD: aceptado para esta actualización el 2026-10-10; SV/CP pendiente de desarrollo hasta disponer de más documentos/escaneos (Consecuencias). Enmienda de lectura segura del 2026-12-23, en §2.
+- **Estado**: Aceptado e implementado hasta la enmienda de recuperación OSD del 2026-09-28. Enmienda RC aceptada por el humano el 2026-10-10, código, E2E, calidad, costo y caracterización M-O1 700/700 confirmados; revisión integral pendiente. Campaña de §7 ejecutada; cap nativo de ADR-163 conservado y costo residual aceptados por decisión humana. Riesgo residual de basura confiable con veredicto OSD: aceptado para esta actualización el 2026-10-10; SV/CP pendiente de desarrollo hasta disponer de más documentos/escaneos (Consecuencias). Enmienda de lectura segura del 2026-12-23, en §2, aceptada el 2026-12-24.
 - **Fecha**: 2026-09-27.
 - **Decidido por**: el humano, a propuesta del planificador.
 - **Origen**: revisión de las rondas A y B (`Revision_Por_Bloques_Hardening.md`).
@@ -206,8 +206,9 @@ lectura fiable:**
 > un escaneo, y en esas hojas el resultado nunca cambia.
 >
 > Es **segura** una primera lectura de página entera con confianza de página
-> ≥ 0,80 **y** al menos 20 palabras de confianza ≥ 0,60. No hace los intentos de
-> la rama sin veredicto ni la comparación con 0° del paso 2.
+> ≥ 0,80, al menos 20 palabras de confianza ≥ 0,60 **y** 10 con tres letras o más
+> y confianza ≥ 0,80. No hace los intentos de la rama sin veredicto ni la
+> comparación con 0° del paso 2.
 >
 > Las dos condiciones hacen falta juntas. Medido con las hojas giradas a
 > propósito: con 20 palabras o más, una hoja mal girada no pasa de 0,73 de
@@ -218,10 +219,16 @@ lectura fiable:**
 > En la rama sin veredicto, la misma regla corta los intentos: apenas un ángulo da
 > una lectura segura, los que faltan no se prueban.
 >
+> **Las palabras con letras se suman el 2026-12-24.** Una tabla hecha de 0, 1, 6, 8
+> y 9, leída patas para arriba, da 0,83 de confianza con 198 palabras: sin esa
+> condición es segura. Con 60 hojas de la campaña leídas a 300 dpi en los cuatro
+> ángulos, 45 tenían un ángulo correcto claro: la regla acepta 43 de esas y ninguna
+> de las 135 mal giradas. Una hoja solo de números vuelve a probar los ángulos.
+>
 > Los recortes de región no cambian. Tampoco cambian los contratos ni los
 > comparadores.
 >
-> Esta enmienda está implementada y **pendiente de aprobación** del humano.
+> Aceptada por el humano el 2026-12-24, ya implementada.
 
 Detalles:
 
