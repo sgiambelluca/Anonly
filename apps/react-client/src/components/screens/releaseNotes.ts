@@ -53,6 +53,16 @@ export interface ReleaseNotesEntry {
 /** Más nueva primero. */
 export const RELEASE_NOTES: ReadonlyArray<ReleaseNotesEntry> = [
   {
+    version: "1.3.1",
+    date: "2026-12-24",
+    notes: [
+      {
+        kind: "new",
+        text: "Al convertir un escaneo, podés revisar las palabras que Anonly leyó con dudas y corregirlas antes de guardar.",
+      },
+    ],
+  },
+  {
     version: "1.3.0",
     date: "2026-12-24",
     summary: "Trabajá con varios documentos a la vez y convertí archivos.",

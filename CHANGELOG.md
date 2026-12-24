@@ -6,6 +6,20 @@ El versionado sigue [Semantic Versioning](https://semver.org/lang/es/).
 
 Acá se resumen los cambios para quienes usan Anonly. Al correr `pnpm run version`, [Changesets](./.changeset/README.md) genera el historial técnico en el `CHANGELOG.md` de cada paquete.
 
+## 1.3.1
+
+### Revisar las palabras dudosas de un escaneo
+
+- Al convertir un escaneo, Anonly te dice cuántas palabras leyó con dudas. Podés verlas de a una, con el recorte de la hoja, y elegir la correcta o escribirla.
+- Anonly sugiere, pero no cambia nada solo. Cada cambio se puede deshacer, y el archivo se actualiza al terminar.
+- La detección y la anonimización no cambian.
+
+### Limitaciones conocidas
+
+- Una palabra mal leída que también existe, como «barro» por «barrio», puede no aparecer entre las dudosas.
+- El diccionario es de español. De una hoja en otro idioma se ofrecen solo las palabras que se leyeron muy mal.
+- Siguen las de la 1.3.0.
+
 ## 1.3.0
 
 ### Varios documentos a la vez
