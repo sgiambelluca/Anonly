@@ -37,7 +37,7 @@ La forma es la del recorrido de «Revisar entidad» (ADR-083): contador «3/8»,
 ### 2. Qué es una palabra dudosa
 
 - **No está en el diccionario.** Se prueban también en minúscula, sin los pronombres pegados («notifíquese») y por partes si
-  lleva guion. Una que empieza con mayúscula se toma por nombre propio, y va solo si se leyó con menos de 0,8 o si cambiando
+  lleva guion, y unos pocos términos de expediente que el diccionario no trae («actora»). Una que empieza con mayúscula se toma por nombre propio, y va solo si se leyó con menos de 0,8 o si cambiando
   letras que se confunden da una palabra del diccionario.
 - **Está, pero se leyó con menos de 0,5.** Lo mismo un número.
 - **Un número con una letra que se le parece**, como «45O.000».
@@ -49,8 +49,8 @@ Las que se leyeron igual se revisan juntas, con una casilla para cambiar solo es
 
 ### 3. Qué se sugiere
 
-Hasta tres palabras del diccionario a una letra de distancia. Primero, las que salen de cambiar letras que el OCR confunde (l por i,
-q por g, rn por m, una tilde); después, las que ya aparecen en el documento. La primera queda elegida solo si lo leído no está en el
+Hasta tres palabras del diccionario a una letra de distancia. Primero, las que salen de reponer una letra fina que el OCR se comió
+(«cientes» por «clientes») o de cambiar letras que confunde (l por i, q por g, rn por m, una tilde); después, las que ya aparecen en el documento. La primera queda elegida solo si lo leído no está en el
 diccionario. A un nombre propio solo se le sugieren las primeras.
 
 ### 4. El Core guarda la corrección, no la decide

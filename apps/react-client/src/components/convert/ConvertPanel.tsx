@@ -45,9 +45,11 @@ import {
   requestFor,
   runAction,
 } from "../../core-adapter/fileTools.js";
+import { openReview } from "../../core-adapter/wordReview.js";
 import { useCompareStore } from "../../store/compare.store.js";
 import { useConvertStore } from "../../store/convert.store.js";
 import { useFillStore } from "../../store/fill.store.js";
+import { useReviewStore } from "../../store/review.store.js";
 import { IconButton } from "../common/IconButton.js";
 import { showToast } from "../common/toast.js";
 import { formatFileSize } from "../export/exportProgressFormat.js";
@@ -77,6 +79,8 @@ import {
   type ConvertActionId,
 } from "./convertModel.js";
 import { InsertPagesButton } from "./InsertPagesButton.js";
+import { reviewCopy, shownItems, usesScannedWords } from "./reviewModel.js";
+import { ReviewWords } from "./ReviewWords.js";
 import { saveInFolder, saveOne, type NamedOutput } from "./saveOutputs.js";
 
 const ACTION_ICON: Readonly<
@@ -123,6 +127,7 @@ export function ConvertPanel() {
   const phase = useConvertStore((state) => state.phase);
   const openingId = useConvertStore((state) => state.openingId);
   const comparison = useCompareStore((state) => state.result);
+  const reviewing = useReviewStore((state) => state.open) && phase === "done";
 
   const ready = files.flatMap((file) => (file.opened ? [file.opened] : []));
   const available = actionsFor(ready);
@@ -141,6 +146,8 @@ export function ConvertPanel() {
         </p>
       ) : files.length === 1 && files[0]?.damaged ? (
         <Repair id={files[0].id} />
+      ) : reviewing ? (
+        <ReviewWords />
       ) : action === null ? (
         <Menu groups={menuFor(ready)} />
       ) : (
@@ -438,6 +445,9 @@ function Result({
   const detail = copy.detail ?? onlyFailure;
   const only = useConvertStore((state) => (state.files.length === 1 ? state.files[0] : undefined));
   const [first] = results;
+  const words = useReviewStore((state) => state.items);
+  const hidden = useReviewStore((state) => state.hidden);
+  const review = usesScannedWords(action) ? reviewCopy(shownItems(words, hidden)) : null;
   const notes = [
     action === "pdf-to-pdfa" ? archivedCopy(results) : unreadCopy(results),
     action === "compress-pdf"
@@ -448,6 +458,7 @@ function Result({
     action === "repair-pdf" && only?.opened?.repaired
       ? repairedCopy(only.opened.repaired.pages)
       : null,
+    copy.ok ? (review?.note ?? null) : null,
   ].filter((note) => note !== null);
   const Icon = copy.ok ? CircleCheckIcon : TriangleAlertIcon;
   return (
@@ -478,6 +489,11 @@ function Result({
                   ? "Guardar las imágenes"
                   : `Guardar los ${outputs}`}
             </button>
+            {review === null ? null : (
+              <button type="button" className={SECONDARY} onClick={openReview}>
+                {review.button}
+              </button>
+            )}
             {several ? (
               <button type="button" className={SECONDARY} onClick={() => chooseAction(null)}>
                 {total === 1

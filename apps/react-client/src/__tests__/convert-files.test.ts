@@ -19,6 +19,8 @@ const files = {
   run: vi.fn<IFileTools["run"]>(),
   close: vi.fn<IFileTools["close"]>(),
   formFields: vi.fn<IFileTools["formFields"]>(),
+  scannedPages: vi.fn<IFileTools["scannedPages"]>(),
+  correctScan: vi.fn<IFileTools["correctScan"]>(),
 };
 const applyDeferredSettings = vi.fn();
 
@@ -85,6 +87,8 @@ beforeEach(() => {
   vi.clearAllMocks();
   files.close.mockResolvedValue();
   files.open.mockImplementation(openAsNamed);
+  files.scannedPages.mockResolvedValue([]);
+  files.correctScan.mockResolvedValue();
   files.formFields.mockResolvedValue({ pages: [{ width: 600, height: 800 }], fields: [] });
   openConvertScreen();
 });

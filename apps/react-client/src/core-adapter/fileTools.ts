@@ -45,6 +45,14 @@ import { EMPTY_CONVERT_STATE, useConvertStore, type ConvertFile } from "../store
 import { applyDeferredSettings } from "./documentQueue.js";
 import { filled, forgetSignature, loadForm, resetFill } from "./formFill.js";
 import { readImage } from "./pickedImages.js";
+import {
+  closeReview,
+  findDoubtfulWords,
+  forgetReviewOf,
+  hasUnsentCorrections,
+  resetReview,
+  sendCorrections,
+} from "./wordReview.js";
 
 import { getCoreWhenReady } from "./index.js";
 
@@ -100,6 +108,7 @@ function reset(open: boolean): void {
   useConvertStore.setState({ ...EMPTY_CONVERT_STATE, open });
   // Lo escrito en los casilleros y el texto de la comparación son de esos archivos.
   resetFill();
+  resetReview();
   useCompareStore.setState(EMPTY_COMPARE_STATE);
   // Un ajuste guardado con archivos abiertos esperaba a que no quede ninguno.
   applyDeferredSettings();
@@ -113,6 +122,7 @@ export function closeConvertScreen(): void {
 
 export function addFiles(picked: readonly File[]): Promise<void> {
   if (picked.length === 0 || useConvertStore.getState().phase === "running") return opening;
+  closeReview();
   const entries = picked.map((file) => ({ file, id: crypto.randomUUID() }));
   useConvertStore.setState((state) => ({
     files: [
@@ -267,6 +277,7 @@ export function removeFile(id: string): void {
   const remaining = useConvertStore.getState().files.filter((file) => file.id !== id);
   if (remaining.length === 0) return clearFiles();
   release(id);
+  forgetReviewOf(id);
   useConvertStore.setState({ files: remaining, phase: "choose", finished: [], outputs: [] });
   resetPages();
 }
@@ -283,6 +294,7 @@ export function moveFile(id: string, targetId: string): void {
 
 export function chooseAction(action: ConvertActionId | null): void {
   const changed = action !== useConvertStore.getState().action;
+  closeReview();
   useConvertStore.setState({ action, phase: "choose", finished: [], outputs: [] });
   useCompareStore.setState(EMPTY_COMPARE_STATE);
   // «Volver» después de una falla deja todo como estaba.
@@ -610,8 +622,16 @@ export async function runAction(action: ConvertActionId): Promise<void> {
       useConvertStore.setState({ phase: "done" });
       return;
     }
+    const fileIds = ready.map((file) => file.id);
+    await sendCorrections(files, fileIds);
     const result = await files.run(request, options);
     if (running !== controller) return;
+    await findDoubtfulWords(files, action, result.outputs, fileIds, controller.signal);
+    if (running !== controller) return;
+    if (controller.signal.aborted) {
+      useConvertStore.setState({ phase: "choose", finished: [] });
+      return;
+    }
     for (const { fileId, error } of result.failures) {
       const name = ready.find((file) => file.id === fileId)?.name ?? "";
       patchFile(fileId, { failure: failureMessage(error.serialize(), name) });
@@ -635,6 +655,16 @@ export async function runAction(action: ConvertActionId): Promise<void> {
   } finally {
     if (running === controller) running = null;
   }
+}
+
+/** Cierra la revisión. Si algo cambió, vuelve a armar lo convertido (ADR-273 §1). */
+export async function finishReview(): Promise<boolean> {
+  closeReview();
+  const { action } = useConvertStore.getState();
+  if (action === null || !hasUnsentCorrections()) return false;
+  await runAction(action);
+  const { phase, outputs } = useConvertStore.getState();
+  return phase === "done" && outputs.length > 0;
 }
 
 /** Vuelve al detalle con las opciones puestas (ADR-257 §3). */

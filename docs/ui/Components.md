@@ -2236,6 +2236,7 @@ apps/react-client/src/components/
   - A la derecha, de a una y con la forma de `ConflictDialog` (§6.2): el contador, el recorte de la hoja, lo que leyó Anonly, y las
     opciones en la misma caja (`common/ChoiceGroup.tsx`). «Escribir otra» es una opción más, con su campo.
   - «Aplicar» y «Saltear» pasan a la siguiente. Cada cambio avisa con «Deshacer», que también vuelve a esa palabra. Ctrl+Z hace lo mismo.
+    El aviso va por encima de los botones, con `--anonly-toast-bottom`, como con la tarjeta de actualización.
   - Las que se leyeron igual van juntas, con «Cambiar las 3 veces que aparece así» marcada. Sin marcar, las demás quedan para después.
   - Al terminar o con «Cerrar», el archivo se vuelve a armar con lo aplicado y el resultado dice cuántas correcciones lleva. Sin
     cambios, no se rearma.

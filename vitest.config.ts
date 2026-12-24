@@ -271,6 +271,8 @@ export default defineConfig({
         "apps/react-client/src/components/viewer/popoverShift.ts",
         "apps/react-client/src/components/toolbar/openDocumentLine.ts",
         "apps/react-client/src/components/viewer/entityHighlights.ts",
+        "apps/react-client/src/spelling/doubtfulWords.ts",
+        "apps/react-client/src/components/convert/reviewModel.ts",
         "scripts/security-audit-policy.ts",
         "tests/e2e/support/exportVerificationOracle.ts",
       ],
@@ -623,6 +625,18 @@ export default defineConfig({
           functions: 80,
         },
         "apps/react-client/src/components/viewer/entityHighlights.ts": {
+          lines: 85,
+          statements: 85,
+          branches: 80,
+          functions: 80,
+        },
+        "apps/react-client/src/spelling/doubtfulWords.ts": {
+          lines: 85,
+          statements: 85,
+          branches: 80,
+          functions: 80,
+        },
+        "apps/react-client/src/components/convert/reviewModel.ts": {
           lines: 85,
           statements: 85,
           branches: 80,
