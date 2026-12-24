@@ -200,8 +200,8 @@ describe("revisar las palabras dudosas (ADR-273)", () => {
     applyWord("B", false);
     await finishReview();
     expect(files.correctScan).toHaveBeenLastCalledWith(convert().files[0]?.id, [
-      { pageIndex: 0, wordIndex: 3, text: "A" },
       { pageIndex: 0, wordIndex: 1, text: "B" },
+      { pageIndex: 0, wordIndex: 3, text: "A" },
     ]);
   });
 
