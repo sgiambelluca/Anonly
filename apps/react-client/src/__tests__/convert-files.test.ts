@@ -421,7 +421,31 @@ describe("las páginas de un PDF (ADR-258 §5 y §10)", () => {
     expect(state().guests.size).toBe(0);
   });
 
+  it("agregar páginas desde el menú o desde otra acción pasa a ordenarlas", async () => {
+    for (const from of [null, "watermark-pdf"] as const) {
+      chooseAction(from);
+      await insertPagesFrom(file("Anexo.pdf"));
+      expect(state().action).toBe("arrange-pages");
+      expect(labels()).toEqual(["1", "2", "3", "A1", "A2", "A3"]);
+      undoPages();
+      expect(labels()).toEqual(["1", "2", "3"]);
+    }
+  });
+
+  it("si mientras se abría empezó otra cosa, no la toca y suelta el PDF", async () => {
+    chooseAction("watermark-pdf");
+    const adding = insertPagesFrom(file("Anexo.pdf"));
+    useConvertStore.setState({ phase: "running" });
+    await expect(adding).resolves.toBeNull();
+    expect(state()).toMatchObject({ phase: "running", action: "watermark-pdf" });
+    expect(labels()).toEqual(["1", "2", "3"]);
+    const guest = files.open.mock.lastCall?.[0].fileId;
+    expect(guest).not.toBe(state().files[0]!.id);
+    await vi.waitFor(() => expect(files.close).toHaveBeenCalledWith(guest));
+  });
+
   it("dice por qué no se pudo insertar, y no agrega nada", async () => {
+    chooseAction("watermark-pdf");
     await expect(insertPagesFrom(file("nota.docx"))).resolves.toMatchObject({
       problem: expect.stringContaining("PDF") as string,
     });
@@ -432,6 +456,7 @@ describe("las páginas de un PDF (ADR-258 §5 y §10)", () => {
     await vi.waitFor(() => expect(state().asking?.name).toBe("cerrado.pdf"));
     submitFilePassword(null);
     await expect(locked).resolves.toBeNull();
+    expect(state().action).toBe("watermark-pdf");
     expect(labels()).toEqual(["1", "2", "3"]);
   });
 

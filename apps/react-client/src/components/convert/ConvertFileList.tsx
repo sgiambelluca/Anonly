@@ -139,7 +139,7 @@ export function ConvertFileList({ sortable }: { readonly sortable: boolean }) {
           </li>
         ))}
       </ul>
-      {editable ? <AddFilesButton zone /> : null}
+      {editable ? <AddFilesButton /> : null}
     </div>
   );
 }

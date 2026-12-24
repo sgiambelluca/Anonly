@@ -21,6 +21,7 @@ import {
   DEFAULT_PDF_OPTIONS,
   type GridPage,
   type PdfToolOptions,
+  type SheetScale,
 } from "../components/convert/pageTools.js";
 import type { DropZoneError } from "../components/screens/importFailure.js";
 
@@ -62,6 +63,8 @@ export interface ConvertState {
   readonly newPassword: string;
   /** Las páginas del único PDF, como van a quedar. */
   readonly pages: readonly GridPage[];
+  /** El zoom de la grilla de páginas. */
+  readonly sheetScale: SheetScale;
   /** Los PDF de los que se insertaron páginas: abiertos, pero fuera de la lista. */
   readonly guests: ReadonlyMap<string, string>;
   /** Lo que queda a la vista al recortar, o dónde corta «Por peso»; `null` mientras se calcula. */
@@ -92,6 +95,7 @@ export const EMPTY_CONVERT_STATE: ConvertState = {
   pdf: DEFAULT_PDF_OPTIONS,
   newPassword: "",
   pages: [],
+  sheetScale: 1,
   guests: new Map(),
   crops: null,
   sizeCuts: null,

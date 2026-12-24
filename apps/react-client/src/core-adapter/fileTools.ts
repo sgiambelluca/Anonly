@@ -352,7 +352,10 @@ export function deletePage(key: string): boolean {
   return true;
 }
 
-/** Suma al final las páginas de otro PDF. `null` si el usuario no puso la contraseña. */
+/**
+ * Suma al final las páginas de otro PDF, y pasa a ordenarlas si se estaba en
+ * otra cosa. `null` si no se puso la contraseña, o si ya no se está eligiendo.
+ */
 export async function insertPagesFrom(
   file: File,
 ): Promise<{ readonly added: number } | { readonly problem: string } | null> {
@@ -376,6 +379,12 @@ export async function insertPagesFrom(
     release(id);
     return { problem: "Solo se pueden insertar páginas de un PDF." };
   }
+  // Mientras se abría pudo empezar una conversión, y esa no se toca.
+  if (useConvertStore.getState().phase !== "choose") {
+    release(id);
+    return null;
+  }
+  chooseAction("arrange-pages");
   const { guests } = useConvertStore.getState();
   const extra = insertedPages(id, file.name, opened.pageCount ?? 0, guests.size);
   useConvertStore.setState({ guests: new Map(guests).set(id, file.name) });
