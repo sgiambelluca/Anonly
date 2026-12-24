@@ -19,6 +19,7 @@ export const ALLOWED_LICENSES: ReadonlyArray<string> = [
   "Zlib",
   "BlueOak-1.0.0",
   "Python-2.0",
+  "MPL-1.1",
 ];
 
 /**
@@ -263,6 +264,32 @@ export function renderDeclaredOnlyText(meta: DeclaredMeta, standardText: string)
     "",
     standardText.trim(),
   ].join("\n");
+}
+
+/**
+ * Un paquete con varias licencias a elección: bajo cuál se distribuye, y los
+ * textos que él no trae (ADR-273 §5).
+ */
+export interface ChosenLicense {
+  readonly name: string;
+  readonly license: string;
+  readonly note: string;
+  readonly texts: ReadonlyArray<string>;
+}
+
+export const CHOSEN_LICENSES: ReadonlyArray<ChosenLicense> = [
+  {
+    name: "dictionary-es-ar",
+    license: "MPL-1.1",
+    note:
+      "Se ofrece bajo GPL-3.0, LGPL-3.0 o MPL-1.1, a elección: Anonly lo distribuye bajo la MPL-1.1, sin modificarlo. " +
+      "Código fuente: https://github.com/wooorm/dictionaries (dictionaries/es-AR) y https://github.com/sbosio/rla-es.",
+    texts: ["apps/react-client/licenses/lowa/MPL-1.1.txt"],
+  },
+];
+
+export function findChosenLicense(name: string): ChosenLicense | null {
+  return CHOSEN_LICENSES.find((row) => row.name === name) ?? null;
 }
 
 /** Fila de respaldo para ese nombre (cualquier versión), si existe. */
