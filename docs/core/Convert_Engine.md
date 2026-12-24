@@ -772,6 +772,9 @@ Las claves de esta lista se sacan por lo que son, no por cómo se llaman: el est
 pueden llamarse `AA`, `AF`, `Thumb` u `OC`, y quedan. Un color de patrón elegido antes de una capa apagada también se saca si solo
 pintaba lo cortado. Un JPEG2000 con relleno al final se limpia igual.
 
+**Límite conocido**: una capa apagada dentro de un glifo de una tipografía `Type3` no se corta, ni acá ni al unir o separar. Es
+una construcción válida, pero rara.
+
 **`extractImages`** saca cada imagen que dibuja alguna página, en orden y una sola vez (la misma referencia o los
 mismos bytes). Un JPEG sale como está, sin recomprimir. Las demás, en PNG, con su transparencia. No cuenta una de menos
 de 16 píxeles de lado. Un JPEG2000, un fax (CCITT, JBIG2), un color indexado o CMYK no salen por acá: `complete: false`, y
