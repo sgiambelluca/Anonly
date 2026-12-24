@@ -2189,8 +2189,7 @@ apps/react-client/src/components/
 - **Ordenar, girar o borrar**: se arrastra, o se mueve con las flechas. Cada cambio se deshace con Ctrl+Z, y borrar o
   insertar avisa con «Deshacer». Las páginas de otro PDF van al final, con borde azul y una letra («A1»).
 - **Agregar, con un solo PDF** (ADR-258 §13): el encabezado lleva `AddMenu` en su tono suave, con «Páginas de otro PDF» y
-  «Otros archivos». Después de la última página, una hoja punteada dice «Agregar páginas», en el menú y al ordenar. Al agregar,
-  se pasa a «Ordenar, girar o borrar» y la grilla se desplaza hasta la primera página nueva. Si el PDF no se pudo abrir o no
+  «Otros archivos». Es la única entrada (F-9). Al agregar páginas, se pasa a «Ordenar, girar o borrar» y la grilla se desplaza hasta la primera página nueva. Si el PDF no se pudo abrir o no
   se puso la contraseña, nada cambia.
 - **Zoom de la grilla** (ADR-258 §13): «Achicar las páginas» y «Agrandar las páginas», en el encabezado. Los tamaños son 1, 1,5,
   2, 3 y 4 veces (`SHEET_SCALES`). Lo dibujado encima crece igual, la primera página a la vista sigue a la vista, y la imagen
