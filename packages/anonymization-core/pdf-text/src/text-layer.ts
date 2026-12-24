@@ -80,7 +80,7 @@ interface Balance {
   lowest: number;
 }
 
-/** Cuenta `q` y `Q` sin mirar adentro de cadenas, comentarios ni imágenes incrustadas. */
+/** Cuenta `q` y `Q` sin mirar nombres, cadenas, comentarios ni imágenes incrustadas. */
 function countStates(bytes: Uint8Array, balance: Balance): void {
   let i = 0;
   while (i < bytes.length) {
@@ -94,6 +94,9 @@ function countStates(bytes: Uint8Array, balance: Balance): void {
         else if (bytes[i] === 0x28) open += 1;
         else if (bytes[i] === 0x29) open -= 1;
       }
+    } else if (byte === 0x2f) {
+      // Un nombre, como `/q`, no es un operador.
+      for (i += 1; isRegular(bytes[i]);) i += 1;
     } else if (isRegular(byte)) {
       const from = i;
       while (isRegular(bytes[i])) i += 1;

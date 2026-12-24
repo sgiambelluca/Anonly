@@ -51,7 +51,10 @@ function textOrigins(content: string): ReadonlyArray<readonly [number, number]> 
   const stack: Matrix[] = [];
   let ctm = IDENTITY;
   let numbers: number[] = [];
-  const operands = (): Matrix => numbers.slice(-6) as unknown as Matrix;
+  const operands = (): Matrix => {
+    const [a = 0, b = 0, c = 0, d = 0, e = 0, f = 0] = numbers.slice(-6);
+    return [a, b, c, d, e, f];
+  };
   // Lo que no son operadores: comentarios, cadenas y datos de imágenes incrustadas.
   const code = content
     .replace(/%[^\n]*/g, "")
@@ -155,6 +158,25 @@ describe("pdf-text", () => {
     for (const page of out.getPages()) {
       expect(textOrigins(contentOf(page)).at(-1)).toEqual([10, 272]);
     }
+  });
+
+  it("a resource named q is not an operator", async () => {
+    const doc = await PDFDocument.create();
+    const font = new GlyphlessFont(doc.context);
+    for (const content of ["/q Do", "/Q Do", "/q gs /ID Do Q q 2 0 0 2 0 0 cm"]) {
+      const page = doc.addPage([200, 300]);
+      page.node.set(PDFName.of("Contents"), doc.context.register(doc.context.flateStream(content)));
+      addTextLayer(page, [word("uno")], font);
+    }
+    const out = await reopen(doc, font);
+
+    const contents = out.getPages().map(contentOf);
+    // Lo que se agrega antes y después: un `q` y su `Q`, sin contar los nombres.
+    for (const content of contents.slice(0, 2)) {
+      expect(content.match(/^q$/gm)).toHaveLength(1);
+      expect(content.match(/^Q$/gm)).toHaveLength(2);
+    }
+    for (const content of contents) expect(textOrigins(content).at(-1)).toEqual([10, 272]);
   });
 
   it("pages that share resources are not changed twice", async () => {
