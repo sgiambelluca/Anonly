@@ -687,5 +687,49 @@ describe("NerEngine — edge case tests", () => {
       );
       expect(loadingCalls).toHaveLength(0);
     });
+
+    it("a paused analysis waits before the next batch and the sent one ends (ADR-255)", async () => {
+      asPipelineMock(pipeline).mockResolvedValue(
+        mockTokenClassificationPipeline(() => Promise.resolve([])),
+      );
+      let paused = false;
+      let resume: () => void = () => {};
+      const resumed = new Promise<void>((resolve) => {
+        resume = resolve;
+      });
+      const pausableCtx = {
+        ...ctx,
+        config: { ...ctx.config, ner: { ...ctx.config.ner, batchSize: 1 } },
+        waitForResume: (): Promise<void> | undefined => (paused ? resumed : undefined),
+      };
+      const pool = createTrackingNerPool();
+      const dispatched: number[] = [];
+      const pausedEngine = new NerEngine({
+        ...pool,
+        dispatch: async <T>(params: NerPoolDispatchParams<T>): Promise<T> => {
+          dispatched.push(dispatched.length);
+          // La pausa llega con este lote ya enviado: termina igual.
+          paused = true;
+          return pool.dispatch(params);
+        },
+      });
+      await pausedEngine.init(pausableCtx);
+
+      let finished = false;
+      const pending = pausedEngine
+        .processPage(makeNerPageInput("doc-paused", 0, ["Ana", "Pérez"]), pausableCtx)
+        .then(() => {
+          finished = true;
+        });
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      expect(dispatched).toHaveLength(1);
+      expect(finished).toBe(false);
+
+      paused = false;
+      resume();
+      await pending;
+      expect(dispatched).toHaveLength(2);
+      await pausedEngine.dispose();
+    });
   });
 });
