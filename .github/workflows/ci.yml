@@ -268,6 +268,12 @@ jobs:
           node-version: ${{ env.NODE_VERSION }}
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      # El primer arranque de Electron en una máquina nueva puede pasar del plazo de
+      # un test (apps/desktop-shell/scripts/warm-electron.cjs). No es un control: si no abre acá, lo dicen los tests.
+      - name: Warm up Electron
+        timeout-minutes: 6
+        continue-on-error: true
+        run: pnpm --filter @anonly/desktop-shell exec electron scripts/warm-electron.cjs
       # Assets first-party (modelo NER, wasm de tesseract/ort) nunca se
       # commitean (ADR-018): `pnpm test:e2e` los necesita para que Vite
       # resuelva el `import ?url` de `src/assets/onnxruntime/` (si no, el
@@ -331,6 +337,12 @@ jobs:
           node-version: ${{ env.NODE_VERSION }}
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      # El primer arranque de Electron en una máquina nueva puede pasar del plazo de
+      # un test (apps/desktop-shell/scripts/warm-electron.cjs). No es un control: si no abre acá, lo dicen los tests.
+      - name: Warm up Electron
+        timeout-minutes: 6
+        continue-on-error: true
+        run: pnpm --filter @anonly/desktop-shell exec electron scripts/warm-electron.cjs
       - name: Cache first-party assets (wasm/models)
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -384,6 +396,12 @@ jobs:
           node-version: ${{ env.NODE_VERSION }}
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      # El primer arranque de Electron en una máquina nueva puede pasar del plazo de
+      # un test (apps/desktop-shell/scripts/warm-electron.cjs). No es un control: si no abre acá, lo dicen los tests.
+      - name: Warm up Electron
+        timeout-minutes: 6
+        continue-on-error: true
+        run: pnpm --filter @anonly/desktop-shell exec electron scripts/warm-electron.cjs
       - name: Cache first-party assets (wasm/models)
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -467,6 +485,12 @@ jobs:
           node-version: ${{ env.NODE_VERSION }}
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      # El primer arranque de Electron en una máquina nueva puede pasar del plazo de
+      # un test (apps/desktop-shell/scripts/warm-electron.cjs). No es un control: si no abre acá, lo dicen los tests.
+      - name: Warm up Electron
+        timeout-minutes: 6
+        continue-on-error: true
+        run: pnpm --filter @anonly/desktop-shell exec electron scripts/warm-electron.cjs
       - name: Cache first-party assets (wasm/models)
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
