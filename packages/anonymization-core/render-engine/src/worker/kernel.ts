@@ -946,7 +946,7 @@ function createCanvas(
 
 /**
  * Suelta los píxeles sin esperar al recolector: un lienzo grande vive en la
- * memoria de la placa de video, que el recolector no ve (ADR-261 §3).
+ * memoria de la placa de video, que el recolector no ve (ADR-261 §1).
  */
 function releaseCanvas(canvas: OffscreenCanvas): void {
   canvas.width = 0;
@@ -1615,6 +1615,7 @@ export async function kernelRenderPage(
       pageProxy.cleanup();
     }
   } catch (err: unknown) {
+    releaseCanvas(canvas);
     // El render A pudo terminar y `getImageData` fallar: la página igual se limpia.
     if (probesVisibility) releasePageAfterProbe(pageProxy);
     throw toPageFailure(documentId, pageIndex, err);
@@ -1706,18 +1707,20 @@ export async function kernelRenderPage(
                 viewport.height,
                 opts.onWarn,
               );
-              const contextB = get2dContext(canvasB, documentId, pageIndex);
-              await renderPageOntoContext(
-                pageProxy,
-                contextB,
-                viewport,
-                documentId,
-                pageIndex,
-                opts.timeoutMs,
-              );
-              const drawn = contextB.getImageData(0, 0, canvasB.width, canvasB.height);
-              releaseCanvas(canvasB);
-              return drawn;
+              try {
+                const contextB = get2dContext(canvasB, documentId, pageIndex);
+                await renderPageOntoContext(
+                  pageProxy,
+                  contextB,
+                  viewport,
+                  documentId,
+                  pageIndex,
+                  opts.timeoutMs,
+                );
+                return contextB.getImageData(0, 0, canvasB.width, canvasB.height);
+              } finally {
+                releaseCanvas(canvasB);
+              }
             },
           });
         } catch (err: unknown) {
@@ -1755,6 +1758,8 @@ export async function kernelRenderPage(
           ...(interactionGeometry !== undefined ? { interactionGeometry } : {}),
         };
   } finally {
+    // También si el dibujo falla o se cancela (ADR-261 §1).
+    releaseCanvas(canvas);
     if (probeOpen) releasePageAfterProbe(pageProxy);
   }
 }
@@ -1860,45 +1865,54 @@ export async function kernelRasterizePage(
       : undefined;
 
   const canvas = createCanvas(documentId, pageIndex, viewport.width, viewport.height, opts.onWarn);
-  const context2d = get2dContext(canvas, documentId, pageIndex);
-
   try {
-    await renderPageOntoContext(
-      pageProxy,
-      context2d,
-      viewport,
-      documentId,
-      pageIndex,
-      opts.timeoutMs,
-    );
-    // ADR-232: pdf.js deja en `pageProxy.objs` las imágenes decodificadas para
-    // dibujar, y `PDFDocumentProxy` retiene la página hasta `destroy()`. Se
-    // sueltan apenas el dibujo terminó, antes de recortar o codificar. Si el
-    // render falla o se cancela no se llega acá. No se vuelve a usar
-    // `pageProxy` después (viewport y `cropRect` ya están calculados).
-    pageProxy.cleanup();
-  } catch (err: unknown) {
-    throw toPageFailure(documentId, pageIndex, err);
-  }
+    const context2d = get2dContext(canvas, documentId, pageIndex);
 
-  if (opts.abortSignal.aborted) throw new CancelledError(documentId);
+    try {
+      await renderPageOntoContext(
+        pageProxy,
+        context2d,
+        viewport,
+        documentId,
+        pageIndex,
+        opts.timeoutMs,
+      );
+      // ADR-232: pdf.js deja en `pageProxy.objs` las imágenes decodificadas para
+      // dibujar, y `PDFDocumentProxy` retiene la página hasta `destroy()`. Se
+      // sueltan apenas el dibujo terminó, antes de recortar o codificar. Si el
+      // render falla o se cancela no se llega acá. No se vuelve a usar
+      // `pageProxy` después (viewport y `cropRect` ya están calculados).
+      pageProxy.cleanup();
+    } catch (err: unknown) {
+      throw toPageFailure(documentId, pageIndex, err);
+    }
 
-  if (cropRect !== undefined) {
-    // `convertToBlob` no recorta: para el recorte no hay forma de evitar
-    // extraer el `ImageData` del rectángulo y codificarlo aparte.
-    const cropped = context2d.getImageData(cropRect.x, cropRect.y, cropRect.width, cropRect.height);
+    if (opts.abortSignal.aborted) throw new CancelledError(documentId);
+
+    if (cropRect !== undefined) {
+      // `convertToBlob` no recorta: para el recorte no hay forma de evitar
+      // extraer el `ImageData` del rectángulo y codificarlo aparte.
+      const cropped = context2d.getImageData(
+        cropRect.x,
+        cropRect.y,
+        cropRect.width,
+        cropRect.height,
+      );
+      return encodeImageData(cropped, "png", 1, documentId, pageIndex, opts.onWarn);
+    }
+
+    // ADR-158 §1: sin `region`, el canvas ya tiene el ráster completo — se
+    // codifica directo, sin reconstruir un segundo canvas vía `encodeImageData`.
+    // `canvas.width`/`canvas.height` (no `viewport.width`/`viewport.height`,
+    // que pdfjs puede devolver fraccionario) son los píxeles enteros que el
+    // PNG codificado realmente tiene.
+    const { width: widthPx, height: heightPx } = canvas;
+    const bytes = await encodeCanvasToPngBytes(canvas, documentId, pageIndex);
+    return { bytes, format: "png", widthPx, heightPx };
+  } finally {
+    // También si el dibujo falla o se cancela (ADR-261 §1).
     releaseCanvas(canvas);
-    return encodeImageData(cropped, "png", 1, documentId, pageIndex, opts.onWarn);
   }
-
-  // ADR-158 §1: sin `region`, el canvas ya tiene el ráster completo — se
-  // codifica directo, sin reconstruir un segundo canvas vía `encodeImageData`.
-  // `canvas.width`/`canvas.height` (no `viewport.width`/`viewport.height`,
-  // que pdfjs puede devolver fraccionario) son los píxeles enteros que el
-  // PNG codificado realmente tiene.
-  const { width: widthPx, height: heightPx } = canvas;
-  const bytes = await encodeCanvasToPngBytes(canvas, documentId, pageIndex);
-  return { bytes, format: "png", widthPx, heightPx };
 }
 
 // ─── ADR-059 §5 (Hito 10.5, PR 7) — página de leyenda del export ───
@@ -2120,12 +2134,15 @@ export async function kernelRenderLegendPage(
     pageHeightPt,
     opts.onWarn,
   );
-  const context = get2dContext(canvas, LEGEND_DOCUMENT_LABEL, LEGEND_PAGE_LABEL);
-
-  const rowsDrawn = paintLegendTable(context, rows, startRow, pageWidthPt, pageHeightPt);
-
-  const imageData = context.getImageData(0, 0, pageWidthPt, pageHeightPt);
-  releaseCanvas(canvas);
+  let rowsDrawn: number;
+  let imageData: ImageData;
+  try {
+    const context = get2dContext(canvas, LEGEND_DOCUMENT_LABEL, LEGEND_PAGE_LABEL);
+    rowsDrawn = paintLegendTable(context, rows, startRow, pageWidthPt, pageHeightPt);
+    imageData = context.getImageData(0, 0, pageWidthPt, pageHeightPt);
+  } finally {
+    releaseCanvas(canvas);
+  }
   const image = await encodeImageData(
     imageData,
     imageFormat,
