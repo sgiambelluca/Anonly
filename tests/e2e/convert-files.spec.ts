@@ -293,7 +293,7 @@ test("ordena, borra e inserta páginas, y separa donde se marca", async ({
   const sheets = page.getByRole("list", { name: "Páginas" });
   await sheets.getByRole("button", { name: "Borrar la página 1", exact: true }).click();
   await sheets.getByRole("button", { name: "Borrar la página 2", exact: true }).click();
-  await page.keyboard.press("Control+z");
+  await page.keyboard.press("ControlOrMeta+z");
   await sheets.getByRole("button", { name: "Girar la página 2", exact: true }).click();
   await sheets.getByRole("button", { name: /^Página 2\./ }).press("ArrowRight");
   await page.locator("input[data-insert-pages]").setInputFiles(await reportPdf());

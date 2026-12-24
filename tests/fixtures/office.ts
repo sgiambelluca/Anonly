@@ -92,6 +92,40 @@ export function wordFile(
   );
 }
 
+/** Un Word con una foto a hoja completa detrás y dos marcas escritas encima, que la parten en tercios. */
+export function stampedPhotoWordFile(photo: Uint8Array): Promise<ArrayBuffer> {
+  const size = 'cx="7560310" cy="10692130"';
+  const picture = `<w:drawing><wp:anchor behindDoc="1" distT="0" distB="0" distL="0" distR="0" simplePos="0"
+    relativeHeight="1" locked="0" layoutInCell="1" allowOverlap="1"><wp:simplePos x="0" y="0"/>
+    <wp:positionH relativeFrom="page"><wp:posOffset>0</wp:posOffset></wp:positionH>
+    <wp:positionV relativeFrom="page"><wp:posOffset>0</wp:posOffset></wp:positionV>
+    <wp:extent ${size}/><wp:wrapNone/><wp:docPr id="1" name="Foto"/>
+    <a:graphic><a:graphicData uri="${NS}/drawingml/2006/picture">
+    <pic:pic><pic:nvPicPr><pic:cNvPr id="1" name="Foto"/><pic:cNvPicPr/></pic:nvPicPr>
+    <pic:blipFill><a:blip r:embed="rId1"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill>
+    <pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext ${size}/></a:xfrm>
+    <a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic>
+    </a:graphicData></a:graphic></wp:anchor></w:drawing>`;
+  const mark = (drawing: string): string =>
+    `<w:p><w:pPr><w:spacing w:before="4200"/><w:jc w:val="center"/></w:pPr><w:r>
+    <w:rPr><w:color w:val="C0C0C0"/><w:sz w:val="144"/></w:rPr>${drawing}<w:t>BORRADOR</w:t></w:r></w:p>`;
+  return pack(
+    "docx",
+    xml(
+      "word/document.xml",
+      `<w:document xmlns:w="${NS}/wordprocessingml/2006/main" xmlns:r="${R}"
+    xmlns:wp="${NS}/drawingml/2006/wordprocessingDrawing" xmlns:pic="${NS}/drawingml/2006/picture" xmlns:a="${NS}/drawingml/2006/main">
+    <w:body><w:p/>${mark(picture)}${mark("")}<w:sectPr><w:pgSz w:w="11906" w:h="16838"/>
+    <w:pgMar w:top="720" w:bottom="720" w:left="720" w:right="720"/></w:sectPr></w:body></w:document>`,
+    ),
+    [
+      relationships("word/_rels/document.xml.rels", [["image", "media/0.jpg"]]),
+      { name: "word/media/0.jpg", data: photo },
+    ],
+    '<Default Extension="jpg" ContentType="image/jpeg"/>',
+  );
+}
+
 /** Un Word con un cambio agregado, otro borrado y un comentario, los tres sin resolver. */
 export function reviewedWordFile(): Promise<ArrayBuffer> {
   const ns = `xmlns:w="${NS}/wordprocessingml/2006/main"`;
