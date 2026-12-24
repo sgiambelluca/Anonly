@@ -57,6 +57,12 @@ function transparentPng(): ArrayBuffer {
   return Uint8Array.from(png).buffer;
 }
 
+/** La letra de un texto agregado, cuando no es lo que se prueba. */
+const PLAIN = { font: "helvetica", fontSize: 10, color: "#000000", bold: false } as const;
+
+/** El contenido de una página, con cada flujo ya descomprimido. */
+const contentOf = (page: PDFPage): string => Buffer.from(pageBytes(page)).toString("latin1");
+
 // ─── Leer lo que quedó dibujado ───
 
 type Matrix = readonly [number, number, number, number, number, number];
@@ -536,7 +542,7 @@ describe("convert-engine: completar y firmar", () => {
       {
         documentId: "f",
         sources: [{ buffer: pdf.slice(0) }],
-        edit: { tool: "split", split: { by: "page" } },
+        edit: { tool: "split", split: { by: "every", count: 1 } },
       },
       ctx,
     );
@@ -684,7 +690,7 @@ describe("convert-engine: completar y firmar", () => {
           bbox: { x: 40, y: 50, width: 100, height: 40 },
           kind: "text",
           text: "Uno\nDos",
-          fontSize: 10,
+          ...PLAIN,
         },
         { pageIndex: 0, bbox: { x: 40, y: 120, width: 20, height: 20 }, kind: "check" },
         { pageIndex: 0, bbox: { x: 80, y: 120, width: 20, height: 20 }, kind: "cross" },
@@ -726,7 +732,7 @@ describe("convert-engine: completar y firmar", () => {
             bbox: { x: 10, y: 10, width: 50, height: 20 },
             kind: "text",
             text: "Ok",
-            fontSize: 10,
+            ...PLAIN,
           },
         ],
       );
@@ -734,6 +740,170 @@ describe("convert-engine: completar y firmar", () => {
       expect(shownAt(first as PDFPage, "Ok").dir).toEqual(
         rotation === 0 ? [1, 0] : rotation === 180 ? [-1, 0] : [0, -1],
       );
+    }
+  });
+
+  async function blank(): Promise<ArrayBuffer> {
+    const doc = await PDFDocument.create();
+    doc.addPage([300, 400]);
+    return (await doc.save()).slice().buffer;
+  }
+
+  it("fill draws shapes, strokes and highlights with their color", async () => {
+    const bbox = { x: 50, y: 100, width: 80, height: 40 };
+    const at = { pageIndex: 0, bbox };
+    const points = [
+      { x: 0, y: 1 },
+      { x: 1, y: 0 },
+    ];
+    const draw = async (stamp: PdfStamp): Promise<{ text: string; pdf: ArrayBuffer }> => {
+      const pdf = await fill(await blank(), [], [stamp]);
+      return { text: contentOf((await PDFDocument.load(pdf)).getPage(0)), pdf };
+    };
+
+    const highlight = await draw({ ...at, kind: "highlight", color: "#ffff00" });
+    expect(highlight.text).toContain("1 0 0 1 50 260 cm");
+    expect(highlight.text).toContain("1 1 0 rg");
+    expect(highlight.text).toMatch(/\/GS[\w-]* gs/);
+    expect(highlight.text).toContain("0 0 80 40 re");
+    const inside = await everything(highlight.pdf);
+    const state = (await PDFDocument.load(highlight.pdf)).context
+      .enumerateIndirectObjects()
+      .map(([, object]) => object.toString())
+      .find((object) => object.includes("/Multiply"));
+    expect(state).toContain("/ca 0.5");
+    expect(inside).not.toContain("Helvetica");
+
+    const rect = await draw({ ...at, kind: "rect", color: "#ff0000", lineWidth: 3 });
+    expect(rect.text).toContain("1 0 0 RG");
+    expect(rect.text).toContain("3 w");
+    expect(rect.text).toContain("0 0 80 40 re\nS");
+    expect(rect.text).not.toMatch(/\bf\b/);
+
+    const round = await draw({ ...at, kind: "ellipse", color: "#0000ff", lineWidth: 2 });
+    expect(round.text).toContain("0 0 1 RG");
+    expect(round.text).toContain("80 20 m");
+    expect(round.text.match(/ c$/gm)).toHaveLength(4);
+    expect(round.text).not.toMatch(/\bf\b/);
+
+    const line = await draw({ ...at, kind: "path", points, color: "#00ff00", lineWidth: 2 });
+    expect(line.text).toContain("0 1 0 RG");
+    expect(line.text).toContain("1 J");
+    expect(line.text).toContain("1 j");
+    expect(line.text).toContain("0 0 m\n80 40 l\nS");
+
+    const arrow = await draw({
+      ...at,
+      kind: "path",
+      // El último punto repetido: la punta sigue el último tramo con largo.
+      points: [...points, { x: 1, y: 0 }],
+      color: "#000000",
+      lineWidth: 2,
+      arrow: true,
+    });
+    const found = [...arrow.text.matchAll(/^(-?[\d.]+) (-?[\d.]+) m\n80 40 l\n(\S+) (\S+) l\nS/gm)];
+    expect(found).toHaveLength(1);
+    const [, ax, ay, bx, by] = (found[0] ?? []).map(Number);
+    const heading = Math.atan2(40, 80);
+    for (const [x, y, turn] of [
+      [ax, ay, 0.5],
+      [bx, by, -0.5],
+    ] as ReadonlyArray<readonly [number, number, number]>) {
+      // Dos trazos de 8 + 3 × 2 puntos, a 0,5 radianes.
+      expect(x).toBeCloseTo(80 - 14 * Math.cos(heading + turn), 3);
+      expect(y).toBeCloseTo(40 - 14 * Math.sin(heading + turn), 3);
+    }
+
+    // Con todos los puntos iguales no hay tramo, y no se dibuja punta.
+    const still = await draw({
+      ...at,
+      kind: "path",
+      points: [
+        { x: 0, y: 0 },
+        { x: 0, y: 0 },
+      ],
+      color: "#000000",
+      lineWidth: 1,
+      arrow: true,
+    });
+    expect(still.text.match(/ m$/gm)).toHaveLength(1);
+  });
+
+  it("fill writes each text with its font, weight and color", async () => {
+    const styles = [
+      { font: "helvetica", bold: false, color: "#000000", base: "Helvetica" },
+      { font: "helvetica", bold: true, color: "#ff0000", base: "Helvetica-Bold" },
+      { font: "times", bold: false, color: "#00ff00", base: "Times-Roman" },
+      { font: "times", bold: true, color: "#0000ff", base: "Times-Bold" },
+      { font: "courier", bold: false, color: "#ffffff", base: "Courier" },
+      { font: "courier", bold: true, color: "#ff00ff", base: "Courier-Bold" },
+    ] as const;
+    const stamps = styles.map(({ font, bold, color }, i): PdfStamp => ({
+      pageIndex: 0,
+      bbox: { x: 10, y: 20 + i * 40, width: 100, height: 30 },
+      kind: "text",
+      text: `n${i}`,
+      font,
+      bold,
+      color,
+      fontSize: 10 + i,
+    }));
+    const baseFonts = async (pdf: ArrayBuffer): Promise<string[]> =>
+      (await PDFDocument.load(pdf)).context
+        .enumerateIndirectObjects()
+        .flatMap(([, object]) =>
+          object instanceof PDFDict && object.has(name("BaseFont"))
+            ? [String(object.lookup(name("BaseFont"))).slice(1)]
+            : [],
+        )
+        .sort();
+
+    const pdf = await fill(await blank(), [], stamps);
+
+    const page = (await PDFDocument.load(pdf)).getPage(0);
+    expect(drawingOf(page).texts.map((shown) => [shown.text, shown.size])).toEqual(
+      styles.map((_, i) => [`n${i}`, 10 + i]),
+    );
+    const content = contentOf(page);
+    for (const rgb of ["0 0 0", "1 0 0", "0 1 0", "0 0 1", "1 1 1", "1 0 1"]) {
+      expect(content).toContain(`${rgb} rg`);
+    }
+    expect(await baseFonts(pdf)).toEqual(styles.map(({ base }) => base).sort());
+    // Solo quedan las que se usan.
+    const times = await fill(await blank(), [], [stamps[2] as PdfStamp]);
+    expect(await baseFonts(times)).toEqual(["Times-Roman"]);
+  });
+
+  it("fill rejects a stamp with an invalid color, width or point", async () => {
+    const at = { pageIndex: 0, bbox: { x: 1, y: 1, width: 10, height: 10 } };
+    const text = { ...at, kind: "text", text: "a", ...PLAIN };
+    const rect = { ...at, kind: "rect", color: "#000000", lineWidth: 1 };
+    const ends = [
+      { x: 0, y: 0 },
+      { x: 1, y: 1 },
+    ];
+    const path = { ...at, kind: "path", color: "#000000", lineWidth: 1, points: ends };
+    const bad: ReadonlyArray<object> = [
+      { ...text, color: "black" },
+      { ...text, font: "arial" },
+      { ...text, bold: undefined },
+      { ...at, kind: "highlight", color: "#fff" },
+      { ...rect, color: "#gggggg" },
+      { ...rect, lineWidth: 0 },
+      { ...rect, kind: "ellipse", lineWidth: Number.POSITIVE_INFINITY },
+      { ...path, lineWidth: -1 },
+      { ...path, points: [ends[0]] },
+      { ...path, points: [ends[0], { x: 1.1, y: 0 }] },
+      { ...path, points: [ends[0], { x: 0, y: -0.1 }] },
+      { ...path, points: [ends[0], {}] },
+      { ...path, points: "no" },
+    ];
+    const buffer = await blank();
+    for (const stamp of bad) {
+      // El bueno va primero: no se escribe nada.
+      await expect(
+        fill(buffer, [], [rect, stamp] as ReadonlyArray<object> as ReadonlyArray<PdfStamp>),
+      ).rejects.toBeInstanceOf(InvalidInputError);
     }
   });
 
@@ -748,7 +918,7 @@ describe("convert-engine: completar y firmar", () => {
     ).rejects.toMatchObject(font);
     const at = { pageIndex: 0, bbox: { x: 1, y: 1, width: 10, height: 10 } };
     await expect(
-      fill(buffer, [], [{ ...at, kind: "text", text: "日本", fontSize: 10 }]),
+      fill(buffer, [], [{ ...at, kind: "text", text: "日本", ...PLAIN }]),
     ).rejects.toMatchObject(font);
 
     // Con `NeedAppearances` y un valor que no se puede escribir, queda la apariencia guardada.
@@ -779,7 +949,7 @@ describe("convert-engine: completar y firmar", () => {
     const stamps = [
       { ...at, pageIndex: 9, kind: "check" },
       { ...at, bbox: { x: 0, y: 0, width: 0, height: 1 }, kind: "cross" },
-      { ...at, kind: "text", text: "a", fontSize: 0 },
+      { ...at, kind: "text", text: "a", ...PLAIN, fontSize: 0 },
       { ...at, kind: "image", image: { bytes: new ArrayBuffer(0), format: "png" } },
       { ...at, kind: "rectangle" },
     ] as ReadonlyArray<object> as ReadonlyArray<PdfStamp>;

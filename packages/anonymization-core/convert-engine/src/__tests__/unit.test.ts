@@ -1490,7 +1490,7 @@ describe("ConvertEngine — «Convertir archivos» (ADR-257)", () => {
     );
     const outputs = [
       merged.pdf,
-      await run({ tool: "split", split: { by: "page" } }),
+      await run({ tool: "split", split: { by: "every", count: 1 } }),
       await run({ tool: "pdfa", images: [] }),
     ];
 

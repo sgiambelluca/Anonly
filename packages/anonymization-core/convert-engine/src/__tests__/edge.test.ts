@@ -1253,6 +1253,26 @@ describe("ConvertEngine — casos límite de «Convertir archivos» (ADR-257)", 
       details: { tool: "merge", reason: "pages" },
     });
   });
+  it("joining ranges over maxPageCount throws PDF_TOOL_FAILED with reason pages", async () => {
+    const ctx = createConvertContext(undefined, createConvertConfig({ maxPageCount: 2 }));
+    const engine = await engineWith(ctx);
+    const pdf = await buildPdf({ pages: [{ size: [100, 100] }, { size: [100, 100] }] });
+    const ranges = [
+      { from: 0, to: 1 },
+      { from: 0, to: 0 },
+    ];
+    const run = (join: boolean) =>
+      engine.editPdf(
+        {
+          documentId: "doc",
+          sources: [{ buffer: pdf.slice(0) }],
+          edit: { tool: "split", split: { by: "ranges", ranges, join } },
+        },
+        ctx,
+      );
+    expect((await run(false)).parts).toHaveLength(2);
+    await expect(run(true)).rejects.toMatchObject({ details: { tool: "split", reason: "pages" } });
+  });
 
   it("decodeInspectPdfOutput rejects malformed values", () => {
     const valid = {
