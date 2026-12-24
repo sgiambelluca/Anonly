@@ -31,11 +31,43 @@ export type HiddenPages = ReadonlySet<string>;
 
 export const pageKey = (fileId: string, pageIndex: number): string => `${fileId}:${pageIndex}`;
 
-export function toItems(fileId: string, words: readonly DoubtfulWord[]): readonly ReviewItem[] {
-  return words.map((word) => {
-    const [first] = word.places;
-    const key = `${fileId}:${first?.pageIndex ?? 0}:${first?.wordIndex ?? 0}`;
-    return { ...word, key, fileId, text: null };
+/**
+ * Por su primer lugar: un lugar está en una sola palabra, así que no se repite
+ * aunque una se parta.
+ */
+function toItem(
+  word: DoubtfulWord,
+  fileId: string,
+  places: readonly WordPlace[],
+  text: string | null,
+): ReviewItem {
+  const [first] = places;
+  const key = `${fileId}:${first?.pageIndex ?? 0}:${first?.wordIndex ?? 0}`;
+  return { ...word, places, key, fileId, text };
+}
+
+/**
+ * Las de un archivo. Lo decidido en `before` sigue, lugar por lugar: si después
+ * se leyó una hoja que faltaba, lo que ella trae queda sin decidir.
+ */
+export function toItems(
+  fileId: string,
+  words: readonly DoubtfulWord[],
+  before: readonly ReviewItem[] = [],
+): readonly ReviewItem[] {
+  const at = ({ pageIndex, wordIndex }: WordPlace): string => `${pageIndex}:${wordIndex}`;
+  const decided = new Map(
+    before
+      .filter((item) => item.fileId === fileId)
+      .flatMap(({ places, text }) => places.map((place) => [at(place), text] as const)),
+  );
+  return words.flatMap((word) => {
+    const byText = new Map<string | null, WordPlace[]>();
+    for (const place of word.places) {
+      const text = decided.get(at(place)) ?? null;
+      byText.set(text, [...(byText.get(text) ?? []), place]);
+    }
+    return [...byText].map(([text, places]) => toItem(word, fileId, places, text));
   });
 }
 
@@ -74,15 +106,7 @@ export function decide(
     if (item.key !== key) return [item];
     if (only === null || item.places.length < 2) return [{ ...item, text }];
     const rest = item.places.filter((place) => place !== only);
-    const [first] = rest;
-    return [
-      { ...item, text, places: [only] },
-      {
-        ...item,
-        key: `${item.fileId}:${first?.pageIndex ?? 0}:${first?.wordIndex ?? 0}:resto`,
-        places: rest,
-      },
-    ];
+    return [toItem(item, item.fileId, [only], text), toItem(item, item.fileId, rest, item.text)];
   });
 }
 

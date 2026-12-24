@@ -106,5 +106,7 @@ describe("palabras dudosas de un escaneo (ADR-273)", () => {
     const last = alone.at(-1) ?? "";
     expect(alone).toHaveLength(3);
     expect(find(`una casx vieja ${last}`)[0]?.suggestions[0]).toBe(last);
+    // Pero primero van las letras que el OCR confunde.
+    expect(find("los cientes sin dientes")[0]?.suggestions[0]).toBe("clientes");
   });
 });

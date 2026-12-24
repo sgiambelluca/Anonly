@@ -65,6 +65,41 @@ describe("el recorrido de las palabras dudosas (ADR-273)", () => {
     expect(new Set(again.map(({ key }) => key)).size).toBe(4);
   });
 
+  it("partir dos veces, por cualquier lugar, no repite una clave ni pisa lo decidido", () => {
+    for (const [one, two] of [
+      [1, 2],
+      [2, 1],
+      [0, 2],
+      [2, 0],
+    ] as const) {
+      const once = decide(items, first.key, "A", first.places[one] ?? null);
+      const left = once.find(({ read, text }) => read === "tribunai" && text === null);
+      const twice = decide(once, left?.key ?? "", "B", first.places[two] ?? null);
+      expect(new Set(twice.map(({ key }) => key)).size).toBe(4);
+      const last = twice.find(({ read, text }) => read === "tribunai" && text === null);
+      const all = decide(twice, last?.key ?? "", "C", null);
+      expect(all.slice(0, 3).map(({ text }) => text)).toEqual(["A", "B", "C"]);
+    }
+  });
+
+  it("lo decidido sigue si después se lee otra hoja, y lo nuevo queda sin decidir", () => {
+    const words = [doubtful("tribunai", { places: [at(0, 1), at(0, 5), at(2, 3)] })];
+    const [whole] = toItems("a", words);
+    const done = decide([whole ?? first], "a:0:1", "tribunal", whole?.places[1] ?? null);
+    const more = [
+      doubtful("tribunai", { places: [at(0, 1), at(0, 5), at(1, 4), at(2, 3)] }),
+      doubtful("barro", { places: [at(1, 0)] }),
+    ];
+    const merged = toItems("a", more, done);
+    expect(merged.map(({ key, text, places }) => [key, text, places.length])).toEqual([
+      ["a:0:1", null, 3],
+      ["a:0:5", "tribunal", 1],
+      ["a:1:0", null, 1],
+    ]);
+    // Lo de otro archivo no cuenta.
+    expect(toItems("b", more, done).every(({ text }) => text === null)).toBe(true);
+  });
+
   it("dejarla como está no es una corrección", () => {
     const next = decide(items, second.key, "barro", null);
     expect(correctionsFor(next, "a")).toEqual([]);

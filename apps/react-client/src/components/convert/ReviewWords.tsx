@@ -15,13 +15,7 @@ import { ChoiceGroup, ChoiceOption } from "../common/ChoiceGroup.js";
 import { showToast } from "../common/toast.js";
 import { shortcutHint } from "../toolbar/shortcutHint.js";
 
-import {
-  decisionCopy,
-  preselected,
-  shownItems,
-  shownPlaces,
-  type ReviewItem,
-} from "./reviewModel.js";
+import { decisionCopy, preselected, shownItems, type ReviewItem } from "./reviewModel.js";
 import { useUndoKey } from "./useUndoKey.js";
 import { WordCrop } from "./WordCrop.js";
 
@@ -78,12 +72,14 @@ export function ReviewWords() {
           {index + 1}/{shown.length}
         </span>
       </div>
-      <Word key={item.key} item={item} times={shownPlaces(item, hidden).length} />
+      <Word key={item.key} item={item} />
     </>
   );
 }
 
-function Word({ item, times }: { readonly item: ReviewItem; readonly times: number }) {
+function Word({ item }: { readonly item: ReviewItem }) {
+  // Todas, también las de una hoja que en este archivo quedó como imagen.
+  const times = item.places.length;
   const place = useReviewStore((state) => item.places[state.place] ?? item.places[0]);
   const options = [...new Set([...item.suggestions, item.read])];
   const now = item.text ?? item.read;
