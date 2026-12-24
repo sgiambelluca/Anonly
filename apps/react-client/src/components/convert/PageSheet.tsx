@@ -4,15 +4,13 @@
  */
 
 import type { PageCrop } from "@anonly/anonymization-core";
-import { RotateCwIcon, ScissorsIcon, Trash2Icon } from "lucide-react";
+import { PlusIcon, RotateCwIcon, ScissorsIcon, Trash2Icon } from "lucide-react";
 import type { CSSProperties } from "react";
 
-import type { GridPage } from "./pageTools.js";
+import type { GridPage, SheetScale } from "./pageTools.js";
 import { usePageImage } from "./usePageImage.js";
 
-const SHEET = { width: 92, height: 124 };
-/** La imagen se pide al doble, para que se vea nítida. */
-const IMAGE_PX = SHEET.height * 2;
+const BASE = { width: 92, height: 124 };
 
 export type SheetMark =
   | { readonly kind: "crop"; readonly crop: PageCrop }
@@ -21,27 +19,39 @@ export type SheetMark =
 
 export function PageSheet({
   page,
+  scale,
   mark,
   onTurn,
   onDelete,
   onNudge,
 }: {
   readonly page: GridPage;
+  readonly scale: SheetScale;
   readonly mark: SheetMark | null;
   readonly onTurn?: (() => void) | undefined;
   readonly onDelete?: (() => void) | undefined;
   readonly onNudge?: ((by: -1 | 1) => void) | undefined;
 }) {
-  const { ref, image } = usePageImage<HTMLSpanElement>(page.fileId, page.pageIndex, IMAGE_PX);
+  const sheet = { width: BASE.width * scale, height: BASE.height * scale };
+  // La imagen se pide al doble, para que se vea nítida. Las grandes pesan: lejos, se sueltan.
+  const { ref, image } = usePageImage<HTMLSpanElement>(
+    page.fileId,
+    page.pageIndex,
+    sheet.height * 2,
+    { dropFar: scale > 1.5 },
+  );
   const shrink =
-    image === null ? 1 : Math.min(SHEET.width / image.widthPx, SHEET.height / image.heightPx);
+    image === null ? 1 : Math.min(sheet.width / image.widthPx, sheet.height / image.heightPx);
   const size =
-    image === null ? SHEET : { width: image.widthPx * shrink, height: image.heightPx * shrink };
+    image === null ? sheet : { width: image.widthPx * shrink, height: image.heightPx * shrink };
   const sideways = page.rotation % 180 !== 0;
-  const fit = sideways ? Math.min(1, SHEET.width / size.height, SHEET.height / size.width) : 1;
+  const fit = sideways ? Math.min(1, sheet.width / size.height, sheet.height / size.width) : 1;
   const nudge = onNudge;
   return (
-    <span className="flex w-[92px] flex-col items-center text-[12.5px] text-text-secondary">
+    <span
+      className="flex flex-col items-center text-[12.5px] text-text-secondary"
+      style={{ width: sheet.width }}
+    >
       <span
         ref={ref}
         {...(nudge === undefined
@@ -56,7 +66,8 @@ export function PageSheet({
                 nudge(event.key === "ArrowLeft" ? -1 : 1);
               },
             })}
-        className={`flex h-[124px] w-[92px] items-center justify-center rounded-[3px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
+        style={sheet}
+        className={`flex items-center justify-center rounded-[3px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
           nudge === undefined ? "" : "cursor-grab"
         }`}
       >
@@ -73,7 +84,9 @@ export function PageSheet({
           {image === null ? null : (
             <img src={image.url} alt="" draggable={false} className="h-full w-full" />
           )}
-          {mark === null ? null : <Mark mark={mark} width={size.width} height={size.height} />}
+          {mark === null ? null : (
+            <Mark mark={mark} scale={scale} width={size.width} height={size.height} />
+          )}
         </span>
       </span>
       {/* El mismo alto con botones y sin ellos: al elegir la acción nada se corre. */}
@@ -120,10 +133,12 @@ const INK = "#2563eb";
 
 function Mark({
   mark,
+  scale,
   width,
   height,
 }: {
   readonly mark: SheetMark;
+  readonly scale: SheetScale;
   readonly width: number;
   readonly height: number;
 }) {
@@ -131,10 +146,10 @@ function Mark({
     return (
       <span
         aria-hidden
-        className={`absolute inset-x-[6%] bottom-[2.5%] text-[8px] font-bold leading-none ${
+        className={`absolute inset-x-[6%] bottom-[2.5%] font-bold leading-none ${
           mark.at === "center" ? "text-center" : "text-right"
         }`}
-        style={{ color: INK }}
+        style={{ color: INK, fontSize: 8 * scale }}
       >
         {mark.text}
       </span>
@@ -144,7 +159,7 @@ function Mark({
     const diagonal = Math.hypot(width, height);
     const style: CSSProperties = {
       color: INK,
-      fontSize: Math.min(20, (diagonal * 0.7) / Math.max(1, mark.text.length * 0.68)),
+      fontSize: Math.min(20 * scale, (diagonal * 0.7) / Math.max(1, mark.text.length * 0.68)),
       transform: `rotate(${-Math.atan2(height, width)}rad)`,
     };
     return (
@@ -168,7 +183,7 @@ function Mark({
         width: `${(bbox.width / pageWidth) * 100}%`,
         height: `${(bbox.height / pageHeight) * 100}%`,
         borderColor: INK,
-        boxShadow: "0 0 0 200px rgb(37 99 235 / 16%)",
+        boxShadow: "0 0 0 1000px rgb(37 99 235 / 16%)",
       }}
     />
   );
@@ -177,11 +192,13 @@ function Mark({
 /** El lugar entre dos páginas: con un clic corta ahí, o deja de cortar. */
 export function CutMark({
   page,
+  scale,
   cut,
   onToggle,
 }: {
   /** La página que queda antes, desde 1. */
   readonly page: number;
+  readonly scale: SheetScale;
   readonly cut: boolean;
   readonly onToggle?: (() => void) | undefined;
 }) {
@@ -193,7 +210,8 @@ export function CutMark({
       title={cut ? "Quitar este corte" : "Cortar acá"}
       disabled={onToggle === undefined}
       onClick={onToggle}
-      className={`group relative flex h-[124px] w-9 items-center justify-center rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
+      style={{ height: BASE.height * scale }}
+      className={`group relative flex w-9 items-center justify-center rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
         cut ? "text-accent" : "text-text-secondary"
       }`}
     >
@@ -209,6 +227,27 @@ export function CutMark({
           cut ? "" : "opacity-30 group-enabled:group-hover:opacity-100 group-disabled:opacity-0"
         }`}
       />
+    </button>
+  );
+}
+
+/** Después de la última página: suma las de otro PDF (ADR-258 §13). */
+export function AddPagesSheet({
+  scale,
+  onClick,
+}: {
+  readonly scale: SheetScale;
+  readonly onClick: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      style={{ width: BASE.width * scale, height: BASE.height * scale }}
+      className="flex shrink-0 flex-col items-center justify-center gap-2 rounded-md border-2 border-dashed border-text-secondary/50 text-[13px] font-semibold leading-[17px] text-text-secondary transition-colors hover:border-accent hover:bg-accent/10 hover:text-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+    >
+      <PlusIcon className="h-5 w-5" aria-hidden />
+      Agregar páginas
     </button>
   );
 }

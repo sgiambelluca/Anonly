@@ -4,17 +4,14 @@
  */
 
 import type { ImagePdfOptions, OpenedFile } from "@anonly/anonymization-core";
-import { CheckIcon, PlusIcon } from "lucide-react";
-import { useRef, type ReactNode } from "react";
+import { CheckIcon } from "lucide-react";
+import type { ReactNode } from "react";
 
-import { insertPagesFrom, setPdfOptions, undoPages } from "../../core-adapter/fileTools.js";
+import { setPdfOptions } from "../../core-adapter/fileTools.js";
 import { useConvertStore } from "../../store/convert.store.js";
 import { Checkbox } from "../common/Checkbox.js";
 import { Select } from "../common/Select.js";
-import { showToast } from "../common/toast.js";
-import { shortcutHint } from "../toolbar/shortcutHint.js";
 
-import { SECONDARY } from "./buttons.js";
 import { CompareOptions } from "./CompareOptions.js";
 import {
   CLEANED,
@@ -22,7 +19,6 @@ import {
   EXCEL_SHEETS,
   kindsOf,
   officeOptionsFor,
-  pageCountLabel,
   WORD_ADVICE,
   type ConvertActionId,
 } from "./convertModel.js";
@@ -51,8 +47,6 @@ export function ActionOptions({
       return <ExcelSheets />;
     case "pdf-to-images":
       return <ImageFormat />;
-    case "arrange-pages":
-      return <InsertPages />;
     case "split-pdf":
       return <Split />;
     case "crop-pages":
@@ -380,46 +374,6 @@ function ImageFormat() {
           />
         </>
       ) : null}
-    </>
-  );
-}
-
-async function insertFrom(file: File): Promise<void> {
-  const result = await insertPagesFrom(file);
-  if (result === null) return;
-  if ("problem" in result) {
-    showToast({ title: `No se agregó ${file.name}`, description: result.problem, tone: "error" });
-    return;
-  }
-  showToast({
-    title: `${pageCountLabel(result.added)} de ${file.name}`,
-    description: "Van al final. Arrastralas al lugar que quieras.",
-    actions: [{ label: "Deshacer", shortcut: shortcutHint("undo"), run: undoPages }],
-  });
-}
-
-function InsertPages() {
-  const inputRef = useRef<HTMLInputElement>(null);
-  return (
-    <>
-      <input
-        ref={inputRef}
-        type="file"
-        accept=".pdf,application/pdf"
-        data-insert-pages
-        className="sr-only"
-        tabIndex={-1}
-        aria-hidden
-        onChange={(event) => {
-          const file = event.target.files?.[0];
-          event.target.value = "";
-          if (file !== undefined) void insertFrom(file);
-        }}
-      />
-      <button type="button" className={SECONDARY} onClick={() => inputRef.current?.click()}>
-        <PlusIcon className="h-4 w-4" aria-hidden />
-        Insertar páginas de otro PDF
-      </button>
     </>
   );
 }

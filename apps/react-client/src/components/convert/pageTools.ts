@@ -19,6 +19,15 @@ export interface GridPage {
   readonly inserted?: true;
 }
 
+/** Cuántas veces el tamaño de siempre puede medir una hoja de la grilla. */
+export const SHEET_SCALES = [1, 1.5, 2, 3, 4] as const;
+export type SheetScale = (typeof SHEET_SCALES)[number];
+
+/** El tamaño siguiente o el anterior; `null` si no hay más. */
+export function nextScale(scale: SheetScale, by: -1 | 1): SheetScale | null {
+  return SHEET_SCALES[SHEET_SCALES.indexOf(scale) + by] ?? null;
+}
+
 export interface PdfToolOptions {
   readonly splitBy: PdfSplit["by"];
   /** La página que abre cada parte nueva, desde 0 (`PdfSplit.cuts`). */

@@ -23,17 +23,23 @@ export function usePageImage<E extends Element>(
   { dropFar = false } = {},
 ) {
   const ref = useRef<E>(null);
-  const [image, setImage] = useState<PageImage | null>(null);
+  const [image, setImage] = useState<(PageImage & { readonly of: string }) | null>(null);
+  const of = `${fileId}:${pageIndex}`;
+  // Cada imagen se suelta cuando la reemplaza otra, o al irse la hoja.
+  useEffect(() => {
+    if (image === null) return;
+    return () => URL.revokeObjectURL(image.url);
+  }, [image]);
   useEffect(() => {
     const place = ref.current;
     if (place === null) return;
     let near = false;
     let asked = false;
-    let url: string | null = null;
+    let drawn = false;
     function drop(): void {
-      if (url !== null) URL.revokeObjectURL(url);
-      url = null;
-      asked = false;
+      // Si el dibujo está en camino, al llegar ve que la hoja quedó lejos.
+      if (drawn) asked = false;
+      drawn = false;
       setImage(null);
     }
     async function draw(): Promise<void> {
@@ -51,8 +57,9 @@ export function usePageImage<E extends Element>(
           asked = false;
           return;
         }
-        url = URL.createObjectURL(new Blob([bytes], { type: `image/${format}` }));
-        setImage({ url, widthPx, heightPx });
+        const url = URL.createObjectURL(new Blob([bytes], { type: `image/${format}` }));
+        drawn = true;
+        setImage({ of, url, widthPx, heightPx });
       } catch {
         // Una página que no se puede dibujar queda en blanco: igual se convierte.
       }
@@ -64,7 +71,7 @@ export function usePageImage<E extends Element>(
           asked = true;
           if (!dropFar) observer.disconnect();
           lastDrawn = lastDrawn.then(draw);
-        } else if (!near && url !== null) drop();
+        } else if (!near) drop();
       },
       { rootMargin: dropFar ? "800px" : "200px" },
     );
@@ -72,8 +79,8 @@ export function usePageImage<E extends Element>(
     return () => {
       near = false;
       observer.disconnect();
-      drop();
     };
-  }, [fileId, pageIndex, maxSidePx, dropFar]);
-  return { ref, image };
+  }, [fileId, pageIndex, of, maxSidePx, dropFar]);
+  // Con otro tamaño, la anterior sigue a la vista hasta que llega la nítida.
+  return { ref, image: image?.of === of ? image : null };
 }

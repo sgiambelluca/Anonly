@@ -8,9 +8,11 @@ import {
   isUntouched,
   megasToBytes,
   movePage,
+  nextScale,
   pagesOf,
   partsOf,
   rotatePage,
+  SHEET_SCALES,
   toggleCut,
 } from "../components/convert/pageTools.js";
 
@@ -50,6 +52,12 @@ describe("las páginas de «Ordenar, girar o borrar» (ADR-258 §10)", () => {
     expect(arrangedDetail([...pages, ...annex, ...other], 3, names)).toBe(
       "6 páginas, con 3 de 2 archivos",
     );
+  });
+
+  it("el zoom recorre los tamaños y para en las puntas", () => {
+    expect(nextScale(1, -1)).toBeNull();
+    expect(SHEET_SCALES.map((scale) => nextScale(scale, 1))).toEqual([1.5, 2, 3, 4, null]);
+    expect(nextScale(4, -1)).toBe(3);
   });
 
   it("sabe si no se cambió nada", () => {
