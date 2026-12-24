@@ -81,16 +81,9 @@ export async function findDoubtfulWords(
       ),
       signal,
     );
-    const decided = new Map(useReviewStore.getState().items.map((item) => [item.key, item]));
+    const decided = useReviewStore.getState().items;
     const added = new Map(
-      fresh.map(({ fileId }, index) => [
-        fileId,
-        // Si se leyó una hoja que faltaba, lo decidido en las otras sigue.
-        toItems(fileId, found[index] ?? []).map((item) => {
-          const same = decided.get(item.key);
-          return same?.places.length === item.places.length ? { ...item, text: same.text } : item;
-        }),
-      ]),
+      fresh.map(({ fileId }, index) => [fileId, toItems(fileId, found[index] ?? [], decided)]),
     );
     before = [];
     useReviewStore.setState(({ items, pages }) => ({
@@ -168,7 +161,9 @@ export function applyWord(text: string, everywhere: boolean): boolean {
   if (item === undefined) return false;
   before.push({ items, current });
   const only = everywhere ? null : (item.places[place] ?? null);
-  useReviewStore.setState({ items: decide(items, item.key, text, only) });
+  const next = decide(items, item.key, text, only);
+  // La decidida queda en su lugar de la lista; al partirla, su clave puede cambiar.
+  useReviewStore.setState({ items: next, current: next[items.indexOf(item)]?.key ?? null });
   return skipWord();
 }
 

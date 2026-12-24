@@ -256,8 +256,8 @@ function suggestionsFor(
   const seen = (word: string): boolean => inDocument.has(word);
   const ordered = [
     ...alike.filter(seen),
-    ...near.filter(seen),
     ...alike,
+    ...near.filter(seen),
     ...near.filter((word) => word.length >= lower.length),
     ...near,
   ];

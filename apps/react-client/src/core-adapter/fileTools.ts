@@ -616,6 +616,7 @@ export async function runAction(action: ConvertActionId): Promise<void> {
     const files = await tools();
     if (request === null) {
       const ids = { originalId: original?.id ?? "", modifiedId: modified?.id ?? "" };
+      await sendCorrections(files, [ids.originalId, ids.modifiedId]);
       const comparison = await files.compare(ids, options);
       if (running !== controller) return;
       useCompareStore.setState({ ...ids, result: comparison, selected: 0 });

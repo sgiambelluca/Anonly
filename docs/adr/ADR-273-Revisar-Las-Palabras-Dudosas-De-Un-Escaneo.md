@@ -42,10 +42,12 @@ La forma es la del recorrido de «Revisar entidad» (ADR-083): contador «3/8»,
 - **Está, pero se leyó con menos de 0,5.** Lo mismo un número.
 - **Un número con una letra que se le parece**, como «45O.000».
 
+Las de una o dos letras no se ofrecen si existen, aunque se hayan leído mal: serían casi todas «su» o «a».
+
 No van las direcciones web, los correos, ni las palabras cortadas al final de un renglón, salvo por debajo de 0,5. Tampoco las de
 una hoja que en el resultado quedó como imagen, porque su texto no está en el archivo.
 
-Las que se leyeron igual se revisan juntas, con una casilla para cambiar solo esa.
+Las que se leyeron igual, en todas las hojas del archivo, se revisan juntas, con una casilla para cambiar solo esa.
 
 ### 3. Qué se sugiere
 
@@ -69,7 +71,7 @@ Vive en `apps/react-client`, en un Web Worker que se crea al terminar de leer un
 56 MB, y así no compite con el OCR. Va dentro del paquete: no hay red. Si falla, el archivo se entrega igual y no se ofrece revisar.
 
 Es español, así que un escaneo en otro idioma marcaría casi todo. Si más de la mitad de las palabras de una hoja no está en el
-diccionario, de esa hoja solo van las de confianza menor a 0,5.
+diccionario, de esa hoja solo van las de confianza menor a 0,5 y los números con una letra. Se mide solo si la hoja tiene 10 palabras o más.
 
 ## Consecuencias
 
