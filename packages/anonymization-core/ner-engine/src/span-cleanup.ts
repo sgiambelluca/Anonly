@@ -59,6 +59,7 @@ const ABBREVIATIONS: ReadonlySet<string> = new Set([
   // Razones sociales e instituciones.
   "hnos",
   "coop",
+  "hosp",
   "inst",
   "univ",
 ]);
@@ -78,6 +79,9 @@ export const TITLES: ReadonlySet<string> = new Set([
   "dona",
   "lic",
   "ing",
+  "cdor",
+  "cdora",
+  "abog",
 ]);
 
 const LABELS: ReadonlySet<string> = new Set([
@@ -94,7 +98,7 @@ const SENTENCE_END_RE = /(?<word>[\p{L}\p{M}]*)\.\s+(?=\p{Lu})/gu;
 
 const LETTER_RE = /\p{L}/gu;
 const NON_ALPHANUMERIC_RE = /[^\p{L}\p{N}]/gu;
-const TWO_ALPHANUMERIC_RE = /[\p{L}\p{N}]\p{M}*[\p{L}\p{N}]/u;
+const ALPHANUMERIC_RE = /[\p{L}\p{N}]/gu;
 const WHITESPACE_RE = /\s+/;
 
 function sliceSpan(
@@ -129,7 +133,8 @@ export function splitAtSentenceEnds(
   for (const match of text.matchAll(SENTENCE_END_RE)) {
     const word = match.groups?.word ?? "";
     if ((word.match(LETTER_RE)?.length ?? 0) < MIN_LETTERS_BEFORE_SPLIT) continue;
-    if (ABBREVIATIONS.has(normalizeForComparison(word))) continue;
+    const normalized = normalizeForComparison(word);
+    if (ABBREVIATIONS.has(normalized) || TITLES.has(normalized)) continue;
     const periodIndex = span.startIndex + match.index + word.length;
     parts.push(sliceSpan(span, pageText, partStart, periodIndex));
     partStart = span.startIndex + match.index + match[0].length;
@@ -141,11 +146,12 @@ export function splitAtSentenceEnds(
 }
 
 /**
- * ADR-276 §3: `true` si el valor no es un dato — no tiene dos letras o dígitos
- * seguidos, o todas sus palabras son tratamientos o rótulos.
+ * ADR-276 §3: `true` si el valor no es un dato — es una sola letra o
+ * dígito, no tiene ninguno, o todas sus palabras son tratamientos o rótulos.
+ * Las iniciales de una persona («J. P.») se conservan: suelen nombrar a un menor.
  */
 export function isNotAnEntity(value: string): boolean {
-  if (!TWO_ALPHANUMERIC_RE.test(value)) return true;
+  if ((value.match(ALPHANUMERIC_RE)?.length ?? 0) < 2) return true;
   return value
     .split(WHITESPACE_RE)
     .map((word) => normalizeForComparison(word).replace(NON_ALPHANUMERIC_RE, ""))
