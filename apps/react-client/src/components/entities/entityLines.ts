@@ -3,7 +3,12 @@
  * pasa con cada uno. Módulo puro: los tests corren en Node sin jsdom.
  */
 
-import type { BoundingBox, EntityGroup, TextMatch } from "@anonly/anonymization-core";
+import type {
+  BoundingBox,
+  EntityGroup,
+  OccurrenceRef,
+  TextMatch,
+} from "@anonly/anonymization-core";
 
 /** Por debajo de esto no se busca: dos letras cualesquiera aparecen en todo documento. */
 export const MIN_QUERY_LENGTH = 2;
@@ -42,6 +47,16 @@ function contains(outer: BoundingBox, inner: BoundingBox): boolean {
   );
 }
 
+/**
+ * Una entidad partida en dos renglones se compara por tramo (ADR-074): su caja
+ * entera abarca texto que no está oculto. Un hallazgo partido no trae sus
+ * tramos, así que vale si su caja es la misma.
+ */
+function covers(member: OccurrenceRef, box: BoundingBox): boolean {
+  if ((member.fragments ?? [member.bbox]).some((part) => contains(part, box))) return true;
+  return contains(member.bbox, box) && contains(box, member.bbox);
+}
+
 /** Si cada aparición está dentro de una entidad activa, agregarlo no cambia nada. */
 export function entityLineStatus(
   matches: ReadonlyArray<TextMatch>,
@@ -50,9 +65,7 @@ export function entityLineStatus(
   if (matches.length === 0) return { kind: "missing" };
   const active = groups.filter((group) => group.enabled).flatMap((group) => group.members);
   const hidden = matches.every((match) =>
-    active.some(
-      (member) => member.pageIndex === match.pageIndex && contains(member.bbox, match.bbox),
-    ),
+    active.some((member) => member.pageIndex === match.pageIndex && covers(member, match.bbox)),
   );
   return hidden ? { kind: "hidden" } : { kind: "found", count: matches.length };
 }
@@ -73,16 +86,17 @@ export function addLinesLabel(count: number): string {
   return count === 1 ? "Agregar 1 dato" : `Agregar ${count} datos`;
 }
 
+/** Los que no se encontraron, por su nombre. */
+export function linesNotFoundText(notFound: ReadonlyArray<string>): string {
+  const names = notFound.map((value) => `«${value}»`).join(", ");
+  return `${names} no ${notFound.length === 1 ? "aparece" : "aparecen"} en el documento`;
+}
+
 /** El aviso de una lista agregada: cuántos entraron y cuáles no. */
 export function linesAddedText(
   added: number,
   notFound: ReadonlyArray<string>,
 ): { readonly title: string; readonly description?: string } {
   const title = added === 1 ? "Agregaste 1 dato" : `Agregaste ${added} datos`;
-  if (notFound.length === 0) return { title };
-  const names = notFound.map((value) => `«${value}»`).join(", ");
-  return {
-    title,
-    description: `${names} no ${notFound.length === 1 ? "aparece" : "aparecen"} en el documento`,
-  };
+  return notFound.length === 0 ? { title } : { title, description: linesNotFoundText(notFound) };
 }

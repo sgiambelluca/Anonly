@@ -10,14 +10,16 @@ import {
   recordDownload,
   type ShellDownload,
 } from "../core-adapter/shellBridge.js";
-import { useDocumentStore, type DocumentSlice } from "../store/document.store.js";
+import { useDocumentStore } from "../store/document.store.js";
 import { useDocumentsUi } from "../store/documentsUi.js";
 import { useDocumentTabs, type DocumentTab } from "../store/documentTabs.js";
 import { usePipelineStore } from "../store/pipeline.store.js";
 
+import { makeOverview } from "./helpers/overviewFixtures.js";
+
 // ADR-280 y ADR-281 §5: qué cuenta como guardado y cuándo se pregunta al cerrar.
 
-const OVERVIEW = { pages: [] } as unknown as NonNullable<DocumentSlice["overview"]>;
+const OVERVIEW = makeOverview();
 
 function openTab(id: string, exported: number | null, saved: number | null): DocumentTab {
   const tab: DocumentTab = { id, name: `${id}.pdf`, scope: {} };
@@ -84,9 +86,11 @@ describe("el guardado", () => {
   });
 
   it("cancelar otro guardado no borra el que ya se hizo", () => {
-    const tab = openTab("a", 1, 1);
+    const tab = openTab("a", 1, null);
+    recordDownload({ url: "blob:a", state: "completed", name: "a.pdf" });
     recordDownload({ url: "blob:a", state: "cancelled", name: "a.pdf" });
     expect(isExported(tab)).toBe(true);
+    expect(usePipelineStore.forTab(tab).getState().saveOutcome?.status).toBe("saved");
   });
 
   it("la descarga de otra cosa no cambia ningún documento", () => {

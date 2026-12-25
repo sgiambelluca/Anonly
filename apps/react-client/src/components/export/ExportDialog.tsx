@@ -123,6 +123,7 @@ export function ExportDialog({ open, onClose }: ExportDialogProps) {
   const skippedEntries = useSkippedFormatEntries();
 
   const exportResult = usePipelineStore((state) => state.exportResult);
+  const exportOptions = usePipelineStore((state) => state.exportOptions);
   const currentVersion = usePipelineStore((state) => state.currentVersion);
   const exportedVersion = usePipelineStore((state) => state.exportedVersion);
   const savedVersion = usePipelineStore((state) => state.savedVersion);
@@ -166,7 +167,11 @@ export function ExportDialog({ open, onClose }: ExportDialogProps) {
     // el que se exportó, y el ancla "Descargar" lo usa. Resetearlo hacía que
     // reabrir para descargar bajara el archivo como `anonimizado.pdf` en vez
     // del nombre que el usuario había escrito.
-    if (exportResult === null) {
+    // «Exportar varios» lo pide sin pasar por este diálogo: vale lo que pidió.
+    if (exportResult !== null && exportOptions !== null) {
+      setFilename(exportOptions.filename);
+      setOutput(exportOptions.output ?? "pdf-image");
+    } else if (exportResult === null) {
       setFilename(defaultBasename);
       if (sourceFormat !== null) setOutput(initialExportOutput(sourceFormat, docxUnavailable));
     }
@@ -230,11 +235,7 @@ export function ExportDialog({ open, onClose }: ExportDialogProps) {
     if (height !== formHeight) setFormHeight(height);
   });
 
-  /** Lo último que se pidió: «Reintentar» repite eso mismo (ADR-281 §6). */
-  const lastOptions = useRef<ExportOptions | null>(null);
-
   function request(options: ExportOptions): void {
-    lastOptions.current = options;
     if (actions.requestExport(options)) setSubmitted(true);
   }
 
@@ -351,7 +352,8 @@ export function ExportDialog({ open, onClose }: ExportDialogProps) {
           filename={exportedFilename}
           onChangeOptions={() => setSubmitted(false)}
           onRetry={() => {
-            if (lastOptions.current !== null) request(lastOptions.current);
+            // Lo mismo que se pidió recién (ADR-281 §6).
+            if (exportOptions !== null) request(exportOptions);
           }}
           onClose={onClose}
         />

@@ -126,6 +126,7 @@ export function subscribe(
         savedVersion: null,
         saveOutcome: null,
         exportResult: null,
+        exportOptions: null,
       });
       // Documento nuevo, cuenta nueva: si no, el aviso de un análisis viejo
       // sobrevive al siguiente y acusa a un documento que no tuvo el problema.

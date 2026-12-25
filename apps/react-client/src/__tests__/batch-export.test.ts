@@ -1,4 +1,4 @@
-import { EngineEvents, type ExportOptions } from "@anonly/anonymization-core";
+import { EngineEvents } from "@anonly/anonymization-core";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
@@ -7,6 +7,7 @@ import {
   batchRow,
   type BatchFacts,
 } from "../components/export/batchExportCopy.js";
+import { buildExportOptions } from "../components/export/exportValidation.js";
 import type { DocumentTab } from "../store/documentTabs.js";
 import { usePipelineStore } from "../store/pipeline.store.js";
 import { useViewerStore } from "../store/viewer.store.js";
@@ -105,7 +106,13 @@ describe("batchResultCopy y batchPercent", () => {
 });
 
 describe("runBatchExport", () => {
-  const options = (filename: string) => ({ filename }) as unknown as ExportOptions;
+  const options = (filename: string) =>
+    buildExportOptions({
+      output: "pdf-image",
+      defaultBasename: "copia",
+      filename,
+      includeMarkerLegend: false,
+    });
   const tab = (id: string): DocumentTab => ({ id, name: `${id}.pdf`, scope: {} });
   const endSaveFolder = vi.fn();
 

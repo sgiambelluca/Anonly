@@ -8,7 +8,11 @@
  * `bus-bridge.ts`, PR5 `core-adapter`).
  */
 
-import { PipelineStage, type SerializedEngineError } from "@anonly/anonymization-core";
+import {
+  PipelineStage,
+  type ExportOptions,
+  type SerializedEngineError,
+} from "@anonly/anonymization-core";
 
 import type { FailedJobs } from "../components/toolbar/incompleteAnalysisNotice.js";
 import type { SkippedFormat } from "../components/toolbar/skippedFormatsText.js";
@@ -39,6 +43,8 @@ export interface PipelineSlice {
   readonly lastOcrPageIndex: number | null;
   readonly exportProgress: { current: number; total: number } | null;
   readonly exportResult: { blobUrl: string; sizeBytes: number } | null;
+  /** Con qué se pidió `exportResult`: de acá salen su nombre y su formato al reabrirlo. */
+  readonly exportOptions: ExportOptions | null;
   readonly currentVersion: number;
   readonly exportedVersion: number | null;
   readonly exportingVersion: number | null;
@@ -101,6 +107,7 @@ const initialState: PipelineData = {
   lastOcrPageIndex: null,
   exportProgress: null,
   exportResult: null,
+  exportOptions: null,
   currentVersion: 0,
   exportedVersion: null,
   exportingVersion: null,

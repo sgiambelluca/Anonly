@@ -43,6 +43,20 @@ describe("entityLineStatus", () => {
     expect(entityLineStatus([match(0)], [{ ...hidden, enabled: false }]).kind).toBe("found");
   });
 
+  it("una entidad de dos renglones oculta sus tramos, no lo que queda entre medio", () => {
+    const top = { x: 300, y: 10, width: 100, height: 10 };
+    const bottom = { x: 10, y: 25, width: 80, height: 10 };
+    const wrapped = makeGroup({
+      members: [
+        member({ bbox: { x: 10, y: 10, width: 390, height: 25 }, fragments: [top, bottom] }),
+      ],
+    });
+    expect(entityLineStatus([match(0)], [wrapped]).kind).toBe("found");
+    expect(entityLineStatus([{ ...match(0), bbox: bottom }], [wrapped]).kind).toBe("hidden");
+    const whole = { x: 10, y: 10, width: 390, height: 25 };
+    expect(entityLineStatus([{ ...match(0), bbox: whole }], [wrapped]).kind).toBe("hidden");
+  });
+
   it("distingue lo que no aparece", () => {
     expect(entityLineStatus([], [hidden])).toEqual({ kind: "missing" });
   });

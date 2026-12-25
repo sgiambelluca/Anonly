@@ -14,6 +14,7 @@ export function startExport(tab: DocumentTab, options: ExportOptions): boolean {
   pipeline.setState({
     exportingVersion: pipeline.currentVersion,
     exportResult: null,
+    exportOptions: options,
     saveOutcome: null,
     exportProgress: null,
     error: null,

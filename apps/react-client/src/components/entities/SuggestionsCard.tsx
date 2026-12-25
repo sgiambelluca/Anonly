@@ -6,7 +6,7 @@
 
 import type { EntityGroup } from "@anonly/anonymization-core";
 import { ChevronLeftIcon, ChevronRightIcon } from "lucide-react";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type MouseEvent, type ReactNode } from "react";
 
 import { useEntitiesStore } from "../../store/entities.store.js";
 import { useViewerStore } from "../../store/viewer.store.js";
@@ -81,8 +81,11 @@ export function SuggestionsCard({ groups }: { readonly groups: ReadonlyArray<Ent
 
   const previous = stepSuggestionWalk(walk, pendingIds, -1);
   const next = stepSuggestionWalk(walk, pendingIds, 1);
-  const decide = (hide: boolean) =>
+  // El segundo clic de un doble clic caería sobre la sugerencia siguiente.
+  const decide = (event: MouseEvent, hide: boolean): void => {
+    if (event.detail > 1) return;
     applySuggestion({ group: current, hide, last: pending.length === 1 });
+  };
 
   return (
     <Card cardRef={cardRef}>
@@ -102,10 +105,10 @@ export function SuggestionsCard({ groups }: { readonly groups: ReadonlyArray<Ent
       <StepButton label="Sugerencia siguiente" to={next} onStep={setRequested}>
         <ChevronRightIcon className="h-4 w-4" aria-hidden />
       </StepButton>
-      <Button variant="secondary" size="sm" onClick={() => decide(false)}>
+      <Button variant="secondary" size="sm" onClick={(event) => decide(event, false)}>
         No es un dato
       </Button>
-      <Button variant="primary" size="sm" onClick={() => decide(true)}>
+      <Button variant="primary" size="sm" onClick={(event) => decide(event, true)}>
         Ocultar
       </Button>
     </Card>

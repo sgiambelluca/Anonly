@@ -50,9 +50,11 @@ export function recordDownload({ url, state, name }: ShellDownload): void {
   const { tabs } = useDocumentTabs.getState();
   for (const tab of [...tabs, null]) {
     const store = usePipelineStore.forTab(tab);
-    const { exportResult, exportedVersion } = store.getState();
+    const { exportResult, exportedVersion, saveOutcome } = store.getState();
     if (exportResult?.blobUrl !== url) continue;
     const status = STATUS_BY_STATE[state] ?? "failed";
+    // Cancelar «Guardar de nuevo» no cambia que la copia ya se guardó.
+    if (status === "cancelled" && saveOutcome?.status === "saved") return;
     store.setState({
       saveOutcome: { status, name },
       ...(status === "saved" ? { savedVersion: exportedVersion } : {}),
