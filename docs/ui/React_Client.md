@@ -448,6 +448,7 @@ interface PipelineSlice {
   readonly exportResult: { blobUrl: string; sizeBytes: number } | null;
   readonly currentVersion: number;                    // ADR-205: inicialmente 0
   readonly exportedVersion: number | null;            // último éxito, inicialmente null
+  readonly savedVersion: number | null;               // la versión cuyo archivo se guardó (ADR-281 §5)
   readonly exportingVersion: number | null;           // capturada antes del pedido, inicialmente null
   readonly error: SerializedEngineError | null;
   /**
@@ -880,11 +881,19 @@ pantalla. Lo escribe `core-adapter/fileTools.ts`, que abre los archivos de a uno
   `core-adapter/wordReview.ts`, que al terminar una conversión pide `scannedPages` y las busca en un Web Worker con el diccionario.
   El resultado se muestra cuando la lista está, para que nada se corra; el worker se cierra ahí. Lo decidido se conserva al hacer otra
   cosa con el mismo archivo, y se olvida al quitarlo.
-- **«Convertir con Anonly»** (ADR-258 §12): `core-adapter/convertRequests.ts` es el único que usa `window.anonlyShell`. Pide el
+- **«Convertir con Anonly»** (ADR-258 §12): `core-adapter/convertRequests.ts` usa de `window.anonlyShell` lo de los archivos. Pide el
   contenido de a un archivo, y con un documento abierto o una conversión en curso deja los tokens esperando.
 - **Salir o vaciar** cancela lo que corre y suelta los archivos. Lo que termine después se descarta.
 - **Ajustes**: con archivos cargados, guardar la configuración no recrea el Core, porque los soltaría. El
   cambio se aplica al quedar la lista vacía (`applyDeferredSettings`).
+
+### 3.14 Guardado y cierre (1.3.2, ADR-280, ADR-281)
+
+- `core-adapter/shellBridge.ts` usa lo demás de `window.anonlyShell`: el resultado de cada descarga, si hay trabajo sin exportar y la
+  pregunta de cierre. En un navegador no está: el clic cuenta como guardado y no hay pregunta.
+- Un documento tiene trabajo sin exportar si llegó a revisarse (`document.overview`) y `savedVersion !== currentVersion`.
+- Exportar varios emite `EXPORT_REQUESTED` por documento, de a uno, y escribe cada archivo en la carpeta elegida al terminar.
+- `document.overview` también se lee con el `PIPELINE_CANCELLED` de un reanálisis (ADR-279 §1).
 
 ## 4. API pública del Core (consumida por el adapter)
 
