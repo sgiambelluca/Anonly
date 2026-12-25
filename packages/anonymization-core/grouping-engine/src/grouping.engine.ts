@@ -588,11 +588,12 @@ interface Session {
    */
   readonly coveredDoubts: Map<string, ReadonlyArray<Occurrence>>;
   /**
-   * ADR-274 §2: las que salieron de su grupo por contenidas, indexadas por el
-   * `occurrenceId` de la que las contiene: si `dropOccurrences` saca esa,
-   * vuelven a entrar. Mismo tratamiento de vida que `coveredDoubts`.
+   * ADR-274 §2: las que salieron de su grupo por contenidas y las que descartó
+   * la fusión de la capa, indexadas por el `occurrenceId` de la que quedó: si
+   * `dropOccurrences` saca esa, vuelven a entrar. Mismo tratamiento de vida que
+   * `coveredDoubts`.
    */
-  readonly releasedContained: Map<string, ReadonlyArray<Occurrence>>;
+  readonly released: Map<string, ReadonlyArray<Occurrence>>;
   readonly seed: string;
   /**
    * ADR-219 §5 / ADR-225 §6: los tipos propios del documento, en orden de
@@ -879,7 +880,7 @@ function cloneSession(session: Session): Session {
     // ADR-274 §1: igual que las de la capa; `Occurrence` es inmutable.
     pendingDoubts: new Map(session.pendingDoubts),
     coveredDoubts: new Map(session.coveredDoubts),
-    releasedContained: new Map(session.releasedContained),
+    released: new Map(session.released),
     seed: session.seed,
     // ADR-225 §6: las definiciones de los tipos de la sesión viajan en la
     // copia; el array nunca se muta en el lugar, así que se comparte.
@@ -1207,6 +1208,32 @@ type LayerFusionCandidate = Pick<
   Occurrence,
   "normalizedValue" | "pageIndex" | "entityType" | "bbox" | "fragments" | "source" | "confidence"
 >;
+
+/** ADR-245 §4: la regla de superposición de una de la capa con una del OCR. */
+function overlapsOcr(
+  layer: LayerFusionCandidate,
+  ocr: LayerFusionCandidate & { readonly fromHiddenLayer?: true },
+): boolean {
+  return (
+    ocr.fromHiddenLayer !== true &&
+    ocr.pageIndex === layer.pageIndex &&
+    ocr.entityType === layer.entityType &&
+    bboxIntersectionRatio(ocr.bbox, layer.bbox) >= HIDDEN_LAYER_FUSION_MIN_OVERLAP &&
+    layer.bbox.width * layer.bbox.height <=
+      ocr.bbox.width * ocr.bbox.height * HIDDEN_LAYER_FUSION_MAX_AREA_RATIO
+  );
+}
+
+/** ADR-274 §2: ¿una segura de la capa que pisa a esta duda del OCR la reemplaza? */
+function replacesDoubt(
+  layer: Pick<Occurrence, "bbox" | "fragments" | "normalizedValue">,
+  doubt: Pick<Occurrence, "bbox" | "fragments" | "normalizedValue">,
+): boolean {
+  return (
+    layer.normalizedValue === doubt.normalizedValue ||
+    coveredAreaRatio(layer, doubt) >= HIDDEN_LAYER_DOUBT_MIN_COVERAGE
+  );
+}
 
 /** Parte del área de `target` que cae dentro de `cover`, sumada por fragmento. */
 function coveredAreaRatio(
@@ -1649,7 +1676,7 @@ export class GroupingEngine implements IEngine {
       pendingHiddenLayer: [],
       pendingDoubts: new Map(),
       coveredDoubts: new Map(),
-      releasedContained: new Map(),
+      released: new Map(),
       seed: crypto.randomUUID(),
       sessionTypes: [],
       reservedSplitGroupId: crypto.randomUUID(),
@@ -1800,12 +1827,15 @@ export class GroupingEngine implements IEngine {
       (occurrence) => !matchesDropFilter(occurrence, filter),
     );
     // ADR-274 §1: lo mismo con las dudas guardadas.
+    const droppedDoubtIds = new Set<string>();
     for (const [key, occurrence] of session.pendingDoubts) {
-      if (matchesDropFilter(occurrence, filter)) session.pendingDoubts.delete(key);
+      if (!matchesDropFilter(occurrence, filter)) continue;
+      session.pendingDoubts.delete(key);
+      droppedDoubtIds.add(occurrence.id);
     }
     // Y con las tapadas y las contenidas: una alcanzada no vuelve aunque se
     // vaya lo que la tapaba o contenía.
-    for (const held of [session.coveredDoubts, session.releasedContained]) {
+    for (const held of [session.coveredDoubts, session.released]) {
       for (const [holderId, occurrences] of held) {
         held.set(
           holderId,
@@ -1814,6 +1844,7 @@ export class GroupingEngine implements IEngine {
       }
     }
     this.doDropOccurrences(session, filter);
+    this.restoreReleased(session, droppedDoubtIds);
   }
 
   /**
@@ -1976,7 +2007,7 @@ export class GroupingEngine implements IEngine {
     // ADR-178 §2: al final, para que el re-proceso vea la sesión ya
     // consistente (registros recortados, grupos y conflictos resueltos).
     this.reconcileContainedOccurrencesForDrop(session, filter, droppedIds);
-    this.restoreReleasedContained(session, droppedIds);
+    this.restoreReleased(session, droppedIds);
     // ADR-251 §3: grupos eliminados o con otro `canonicalValue`.
     this.syncInitials(session);
   }
@@ -1992,20 +2023,23 @@ export class GroupingEngine implements IEngine {
   }
 
   /**
-   * ADR-274 §2: las contenidas cuya contenedora se fue vuelven a entrar por el
-   * camino normal, de la caja más grande a la más chica. La que sigue contenida
-   * en otra queda guardada junto a esa.
+   * ADR-274 §2: lo que estaba guardado junto a algo que se fue vuelve a entrar
+   * por el camino normal (una duda vuelve a `pendingDoubts`): primero las del
+   * OCR y, dentro de cada fuente, de la caja más grande a la más chica. Lo que
+   * otra detección que sigue pisa queda guardado junto a esa.
    */
-  private restoreReleasedContained(session: Session, droppedIds: ReadonlySet<string>): void {
+  private restoreReleased(session: Session, droppedIds: ReadonlySet<string>): void {
     const returning: Occurrence[] = [];
     for (const holderId of droppedIds) {
-      returning.push(...(session.releasedContained.get(holderId) ?? []));
-      session.releasedContained.delete(holderId);
+      returning.push(...(session.released.get(holderId) ?? []));
+      session.released.delete(holderId);
     }
-    returning.sort((a, b) => b.bbox.width * b.bbox.height - a.bbox.width * a.bbox.height);
+    const fromLayer = (o: Occurrence): number => (o.fromHiddenLayer === true ? 1 : 0);
+    const area = (o: Occurrence): number => o.bbox.width * o.bbox.height;
+    returning.sort((a, b) => fromLayer(a) - fromLayer(b) || area(b) - area(a));
     for (const occurrence of returning) {
-      const container = this.findContainingRecord(session, occurrence);
-      if (container) holdUnder(session.releasedContained, container.occurrenceId, [occurrence]);
+      const keeperId = this.findKeeperId(session, occurrence);
+      if (keeperId !== undefined) holdUnder(session.released, keeperId, [occurrence]);
       else this.processOccurrenceNow(session, occurrence);
     }
   }
@@ -2057,16 +2091,16 @@ export class GroupingEngine implements IEngine {
         if (!holder) continue;
         contained.add(inner.occurrenceId);
         // Lo que dependía de la que sale pasa a depender de la que se queda.
-        holdUnder(session.releasedContained, holder.occurrenceId, [
+        holdUnder(session.released, holder.occurrenceId, [
           inner.occurrence,
-          ...(session.releasedContained.get(inner.occurrenceId) ?? []),
+          ...(session.released.get(inner.occurrenceId) ?? []),
         ]);
         holdUnder(
           session.coveredDoubts,
           holder.occurrenceId,
           session.coveredDoubts.get(inner.occurrenceId) ?? [],
         );
-        session.releasedContained.delete(inner.occurrenceId);
+        session.released.delete(inner.occurrenceId);
         session.coveredDoubts.delete(inner.occurrenceId);
       }
     }
@@ -4023,23 +4057,6 @@ export class GroupingEngine implements IEngine {
    * OCR ya registrada tampoco le gana a una segura de la capa.
    */
   private fuseHiddenLayerOccurrences(session: Session): void {
-    const overlapsOcr = (
-      layer: LayerFusionCandidate,
-      ocr: LayerFusionCandidate & { readonly fromHiddenLayer?: true },
-    ): boolean =>
-      ocr.fromHiddenLayer !== true &&
-      ocr.pageIndex === layer.pageIndex &&
-      ocr.entityType === layer.entityType &&
-      bboxIntersectionRatio(ocr.bbox, layer.bbox) >= HIDDEN_LAYER_FUSION_MIN_OVERLAP &&
-      layer.bbox.width * layer.bbox.height <=
-        ocr.bbox.width * ocr.bbox.height * HIDDEN_LAYER_FUSION_MAX_AREA_RATIO;
-    const overlappingOcrRecord = (
-      layer: LayerFusionCandidate,
-    ): SessionOccurrenceRecord | undefined =>
-      session.recordedOccurrences.find(
-        (rec) => overlapsOcr(layer, rec) && (this.isDoubt(layer) || !this.isDoubt(rec)),
-      );
-
     const ocrDoubtsByPage = new Map<number, Array<readonly [string, Occurrence]>>();
     for (const entry of session.pendingDoubts) {
       if (entry[1].fromHiddenLayer === true) continue;
@@ -4052,32 +4069,40 @@ export class GroupingEngine implements IEngine {
     ): ReadonlyArray<readonly [string, Occurrence]> =>
       (ocrDoubtsByPage.get(layer.pageIndex) ?? []).filter(([, doubt]) => overlapsOcr(layer, doubt));
     // Se sacan al final: así una duda de la capa encuentra a su gemela aunque
-    // antes haya llegado una segura sobre el mismo dato.
-    const replacedDoubtKeys = new Set<string>();
-    const replaceDoubts = (layer: LayerFusionCandidate): void => {
+    // antes haya llegado una segura sobre el mismo dato. Clave de la duda → la
+    // de la capa que la reemplaza.
+    const replacedDoubts = new Map<string, string>();
+    const replaceDoubts = (layer: LayerFusionCandidate, layerId: string): void => {
       for (const [key, doubt] of overlappingOcrDoubts(layer)) {
-        if (
-          layer.normalizedValue === doubt.normalizedValue ||
-          coveredAreaRatio(layer, doubt) >= HIDDEN_LAYER_DOUBT_MIN_COVERAGE
-        ) {
-          replacedDoubtKeys.add(key);
-        }
+        if (replacesDoubt(layer, doubt)) replacedDoubts.set(key, layerId);
+      }
+    };
+    // Lo que se descarta queda junto a lo que lo pisa (ADR-274 §2), salvo que
+    // eso ya no esté porque el usuario lo eliminó: ahí decidió él.
+    const keepBeside = (keeper: SessionOccurrenceRecord, discarded: Occurrence): void => {
+      if (session.groups.has(keeper.groupId)) {
+        holdUnder(session.released, keeper.occurrenceId, [discarded]);
       }
     };
 
     const staleLayerRecordIds = new Set<string>();
     for (const rec of session.recordedOccurrences) {
       if (rec.fromHiddenLayer !== true) continue;
-      if (overlappingOcrRecord(rec) !== undefined) {
+      const live = session.groups.has(rec.groupId);
+      const twin = this.findOcrTwinRecord(session, rec);
+      const doubtTwin = overlappingOcrDoubts(rec)[0]?.[1];
+      if (twin !== undefined) {
         staleLayerRecordIds.add(rec.occurrenceId);
-      } else if (overlappingOcrDoubts(rec).length > 0) {
+        if (live) keepBeside(twin, rec.occurrence);
+      } else if (doubtTwin !== undefined) {
         // Una duda de la capa que sigue siendo solo una sugerencia sin decidir
         // le deja el lugar a la del OCR; si ya está segura, tapada o decidida
         // por el usuario, se queda.
         if (this.isDoubt(rec) && session.groups.get(rec.groupId)?.needsReview === true) {
           staleLayerRecordIds.add(rec.occurrenceId);
+          holdUnder(session.released, doubtTwin.id, [rec.occurrence]);
         } else {
-          replaceDoubts(rec);
+          replaceDoubts(rec, rec.occurrenceId);
         }
       }
     }
@@ -4088,8 +4113,9 @@ export class GroupingEngine implements IEngine {
     const pending = session.pendingHiddenLayer;
     session.pendingHiddenLayer = [];
     for (const occurrence of pending) {
-      const twin = overlappingOcrRecord(occurrence);
+      const twin = this.findOcrTwinRecord(session, occurrence);
       if (twin !== undefined) {
+        keepBeside(twin, occurrence);
         this.recordManualOutcome(session, occurrence, {
           kind: "record",
           occurrenceId: twin.occurrenceId,
@@ -4097,21 +4123,69 @@ export class GroupingEngine implements IEngine {
         this.logDiscardedLayerOccurrence(session, occurrence);
         continue;
       }
-      const hasDoubtTwin = overlappingOcrDoubts(occurrence).length > 0;
-      if (hasDoubtTwin && this.isDoubt(occurrence)) {
+      const doubtTwin = overlappingOcrDoubts(occurrence)[0]?.[1];
+      if (doubtTwin !== undefined && this.isDoubt(occurrence)) {
+        holdUnder(session.released, doubtTwin.id, [occurrence]);
         this.logDiscardedLayerOccurrence(session, occurrence);
         continue;
       }
       this.processOccurrenceNow(session, occurrence);
       // La duda del OCR solo se va si la segura quedó registrada.
       if (
-        hasDoubtTwin &&
+        doubtTwin !== undefined &&
         session.recordedOccurrences.some((rec) => rec.occurrenceId === occurrence.id)
       ) {
-        replaceDoubts(occurrence);
+        replaceDoubts(occurrence, occurrence.id);
       }
     }
-    for (const key of replacedDoubtKeys) session.pendingDoubts.delete(key);
+    for (const [key, layerId] of replacedDoubts) {
+      const doubt = session.pendingDoubts.get(key);
+      if (!doubt) continue;
+      session.pendingDoubts.delete(key);
+      // Con lo que la duda tenía guardado.
+      holdUnder(session.released, layerId, [doubt, ...(session.released.get(doubt.id) ?? [])]);
+      session.released.delete(doubt.id);
+    }
+  }
+
+  /**
+   * La detección del OCR ya registrada que es el mismo dato que una de la capa
+   * (ADR-245 §4). Una duda del OCR no le gana a una segura de la capa.
+   */
+  private findOcrTwinRecord(
+    session: Session,
+    layer: LayerFusionCandidate,
+  ): SessionOccurrenceRecord | undefined {
+    return session.recordedOccurrences.find(
+      (rec) => overlapsOcr(layer, rec) && (this.isDoubt(layer) || !this.isDoubt(rec)),
+    );
+  }
+
+  /**
+   * Para una que vuelve: el `occurrenceId` de la detección que sigue y es el
+   * mismo dato, por contención (ADR-117) o por la fusión de la capa.
+   */
+  private findKeeperId(session: Session, occurrence: Occurrence): string | undefined {
+    const container = this.findContainingRecord(session, occurrence);
+    if (container) return container.occurrenceId;
+    const live = (rec: SessionOccurrenceRecord | undefined): string | undefined =>
+      rec && session.groups.has(rec.groupId) ? rec.occurrenceId : undefined;
+    if (occurrence.fromHiddenLayer === true) {
+      return (
+        live(this.findOcrTwinRecord(session, occurrence)) ??
+        [...session.pendingDoubts.values()].find((doubt) => overlapsOcr(occurrence, doubt))?.id
+      );
+    }
+    if (!this.isDoubt(occurrence)) return undefined;
+    return live(
+      session.recordedOccurrences.find(
+        (rec) =>
+          rec.fromHiddenLayer === true &&
+          !this.isDoubt(rec) &&
+          overlapsOcr(rec, occurrence) &&
+          replacesDoubt(rec.occurrence, occurrence),
+      ),
+    );
   }
 
   private logDiscardedLayerOccurrence(session: Session, occurrence: Occurrence): void {

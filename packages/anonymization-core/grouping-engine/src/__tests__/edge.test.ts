@@ -6811,6 +6811,102 @@ describe("GroupingEngine — Iniciales, bordes (ADR-251)", () => {
       expect(tapados("con-duda")).toEqual(["Juan"]);
     });
 
+    it("a hidden layer occurrence comes back when the one that replaced it is dropped", async () => {
+      const correo = (
+        source: DetectionSource,
+        confidence: number,
+        extra: Partial<Occurrence> = {},
+      ): Occurrence =>
+        makeOccurrence({
+          ...dato(EntityType.Email, "ana@correo.com", confidence, 100),
+          bbox: makeBBox(10, 100, 100, 12),
+          source,
+          ...extra,
+        });
+      const capa = correo(DetectionSource.Regex, 1, {
+        bbox: makeBBox(12, 100, 100, 12),
+        fromHiddenLayer: true,
+      });
+      // El OCR lo lee mal, y solo el detector de nombres lo marca.
+      const ocrNer = correo(DetectionSource.NER, seguro, {
+        value: "ana@correo,com",
+        normalizedValue: "ana@correo,com",
+      });
+      const detectar = async (documentId: string, ...occurrences: Occurrence[]): Promise<void> => {
+        engine.startSession(documentId);
+        for (const occurrence of occurrences) {
+          ctx.bus.emit(
+            occurrence.source === DetectionSource.NER ? EventChannel.Ner : EventChannel.Regex,
+            EngineEvents.ENTITY_FOUND,
+            { documentId, occurrence },
+          );
+        }
+        await engine.finishSession(documentId);
+      };
+      const tapados = (documentId: string): ReadonlyArray<string> =>
+        engine
+          .getSnapshot(documentId)
+          .groups.filter((group) => group.enabled)
+          .flatMap((group) => group.members.map((member) => member.value))
+          .sort();
+      const apagar = async (documentId: string, source: DetectionSource): Promise<void> => {
+        engine.reopenSession(documentId, { expectRegex: false, expectNer: false });
+        engine.dropOccurrences(documentId, { source });
+        await engine.finishSession(documentId);
+      };
+
+      await detectar("doc-a", capa, ocrNer);
+      expect(tapados("doc-a")).toEqual(["ana@correo,com"]);
+      const antes = engine.createCheckpoint("doc-a");
+      await apagar("doc-a", DetectionSource.NER);
+      expect(tapados("doc-a")).toEqual(["ana@correo.com"]);
+      await engine.restoreCheckpoint("doc-a", antes);
+      await apagar("doc-a", DetectionSource.NER);
+      expect(tapados("doc-a")).toEqual(["ana@correo.com"]);
+
+      // En una pasada posterior: la de la capa ya estaba registrada.
+      await detectar("pasadas", capa);
+      engine.reopenSession("pasadas", { expectRegex: false, expectNer: true });
+      ctx.bus.emit(EventChannel.Ner, EngineEvents.ENTITY_FOUND, {
+        documentId: "pasadas",
+        occurrence: ocrNer,
+      });
+      await engine.finishSession("pasadas");
+      expect(tapados("pasadas")).toEqual(["ana@correo,com"]);
+      await apagar("pasadas", DetectionSource.NER);
+      expect(tapados("pasadas")).toEqual(["ana@correo.com"]);
+
+      // Otra del OCR que sigue la pisa: no queda duplicada, y vuelve recién
+      // cuando también se va esa.
+      const ocrRegex = correo(DetectionSource.Regex, 1, { bbox: makeBBox(10, 101, 100, 12) });
+      await detectar("dos", capa, ocrNer, ocrRegex);
+      await apagar("dos", DetectionSource.NER);
+      expect(tapados("dos")).toEqual(["ana@correo.com"]);
+      expect(engine.getSnapshot("dos").groups[0]?.members.map((m) => m.bbox.x)).toEqual([10]);
+
+      await detectar("ambas", capa, ocrNer);
+      engine.dropOccurrences("ambas", { pageIndices: [0] });
+      expect(engine.getSnapshot("ambas").groups).toEqual([]);
+
+      // Una duda descartada en la fusión vuelve a la espera.
+      const duda = correo(DetectionSource.NER, dudoso);
+      const persona = (occurrence: Occurrence): Occurrence => ({
+        ...occurrence,
+        entityType: EntityType.Person,
+        value: "Juan Paz",
+        normalizedValue: "juan paz",
+      });
+      await detectar("duda", persona(capa), persona(duda));
+      expect(tapados("duda")).toEqual(["Juan Paz"]);
+      engine.reopenSession("duda", { expectRegex: true, expectNer: false });
+      engine.dropOccurrences("duda", { source: DetectionSource.Regex });
+      expect(engine.getSnapshot("duda").groups).toEqual([]);
+      await engine.finishSession("duda");
+      expect(engine.getSnapshot("duda").groups.map((g) => [g.canonicalValue, g.enabled])).toEqual([
+        ["Juan Paz", false],
+      ]);
+    });
+
     it("a doubt that only resembles a group of its type still joins an exact match of another type", async () => {
       emitir("doc-1", dato(EntityType.Person, "Juan Pérez", seguro, 100));
       emitir("doc-1", dato(EntityType.Organization, "Juan Perez", seguro, 200));
