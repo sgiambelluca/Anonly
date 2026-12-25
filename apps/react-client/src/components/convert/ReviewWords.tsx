@@ -149,7 +149,7 @@ function Word({ item }: { readonly item: ReviewItem }) {
               aria-label="Escribir otra"
               placeholder="Escribir otra"
               autoComplete="off"
-              spellCheck
+              spellCheck={false}
               value={typed}
               onFocus={() => setSelected(OTHER)}
               onChange={(event) => setTyped(event.target.value)}
