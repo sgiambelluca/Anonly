@@ -42,11 +42,10 @@ test("corrige, mueve y borra renglones de un PDF", async ({ page, electronApp },
   await openApp(page, "networkidle");
   await openConverter(page, [await letter()]);
   await button(page, "Editar y firmar").click({ timeout: 60_000 });
-  await panel(page).getByRole("button", { name: "Corregir el texto" }).click();
   await expect(button(page, "Guardar el PDF")).toBeDisabled();
 
   await line(page, "Se entregaron doce cajas").click();
-  const typing = page.getByRole("textbox", { name: "Texto del renglón" });
+  const typing = page.getByRole("textbox", { name: "Texto del PDF" });
   await expect(typing).toBeFocused();
   // Escape deja todo como estaba.
   await typing.fill("Otra cosa");
@@ -54,7 +53,7 @@ test("corrige, mueve y borra renglones de un PDF", async ({ page, electronApp },
   await expect(button(page, "Guardar el PDF")).toBeDisabled();
   await line(page, "Se entregaron doce cajas").click();
   await typing.fill("Se entregaron quince cajas en el depósito central.");
-  await typing.press("Enter");
+  await typing.press("ControlOrMeta+Enter");
   await expect(line(page, "Se entregaron quince cajas en el depósito central.")).toBeVisible();
 
   await line(page, "Este renglón sobra").focus();
@@ -92,12 +91,23 @@ test("corrige el texto y además agrega encima", async ({ page, electronApp }, i
   await openApp(page, "networkidle");
   await openConverter(page, [await letter()]);
   await button(page, "Editar y firmar").click({ timeout: 60_000 });
-  await panel(page).getByRole("button", { name: "Corregir el texto" }).click();
   await line(page, "Rosario, 3 de abril").click();
-  const typing = page.getByRole("textbox", { name: "Texto del renglón" });
+  const typing = page.getByRole("textbox", { name: "Texto del PDF" });
   await typing.fill("Rosario, 4 de mayo de 2025.");
-  await typing.press("Enter");
-  await panel(page).getByRole("button", { name: "Agregar", exact: true }).click();
+  await typing.press("ControlOrMeta+Enter");
+  await button(page, "Texto").click();
+  await page.getByRole("group", { name: "Página 1" }).click({ position: { x: 100, y: 500 } });
+  await page.getByRole("textbox", { name: "Texto agregado" }).fill("RECIBIDO");
+  // Un solo «Deshacer»: primero lo último, sea agregado o corregido.
+  await page.keyboard.press("Escape");
+  await page.getByRole("heading", { name: "Editar y firmar" }).click();
+  await page.keyboard.press("ControlOrMeta+z");
+  await expect(page.locator("[data-stamp]")).toHaveCount(0);
+  await page.keyboard.press("ControlOrMeta+z");
+  await expect(line(page, "Rosario, 3 de abril")).toBeVisible();
+  await line(page, "Rosario, 3 de abril").click();
+  await typing.fill("Rosario, 4 de mayo de 2025.");
+  await typing.press("ControlOrMeta+Enter");
   await button(page, "Texto").click();
   await page.getByRole("group", { name: "Página 1" }).click({ position: { x: 100, y: 500 } });
   await page.getByRole("textbox", { name: "Texto agregado" }).fill("RECIBIDO");
