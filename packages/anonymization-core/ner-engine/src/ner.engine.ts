@@ -51,10 +51,18 @@ import {
   type Serializable,
   type Word,
   type WordSpan,
+  normalizeEntityValue,
 } from "@anonly/shared";
 
 import { extendAddressSpan } from "./address-extension.js";
-import { buildNameIndex, findKnownNames, type NameIndex } from "./known-names.js";
+import {
+  buildNameIndex,
+  buildSurnameIndex,
+  findCuedSurnames,
+  findKnownNames,
+  type NameIndex,
+  type SurnameIndex,
+} from "./known-names.js";
 import {
   NerModelLoadFailedError,
   NerModelMissingError,
@@ -96,6 +104,37 @@ const DEFAULT_MODEL_ID = "Xenova/bert-base-multilingual-cased-ner-hrl";
 // cual al mover el despacho de por-página a por-batch (ADR-046 §2/§3): es el
 // valor que el Orchestrator usaba al despachar la etapa completa.
 const DISPATCH_PRIORITY = 80;
+/**
+ * ADR-276 §1: confianza de un apellido suelto con una pista. Queda por debajo
+ * del umbral, así que el agrupador lo sugiere y no lo tapa solo.
+ */
+const SURNAME_CUE_CONFIDENCE = 0.5;
+
+/** El renglón de cada posición del texto; las palabras van en orden de lectura. */
+function lineLookup(text: string, words: ReadonlyArray<Word>): (index: number) => number {
+  const starts: { readonly index: number; readonly line: number }[] = [];
+  let cursor = 0;
+  let line = 0;
+  let previous: Word | undefined;
+  for (const word of words) {
+    const index = text.indexOf(word.text, cursor);
+    if (index === -1) continue;
+    if (previous && !sharesVerticalBand(previous.bbox, word.bbox)) line += 1;
+    starts.push({ index, line });
+    cursor = index + word.text.length;
+    previous = word;
+  }
+  return (index) => {
+    let low = 0;
+    let high = starts.length;
+    while (low < high) {
+      const middle = (low + high) >> 1;
+      if ((starts[middle]?.index ?? Infinity) <= index) low = middle + 1;
+      else high = middle;
+    }
+    return starts[low - 1]?.line ?? 0;
+  };
+}
 
 interface WordMapping {
   readonly bbox: BoundingBox;
@@ -966,10 +1005,10 @@ export class NerEngine implements IEngine {
     const threshold = ctx.config.ner.confidenceThreshold;
     const isConfirmedPerson = (occurrence: Occurrence): boolean =>
       occurrence.entityType === EntityType.Person && occurrence.confidence >= threshold;
-    const index = buildNameIndex(
-      outputs.flatMap((output) => output.occurrences.filter(isConfirmedPerson)),
-    );
+    const names = outputs.flatMap((output) => output.occurrences.filter(isConfirmedPerson));
+    const index = buildNameIndex(names);
     if (index.size === 0) return 0;
+    const surnames = buildSurnameIndex(names);
 
     let total = 0;
     for (const [position, { input, outputIndex }] of processed.entries()) {
@@ -977,11 +1016,19 @@ export class NerEngine implements IEngine {
       if (ctx.abortSignal.aborted) throw new CancelledError(documentId);
       const output = outputs[outputIndex];
       if (!output) continue;
-      const found = this.findUncoveredNames(
+      const fullNames = this.findUncoveredNames(
         input,
         index,
         output.occurrences.filter(isConfirmedPerson),
       );
+      // Una duda del modelo sobre la misma persona ya la sugiere.
+      const taken = output.occurrences.filter(
+        (o) => o.entityType === EntityType.Person || o.confidence >= threshold,
+      );
+      const found = [
+        ...fullNames,
+        ...this.findUncoveredSurnames(input, surnames, [...taken, ...fullNames]),
+      ];
       if (found.length === 0) continue;
       for (const occurrence of found) {
         ctx.bus.emit(EventChannel.Ner, EngineEvents.ENTITY_FOUND, { documentId, occurrence });
@@ -991,6 +1038,40 @@ export class NerEngine implements IEngine {
     }
     if (ctx.abortSignal.aborted) throw new CancelledError(documentId);
     return total;
+  }
+
+  /** Los apellidos sueltos con una pista que no pisan nada detectado (caso 45). */
+  private findUncoveredSurnames(
+    input: NerPageInput,
+    surnames: SurnameIndex,
+    taken: ReadonlyArray<Occurrence>,
+  ): ReadonlyArray<Occurrence> {
+    const { text, words, pageIndex } = input;
+    return findCuedSurnames(text, surnames, lineLookup(text, words)).flatMap((range) => {
+      const value = text.slice(range.startIndex, range.endIndexExclusive);
+      const occurrence = this.buildOccurrence(
+        {
+          entityType: EntityType.Person,
+          value,
+          normalizedValue: normalizeEntityValue(value),
+          confidence: SURNAME_CUE_CONFIDENCE,
+          ...range,
+        },
+        words,
+        pageIndex,
+        text,
+        input.fromHiddenLayer === true,
+      );
+      const span = occurrence.wordSpan;
+      if (!span) return [];
+      const overlaps = taken.some(
+        ({ wordSpan }) =>
+          wordSpan !== undefined &&
+          wordSpan.startIndex < span.endIndexExclusive &&
+          wordSpan.endIndexExclusive > span.startIndex,
+      );
+      return overlaps ? [] : [occurrence];
+    });
   }
 
   /**

@@ -1709,6 +1709,60 @@ describe("NerEngine — unit tests", () => {
       ]);
     });
 
+    it("a lone surname is doubted only with a cue", async () => {
+      /** Cada texto de `lines` va en su propio renglón. */
+      const inLines = (pageIndex: number, lines: ReadonlyArray<string>) => {
+        const page = pageOf(pageIndex, lines.join(" "));
+        const lineOfWord = lines.flatMap((line, i) => line.split(" ").map(() => i));
+        const words = page.words.map((word, i) => ({
+          ...word,
+          bbox: { ...word.bbox, y: 100 + (lineOfWord[i] ?? 0) * 30 },
+        }));
+        return { ...page, words };
+      };
+      const source = "Declararon Hugo Molina y también BUSTOS, ELENA y Rosa Ledesma";
+      const suggested = async (lines: ReadonlyArray<string>): Promise<ReadonlyArray<string>> => {
+        const marked = new NerEngine(
+          createMarkingPool({
+            [source]: [
+              { phrase: "Hugo Molina" },
+              { phrase: "BUSTOS, ELENA" },
+              { phrase: "Rosa Ledesma" },
+            ],
+          }),
+        );
+        await marked.init(ctx);
+        const outputs = await marked.processPages([pageOf(0, source), inLines(1, lines)], ctx);
+        const occurrences = outputs[1]?.occurrences ?? [];
+        for (const occurrence of occurrences) {
+          expect(occurrence.entityType).toBe(EntityType.Person);
+          expect(occurrence.confidence).toBe(0.5);
+          expect(occurrence.normalizedValue).toBe(occurrence.value.toLowerCase());
+        }
+        return occurrences.map((o) => o.value);
+      };
+
+      for (const [lines, expected] of [
+        [["El Sr. Molina no contestó"], ["Molina"]],
+        [["La testigo Molina declaró"], ["Molina"]],
+        [["Actora: Bustos."], ["Bustos"]],
+        [["Es todo cuanto declara", "MOLINA", "Ante mí"], ["MOLINA"]],
+        [
+          ["Firman", "LEDESMA BUSTOS", "Ante mí"],
+          ["LEDESMA", "BUSTOS"],
+        ],
+        [["Consta la Dra. Ledesma", "Matrícula vigente"], ["Ledesma"]],
+        [["Finca Molina"], []],
+        [["Vive en Barrio Molina hoy"], []],
+        [["El Sr. Molina Campos no vino"], []],
+        [["Declaró Elena Molina hoy"], []],
+        [["El sr. molina no contestó"], []],
+        [["Declaró el testigo. Molina queda lejos"], []],
+      ] as const) {
+        expect(await suggested(lines), lines.join(" / ")).toEqual(expected);
+      }
+    });
+
     it("a lone title or label is not an entity", async () => {
       const lone = ["Sr", "Dra.", "D.N.I.", "D", ".", "Doña", "Teléfono:", "Sr. Dr.", "Cdor."];
       for (const phrase of lone) {
