@@ -84,7 +84,10 @@ export function runBatchExport(
       onStart(index);
       results.push(await exportOne(item));
       // Exportar cargó sus páginas: uno en segundo plano las vuelve a soltar (ADR-253).
-      if (useViewerStore.forTab(item.tab).getState().suspended) {
+      if (
+        useViewerStore.forTab(item.tab).getState().suspended &&
+        usePipelineStore.forTab(item.tab).getState().exportingVersion === null
+      ) {
         await getCore()
           .orchestrator.suspendPreview(item.tab.id)
           .catch(() => undefined);

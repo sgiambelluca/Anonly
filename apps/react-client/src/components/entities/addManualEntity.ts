@@ -39,7 +39,7 @@ import { showToast } from "../common/toast.js";
 import { openManualOverlapDialog } from "../conflicts/manualOverlapController.js";
 
 import { discardLastEdit, editToast, recordEdit } from "./editHistory.js";
-import { linesAddedText } from "./entityLines.js";
+import { linesAddedText, linesNotFoundText } from "./entityLines.js";
 import {
   describeManualAdd,
   manualEntityFeedback,
@@ -170,7 +170,13 @@ export async function addManualEntities(
     if (failed) showToast({ title: "No se pudieron agregar los datos.", tone: "error" });
     return failed ? notFound : null;
   }
-  if (added > 0) {
+  if (added === 0) {
+    // Lo único que entró choca con otro dato y lo muestra su diálogo; el resto se avisa acá.
+    if (failed) showToast({ title: "No se pudieron agregar todos los datos.", tone: "error" });
+    else if (notFound.length > 0) {
+      showToast({ title: linesNotFoundText(notFound), tone: "warning" });
+    }
+  } else {
     const text = linesAddedText(added, notFound);
     showToast(
       editToast(

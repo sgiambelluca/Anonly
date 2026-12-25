@@ -283,6 +283,16 @@ describe("addManualEntities (ADR-281 §2)", () => {
     overlap.unsubscribe();
   });
 
+  it("si solo hay choques, igual avisa lo que no se encontró", async () => {
+    addManualEntity
+      .mockResolvedValueOnce({ occurrenceCount: 1, heldConflictIds: ["c1"], groupIds: [] })
+      .mockResolvedValueOnce(missing);
+    const toast = captureLastToast();
+    await addManualEntities(["Ana", "Zzz"], EntityType.Person);
+    expect(toast.get()?.title).toBe("«Zzz» no aparece en el documento");
+    toast.unsubscribe();
+  });
+
   it("si ninguno entra devuelve null y no deja nada para deshacer", async () => {
     addManualEntity.mockResolvedValue(missing);
     expect(await addManualEntities(["Zzz", "Yyy"], EntityType.Person)).toBeNull();

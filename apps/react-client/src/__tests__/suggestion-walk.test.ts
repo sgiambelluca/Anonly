@@ -10,10 +10,12 @@ import {
   suggestionDecisionText,
 } from "../components/entities/suggestionWalk.js";
 
+import { makeGroup } from "./helpers/groupFixtures.js";
+
 // ADR-281 §1: el recorrido de las sugerencias «?».
 
 const group = (id: string, needsReview = true): EntityGroup =>
-  ({ id, needsReview, enabled: !needsReview }) as unknown as EntityGroup;
+  makeGroup({ id, needsReview, enabled: !needsReview });
 const ids = (...values: string[]): ReadonlySet<string> => new Set(values);
 
 describe("el recorrido de sugerencias", () => {

@@ -4,20 +4,24 @@
  * los 11 jobs de NER caídos y la app diciendo "Listo". Desde ADR-279 sale de
  * las páginas del resumen y dice cuáles son.
  */
-import { PipelineStage, type DocumentOverview } from "@anonly/anonymization-core";
+import { PipelineStage } from "@anonly/anonymization-core";
 import { describe, expect, it } from "vitest";
 
 import { getIncompleteAnalysisNotice } from "../components/toolbar/incompleteAnalysisNotice.js";
 import { describePages, incompletePages } from "../components/viewer/incompletePages.js";
+
+import { makeOverview } from "./helpers/overviewFixtures.js";
 
 const NONE = { unread: [], namesNotSearched: [] };
 
 describe("incompletePages", () => {
   it("lee las dos marcas de cada página del resumen", () => {
     const size = { width: 1, height: 1 };
-    const overview = {
-      pages: [size, { ...size, unread: true }, { ...size, namesNotSearched: true }],
-    } as unknown as DocumentOverview;
+    const overview = makeOverview([
+      size,
+      { ...size, unread: true },
+      { ...size, namesNotSearched: true },
+    ]);
     expect(incompletePages(overview)).toEqual({ unread: [1], namesNotSearched: [2] });
     expect(incompletePages(null)).toEqual(NONE);
   });
