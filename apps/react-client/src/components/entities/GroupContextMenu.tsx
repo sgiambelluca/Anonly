@@ -37,6 +37,8 @@ import {
 } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 
+import { useMenuFocus } from "../common/useMenuFocus.js";
+
 import { observeMenuLayout, type MenuLayout } from "./menuPlacement.js";
 
 export interface GroupContextMenuProps {
@@ -124,6 +126,8 @@ export function GroupContextMenu({
       document.removeEventListener("keydown", handleKeydown);
     };
   }, [open]);
+
+  useMenuFocus(open, menuRef);
 
   function run(action: () => void): () => void {
     return () => {

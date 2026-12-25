@@ -84,7 +84,7 @@ describe("la casilla de los escaneos que ya traen texto (ADR-245 §5, ADR-247 §
 
   it("la nota avisa el re-análisis solo con un documento abierto y la casilla cambiada", () => {
     expect(readHiddenLayerHint({ checked: true, saved: false, documentOpen: true })).toBe(
-      "Al guardar se vuelve a analizar el documento abierto. Tus ediciones se conservan.",
+      "Al guardar, las páginas escaneadas del documento abierto se leen de nuevo.",
     );
     expect(readHiddenLayerHint({ checked: true, saved: false, documentOpen: false })).toContain(
       "Solo cambia los escaneos que traen texto",

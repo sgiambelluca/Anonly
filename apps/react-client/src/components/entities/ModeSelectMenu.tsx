@@ -46,6 +46,7 @@ import {
 } from "react";
 
 import { ModeGlyph } from "../common/ModeGlyph.js";
+import { useMenuFocus } from "../common/useMenuFocus.js";
 
 import { observeMenuLayout, type MenuLayout } from "./menuPlacement.js";
 import {
@@ -144,6 +145,8 @@ export function ModeSelectMenu({
       document.removeEventListener("keydown", handleKeydown);
     };
   }, [open]);
+
+  useMenuFocus(open, menuRef);
 
   return (
     <div ref={containerRef} className={`relative ${className}`}>

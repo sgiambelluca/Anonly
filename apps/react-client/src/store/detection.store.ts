@@ -19,7 +19,7 @@
  * detectados, apariciones, texto del documento, el texto de prueba del
  * generador ni un tipo del documento que el usuario no guardó.
  *
- * «Borrar datos locales» no lo toca (ADR-223 §3).
+ * Es de la aplicación, no del documento: cerrar uno no lo toca (ADR-223 §3).
  */
 
 import type { UserEntityTypeDefinition, UserEntityTypeId } from "@anonly/anonymization-core";
