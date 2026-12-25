@@ -586,6 +586,7 @@ Decidido por el mantenedor el 25 de diciembre de 2026, además de la detección 
      avisa que se pierden ediciones, y conservarlas queda para otra versión; «Exportado» solo si el archivo se guardó; si el motor no
      arranca, se ve el error y se puede reintentar; «Análisis incompleto» se va cuando se resuelve; y arreglos chicos de textos, teclado,
      contraste y cancelar desde el progreso de la exportación.
+   - si la pantalla se cae, un aviso que deja volver al documento en lugar de una ventana en blanco.
 2. **Uso:** un filtro para recorrer las sugerencias «?», y exportar varios documentos juntos. El aviso de que el nombre del archivo puede
    revelar a la persona **no se hace**.
 3. **Velocidad y memoria:** se miden y se hacen las que den una mejora: no enviar los píxeles crudos al exportar, no recargar el PDF en todos
@@ -640,6 +641,9 @@ ante la justicia…».
 - Si el usuario olvida la contraseña, puede restablecerla, pero **solo
   borrando todos los glosarios guardados**: no hay forma de comprobar que es
   el usuario real.
+
+**Varios documentos (mantenedor, 2026-12-25).** Los datos y los marcadores son **de cada documento**. Relacionar los de dos documentos, para
+que la misma persona lleve el mismo marcador, es una acción que **dispara el usuario**, nunca automática. Falta pensar cómo se hace.
 
 **Para decidir al llegar**
 

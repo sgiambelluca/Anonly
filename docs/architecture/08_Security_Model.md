@@ -424,7 +424,7 @@ Para evitar reidentificación por patrones:
 - Sin analytics en MVP. Sin telemetry. Sin error reporting automático.
 - Sin cookies (excepto las estrictamente necesarias, ninguna en MVP).
 - Sin accounts. Sin login.
-- El usuario puede borrar todos los caches (modelos, wasm) desde Settings → "Borrar datos locales".
+- No hay un botón para borrar datos locales: Anonly guarda la configuración y los formatos, nunca documentos, y se van con la carpeta de datos de la aplicación. (Hasta la 1.3.2 este documento prometía uno que no existió.)
 
 ### 10.2 localStorage / IndexedDB
 
@@ -439,8 +439,6 @@ Para evitar reidentificación por patrones:
 > **El riesgo residual es el texto fijo de un formato y las palabras de contexto**, que se guardan tal cual se escribieron. Lo acotan dos cosas: cada variante tiene que tener una pieza de caracteres, así que un formato no puede ser una lista de palabras (ADR-220 §1), y el generador avisa que lo que se escribe en un formato queda guardado. Se decidió no cifrarlo: son estructuras, y el cifrado queda para el glosario de la 1.4, que sí guarda valores originales.
 >
 > **El archivo de formatos** (ADR-223 §5) es el mismo contenido, en claro, elegido por el usuario. Al importar uno, la aplicación lo valida entero con las mismas reglas que una creación (`validateFormatsFile`), y como el generador no admite regex escrita a mano, un archivo de afuera no puede traer un patrón que cuelgue la aplicación (ADR-220 §2).
->
-> «Borrar datos locales» (§10.1) sigue borrando solo los caches de modelos y WASM. Los formatos son configuración, como los settings.
 - `IndexedDB`: solo modelos y wasm cacheados. Nunca documentos.
 
 > **«Convertir con Anonly» (ADR-258 §12, 1.3).** Es la única entrada por la que el shell lee un archivo del usuario sin su
