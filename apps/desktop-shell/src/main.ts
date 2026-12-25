@@ -299,7 +299,10 @@ function createWindow(): BrowserWindow {
   lockNavigation(window);
   closeGuard.reset();
   window.on("close", (event) => closeGuard.onWindowClose(event));
-  window.on("closed", () => closeGuard.reset());
+  window.on("closed", () => {
+    closeGuard.reset();
+    saveFolder.end();
+  });
   recoverFromCrashes(window);
   window.once("ready-to-show", () => window.show());
   return window;
@@ -436,7 +439,12 @@ function startUpdater(): void {
   );
   if (bridge === null) return;
 
-  bridge.setEventHandler((event) => emitir(toUpdateEventPayload(event)));
+  bridge.setEventHandler((event) => {
+    const payload = toUpdateEventPayload(event);
+    // Sparkle no pudo instalar: el próximo cierre vuelve a preguntar.
+    if (payload.type === "error") closeGuard.revoke();
+    emitir(payload);
+  });
 
   /*
    * ADR-188: `init` se difiere hasta el primer mensaje del renderer en vez de

@@ -22,12 +22,19 @@ export interface SaveFolderDeps {
 
 export function createSaveFolder({ ask, exists, nameOf }: SaveFolderDeps): SaveFolder {
   let folder: string | null = null;
+  // Una elección que se contesta después de `end` ya no vale.
+  let round = 0;
   return {
     async choose() {
-      folder = await ask();
+      round += 1;
+      const mine = round;
+      const answer = await ask();
+      if (mine !== round) return null;
+      folder = answer;
       return folder === null ? null : nameOf(folder);
     },
     end() {
+      round += 1;
       folder = null;
     },
     pathFor(url, filename) {
