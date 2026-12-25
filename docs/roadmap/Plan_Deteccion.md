@@ -4,7 +4,8 @@
 
 **Prioridades acordadas el 22 de diciembre de 2026.** El [roadmap §6](./Roadmap_1.x.md#6-13--varios-documentos)
 fija el orden. Las propuestas técnicas de este plan quedan sujetas a pruebas.
-Las etapas 2 y 3 son la 1.3.2. La etapa 4 no tiene versión.
+La etapa 3 es la 1.3.2. Las etapas 2 y 4 no tienen versión: el 25 de diciembre
+el mantenedor dejó la elección entre CPU y GPU para después de la 1.3.2.
 
 | Orden | Trabajo | Resultado que permite avanzar |
 |---|---|---|

@@ -500,8 +500,8 @@ empieza el siguiente sin esperar la revisión, la exportación ni el cierre.
 **Orden acordado el 22 de diciembre de 2026**
 
 1. Cerrar el [análisis multidocumento](./Plan_1.3.md#cierre-de-multidocumentos) y sumar la conversión de archivos. **Son la 1.3.**
-2. Terminar la selección automática entre CPU Q8 y GPU FP16, con retorno a CPU.
-3. Mejorar el procesamiento común a los dos modelos. Priorizar la reducción de sugerencias «?» inútiles sin perder datos sensibles. **Con el paso 2, es la 1.3.2.**
+2. Terminar la selección automática entre CPU Q8 y GPU FP16, con retorno a CPU. **Desde el 25 de diciembre, sin versión:** va después de la 1.3.2.
+3. Mejorar el procesamiento común a los dos modelos. Priorizar la reducción de sugerencias «?» inútiles sin perder datos sensibles. **Es la 1.3.2.**
 4. Con los errores que queden, evaluar otros modelos y el ajuste fino de un modelo propio.
 
 **La 1.3.1** suma una sola función a «Convertir archivos»: revisar las palabras que un escaneo no dejó leer bien, con
@@ -514,8 +514,9 @@ los mismos ajustes, repetir el análisis o cambiar de equipo debería conservar
 las entidades, su categoría y las palabras protegidas. Antes de habilitar
 un motor se compararán su estabilidad, su concordancia con el otro y los
 errores de ambos frente a una referencia independiente.
-El mantenedor repartió así los pasos 1 a 3 el 22 de diciembre de 2026. El
-paso 4 sigue sin versión. Los ensayos de GPU ya realizados sirven de
+El mantenedor repartió así los pasos 1 a 3 el 22 de diciembre de 2026, y el
+25 sacó el paso 2 de la 1.3.2: falta probarlo en equipos con distintas placas
+de video. Los pasos 2 y 4 no tienen versión. Los ensayos de GPU ya realizados sirven de
 referencia y la aplicación sigue usando CPU por defecto.
 
 > **Pasó de la 1.2 a la 1.3 el 2026-11-23**, por decisión del mantenedor:
