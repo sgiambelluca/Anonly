@@ -115,7 +115,7 @@ sostenida del pico en Windows. Se conserva la liberación al entrar en OCR.
 El trabajo siguiente es la [selección automática de CPU o GPU](./Plan_Deteccion.md).
 Después se mejora la detección con ambos motores y por último se evalúa
 si hace falta ajustar o cambiar el modelo. El [roadmap §6](./Roadmap_1.x.md#6-13--varios-documentos)
-ubica esos pasos en la 1.3.2.
+ubica la mejora de la detección en la 1.3.2; la elección del motor quedó sin versión.
 
 ## Convertir archivos
 
