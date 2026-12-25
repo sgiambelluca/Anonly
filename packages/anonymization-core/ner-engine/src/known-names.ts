@@ -253,7 +253,11 @@ export function findCuedSurnames(
     return [{ startIndex: start.startIndex, endIndexExclusive: end.endIndexExclusive }];
   };
 
-  const found: TextRange[] = [];
+  // Por su posición: un renglón de apellidos puede tener también una pista.
+  const found = new Map<number, TextRange>();
+  const add = (ranges: ReadonlyArray<TextRange>): void => {
+    for (const range of ranges) found.set(range.startIndex, range);
+  };
   let lineStart = 0;
   while (lineStart < words.length) {
     let lineEnd = lineStart + 1;
@@ -266,17 +270,14 @@ export function findCuedSurnames(
       if (count === 0 || first + count > lineEnd) onlySurnames = false;
       else inLine.push(...rangeOf(first, count));
       if (count > 0 && hasCueBefore(first) && !nameGoesOn(first + count - 1)) {
-        found.push(...rangeOf(first, count));
+        add(rangeOf(first, count));
       }
       first += Math.max(count, 1);
     }
-    if (onlySurnames) {
-      const known = new Set(found.map((range) => range.startIndex));
-      found.push(...inLine.filter((range) => !known.has(range.startIndex)));
-    }
+    if (onlySurnames) add(inLine);
     lineStart = lineEnd;
   }
-  return found;
+  return [...found.values()];
 }
 
 interface Candidate {
