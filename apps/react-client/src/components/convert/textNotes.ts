@@ -17,8 +17,12 @@ export function textNotes(
   const where = (matches: (page: PdfTextPage) => boolean) =>
     [...pages].flatMap(([index, page]) => (matches(page) ? [index] : []));
   const damaged = where((page) => page.damaged);
-  const none = where((page) => !page.damaged && page.lines.length === 0);
-  const some = where((page) => !page.damaged && page.lines.length > 0 && page.locked > 0);
+  const some = where((page) => !page.damaged && page.blocks.length > 0 && page.locked > 0);
+  const noText = pages.size > 0 && where((page) => page.blocks.length === 0).length === pages.size;
+  const of = (field: "substituted" | "crowded") =>
+    [...drawn].flatMap(([index, page]) => (page[field].length > 0 ? [index] : []));
+  const crowded = of("crowded");
+  const replaced = of("substituted");
   const outside = [...drawn].flatMap(([index, { boxes }]) => {
     const page = pages.get(index);
     const out = Object.values(boxes).some(
@@ -28,24 +32,20 @@ export function textNotes(
     );
     return out ? [index] : [];
   });
-  const replaced = [...drawn].flatMap(([index, { substituted }]) =>
-    substituted.length > 0 ? [index] : [],
-  );
+  if (noText) return ["No encontramos texto que se pueda corregir: puede ser un escaneo."];
   return [
     ...(damaged.length === 0
       ? []
-      : [`${onPages(damaged)} no se puede cambiar el texto sin alterar el resto.`]),
-    ...(none.length === 0
-      ? []
-      : [`${onPages(none)} no hay texto que se pueda cambiar: puede ser un escaneo.`]),
+      : [`${onPages(damaged)} no se puede corregir el texto sin alterar el resto.`]),
     ...(some.length === 0
       ? []
-      : [`${onPages(some)} hay partes del texto que no se pueden cambiar.`]),
+      : [`${onPages(some)} hay partes del texto que no se pueden corregir.`]),
     ...(replaced.length === 0
       ? []
-      : [
-          `${onPages(replaced)} el PDF no trae todas las letras que escribiste: usamos una parecida.`,
-        ]),
-    ...(outside.length === 0 ? [] : [`${onPages(outside)} hay un renglón que se sale de la hoja.`]),
+      : [`${onPages(replaced)} faltaban letras en el PDF: usamos una parecida.`]),
+    ...(crowded.length === 0
+      ? []
+      : [`${onPages(crowded)} el texto creció y no hay lugar para correr lo de abajo.`]),
+    ...(outside.length === 0 ? [] : [`${onPages(outside)} hay un texto que se sale de la hoja.`]),
   ];
 }
