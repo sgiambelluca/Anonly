@@ -112,7 +112,7 @@ export function EntityTypeGroup({
         key={group.id}
         group={group}
         nodeId={groupNodeId(group.id)}
-        activeNodeId={activeNodeId}
+        active={activeNodeId === groupNodeId(group.id)}
       />
     );
   }

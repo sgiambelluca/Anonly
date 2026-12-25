@@ -65,10 +65,11 @@ export interface EntityGroupItemProps {
   readonly group: EntityGroup;
   /** Roving tabindex del árbol — ver la cabecera de `EntitiesPanel`. */
   readonly nodeId: string;
-  readonly activeNodeId: string | null;
+  /** Es la fila que toma el foco. Un booleano: moverlo redibuja dos filas y no todas. */
+  readonly active: boolean;
 }
 
-function EntityGroupItemImpl({ group, nodeId, activeNodeId }: EntityGroupItemProps) {
+function EntityGroupItemImpl({ group, nodeId, active }: EntityGroupItemProps) {
   const conflict = useEntitiesStore((state) =>
     state.conflicts.find((candidate) => candidate.groupId === group.id && !candidate.resolved),
   );
@@ -109,7 +110,7 @@ function EntityGroupItemImpl({ group, nodeId, activeNodeId }: EntityGroupItemPro
       aria-checked={group.enabled}
       aria-label={buildTreeItemAriaLabel(group)}
       data-tree-node-id={nodeId}
-      tabIndex={activeNodeId === nodeId ? 0 : -1}
+      tabIndex={active ? 0 : -1}
       className={`relative h-[42px] border-b border-border last:border-b-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent ${ENTITY_ROW_GRID} ${ENTITY_ROW_PADDING} ${
         menuOpen
           ? "bg-accent/10 shadow-[inset_0_0_0_1.5px_rgb(var(--color-accent))]"
@@ -211,20 +212,23 @@ function EntityGroupItemImpl({ group, nodeId, activeNodeId }: EntityGroupItemPro
           : {})}
         onRemove={() => setRemoveOpen(true)}
       />
-      <MergeDialog sourceGroupId={group.id} open={mergeOpen} onClose={() => setMergeOpen(false)} />
-      <SplitDialog groupId={group.id} open={splitOpen} onClose={() => setSplitOpen(false)} />
-      <EditReplacementDialog
-        group={group}
-        open={editReplacementOpen}
-        onClose={() => setEditReplacementOpen(false)}
-      />
-      <ChangeTypeDialog
-        group={group}
-        open={changeTypeOpen}
-        onClose={() => setChangeTypeOpen(false)}
-      />
+      {/* Se montan al abrirlos: en una lista larga, cinco por fila pesan. */}
+      {mergeOpen ? (
+        <MergeDialog sourceGroupId={group.id} open onClose={() => setMergeOpen(false)} />
+      ) : null}
+      {splitOpen ? (
+        <SplitDialog groupId={group.id} open onClose={() => setSplitOpen(false)} />
+      ) : null}
+      {editReplacementOpen ? (
+        <EditReplacementDialog group={group} open onClose={() => setEditReplacementOpen(false)} />
+      ) : null}
+      {changeTypeOpen ? (
+        <ChangeTypeDialog group={group} open onClose={() => setChangeTypeOpen(false)} />
+      ) : null}
       {/* ADR-171 §5 + ADR-215 §2: la única acción del menú que confirma (Components.md §3.11). */}
-      <RemoveEntityDialog group={group} open={removeOpen} onClose={() => setRemoveOpen(false)} />
+      {removeOpen ? (
+        <RemoveEntityDialog group={group} open onClose={() => setRemoveOpen(false)} />
+      ) : null}
     </div>
   );
 }
