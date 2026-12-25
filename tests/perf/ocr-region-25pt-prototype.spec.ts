@@ -464,7 +464,7 @@ async function runPipeline(
       await page.getByRole("button", { name: "Exportar" }).click();
       const dialog = page.getByRole("dialog", { name: "Exportar documento anonimizado" });
       await dialog.getByRole("button", { name: "Exportar" }).click();
-      const download = dialog.getByRole("link", { name: "Descargar" });
+      const download = dialog.getByRole("link", { name: "Guardar" });
       await expect(download).toBeVisible({ timeout: 240_000 });
       exportBytes = await captureDownload(
         app,

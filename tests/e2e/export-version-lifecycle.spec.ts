@@ -22,7 +22,7 @@ test("reabre la exportación vigente y pide volver a exportar tras editar un gru
   const dialog = page.getByRole("dialog", { name: "Exportar documento anonimizado" });
   await dialog.getByRole("textbox", { name: "Nombre del archivo" }).fill("inicial.pdf");
   await dialog.getByRole("button", { name: "Exportar", exact: true }).click();
-  const download = dialog.getByRole("link", { name: "Descargar" });
+  const download = dialog.getByRole("link", { name: "Guardar" });
   await expect(download).toBeVisible({ timeout: 60_000 });
   expect(
     await expectDownloadFilename(electronApp, async () => {
@@ -34,7 +34,7 @@ test("reabre la exportación vigente y pide volver a exportar tras editar un gru
   await expect(dialog).toHaveCount(0);
 
   await exportButton.click();
-  await expect(dialog.getByRole("link", { name: "Descargar" })).toHaveAttribute(
+  await expect(dialog.getByRole("link", { name: "Guardar" })).toHaveAttribute(
     "download",
     "inicial.pdf",
   );
@@ -57,7 +57,7 @@ test("reabre la exportación vigente y pide volver a exportar tras editar un gru
   ).toBeVisible();
   await dialog.getByRole("textbox", { name: "Nombre del archivo" }).fill("actualizado.pdf");
   await dialog.getByRole("button", { name: "Exportar", exact: true }).click();
-  const updatedDownload = dialog.getByRole("link", { name: "Descargar" });
+  const updatedDownload = dialog.getByRole("link", { name: "Guardar" });
   await expect(updatedDownload).toBeVisible({ timeout: 60_000 });
   expect(
     await expectDownloadFilename(electronApp, async () => {

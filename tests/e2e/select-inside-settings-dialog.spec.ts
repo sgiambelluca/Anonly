@@ -51,7 +51,7 @@ test("el diálogo de confirmación conserva su aislamiento sobre Configuración"
   await englishCheckbox.click();
   await settingsDialog.getByRole("button", { name: "Guardar" }).click();
 
-  const confirmDialog = page.getByRole("dialog", { name: "Reanalizar documento" });
+  const confirmDialog = page.getByRole("dialog", { name: "Volver a analizar el documento" });
   await expect(confirmDialog).toBeVisible();
   const checkedBefore = await englishCheckbox.getAttribute("aria-checked");
   const checkboxBox = await englishCheckbox.boundingBox();

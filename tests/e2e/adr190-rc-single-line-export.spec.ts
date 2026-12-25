@@ -354,10 +354,10 @@ test("ADR-190 RC: N1 natural a 150/300 dpi y giros físicos 90/270 recupera el D
     const dialog = page.getByRole("dialog", { name: "Exportar documento anonimizado" });
     await expect(dialog).toBeVisible();
     await dialog.getByRole("button", { name: "Exportar" }).click();
-    await expect(page.getByRole("dialog", { name: "Páginas que no se pudieron leer" })).toHaveCount(
+    await expect(page.getByRole("dialog", { name: "Revisá esto antes de exportar" })).toHaveCount(
       0,
     );
-    const link = dialog.getByRole("link", { name: "Descargar" });
+    const link = dialog.getByRole("link", { name: "Guardar" });
     await expect(link).toBeVisible({ timeout: 180_000 });
     const exported = await captureDownload(
       electronApp,

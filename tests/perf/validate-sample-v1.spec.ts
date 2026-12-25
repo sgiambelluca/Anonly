@@ -446,7 +446,7 @@ async function exportWithExactBlobReference(
   let unreadableConfirmationShown = false;
   // Product preflight confirmations are handled without changing their defaults.
   const noGroups = page.getByRole("dialog", { name: "Exportar sin nada anonimizado" });
-  const unreadable = page.getByRole("dialog", { name: "Páginas que no se pudieron leer" });
+  const unreadable = page.getByRole("dialog", { name: "Revisá esto antes de exportar" });
   await expect
     .poll(
       async () =>
@@ -502,12 +502,12 @@ async function exportWithExactBlobReference(
   }
   let download = page
     .getByRole("dialog", { name: "Exportar documento anonimizado" })
-    .getByRole("link", { name: "Descargar" });
+    .getByRole("link", { name: "Guardar" });
   if (!(await download.isVisible())) {
     await page.getByRole("button", { name: "Exportar", exact: true }).click();
     download = page
       .getByRole("dialog", { name: "Exportar documento anonimizado" })
-      .getByRole("link", { name: "Descargar" });
+      .getByRole("link", { name: "Guardar" });
   }
   await expect(download).toBeVisible();
   console.log("M-V1 export step: read-blob");

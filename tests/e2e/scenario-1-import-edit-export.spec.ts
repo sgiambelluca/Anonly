@@ -92,7 +92,7 @@ test("cargar PDF con texto, ver grupos, editar modo, exportar y descargar", asyn
   // empíricamente: con el bug #6 resuelto, la corrida real llega hasta
   // "Exportando página 10 de 10…" (progreso genuino, no cuelgue) y solo le
   // faltaba margen frente a los 180s previos.
-  const downloadLink = exportDialog.getByRole("link", { name: "Descargar" });
+  const downloadLink = exportDialog.getByRole("link", { name: "Guardar" });
   await expect(downloadLink).toBeVisible({ timeout: 300_000 });
 
   // La descarga la maneja el proceso main, no el `page` — ver `expectDownloadFilename`.
