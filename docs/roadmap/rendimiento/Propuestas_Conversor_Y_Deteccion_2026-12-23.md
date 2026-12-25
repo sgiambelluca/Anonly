@@ -253,11 +253,21 @@ D1, D2 y D3 comparten código: conviene un solo ADR. Ninguna de D1 a D5 ni de D8
 ### Estado al 25 de diciembre
 
 - **D1, D2, D3, D9 y D10**: hechas en el agrupador ([ADR-274](../../adr/ADR-274-Las-Dudas-Se-Deciden-Con-Todo-El-Documento-Leido.md)).
-- **D4 y D5**: decididas ([ADR-275](../../adr/ADR-275-Montos-Y-Leyes-No-Son-Datos-Y-Mas-Formas-De-Escribir-Uno.md)).
+- **D4 y D5**: hechas en los patrones ([ADR-275](../../adr/ADR-275-Montos-Y-Leyes-No-Son-Datos-Y-Mas-Formas-De-Escribir-Uno.md)).
 - **D6: no se hace.** Con el modelo real sobre escritos inventados, convertir el apellido suelto pasó de 49 a 50 nombres sobre 62, con los
   mismos falsos positivos. Dejar los conectores en minúscula dio 50, con tres falsos positivos más.
 - **D7: no se hace.** Cortar en el fin de oración encontró 307 nombres sobre 408, contra 312 del corte fijo, con las mismas llamadas.
-- **D8 y D11**: pendientes. En ese ensayo, varios nombres perdidos estaban confirmados en otra parte del mismo escrito: es lo que ataca D8.
+- **D8 y D11**: hechas en el motor de nombres ([ADR-276](../../adr/ADR-276-El-Motor-De-Nombres-Repasa-El-Documento-Con-Lo-Que-Ya-Confirmo.md)).
+  De D11 se hizo el corte en el punto; partir por celda o columna queda pendiente. Se sumaron los apellidos sueltos con una pista.
+
+Sobre el corpus de 12 escritos inventados, con 105 datos:
+
+| | Tapados antes | Tapados ahora | Perdidos antes | Perdidos ahora |
+| --- | --- | --- | --- | --- |
+| Con texto | 89 | 95 | 15 | 9 |
+| Escaneado | 88 | 93 | 17 | 11 |
+
+Los falsos positivos bajaron de 64 a 60 con texto y de 64 a 58 escaneado.
 
 ### Cambios que esto le haría al plan de detección
 
