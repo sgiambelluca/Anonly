@@ -4,7 +4,6 @@ dense | 01 | PERSON | "Juan Pérez" | 5 | 7 | 180.404,38.384,60.696,11.100
 dense | 01 | PERSON | "María López" | 0 | 2 | 35.000,38.384,66.696,11.100
 dense | 02 | ADDRESS | "Belgrano 123" | 13 | 15 | 358.631,40.538,56.034,8.325
 dense | 02 | ADDRESS | "Córdoba" | 11 | 12 | 276.605,40.538,37.017,8.325
-dense | 02 | ADDRESS | "Dirección" | 12 | 13 | 316.124,40.538,40.005,8.325
 dense | 02 | PERSON | "Ana González" | 6 | 8 | 155.537,40.538,56.529,8.325
 dense | 02 | PERSON | "Carlos García" | 3 | 5 | 90.521,40.538,55.512,8.325
 dense | 03 | ADDRESS | "Rosario" | 9 | 10 | 255.590,40.538,31.005,8.325
@@ -21,7 +20,7 @@ long | 01 | ADDRESS | "San Martín 1240" | 14 | 17 | 94.364,53.384,92.052,11.100
 long | 01 | PERSON | "Juan Pérez" | 5 | 7 | 180.404,38.384,60.696,11.100
 long | 01 | PERSON | "María López" | 0 | 2 | 35.000,38.384,66.696,11.100
 long | 02 | ADDRESS | "Belgrano 123" | 13 | 15 | 91.676,53.384,74.712,11.100
-long | 02 | ADDRESS | "Córdoba. Dirección" | 11 | 13 | 35.000,38.384,371.496,26.100
+long | 02 | ADDRESS | "Córdoba" | 11 | 12 | 357.140,38.384,49.356,11.100
 long | 02 | PERSON | "Ana González" | 6 | 8 | 195.716,38.384,75.372,11.100
 long | 02 | PERSON | "Carlos García" | 3 | 5 | 109.028,38.384,74.016,11.100
 long | 03 | ADDRESS | "Rosario" | 9 | 10 | 329.120,38.384,41.340,11.100
@@ -38,7 +37,7 @@ long | 06 | ADDRESS | "Martín 1240" | 15 | 17 | 119.048,53.384,67.368,11.100
 long | 06 | PERSON | "Juan Pérez" | 5 | 7 | 180.404,38.384,60.696,11.100
 long | 06 | PERSON | "María López" | 0 | 2 | 35.000,38.384,66.696,11.100
 long | 07 | ADDRESS | "Belgrano 123" | 13 | 15 | 91.676,53.384,74.712,11.100
-long | 07 | ADDRESS | "Córdoba. Dirección" | 11 | 13 | 35.000,38.384,371.496,26.100
+long | 07 | ADDRESS | "Córdoba" | 11 | 12 | 357.140,38.384,49.356,11.100
 long | 07 | PERSON | "Ana González" | 6 | 8 | 195.716,38.384,75.372,11.100
 long | 07 | PERSON | "Carlos García" | 3 | 5 | 109.028,38.384,74.016,11.100
 long | 08 | ADDRESS | "Rosario" | 9 | 10 | 329.120,38.384,41.340,11.100
@@ -55,7 +54,7 @@ long | 11 | ADDRESS | "Martín 1240" | 15 | 17 | 119.048,53.384,67.368,11.100
 long | 11 | PERSON | "Juan Pérez" | 5 | 7 | 180.404,38.384,60.696,11.100
 long | 11 | PERSON | "María López" | 0 | 2 | 35.000,38.384,66.696,11.100
 long | 12 | ADDRESS | "Belgrano 123" | 13 | 15 | 91.676,53.384,74.712,11.100
-long | 12 | ADDRESS | "Córdoba. Dirección" | 11 | 13 | 35.000,38.384,371.496,26.100
+long | 12 | ADDRESS | "Córdoba" | 11 | 12 | 357.140,38.384,49.356,11.100
 long | 12 | PERSON | "Ana González" | 6 | 8 | 195.716,38.384,75.372,11.100
 long | 12 | PERSON | "Carlos García" | 3 | 5 | 109.028,38.384,74.016,11.100
 long | 13 | ADDRESS | "Rosario" | 9 | 10 | 329.120,38.384,41.340,11.100
@@ -72,7 +71,7 @@ long | 16 | ADDRESS | "Martín 1240" | 15 | 17 | 119.048,53.384,67.368,11.100
 long | 16 | PERSON | "Juan Pérez" | 5 | 7 | 180.404,38.384,60.696,11.100
 long | 16 | PERSON | "María López" | 0 | 2 | 35.000,38.384,66.696,11.100
 long | 17 | ADDRESS | "Belgrano 123" | 13 | 15 | 91.676,53.384,74.712,11.100
-long | 17 | ADDRESS | "Córdoba. Dirección" | 11 | 13 | 35.000,38.384,371.496,26.100
+long | 17 | ADDRESS | "Córdoba" | 11 | 12 | 357.140,38.384,49.356,11.100
 long | 17 | PERSON | "Ana González" | 6 | 8 | 195.716,38.384,75.372,11.100
 long | 17 | PERSON | "Carlos García" | 3 | 5 | 109.028,38.384,74.016,11.100
 long | 18 | ADDRESS | "Rosario" | 9 | 10 | 329.120,38.384,41.340,11.100
@@ -88,7 +87,7 @@ long | 21 | ADDRESS | "Buenos Aires" | 8 | 10 | 261.116,38.384,74.700,11.100
 long | 21 | PERSON | "Juan Pérez" | 5 | 7 | 180.404,38.384,60.696,11.100
 long | 21 | PERSON | "María López" | 0 | 2 | 35.000,38.384,66.696,11.100
 long | 22 | ADDRESS | "Belgrano 123" | 13 | 15 | 91.676,53.384,74.712,11.100
-long | 22 | ADDRESS | "Córdoba. Dirección" | 11 | 13 | 35.000,38.384,371.496,26.100
+long | 22 | ADDRESS | "Córdoba" | 11 | 12 | 357.140,38.384,49.356,11.100
 long | 22 | PERSON | "Ana González" | 6 | 8 | 195.716,38.384,75.372,11.100
 long | 22 | PERSON | "Carlos García" | 3 | 5 | 109.028,38.384,74.016,11.100
 long | 23 | ADDRESS | "Rosario" | 9 | 10 | 329.120,38.384,41.340,11.100
@@ -105,7 +104,7 @@ long | 26 | ADDRESS | "San Martín 1240" | 14 | 17 | 94.364,53.384,92.052,11.100
 long | 26 | PERSON | "Juan Pérez" | 5 | 7 | 180.404,38.384,60.696,11.100
 long | 26 | PERSON | "María López" | 0 | 2 | 35.000,38.384,66.696,11.100
 long | 27 | ADDRESS | "Belgrano 123" | 13 | 15 | 91.676,53.384,74.712,11.100
-long | 27 | ADDRESS | "Córdoba. Dirección" | 11 | 13 | 35.000,38.384,371.496,26.100
+long | 27 | ADDRESS | "Córdoba" | 11 | 12 | 357.140,38.384,49.356,11.100
 long | 27 | PERSON | "Ana González" | 6 | 8 | 195.716,38.384,75.372,11.100
 long | 27 | PERSON | "Carlos García" | 3 | 5 | 109.028,38.384,74.016,11.100
 long | 28 | ADDRESS | "Rosario" | 9 | 10 | 329.120,38.384,41.340,11.100
@@ -122,7 +121,7 @@ long | 31 | ADDRESS | "San Martín 1240" | 14 | 17 | 94.364,53.384,92.052,11.100
 long | 31 | PERSON | "Juan Pérez" | 5 | 7 | 180.404,38.384,60.696,11.100
 long | 31 | PERSON | "María López" | 0 | 2 | 35.000,38.384,66.696,11.100
 long | 32 | ADDRESS | "Belgrano 123" | 13 | 15 | 91.676,53.384,74.712,11.100
-long | 32 | ADDRESS | "Córdoba. Dirección" | 11 | 13 | 35.000,38.384,371.496,26.100
+long | 32 | ADDRESS | "Córdoba" | 11 | 12 | 357.140,38.384,49.356,11.100
 long | 32 | PERSON | "Ana González" | 6 | 8 | 195.716,38.384,75.372,11.100
 long | 32 | PERSON | "Carlos García" | 3 | 5 | 109.028,38.384,74.016,11.100
 long | 33 | ADDRESS | "Rosario" | 9 | 10 | 329.120,38.384,41.340,11.100
@@ -139,7 +138,7 @@ long | 36 | ADDRESS | "Martín 1240" | 15 | 17 | 119.048,53.384,67.368,11.100
 long | 36 | PERSON | "Juan Pérez" | 5 | 7 | 180.404,38.384,60.696,11.100
 long | 36 | PERSON | "María López" | 0 | 2 | 35.000,38.384,66.696,11.100
 long | 37 | ADDRESS | "Belgrano 123" | 13 | 15 | 91.676,53.384,74.712,11.100
-long | 37 | ADDRESS | "Córdoba. Dirección" | 11 | 13 | 35.000,38.384,371.496,26.100
+long | 37 | ADDRESS | "Córdoba" | 11 | 12 | 357.140,38.384,49.356,11.100
 long | 37 | PERSON | "Ana González" | 6 | 8 | 195.716,38.384,75.372,11.100
 long | 37 | PERSON | "Carlos García" | 3 | 5 | 109.028,38.384,74.016,11.100
 long | 38 | ADDRESS | "Rosario" | 9 | 10 | 329.120,38.384,41.340,11.100
@@ -156,7 +155,7 @@ long | 41 | ADDRESS | "Martín 1240" | 15 | 17 | 119.048,53.384,67.368,11.100
 long | 41 | PERSON | "Juan Pérez" | 5 | 7 | 180.404,38.384,60.696,11.100
 long | 41 | PERSON | "María López" | 0 | 2 | 35.000,38.384,66.696,11.100
 long | 42 | ADDRESS | "Belgrano 123" | 13 | 15 | 91.676,53.384,74.712,11.100
-long | 42 | ADDRESS | "Córdoba. Dirección" | 11 | 13 | 35.000,38.384,371.496,26.100
+long | 42 | ADDRESS | "Córdoba" | 11 | 12 | 357.140,38.384,49.356,11.100
 long | 42 | PERSON | "Ana González" | 6 | 8 | 195.716,38.384,75.372,11.100
 long | 42 | PERSON | "Carlos García" | 3 | 5 | 109.028,38.384,74.016,11.100
 long | 43 | ADDRESS | "Rosario" | 9 | 10 | 329.120,38.384,41.340,11.100
@@ -174,7 +173,6 @@ long | 46 | PERSON | "Juan Pérez" | 5 | 7 | 180.404,38.384,60.696,11.100
 long | 46 | PERSON | "María López" | 0 | 2 | 35.000,38.384,66.696,11.100
 long | 47 | ADDRESS | "Belgrano 123" | 13 | 15 | 91.676,53.384,74.712,11.100
 long | 47 | ADDRESS | "Córdoba" | 11 | 12 | 357.140,38.384,49.356,11.100
-long | 47 | ADDRESS | "Dirección" | 12 | 13 | 35.000,53.384,53.340,11.100
 long | 47 | PERSON | "Ana González" | 6 | 8 | 195.716,38.384,75.372,11.100
 long | 47 | PERSON | "Carlos García" | 3 | 5 | 109.028,38.384,74.016,11.100
 long | 48 | ADDRESS | "Rosario" | 9 | 10 | 329.120,38.384,41.340,11.100
