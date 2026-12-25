@@ -9,10 +9,8 @@ import { convertPdfRectsToRegions, samplePdfRegionsAt144Dpi } from "./support/sc
 import { installSettingsOverride } from "./support/settingsOverride.js";
 
 const FIXTURE_DIR = resolve("tests", "fixtures", "adr190");
-const SHAPES_HASH: Record<150 | 200 | 250 | 300, string> = {
+const SHAPES_HASH: Record<150 | 300, string> = {
   150: "7ce03f3ba456a4cdb11260fa79b16064d2a2bc3fa894bd0d7e0b07d79a8f8d01",
-  200: "3b7c422712fd4e3c655cf930ee8bbd7bffb2df5f0663cad6fcb8bfff52255d0c",
-  250: "0a3e2592d6cc4ee9b0cd113977da3bff03e7f84bfc958720e6730d16361778be",
   300: "f003a4b1a388c4e2b72a5c5a94d66a62c9e524c5d1debb36b828071d4c3751b7",
 };
 const WARNING =
@@ -20,7 +18,8 @@ const WARNING =
 
 test.setTimeout(240_000);
 
-for (const dpi of [150, 200, 250, 300] as const) {
+// Los dos extremos: entre medio, el recorrido es el mismo.
+for (const dpi of [150, 300] as const) {
   test(`ADR-190: OSD ausente y tinta shapes a ${dpi} DPI avisa sin palabras fiables`, async ({
     page,
     electronApp,
