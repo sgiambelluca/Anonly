@@ -28,7 +28,7 @@ export const CORPUS: ReadonlyArray<CorpusDocument> = [
 Señor Juez:
 [[P:MARIELA SUAREZ]], DNI [[N:28.114.903]], con domicilio real en calle
 [[A:Belgrano 1234]], piso 3, de la ciudad de Rosario, con el patrocinio
-letrado del Dr. [[P:Tomás Echegoyen]], T° 45 F° 123, a V.S. digo:
+letrado del Dr. [[P:Tomás Echegoyen]], [[M:T° 45 F° 123]], a V.S. digo:
 I. OBJETO
 Que vengo a promover demanda contra [[P:Ricardo Paz]] y contra
 [[O:Transportes del Litoral S.R.L.]], CUIT [[U:30-71234567-1]], por la suma
@@ -99,7 +99,7 @@ Firma: ______________   Aclaración: [[P:Norma Villalba]]`,
     reserved: false,
     pages: [
       `ACTA DE AUDIENCIA
-En la ciudad de La Plata, a los 14 días del mes de julio de 2022,
+En la ciudad de La Plata, a los [[F:14 días del mes de julio de 2022]],
 comparecen ante el Ministerio de Trabajo de la Provincia:
 Por la parte actora: [[P:Ledesma, Juan Cruz]], D.N.I. [[N:31.555.210]]
 Por la demandada: [[P:Ana Clara Bustos]], Mat. [[M:12345]]
