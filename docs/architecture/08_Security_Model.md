@@ -445,6 +445,9 @@ Para evitar reidentificación por patrones:
 > diálogo. Lo acotan cuatro reglas: solo lo que sigue a `--convert`, solo extensiones de la lista, solo cuando el renderer lo
 > pide con un token de un solo uso, y la ruta nunca llega al renderer ni a un log. Los archivos no se guardan.
 >
+> **El cierre y el guardado (ADR-280, 1.3.2).** `anonlyShell` lleva además si hay trabajo sin exportar, la pregunta de cierre y cómo
+> terminó cada descarga. De una descarga cruza el nombre elegido, nunca la carpeta. Nada de esto se guarda ni se registra.
+>
 > **La firma de «Editar y firmar» (ADR-258 §8)**, y cualquier imagen que se ponga en un PDF, vive en la memoria del renderer mientras la pantalla está abierta. No va a
 > `localStorage`, a `IndexedDB` ni al disco.
 

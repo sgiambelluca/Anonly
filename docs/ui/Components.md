@@ -2262,6 +2262,47 @@ apps/react-client/src/components/
 
 ---
 
+## 13f. Revisar, exportar y recuperarse (1.3.2, ADR-280, ADR-281)
+
+- **`SuggestionsCard`** (panel de entidades, entre los filtros y `DocumentModeCard`): 40 px, fondo neutro y el «?» ámbar de las filas.
+  - En reposo: «4 sugerencias por revisar» y «Revisar». No aparece sin sugerencias.
+  - En recorrido: «2/4», el dato, anterior y siguiente, «No es un dato» y «Ocultar». La fila se resalta y el documento va al lugar.
+  - Cada decisión avisa con «Deshacer»: «“X” queda oculto» o «“X” queda a la vista». Al terminar, «Sugerencias revisadas».
+  - Esc sale del recorrido. Sigue el orden de la lista en pantalla.
+- **`EntityFiltersPopover`**: la sección «Estado» va arriba de Tipos y Modo y suma «Sugeridas», con su contador.
+- **`AddEntityDialog`**: el campo «¿Qué querés ocultar?» es un área de texto; «Escribilo como aparece en el documento. Para agregar varios,
+  uno por renglón.»
+  - Con un renglón se comporta como siempre. Con varios, cada uno dice «3 apariciones», «Ya está oculto» o «No aparece».
+  - El botón dice cuántos se agregan: «Agregar 3 datos». Los repetidos cuentan una vez.
+- **`DocumentsPopover`**: «Exportar varios» en el encabezado, con dos documentos o más listos para revisar.
+- **`BatchExportDialog`**: casillas con el estado de cada documento, formato (PDF de imagen o PDF con texto), página de referencia, y
+  «Cada archivo se guarda con el nombre original y “-anonimizado”.»
+  - No se pueden elegir los que tienen conflictos («Tiene 1 conflicto sin resolver», con «Resolver») ni los que se analizan.
+  - Las advertencias no bloquean: «2 sugerencias sin revisar», «3 páginas sin analizar».
+  - «Elegir carpeta y exportar 3» → «Exportando 1 de 3», con «Cancelar» → «Se guardaron 3 documentos», con la carpeta y la lista.
+  - Lo que ya se guardó queda guardado aunque se cancele el resto.
+- **`ExportDialog`, antes de exportar**: «Revisá esto antes de exportar».
+  - «No se buscaron nombres en 3 páginas», con cuáles, y «Volver a analizar».
+  - «Estas páginas no se pudieron leer y no tienen nada marcado para tapar.», con «Tapar la página entera» e «Ir a la página».
+- **`ExportProgress`**: progreso con «Cancelar»; «La copia está lista» con «Guardar»; «El archivo no se guardó»; «Se guardó X» con
+  «Guardar de nuevo»; «No se pudo exportar» con «Reintentar».
+- **`CloseAppDialog`**: «Hay 2 documentos sin exportar. Si cerrás, se pierden los cambios que hiciste.», con la lista, «Cerrar Anonly» y
+  «Seguir editando».
+- **`CoreStartError`** (inicio): «Anonly no pudo prepararse para leer documentos», con «Reintentar».
+- **`ErrorScreen`**: «Algo falló al mostrar esta pantalla. Tus documentos y tus cambios siguen abiertos.», con «Volver al documento».
+- **`HeaderNotices`**: el análisis incompleto dice en qué páginas y ofrece «Volver a analizar». Se va cuando se resuelve.
+- **`SettingsDialog`**: volver a leer los escaneos avisa que se pierde lo que se cambió en esas páginas, y que lo agregado a mano se
+  conserva.
+
+| Pieza | Dato |
+|---|---|
+| Sugerencias | `EntityGroup.needsReview`; se resuelven con `actions.updateGroup({ enabled })` |
+| Páginas sin analizar | `PageOverview.unread` y `namesNotSearched`; `reanalyze({ retryIncomplete: true })` |
+| Guardado | `pipeline.savedVersion`, por `core-adapter/shellBridge.ts` (`anonlyShell.onDownloadDone`) |
+| Trabajo sin exportar | `anonlyShell.setUnsavedWork`, `onCloseRequest` y `answerClose` |
+
+---
+
 ## 14. Referencias
 
 - `adr/ADR-247-La-Interfaz-De-La-1.2-Carga-Revisa-Y-Exporta-Otros-Formatos.md` (la 1.2: §13c)
