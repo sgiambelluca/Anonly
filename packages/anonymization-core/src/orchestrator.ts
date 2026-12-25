@@ -98,6 +98,7 @@ import {
   type ReadExportedTextPayload,
   type ReanalyzeConfigPatch,
   type RegexFinished,
+  type SerializedEngineError,
   type RenderFailed as RenderFailedPayload,
   type RenderedPageWithText,
   type Replacement,
@@ -424,6 +425,8 @@ export class PipelineOrchestrator implements IPipelineOrchestrator {
   private readonly exportInProgress = new Set<string>();
   // Caso 9: documentos con un export cancelado cuya llamada todavía no terminó.
   private readonly cancelledExports = new Set<string>();
+  /** ADR-277 §1: el export en curso de estos documentos ya tiene su `EXPORT_FAILED`. */
+  private readonly reportedExportFailures = new Set<string>();
   // Caso 67: documentos cuya última orden sobre el preview fue restaurarlo.
   private readonly wantedPreviews = new Set<string>();
   // Config efectiva por documento (ADR-038 §1): inicializada al `config` de
@@ -1124,12 +1127,13 @@ export class PipelineOrchestrator implements IPipelineOrchestrator {
    * hace segura la repetición — no hay nada que escribir acá para eso.
    * Precondición de stage idéntica a la de `getState`/`reanalyze` en su
    * forma (documento inexistente o stage fuera del conjunto permitido ->
-   * `InvalidInputError`), pero el conjunto es `{Ready, Failed}` — literal de
-   * `Contracts.md` §3.5, más angosto que el `{Ready, Done, Failed}` de
-   * `reanalyze` (ADR-040 no amendó esta precondición). Mismo motivo que ahí:
-   * esto además autorrechaza una segunda llamada concurrente (a
+   * `InvalidInputError`), pero el conjunto es `{Ready, Done}` (`Contracts.md`
+   * §3.5, ADR-277 §2): `Failed` quiere decir que el análisis se cortó, y de ahí
+   * se sale con `reanalyze` o cerrando el documento. Desde `Done` el documento
+   * termina en `Ready`, porque lo exportado ya no incluye el cambio.
+   * Esto además autorrechaza una segunda llamada concurrente (a
    * `addManualEntity` o a `reanalyze`) sobre el mismo documento, porque el
-   * `setStage(Grouping)` de abajo saca el stage de `Ready` mientras esta
+   * `setStage(Grouping)` de abajo saca el stage de `Ready`/`Done` mientras esta
    * corre — transitorio, como el de `runReanalyzeNerOffFlow` (caso 19).
    */
   async addManualEntity(
@@ -1141,10 +1145,10 @@ export class PipelineOrchestrator implements IPipelineOrchestrator {
     const state = this.state.get(documentId);
     if (
       state === undefined ||
-      !(state.stage === PipelineStage.Ready || state.stage === PipelineStage.Failed)
+      !(state.stage === PipelineStage.Ready || state.stage === PipelineStage.Done)
     ) {
       throw new InvalidInputError(
-        `addManualEntity requiere stage Ready o Failed para ${documentId} (actual: ${state?.stage ?? "inexistente"}).`,
+        `addManualEntity requiere stage Ready o Done para ${documentId} (actual: ${state?.stage ?? "inexistente"}).`,
         { documentId, stage: state?.stage },
       );
     }
@@ -1900,6 +1904,7 @@ export class PipelineOrchestrator implements IPipelineOrchestrator {
     this.exportQueues.delete(documentId);
     this.exportInProgress.delete(documentId);
     this.cancelledExports.delete(documentId);
+    this.reportedExportFailures.delete(documentId);
     this.progressByDocument.delete(documentId);
     this.effectiveConfigByDocument.delete(documentId);
     this.reanalyzeInFlight.delete(documentId);
@@ -1959,6 +1964,7 @@ export class PipelineOrchestrator implements IPipelineOrchestrator {
     this.exportQueues.clear();
     this.exportInProgress.clear();
     this.cancelledExports.clear();
+    this.reportedExportFailures.clear();
     this.progressByDocument.clear();
     this.effectiveConfigByDocument.clear();
     this.reanalyzeInFlight.clear();
@@ -2419,18 +2425,17 @@ export class PipelineOrchestrator implements IPipelineOrchestrator {
 
     // v1.2.1 (bug #6, caso 24): toda la preparación del export (incluido
     // `ensureRenderDocumentLoaded` y, desde ADR-176 §1, el guard de
-    // conflictos de abajo) vive dentro del try/catch → `failPipeline`. Un
-    // fallo de `getSnapshot` acá sigue el mismo camino que cualquier otro
-    // fallo de preparación (caso 24, el seatbelt de `handleExportRequested`).
-    // El guard de buffer retenido ausente pasa de warn+return silencioso a
-    // lanzar InvalidInputError — antes el `EXPORT_REQUESTED` no atendido
-    // dejaba el pipeline congelado en `Ready` sin ningún evento; ahora
-    // siempre resuelve en `EXPORT_FAILED`/`PIPELINE_FAILED` visible en la UI.
+    // conflictos de abajo) vive dentro del try/catch. El buffer retenido
+    // ausente lanza InvalidInputError: un `EXPORT_REQUESTED` no atendido
+    // nunca queda sin evento. Toda falla, de la preparación o del motor,
+    // termina en un solo `EXPORT_FAILED` y devuelve el documento a su etapa,
+    // sin `PIPELINE_FAILED` (ADR-277 §1).
     // Desde v1.4.1 (caso 25) `ensureRenderDocumentLoaded` es normalmente un
     // no-op acá (el documento ya se cargó antes de Ready); se mantiene por
     // los casos en que no fue así (p. ej. si el load de import falló y el
     // documento sigue presente, o flujos que lleguen a export sin haber
     // pasado por `runPipelineFrom`/`runOcrStage`).
+    this.reportedExportFailures.delete(documentId);
     try {
       // ADR-176 §1: un conflicto sin resolver bloquea el export también en
       // el Core -- la red de seguridad para cualquier llamador que no pase
@@ -2495,16 +2500,14 @@ export class PipelineOrchestrator implements IPipelineOrchestrator {
       await this.engines.export.export(exportInput, ctx);
     } catch (err: unknown) {
       if (err instanceof CancelledError || ctx.abortSignal.aborted) return; // caso 9: cancelExport ya lo devolvió a su etapa.
-      // ADR-243 §9, punto 8: un Word limpio que no sale no traba el documento.
-      if (this.isReturnableExportError(err)) {
-        this.returnFromExport(documentId);
-        return;
-      }
-      // Cubre tanto el caso "EXPORT_FAILED ya emitido" (handleExportFailed ya
-      // falló el pipeline; failPipeline es idempotente) como errores previos a
-      // cualquier emisión (p. ej. loadDocument, buffer retenido ausente,
-      // validateInput de Export).
-      this.failPipeline(documentId, err);
+      this.returnFromExport(documentId);
+      // Sin documento no hay a quién avisarle. Si el motor ya emitió, no se repite; si no
+      // llegó (preparación, o `export()` que rechaza antes de emitir), lo emite este.
+      if (!this.state.has(documentId) || this.reportedExportFailures.has(documentId)) return;
+      this.bus.emit(EventChannel.Export, EngineEvents.EXPORT_FAILED, {
+        documentId,
+        error: this.serializeError(err),
+      });
     }
   }
 
@@ -3229,18 +3232,24 @@ export class PipelineOrchestrator implements IPipelineOrchestrator {
   private handleRenderFailed(_payload: RenderFailedPayload): void {
     // Fatal de batch de RenderEngine (`renderPages`); este hito no despacha
     // `renderPages` desde el Orchestrator (solo `renderPage`/`rasterizePage`
-    // singulares vía pool), así que esta rama es defensiva. La cadena real a
-    // PIPELINE_FAILED pasa por EXPORT_FAILED (06_Pipeline.md §12/§13).
+    // singulares vía pool), así que esta rama es defensiva. Un fallo de dibujo
+    // durante un export llega como `EXPORT_FAILED` y el documento vuelve a su
+    // etapa (ADR-277 §1).
   }
 
   private handleExportRequested(payload: ExportRequested): void {
     // v1.2.1 (bug #6, caso 24): `.catch` terminal de última instancia — `runExport`
-    // ya enruta sus fallos a `failPipeline`, pero `enqueueExport`/`runExportChain`
-    // corren disparados (`void`) desde un handler de evento síncrono que no puede
+    // ya resuelve sus fallos, pero `enqueueExport`/`runExportChain` corren
+    // disparados (`void`) desde un handler de evento síncrono que no puede
     // propagar rechazos; sin este seatbelt, cualquier fallo no previsto en esa
-    // cadena se vuelve un unhandled rejection silencioso.
+    // cadena se vuelve un unhandled rejection silencioso. Tampoco acá hay
+    // `PIPELINE_FAILED` (ADR-277 §1).
     this.enqueueExport(payload.documentId, payload.options).catch((err: unknown) => {
-      this.failPipeline(payload.documentId, err);
+      this.returnFromExport(payload.documentId);
+      this.logger.error("El export terminó con un error no previsto.", {
+        documentId: payload.documentId,
+        reason: err instanceof Error ? err.message : String(err),
+      });
     });
   }
 
@@ -3273,18 +3282,6 @@ export class PipelineOrchestrator implements IPipelineOrchestrator {
     this.setStage(payload.documentId, PipelineStage.Done);
   }
 
-  /** Los errores de export que devuelven el documento a su etapa en lugar de fallar el pipeline (ADR-243 §5, ADR-244 §7). */
-  private isReturnableExportError(err: unknown): boolean {
-    // Por `code`, no por `instanceof`: el error del payload de EXPORT_FAILED llega serializado (ADR-049).
-    const code = typeof err === "object" && err !== null && "code" in err ? err.code : undefined;
-    return (
-      code === EngineErrorCode.EXPORT_DOCX_UNLOCATED ||
-      code === EngineErrorCode.EXPORT_DOCX_VERIFY_FAILED ||
-      // ADR-244 §7: un PDF con texto que no se verificó vuelve a su etapa; el PDF imagen sigue ahí.
-      code === EngineErrorCode.EXPORT_PDF_TEXT_VERIFY_FAILED
-    );
-  }
-
   private returnFromExport(documentId: string): void {
     if (!this.state.has(documentId)) return;
     const previous = this.stageBeforeExport.get(documentId) ?? PipelineStage.Ready;
@@ -3293,21 +3290,12 @@ export class PipelineOrchestrator implements IPipelineOrchestrator {
       this.setStage(documentId, previous);
   }
 
+  /** ADR-277 §1: el documento vuelve a su etapa; la UI lee el error del payload. */
   private handleExportFailed(payload: ExportFailed): void {
     if (!this.state.has(payload.documentId) || this.cancelledExports.has(payload.documentId))
       return;
-    // ADR-243 §9, punto 8: el documento vuelve a su etapa; la UI lee el error del payload.
-    if (this.isReturnableExportError(payload.error)) {
-      this.returnFromExport(payload.documentId);
-      return;
-    }
-    this.state.addError(payload.documentId, {
-      stage: PipelineStage.Exporting,
-      code: payload.error.code,
-      message: payload.error.message,
-      documentId: payload.documentId,
-    });
-    this.failPipeline(payload.documentId, payload.error);
+    this.reportedExportFailures.add(payload.documentId);
+    this.returnFromExport(payload.documentId);
   }
 
   private handleDocumentClosed(payload: DocumentClosed): void {
@@ -3456,8 +3444,7 @@ export class PipelineOrchestrator implements IPipelineOrchestrator {
     if (!this.state.has(documentId)) return;
     if (this.state.get(documentId)?.stage === PipelineStage.Failed) return;
 
-    const serialized =
-      err instanceof EngineError ? err.serialize() : this.toGenericSerializedError(err);
+    const serialized = this.serializeError(err);
 
     this.state.addError(documentId, {
       stage: this.state.get(documentId)?.stage ?? PipelineStage.Failed,
@@ -3473,6 +3460,10 @@ export class PipelineOrchestrator implements IPipelineOrchestrator {
     });
   }
 
+  private serializeError(err: unknown): SerializedEngineError {
+    return err instanceof EngineError ? err.serialize() : this.toGenericSerializedError(err);
+  }
+
   private toGenericSerializedError(err: unknown): {
     readonly code: EngineErrorCode;
     readonly engineId: "core";
@@ -3480,7 +3471,7 @@ export class PipelineOrchestrator implements IPipelineOrchestrator {
     readonly retryable: boolean;
     readonly details: Readonly<Record<string, unknown>>;
   } {
-    // Ya serializado (p. ej. payload.error de EXPORT_FAILED, un SerializedEngineError).
+    // Ya serializado (un SerializedEngineError suelto, sin la clase).
     if (
       err !== null &&
       typeof err === "object" &&
