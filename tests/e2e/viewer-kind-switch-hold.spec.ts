@@ -313,9 +313,9 @@ async function reanalyze(page: Page): Promise<void> {
   // «Idiomas del documento» es el ajuste que dispara `reanalyze` (ADR-038 §7).
   await settings.getByRole("checkbox", { name: "Inglés" }).click();
   await settings.getByRole("button", { name: "Guardar" }).click();
-  const confirm = page.getByRole("dialog", { name: "Reanalizar documento" });
+  const confirm = page.getByRole("dialog", { name: "Volver a analizar el documento" });
   await expect(confirm).toBeVisible();
-  await confirm.getByRole("button", { name: "Reanalizar" }).click();
+  await confirm.getByRole("button", { name: "Volver a analizar" }).click();
   await expect(confirm).toHaveCount(0, { timeout: 120_000 });
 }
 

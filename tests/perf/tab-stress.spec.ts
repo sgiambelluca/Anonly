@@ -190,7 +190,7 @@ test("homónimos, pausa, reordenamiento, cancelación, exportación y cierre", a
       await dialog.getByRole("combobox", { name: "Salida" }).click();
       await page.getByRole("option", { name: /PDF con texto/ }).click();
       await dialog.getByRole("button", { name: "Exportar", exact: true }).click();
-      const download = dialog.getByRole("link", { name: "Descargar" });
+      const download = dialog.getByRole("link", { name: "Guardar" });
       await expect(download).toBeVisible({ timeout });
       const bytes = await captureDownload(
         electronApp,

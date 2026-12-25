@@ -155,7 +155,7 @@ test("ADR-190: página escasa (nombre y DNI) a 150/300 dpi, derecha y girada —
   const importButton = page.getByRole("button", { name: "Elegir archivo" });
   const exportButton = page.getByRole("button", { name: "Exportar" });
   const unreadableWarning = page.getByText(/no se pudo leer/i);
-  const pendingPagesDialog = page.getByRole("dialog", { name: "Páginas que no se pudieron leer" });
+  const pendingPagesDialog = page.getByRole("dialog", { name: "Revisá esto antes de exportar" });
 
   for (const combo of COMBOS) {
     const label = `dpi=${combo.dpi} rotated=${combo.rotated}`;
@@ -228,7 +228,7 @@ test("ADR-190: página escasa (nombre y DNI) a 150/300 dpi, derecha y girada —
       `${label}: no debería abrirse la confirmación de páginas no leídas`,
     ).toHaveCount(0);
 
-    const downloadLink = exportDialog.getByRole("link", { name: "Descargar" });
+    const downloadLink = exportDialog.getByRole("link", { name: "Guardar" });
     await expect(downloadLink, `${label}: link de descarga`).toBeVisible({ timeout: 180_000 });
 
     const outputDir = resolve(".measure", "adr190-e2e");

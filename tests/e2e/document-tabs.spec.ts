@@ -93,7 +93,7 @@ test("exporta el PDF seleccionado mientras otro documento está en detección", 
   await page.getByRole("button", { name: "Exportar", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "Exportar documento anonimizado" });
   await dialog.getByRole("button", { name: "Exportar", exact: true }).click();
-  const download = dialog.getByRole("link", { name: "Descargar" });
+  const download = dialog.getByRole("link", { name: "Guardar" });
   await expect(download).toBeVisible({ timeout: 60000 });
   await expect(download).toHaveAttribute("download", "informe-anonimizado.pdf");
   const bytes = await captureDownload(
@@ -322,7 +322,7 @@ test("una cola de PDF y Word conserva las salidas de cada archivo y libera las v
   const dialog = page.getByRole("dialog", { name: "Exportar documento anonimizado" });
   await expect(dialog.getByRole("combobox", { name: "Salida" })).toContainText("Word limpio");
   await dialog.getByRole("button", { name: "Exportar", exact: true }).click();
-  const download = dialog.getByRole("link", { name: "Descargar" });
+  const download = dialog.getByRole("link", { name: "Guardar" });
   await expect(download).toBeVisible({ timeout: 30000 });
   expect(await expectDownloadFilename(electronApp, () => download.click())).toBe(
     "anexo-anonimizado.docx",

@@ -302,7 +302,7 @@ async function exportThroughUi(
     }),
   }));
   await dialog.getByRole("button", { name: "Exportar" }).click();
-  const link = dialog.getByRole("link", { name: "Descargar" });
+  const link = dialog.getByRole("link", { name: "Guardar" });
   await expect(link).toBeVisible({ timeout: 600_000 });
   const observedRequest = await page.evaluate(() => {
     const requests = window.__smallRegionStudy?.exportRequests ?? [];

@@ -54,7 +54,7 @@ test("exportación durante el OCR / overlap", async ({ page, electronApp, electr
     await page.getByRole("button", { name: "Exportar", exact: true }).click();
     const dialog = page.getByRole("dialog", { name: "Exportar documento anonimizado" });
     await dialog.getByRole("button", { name: "Exportar", exact: true }).click();
-    const link = dialog.getByRole("link", { name: "Descargar" });
+    const link = dialog.getByRole("link", { name: "Guardar" });
     await expect(link).toHaveAttribute("download", "informe-anonimizado.pdf", { timeout: 120000 });
     const bytes = await captureDownload(
       electronApp,

@@ -255,7 +255,7 @@ test("hoja escaneada con /Rotate 90: la censura cae sobre la entidad y el texto 
   const exportDialog = page.getByRole("dialog", { name: "Exportar documento anonimizado" });
   await expect(exportDialog).toBeVisible();
   await exportDialog.getByRole("button", { name: "Exportar" }).click();
-  const downloadLink = exportDialog.getByRole("link", { name: "Descargar" });
+  const downloadLink = exportDialog.getByRole("link", { name: "Guardar" });
   await expect(downloadLink).toBeVisible({ timeout: 180_000 });
 
   const outputDir = resolve(".measure", "b5-e2e", `rotated-${Date.now()}`);

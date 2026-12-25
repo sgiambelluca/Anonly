@@ -106,14 +106,14 @@ for (const dpi of [150, 300] as const) {
     const noGroups = page.getByRole("dialog", { name: "Exportar sin nada anonimizado" });
     await expect(noGroups).toBeVisible();
     await noGroups.getByRole("button", { name: "Continuar" }).click();
-    const unreadableDialog = page.getByRole("dialog", { name: "Páginas que no se pudieron leer" });
+    const unreadableDialog = page.getByRole("dialog", { name: "Revisá esto antes de exportar" });
     await expect(unreadableDialog).toBeVisible();
     await expect(unreadableDialog.getByText("Página 1")).toBeVisible();
     await expect(
-      unreadableDialog.getByRole("checkbox", { name: "Tapar página entera" }),
+      unreadableDialog.getByRole("checkbox", { name: "Tapar la página entera" }),
     ).toBeChecked();
     await unreadableDialog.getByRole("button", { name: "Exportar" }).click();
-    const downloadLink = exportDialog.getByRole("link", { name: "Descargar" });
+    const downloadLink = exportDialog.getByRole("link", { name: "Guardar" });
     await expect(downloadLink).toBeVisible({ timeout: 180_000 });
     const exported = await captureDownload(
       electronApp,

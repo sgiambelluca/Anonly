@@ -92,10 +92,10 @@ for (const angle of [90, 180, 270] as const) {
     await expect(exportDialog).toBeVisible();
     await exportDialog.getByRole("button", { name: "Exportar" }).click();
     const pendingPagesDialog = page.getByRole("dialog", {
-      name: "Páginas que no se pudieron leer",
+      name: "Revisá esto antes de exportar",
     });
     await expect(pendingPagesDialog).toHaveCount(0);
-    const downloadLink = exportDialog.getByRole("link", { name: "Descargar" });
+    const downloadLink = exportDialog.getByRole("link", { name: "Guardar" });
     await expect(downloadLink).toBeVisible({ timeout: 180_000 });
     const exportedPdf = await captureDownload(
       electronApp,
