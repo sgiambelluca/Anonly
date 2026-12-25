@@ -406,6 +406,8 @@ interface InitialsCache {
   readonly ids: ReadonlyArray<string>;
   readonly canonicalValues: ReadonlyArray<string>;
   readonly indexes: ReadonlyArray<number>;
+  /** `buildInitials` de cada `canonicalValue` actual: el recálculo no lo repite. */
+  readonly byCanonicalValue: ReadonlyMap<string, string>;
   readonly values: ReadonlyMap<string, string>;
 }
 
@@ -490,6 +492,12 @@ interface Session {
   rules: Rule[];
   readonly conflicts: Map<string, Conflict>;
   readonly recordedOccurrences: SessionOccurrenceRecord[];
+  /**
+   * Índice derivado de `recordedOccurrences`, como `candidateIndex`: no sale en
+   * el snapshot ni viaja en una copia. `recordOccurrence` lo actualiza; todo lo
+   * que saca un registro o le cambia el `groupId` lo invalida.
+   */
+  recordIndex: RecordIndex | undefined;
   /**
    * ADR-085 §1(b): `normalizedValue` → tipo con el que el usuario corrigió ese
    * valor. Se consulta **solo en `createGroup`** (único call site, alcanzable
@@ -612,6 +620,43 @@ interface Session {
   regexFinished: boolean;
   nerFinished: boolean;
   finished: boolean;
+}
+
+/** Los registros por grupo y por página, cada lista en el orden de `recordedOccurrences`. */
+interface RecordIndex {
+  readonly byGroup: Map<string, SessionOccurrenceRecord[]>;
+  readonly byPage: Map<number, SessionOccurrenceRecord[]>;
+}
+
+const NO_RECORDS: ReadonlyArray<SessionOccurrenceRecord> = [];
+
+function addToRecordIndex(index: RecordIndex, rec: SessionOccurrenceRecord): void {
+  const group = index.byGroup.get(rec.groupId);
+  if (group) group.push(rec);
+  else index.byGroup.set(rec.groupId, [rec]);
+  const page = index.byPage.get(rec.pageIndex);
+  if (page) page.push(rec);
+  else index.byPage.set(rec.pageIndex, [rec]);
+}
+
+function getRecordIndex(session: Session): RecordIndex {
+  if (session.recordIndex === undefined) {
+    const index: RecordIndex = { byGroup: new Map(), byPage: new Map() };
+    for (const rec of session.recordedOccurrences) addToRecordIndex(index, rec);
+    session.recordIndex = index;
+  }
+  return session.recordIndex;
+}
+
+function recordsOfGroup(session: Session, groupId: string): ReadonlyArray<SessionOccurrenceRecord> {
+  return getRecordIndex(session).byGroup.get(groupId) ?? NO_RECORDS;
+}
+
+function recordsOnPage(
+  session: Session,
+  pageIndex: number,
+): ReadonlyArray<SessionOccurrenceRecord> {
+  return getRecordIndex(session).byPage.get(pageIndex) ?? NO_RECORDS;
 }
 
 interface IndexedAlias {
@@ -857,6 +902,7 @@ function cloneSession(session: Session): Session {
     // SessionOccurrenceRecord.groupId se muta en el lugar (fusión, división):
     // cada registro necesita su propia copia, no solo el array contenedor.
     recordedOccurrences: session.recordedOccurrences.map((rec) => ({ ...rec })),
+    recordIndex: undefined,
     typeCorrections: new Map(session.typeCorrections),
     removedValues: new Set(session.removedValues),
     // ADR-174 §1/ADR-172 §1 (caso 58): las ocurrencias en sí son inmutables
@@ -1668,6 +1714,7 @@ export class GroupingEngine implements IEngine {
       rules: [],
       conflicts: new Map(),
       recordedOccurrences: [],
+      recordIndex: undefined,
       typeCorrections: new Map(),
       removedValues: new Set(),
       heldManualOccurrences: new Map(),
@@ -1885,6 +1932,7 @@ export class GroupingEngine implements IEngine {
       (rec) => !droppedIds.has(rec.occurrenceId),
     );
     session.recordedOccurrences.splice(0, session.recordedOccurrences.length, ...keptRecords);
+    session.recordIndex = undefined;
     this.restoreCoveredDoubts(session, droppedIds);
 
     const affectedGroupIds = new Set(toDrop.map((rec) => rec.groupId));
@@ -1923,7 +1971,7 @@ export class GroupingEngine implements IEngine {
         continue;
       }
 
-      const remainingRecords = session.recordedOccurrences.filter((rec) => rec.groupId === groupId);
+      const remainingRecords = recordsOfGroup(session, groupId);
       // Caso 18 (§13): canonicalValue editado manualmente (ya no está entre
       // los aliases derivables) se conserva, igual que en doApplyGroupSplit.
       const preserveCanonical = !group.aliases.includes(group.canonicalValue);
@@ -2329,8 +2377,7 @@ export class GroupingEngine implements IEngine {
    */
   private firstDocumentPosition(session: Session, group: InternalGroup): DocumentPosition {
     let best: DocumentPosition | null = null;
-    for (const rec of session.recordedOccurrences) {
-      if (rec.groupId !== group.id) continue;
+    for (const rec of recordsOfGroup(session, group.id)) {
       const candidate = recordPosition(rec);
       if (!best || compareDocumentPosition(candidate, best) < 0) best = candidate;
     }
@@ -2392,11 +2439,22 @@ export class GroupingEngine implements IEngine {
     const persons = [...session.groups.values()].filter(
       (group) => group.type === EntityType.Person,
     );
+    const byCanonicalValue = new Map<string, string>();
+    for (const { canonicalValue } of persons) {
+      byCanonicalValue.set(
+        canonicalValue,
+        cache?.byCanonicalValue.get(canonicalValue) ?? buildInitials(canonicalValue),
+      );
+    }
     const next: InitialsCache = {
       ids: persons.map((group) => group.id),
       canonicalValues: persons.map((group) => group.canonicalValue),
       indexes: persons.map((group) => group.indexInType),
-      values: assignInitialsValues(persons),
+      byCanonicalValue,
+      values: assignInitialsValues(
+        persons,
+        (value) => byCanonicalValue.get(value) ?? buildInitials(value),
+      ),
     };
     session.initialsCache = next;
     session.initialsDirty = true;
@@ -2481,8 +2539,8 @@ export class GroupingEngine implements IEngine {
    */
   private refreshFormatId(session: Session, group: InternalGroup): boolean {
     let best: SessionOccurrenceRecord | undefined;
-    for (const rec of session.recordedOccurrences) {
-      if (rec.groupId !== group.id || rec.formatId === undefined) continue;
+    for (const rec of recordsOfGroup(session, group.id)) {
+      if (rec.formatId === undefined) continue;
       if (rec.entityType !== group.type) continue;
       if (
         best === undefined ||
@@ -2499,8 +2557,7 @@ export class GroupingEngine implements IEngine {
 
   /** ADR-029: resolución de `mask` para un grupo ya existente en la sesión. */
   private resolveMaskFormat(session: Session, group: InternalGroup): string {
-    const records = session.recordedOccurrences.filter((rec) => rec.groupId === group.id);
-    return resolveMaskFormatFromRecords(records, group.type);
+    return resolveMaskFormatFromRecords(recordsOfGroup(session, group.id), group.type);
   }
 
   /*
@@ -2785,6 +2842,7 @@ export class GroupingEngine implements IEngine {
       for (const rec of session.recordedOccurrences) {
         if (rec.groupId === sourceGroupId) rec.groupId = targetGroupId;
       }
+      session.recordIndex = undefined;
 
       // ADR-176 §2: todo conflicto SIN RESOLVER de `source` pasa a apuntar a
       // `target` -- `source` desaparece abajo, y un conflicto que siguiera
@@ -3003,6 +3061,7 @@ export class GroupingEngine implements IEngine {
     for (const rec of session.recordedOccurrences) {
       if (idsToMove.has(rec.occurrenceId)) rec.groupId = created.id;
     }
+    session.recordIndex = undefined;
     // ADR-224 §2: la división recalcula el formato de las dos mitades, ya con
     // los records reasignados.
     const formatIdChanged = this.refreshFormatId(session, group);
@@ -3199,6 +3258,7 @@ export class GroupingEngine implements IEngine {
       (rec) => !(!session.groups.has(rec.groupId) && rec.normalizedValue === normalizedValue),
     );
     session.recordedOccurrences.splice(0, session.recordedOccurrences.length, ...kept);
+    session.recordIndex = undefined;
   }
 
   /**
@@ -4156,7 +4216,7 @@ export class GroupingEngine implements IEngine {
     session: Session,
     layer: LayerFusionCandidate,
   ): SessionOccurrenceRecord | undefined {
-    return session.recordedOccurrences.find(
+    return recordsOnPage(session, layer.pageIndex).find(
       (rec) => overlapsOcr(layer, rec) && (this.isDoubt(layer) || !this.isDoubt(rec)),
     );
   }
@@ -4179,7 +4239,7 @@ export class GroupingEngine implements IEngine {
     }
     if (!this.isDoubt(occurrence)) return undefined;
     return live(
-      session.recordedOccurrences.find(
+      recordsOnPage(session, occurrence.pageIndex).find(
         (rec) =>
           rec.fromHiddenLayer === true &&
           !this.isDoubt(rec) &&
@@ -4643,7 +4703,7 @@ export class GroupingEngine implements IEngine {
       rec.pageIndex === occurrence.pageIndex &&
       rec.normalizedValue === occurrence.normalizedValue &&
       bboxEquals(rec.bbox, occurrence.bbox);
-    const existingRecord = session.recordedOccurrences.find(sameIdentity);
+    const existingRecord = recordsOnPage(session, occurrence.pageIndex).find(sameIdentity);
     if (existingRecord) return { kind: "record", occurrenceId: existingRecord.occurrenceId };
     // ADR-174 §1: una ocurrencia manual retenida (sin resolver todavía) no
     // vive en `recordedOccurrences` — se consulta acá para que re-emitirla
@@ -4675,11 +4735,10 @@ export class GroupingEngine implements IEngine {
     session: Session,
     occurrence: Occurrence,
   ): SessionOccurrenceRecord | undefined {
-    return session.recordedOccurrences.find((rec) => {
+    return recordsOnPage(session, occurrence.pageIndex).find((rec) => {
       // ADR-177 §1: un contenedor no vivo (grupo eliminado o SUPPRESSED_GROUP_ID)
       // no tapa nada -- caso 65.
       if (!session.groups.has(rec.groupId)) return false;
-      if (rec.pageIndex !== occurrence.pageIndex) return false;
       if (rec.entityType !== occurrence.entityType) return false;
       if (bboxEquals(rec.bbox, occurrence.bbox)) return false;
       return fragmentsContain(rec.bbox, rec.fragments, occurrence.bbox, occurrence.fragments);
@@ -4690,10 +4749,9 @@ export class GroupingEngine implements IEngine {
     session: Session,
     occurrence: Occurrence,
   ): { existing: SessionOccurrenceRecord; reason: ConflictReason } | null {
-    for (const rec of session.recordedOccurrences) {
+    for (const rec of recordsOnPage(session, occurrence.pageIndex)) {
       // ADR-177 §1: un registro no vivo no puede chocar -- caso 66.
       if (!session.groups.has(rec.groupId)) continue;
-      if (rec.pageIndex !== occurrence.pageIndex) continue;
       if (rec.entityType === occurrence.entityType) continue;
       const ratio = maxFragmentIntersectionRatio(
         rec.bbox,
@@ -5274,7 +5332,7 @@ export class GroupingEngine implements IEngine {
   }
 
   private recordOccurrence(session: Session, occurrence: Occurrence, groupId: string): void {
-    session.recordedOccurrences.push({
+    const record: SessionOccurrenceRecord = {
       occurrence,
       occurrenceId: occurrence.id,
       entityType: occurrence.entityType,
@@ -5297,7 +5355,9 @@ export class GroupingEngine implements IEngine {
       ...(occurrence.formatOrigin !== undefined ? { formatOrigin: occurrence.formatOrigin } : {}),
       // ADR-245 §4: solo el registro lo sabe; después de fundir, nada más lo lee.
       ...(occurrence.fromHiddenLayer === true ? { fromHiddenLayer: true as const } : {}),
-    });
+    };
+    session.recordedOccurrences.push(record);
+    if (session.recordIndex !== undefined) addToRecordIndex(session.recordIndex, record);
   }
 
   /**
