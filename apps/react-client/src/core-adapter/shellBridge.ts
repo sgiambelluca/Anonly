@@ -28,6 +28,9 @@ export interface AnonlyShell {
   onCloseRequest(listener: () => void): void;
   answerClose(accepted: boolean): void;
   onDownloadDone(listener: (download: ShellDownload) => void): void;
+  /** El nombre de la carpeta, o `null` si se canceló. */
+  chooseSaveFolder(): Promise<string | null>;
+  endSaveFolder(): void;
 }
 
 declare global {

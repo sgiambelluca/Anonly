@@ -892,7 +892,8 @@ pantalla. Lo escribe `core-adapter/fileTools.ts`, que abre los archivos de a uno
 - `core-adapter/shellBridge.ts` usa lo demás de `window.anonlyShell`: el resultado de cada descarga, si hay trabajo sin exportar y la
   pregunta de cierre. En un navegador no está: el clic cuenta como guardado y no hay pregunta.
 - Un documento tiene trabajo sin exportar si llegó a revisarse (`document.overview`) y `savedVersion !== currentVersion`.
-- Exportar varios emite `EXPORT_REQUESTED` por documento, de a uno, y escribe cada archivo en la carpeta elegida al terminar.
+- Exportar varios (`core-adapter/batchExport.ts`) emite `EXPORT_REQUESTED` por documento, de a uno. Cada copia se guarda al terminar en la
+  carpeta que pidió el contenedor (`chooseSaveFolder`), y después se suelta de la memoria.
 - `document.overview` también se lee con el `PIPELINE_CANCELLED` de un reanálisis (ADR-279 §1).
 
 ## 4. API pública del Core (consumida por el adapter)
