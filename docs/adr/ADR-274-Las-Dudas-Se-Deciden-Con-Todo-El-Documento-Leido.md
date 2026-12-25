@@ -48,7 +48,7 @@ En este orden, y termina en el primero que se cumple:
 **La capa invisible y las dudas del OCR.** La fusión de ADR-245 §4 mira también las dudas del OCR guardadas, con la misma regla de superposición:
 
 - las dos son dudas: la de la capa se descarta y queda la del OCR;
-- la de la capa es segura y **cubre al menos el 90 % del área de la duda**: se registra, y la duda del OCR se descarta. Es el mismo dato, y
+- la de la capa es segura y **dice lo mismo o cubre al menos el 90 % del área de la duda**: se registra, y la duda del OCR se descarta. Es el mismo dato, y
   así queda tapado y no como «?»;
 - la de la capa es segura y cubre menos: se registran las dos por separado, cada una por su camino. «Juan» en la capa no borra «Juan Pérez
   Etcheverry» del OCR.

@@ -304,7 +304,7 @@ En una página con `Page.hiddenLayer`, Regex y NER buscan datos en el texto del 
 
 - **Al llegar**, una ocurrencia de NER con `confidence < confidenceThreshold` que pasa el dedup, la supresión y la contención se guarda en la sesión, sin evento. Una repetida (misma identidad que otra guardada) no se guarda. Si trae `fromHiddenLayer`, primero sigue la fusión de ADR-245 §4 y se guarda al salir de ahí.
 - **En `finishSession`**, después de la fusión y antes de inferir géneros y renumerar, se decide cada una en orden documental (empates por `entityType` y después por `value`), con los pasos de ADR-274 §2.
-- **La fusión mira también las dudas del OCR** (ADR-274 §2). Si una de la capa pisa una duda del OCR: siendo duda, se descarta la de la capa; siendo segura, se registra, y la del OCR se descarta solo si la de la capa cubre al menos el 90 % de su área.
+- **La fusión mira también las dudas del OCR** (ADR-274 §2). Si una de la capa pisa una duda del OCR: siendo duda, se descarta la de la capa; siendo segura, se registra, y la del OCR se descarta solo si la de la capa tiene el mismo `normalizedValue` o cubre al menos el 90 % de su área.
 - **Contención sin importar el orden** (ADR-274 §2): antes de decidir las dudas sale de su grupo la ocurrencia de un detector contenida entera en otra del mismo tipo que llegó después, si los dos grupos están activos.
 - **Una duda descartada por estar tapada** recuerda qué ocurrencia la tapaba. Si `dropOccurrences` saca esa ocurrencia, la duda vuelve a la espera.
 - **Las formas** que se piden para sugerir están en ADR-274 §3. Las listas viven en `src/suggestions.ts`, con las funciones puras que las usan.
