@@ -3,6 +3,7 @@ import { resolve } from "node:path";
 
 import { degrees, PDFDocument, StandardFonts, rgb } from "pdf-lib";
 
+import { closeVisibleDocument } from "./support/closeDocument.js";
 import { captureDownload, expect, openApp, test } from "./support/electronApp.js";
 import {
   convertPdfRectsToRegions,
@@ -108,6 +109,7 @@ for (const angle of [90, 180, 270] as const) {
       `${angle}°: export tapa la entidad DNI`,
     ).toBeGreaterThanOrEqual(0.6);
 
-    await exportDialog.getByRole("button", { name: "Abrir otro documento" }).click();
+    await exportDialog.getByRole("button", { name: "Listo" }).click();
+    await closeVisibleDocument(page);
   });
 }

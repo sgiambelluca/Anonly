@@ -8,6 +8,7 @@ import { hashBytes } from "../perf/support/adr190Fixtures.js";
 import { corpusEntries, GEOMETRIES } from "../perf/support/osdVerdictCorpus.js";
 import { buildGeometrySource, generateSparseFixtures } from "../perf/support/osdVerdictFixtures.js";
 
+import { closeVisibleDocument } from "./support/closeDocument.js";
 import { captureDownload, expect, openApp, test } from "./support/electronApp.js";
 import {
   attachRcN1DocumentObserver,
@@ -374,7 +375,8 @@ test("ADR-190 RC: N1 natural a 150/300 dpi y giros físicos 90/270 recupera el D
     ).toBeGreaterThanOrEqual(0.6);
     report.complete = true;
     await persistReport();
-    await dialog.getByRole("button", { name: "Abrir otro documento" }).click();
+    await dialog.getByRole("button", { name: "Listo" }).click();
+    await closeVisibleDocument(page);
     await page.getByRole("button", { name: "Elegir archivo" }).waitFor({ state: "visible" });
     await resetRcN1Run(page);
   }
