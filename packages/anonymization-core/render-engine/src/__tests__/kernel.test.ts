@@ -701,7 +701,7 @@ describe("paintReplacements — no-regresión vía kernelRenderPage (ADR-058 §1
       .calls.filter((call) => call.op !== "getImageData");
 
     expect(fullDraws).toEqual(previewDraws);
-    expect(full.imageData).toBeDefined();
+    expect("imageData" in full).toBe(false); // ADR-278 §1
     expect(full.interactionGeometry).toBeUndefined();
     expect(preview.interactionGeometry?.coveredRegions).toHaveLength(1);
     expect(full.encoded.bytes).toEqual(preview.encoded.bytes);

@@ -795,7 +795,7 @@ describe("RenderEngine — unit tests", () => {
     // `broadcast` espiado (estructural — el tipo interno `RenderJobPool` no
     // se exporta desde este paquete, mismo patrón que `IMMEDIATE_POOL` en
     // render.engine.ts) para observar el `LoadDocumentPayload` exacto que
-    // `reprimeWorkers` reenvía a un worker nuevo/reemplazado.
+    // `reprimeWorkers` envía a un worker nuevo/reemplazado.
     const docId = "doc-reprime-password";
     const broadcastPayloads: unknown[] = [];
     const spyPool = {
@@ -813,16 +813,75 @@ describe("RenderEngine — unit tests", () => {
 
     const buffer = readProtectedPdfFixtureBuffer();
     await pooledEngine.loadDocument(docId, buffer, "test1234");
-    // Descarta el broadcast de la carga original: solo interesa el que
-    // dispara reprimeWorkers.
-    broadcastPayloads.length = 0;
+    const send = vi.fn(async (_payload: unknown): Promise<unknown> => ({ pageCount: 10 }));
 
-    await pooledEngine.reprimeWorkers();
+    await pooledEngine.reprimeWorkers(send);
 
-    expect(broadcastPayloads).toHaveLength(1);
-    expect(broadcastPayloads[0]).toEqual(
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(send).toHaveBeenCalledWith(
       expect.objectContaining({ documentId: docId, buffer, password: "test1234" }),
     );
+
+    await pooledEngine.dispose();
+  });
+
+  // ─── ADR-278: sin píxeles de vuelta y re-priming solo al worker nuevo ───
+
+  it("full render does not carry raw pixels from the kernel", async () => {
+    vi.mocked(getDocument).mockReturnValue(
+      mockGetDocumentResult(createMockPdfDocument({ pageCount: 1 })),
+    );
+    const kernelResults: unknown[] = [];
+    const pooledEngine = new RenderEngine({
+      dispatch: async <T>(params: { readonly run: () => Promise<T> }): Promise<T> => {
+        const result = await params.run();
+        kernelResults.push(result);
+        return result;
+      },
+      broadcast: async <T>(_payload: unknown, run: () => Promise<T>) => [await run()],
+    });
+    await pooledEngine.init(ctx);
+    await pooledEngine.loadDocument("doc-no-pixels", createValidBuffer());
+
+    const output = await pooledEngine.renderPage(
+      createRenderPageInput({ documentId: "doc-no-pixels", pageIndex: 0, mode: "full" }),
+      ctx,
+    );
+
+    expect(kernelResults).toHaveLength(1);
+    expect(Object.keys(kernelResults[0] as object).sort()).toEqual(["degraded", "encoded"]);
+    expect(output.encoded?.bytes.byteLength).toBeGreaterThan(0);
+
+    await pooledEngine.dispose();
+  });
+
+  it("reprimeWorkers sends every open document only through the given sender", async () => {
+    vi.mocked(getDocument).mockReturnValue(
+      mockGetDocumentResult(createMockPdfDocument({ pageCount: 1 })),
+    );
+    const broadcast = vi.fn(async <T>(_payload: unknown, run: () => Promise<T>) => [await run()]);
+    const pooledEngine = new RenderEngine({
+      dispatch: <T>(params: { readonly run: () => Promise<T> }): Promise<T> => params.run(),
+      broadcast,
+    });
+    await pooledEngine.init(ctx);
+    const plain = createValidBuffer();
+    const locked = createValidBuffer();
+    await pooledEngine.loadDocument("doc-plain", plain);
+    await pooledEngine.loadDocument("doc-locked", locked, "test1234");
+    broadcast.mockClear();
+    const sent: unknown[] = [];
+
+    await pooledEngine.reprimeWorkers(async (payload) => {
+      sent.push(payload);
+      return { pageCount: 1 };
+    });
+
+    expect(sent).toStrictEqual([
+      { documentId: "doc-plain", buffer: plain },
+      { documentId: "doc-locked", buffer: locked, password: "test1234" },
+    ]);
+    expect(broadcast).not.toHaveBeenCalled();
 
     await pooledEngine.dispose();
   });
@@ -848,12 +907,6 @@ describe("RenderEngine — unit tests", () => {
       // worker/entry.ts:163 postea `result` pelado (el KernelRenderResult
       // que produce kernelRenderPage tal cual, sin sobre adicional). Este
       // fake reproduce exactamente eso.
-      const remoteImageData = {
-        data: new Uint8ClampedArray(16),
-        width: 2,
-        height: 2,
-        colorSpace: "srgb",
-      };
       const remoteEncoded = {
         bytes: new Uint8Array([1, 2, 3]).buffer,
         format: "png",
@@ -861,7 +914,6 @@ describe("RenderEngine — unit tests", () => {
         heightPx: 2,
       };
       const pool = createResolvedRenderDispatchPool({
-        imageData: remoteImageData,
         encoded: remoteEncoded,
         // ADR-062 §1: parte de la forma del `KernelRenderResult`. El guard lo
         // exige y NO tolera ausente — un veredicto de legibilidad ausente que
@@ -878,10 +930,8 @@ describe("RenderEngine — unit tests", () => {
         ctx,
       );
 
-      // ADR-156: el decoder acepta `imageData` presente (forma legítima en
-      // mode "full", ver `remoteImageData` arriba), pero el host lo descarta
-      // al construir la entrada interna — el output público nunca lo expone,
-      // en ningún `mode`.
+      // ADR-156/ADR-278: el output público no expone `imageData` en ningún
+      // `mode`.
       expect(output.imageData).toBeUndefined();
       expect(output.encoded).toBe(remoteEncoded);
 
@@ -898,12 +948,6 @@ describe("RenderEngine — unit tests", () => {
       // misma forma que el test de arriba — para demostrar explícitamente
       // esa paridad: el decoder no tiene (ni necesita) una rama especial
       // para un segundo caso.
-      const inProcessImageData = {
-        data: new Uint8ClampedArray(4),
-        width: 1,
-        height: 1,
-        colorSpace: "srgb",
-      };
       const inProcessEncoded = {
         bytes: new Uint8Array([9]).buffer,
         format: "jpeg",
@@ -911,7 +955,6 @@ describe("RenderEngine — unit tests", () => {
         heightPx: 1,
       };
       const pool = createResolvedRenderDispatchPool({
-        imageData: inProcessImageData,
         encoded: inProcessEncoded,
         degraded: [],
       });
@@ -928,9 +971,7 @@ describe("RenderEngine — unit tests", () => {
         ctx,
       );
 
-      // ADR-156: mismo criterio que el test de arriba — el decoder acepta
-      // `imageData` (forma legítima en mode "full"), pero el output público
-      // nunca lo expone.
+      // ADR-156/ADR-278: mismo criterio que el test de arriba.
       expect(output.imageData).toBeUndefined();
       expect(output.encoded).toBe(inProcessEncoded);
 
