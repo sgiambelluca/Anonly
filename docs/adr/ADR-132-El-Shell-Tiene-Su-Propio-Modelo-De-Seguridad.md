@@ -60,6 +60,11 @@ Chromium hace sus propias salidas de red (Safe Browsing, component updater, pref
 
 Se apagan por línea de comandos: `disable-background-networking` (el paraguas: variations, component updater, sincronización de tiempo), más `disable-component-update`, `disable-domain-reliability`, `disable-breakpad` y `no-pings`.
 
+> **Precisión de la 1.3.2: el corrector ortográfico de Chromium va apagado.** En Windows y Linux baja sus diccionarios de un servidor de
+> Google la primera vez que se escribe en un campo con corrector. Ningún switch lo cubre, así que se apaga con `spellcheck: false` en
+> `webPreferences` y con `session.setSpellCheckerEnabled(false)`. Se pierde el subrayado en el campo «Escribir otra» del conversor; la
+> revisión de palabras de ADR-273 usa su propio diccionario y no cambia.
+
 ### 5. Gates nuevos en `08_Security_Model.md` §11
 
 | Gate | Qué verifica |
@@ -69,7 +74,7 @@ Se apagan por línea de comandos: `disable-background-networking` (el paraguas: 
 | `network-destinations` | el código del shell no nombra ninguna URL de red fuera de la lista blanca, y el appcast sigue siendo una constante y no una plantilla |
 | `csp-under-app-protocol` | la CSP de §3.2 llega efectivamente bajo `app://` |
 | `cross-origin-isolated` | `crossOriginIsolated === true` en el renderer y en los workers de motor |
-| `webprefs-locked` | `contextIsolation`/`sandbox` on, `nodeIntegration` off en toda `BrowserWindow` |
+| `webprefs-locked` | `contextIsolation`/`sandbox` on, `nodeIntegration` off en toda `BrowserWindow`, y el corrector de Chromium apagado |
 | `no-cache-storage-writes` | ningún intento de escribir en `Cache Storage` durante un pipeline completo (§7) |
 
 **Implementados el 2026-09-04**, cinco como E2E contra el contenedor (`tests/e2e/security-gates.spec.ts`) y `updater-payload-clean` como unit del shell — en runtime haría falta un chequeo real contra un servidor, y lo que puede filtrar no es la red sino la función que arma el payload, así que se prueba ahí.
