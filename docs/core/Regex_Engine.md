@@ -981,7 +981,7 @@ export const R={
 `dniLabel` es `dni-label-ar`, `cuit` es `cuit-ar`, `phoneParen` es `phone-paren-ar`, `date` es `date-ar`, `dateText` es `date-textual-ar`,
 `lic` es `license-ar`, `car` es `caratula-ar` y `carMay` es `caratula-mayusculas-ar`.
 
-- **`NOLEAD`** se aplica a cada palabra del apellido, y en `caratula-mayusculas-ar` a cada palabra. A su lista se suman `en`, `por`, `se`, `visto`, `vistos`, `señor`, `señora`, `sr`, `sra`, `dr`, `dra`, `doctor`, `doctora`, `juez` y `jueza`.
+- **`NOLEAD`** se aplica a cada palabra del apellido, salvo `los` y `el`, que solo se excluyen en la primera («DE LOS SANTOS, JUAN C/» sale entero), y en `caratula-mayusculas-ar` a cada palabra. A su lista se suman `en`, `por`, `se`, `visto`, `vistos`, `señor`, `señora`, `sr`, `sra`, `dr`, `dra`, `doctor`, `doctora`, `juez` y `jueza`.
 - **Normalizadores**: `cuit-ar`, `dni-label-ar` y `phone-paren-ar` dejan solo los dígitos. `date-ar` acepta también el punto. `license-ar` suma quitar los espacios.
 - **`caratula-mayusculas-ar`**: las palabras anteriores a la primera que está en `GENDER_LEXICON` pasan al final, en su orden («gomez ana maria» → «ana maria gomez»; «ana maria gomez» queda igual). Después, la primera del resultado tiene que estar en el léxico. No emite si alguna palabra es de una organización: `banco`, `provincia`, `municipalidad`, `estado`, `nacion`, `empresa`, `sociedad`, `asociacion`, `cooperativa`, `sindicato`, `obra`, `clinica`, `sanatorio`, `hospital`, `consorcio`, `sa`, `srl`, `sas`.
 - **Guarda de corrida** en `dni-label-ar`, `phone-paren-ar` y `license-ar`: mira solo hacia la derecha (ADR-275 §5). «Tel.(011) 4567-8901» y «DNI Nº12 345 678» emiten.
