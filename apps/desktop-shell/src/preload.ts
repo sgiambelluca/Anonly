@@ -60,9 +60,10 @@ contextBridge.exposeInMainWorld("anonlyUpdater", {
 });
 
 /*
- * `anonlyShell` (ADR-258 §12): los archivos de «Convertir con Anonly». Llegan
+ * `anonlyShell` (ADR-258 §12 y ADR-280). Los archivos de «Convertir con Anonly». Llegan
  * como tokens con su nombre; el contenido se pide de a uno, y un token sirve una
  * sola vez. La ruta nunca cruza.
+ * Lo demás es del cierre y del guardado: un sí o no, y cómo terminó una descarga.
  */
 contextBridge.exposeInMainWorld("anonlyShell", {
   onConvertFiles(
@@ -78,6 +79,22 @@ contextBridge.exposeInMainWorld("anonlyShell", {
       name: string;
       bytes: Uint8Array;
     } | null>;
+  },
+  /** Cerrar pregunta solo con `true` (ADR-280 §1). */
+  setUnsavedWork(unsaved: boolean): void {
+    ipcRenderer.send("app:unsaved-work", unsaved);
+  },
+  onCloseRequest(listener: () => void): void {
+    ipcRenderer.on("app:close-request", () => listener());
+  },
+  answerClose(accepted: boolean): void {
+    ipcRenderer.send("app:close-answer", accepted);
+  },
+  /** Una descarga terminó (ADR-280 §2). `name` es el nombre elegido, sin la carpeta. */
+  onDownloadDone(listener: (download: { url: string; state: string; name: string }) => void): void {
+    ipcRenderer.on("app:download-done", (_event, download) => {
+      listener(download as { url: string; state: string; name: string });
+    });
   },
 });
 

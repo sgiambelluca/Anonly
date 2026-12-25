@@ -59,7 +59,7 @@ describe("cableado del contenedor (ADR-197 §2, §3, §6)", () => {
     expect(windows).toContain("windowsUpdater.setInstallOnQuit(payload)");
     expect(windows).toContain('app.on("before-quit"');
     expect(windows).toContain("windowsUpdater.onBeforeQuit(event)");
-    expect(windows).toContain('ipcMain.on("updater:install", () => windowsUpdater.installNow())');
+    expect(windows).toContain("windowsUpdater.installNow()");
     expect(windows).toContain("cleanupInstallRecovery(");
   });
 

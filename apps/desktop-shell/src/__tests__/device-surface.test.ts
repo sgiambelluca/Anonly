@@ -149,7 +149,7 @@ describe("main: la RAM va por argumento, sin IPC nuevo (ADR-194 §4)", () => {
     }
   });
 
-  it("los únicos canales de IPC son los del actualizador y los de «Convertir con Anonly»", async () => {
+  it("los únicos canales de IPC son los del actualizador, «Convertir con Anonly» y el cierre (ADR-280)", async () => {
     const canales = new Set<string>();
     for (const archivo of ["main.ts", "preload.ts"]) {
       const fuente = await leer(archivo);
@@ -160,6 +160,10 @@ describe("main: la RAM va por argumento, sin IPC nuevo (ADR-194 §4)", () => {
       }
     }
     expect([...canales].sort()).toEqual([
+      "app:close-answer",
+      "app:close-request",
+      "app:download-done",
+      "app:unsaved-work",
       "convert:files",
       "convert:read",
       "convert:ready",

@@ -45,4 +45,15 @@ describe("orden de arranque del actualizador (ADR-188 §2)", () => {
         "que exista el listener, y el mensaje se pierde (ADR-188 §2)",
     ).toBeLessThan(loadUrlIndex);
   });
+
+  it("la pregunta por el trabajo sin exportar va antes que la instalación al cerrar (ADR-280 §1)", async () => {
+    const fuente = sinComentarios(await readFile(MAIN, "utf8"));
+    const bootstrapBody = functionBody(fuente, "bootstrap");
+    const guard = bootstrapBody.indexOf("closeGuard.onBeforeQuit(");
+    expect(guard).toBeGreaterThan(-1);
+    expect(guard).toBeLessThan(bootstrapBody.indexOf("startUpdater("));
+    expect(functionBody(fuente, "startUpdater")).toMatch(
+      /if \(!event\.defaultPrevented\) windowsUpdater\.onBeforeQuit\(event\)/,
+    );
+  });
 });
