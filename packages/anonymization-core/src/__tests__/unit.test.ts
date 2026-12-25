@@ -2946,6 +2946,61 @@ describe("Orchestrator — unit tests", () => {
     expect(again.heldConflictIds).toEqual(result.heldConflictIds);
   });
 
+  // Caso 69 (§13, ADR-277 §2).
+  it("addManualEntity after an export returns to Ready", async () => {
+    const document = createDocument({
+      pageCount: 1,
+      pages: [
+        createPage({
+          index: 0,
+          text: "Jose Perez",
+          words: [
+            createWord({ text: "Jose", bbox: { x: 0, y: 0, width: 30, height: 12 } }),
+            createWord({ text: "Perez", bbox: { x: 35, y: 0, width: 35, height: 12 } }),
+          ],
+        }),
+      ],
+    });
+    const { orchestrator, engines, bus } = await makeOrchestratorWithRealDetection(
+      createPdfEngineOutput({ document }),
+    );
+    await orchestrator.importDocument(createImportInput());
+    vi.spyOn(engines.export, "export").mockImplementationOnce(async () => {
+      bus.emit(EventChannel.Export, EngineEvents.EXPORT_FINISHED, {
+        documentId: "doc-1",
+        blobUrl: "blob:exportado",
+        sizeBytes: 1,
+        durationMs: 1,
+        output: "pdf-image",
+        pdfA: false,
+      });
+      return { documentId: "doc-1", buffer: new ArrayBuffer(1), sizeBytes: 1, durationMs: 1 };
+    });
+    bus.emit(EventChannel.UI, EngineEvents.EXPORT_REQUESTED, {
+      documentId: "doc-1",
+      options: {
+        imageFormat: "jpeg",
+        jpegQuality: 0.85,
+        dpi: 150,
+        includeOriginalMetadata: false,
+        includeMarkerLegend: false,
+        filename: "out.pdf",
+        output: "pdf-image",
+        pdfA: false,
+      },
+    });
+    await vi.waitFor(() => expect(orchestrator.getState("doc-1").stage).toBe(PipelineStage.Done));
+
+    const added = await orchestrator.addManualEntity("doc-1", {
+      value: "Jose Perez",
+      entityType: EntityType.Person,
+    });
+
+    expect(added.occurrenceCount).toBeGreaterThan(0);
+    expect(added.groupIds.length).toBeGreaterThan(0);
+    expect(orchestrator.getState("doc-1").stage).toBe(PipelineStage.Ready);
+  });
+
   // Caso 44 (§13, ADR-175 §3): groupIds en los tres desenlaces posibles de
   // addManualEntity.
   it("addManualEntity reports the groupIds its occurrences landed in", async () => {
@@ -4063,7 +4118,7 @@ describe("Precalentado de la página 1 al llegar a Ready (ADR-151)", () => {
 });
 
 describe("Orchestrator — export failure propagation", () => {
-  it("EXPORT_FAILED (already-serialized error) propagates to PIPELINE_FAILED", async () => {
+  it("EXPORT_FAILED from the engine is not repeated and does not fail the pipeline", async () => {
     const bus = createRealBus();
     const engines = createMockEngines();
     wireHappyPathSpies(engines, bus);
@@ -4093,6 +4148,8 @@ describe("Orchestrator — export failure propagation", () => {
 
     const failedSpy = vi.fn();
     bus.on(EventChannel.Pipeline, EngineEvents.PIPELINE_FAILED, failedSpy);
+    const exportFailedSpy = vi.fn();
+    bus.on(EventChannel.Export, EngineEvents.EXPORT_FAILED, exportFailedSpy);
 
     const options = {
       imageFormat: "jpeg" as const,
@@ -4106,14 +4163,11 @@ describe("Orchestrator — export failure propagation", () => {
     };
     bus.emit(EventChannel.UI, EngineEvents.EXPORT_REQUESTED, { documentId: "doc-1", options });
 
-    await vi.waitFor(() => expect(failedSpy).toHaveBeenCalled());
-    expect(orchestrator.getState("doc-1").stage).toBe(PipelineStage.Failed);
-    expect(failedSpy).toHaveBeenCalledWith(
-      expect.objectContaining({
-        documentId: "doc-1",
-        error: expect.objectContaining({ code: "EXPORT_FAILED" }),
-      }),
-    );
+    await vi.waitFor(() => expect(exportFailedSpy).toHaveBeenCalled());
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(exportFailedSpy).toHaveBeenCalledTimes(1);
+    expect(orchestrator.getState("doc-1").stage).toBe(PipelineStage.Ready);
+    expect(failedSpy).not.toHaveBeenCalled();
   });
 });
 

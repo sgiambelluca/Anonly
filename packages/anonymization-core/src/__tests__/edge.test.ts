@@ -7,8 +7,9 @@ import {
   OfficeConvertFailedError,
   OfficePasswordRequiredError,
 } from "@anonly/convert-engine";
-import { ExportFailedError } from "@anonly/export-engine";
+import { ExportFailedError, type ExportEngineOutput } from "@anonly/export-engine";
 import { PdfInvalidError, PdfPasswordRequiredError } from "@anonly/pdf-engine";
+import { RenderFailedError } from "@anonly/render-engine";
 import {
   CancelledError,
   ConflictReason,
@@ -1177,28 +1178,24 @@ describe("Orchestrator — edge cases", () => {
     expect(buffer.byteLength).toBeGreaterThan(0);
   });
 
-  it("export preparation failure emits PIPELINE_FAILED, no hang (caso 24)", async () => {
+  it("export preparation failure emits EXPORT_FAILED and keeps the stage", async () => {
     const { bus, engines, orchestrator } = makeOrchestrator();
     await orchestrator.importDocument(createImportInput());
 
-    // v1.4.1 (caso 25): `render.loadDocument` ya se invocó y tuvo éxito
-    // durante la propia importación (antes de Ready) — `renderLoadedDocuments`
-    // ya tiene la entrada, así que `ensureRenderDocumentLoaded` en runExport
-    // ya no vuelve a invocar `loadDocument` (guard de "una sola vez por
-    // documento", §2; ver también el test anterior). El fallo de
-    // "preparación del export" del caso 24 se fuerza acá con el siguiente
-    // paso de esa preparación (`getSnapshot`) en lugar de `loadDocument`,
-    // preservando exactamente lo que el caso 24 verifica: cualquier fallo
-    // dentro del try de runExport enruta a failPipeline -> PIPELINE_FAILED,
-    // sin colgar el pipeline y sin invocar export.export().
+    // v1.4.1 (caso 25): `render.loadDocument` ya corrió en la importación, así
+    // que la preparación se hace fallar con su paso siguiente, `getSnapshot`.
     vi.mocked(engines.grouping.getSnapshot).mockImplementationOnce(() => {
       throw new InvalidInputError("fallo simulado en preparación de export.", {
         documentId: "doc-1",
       });
     });
 
-    const failedSpy = vi.fn();
-    bus.on(EventChannel.Pipeline, EngineEvents.PIPELINE_FAILED, failedSpy);
+    const exportFailedSpy = vi.fn();
+    bus.on(EventChannel.Export, EngineEvents.EXPORT_FAILED, exportFailedSpy);
+    const pipelineFailedSpy = vi.fn();
+    bus.on(EventChannel.Pipeline, EngineEvents.PIPELINE_FAILED, pipelineFailedSpy);
+    const stageSpy = vi.fn();
+    bus.on(EventChannel.Pipeline, EngineEvents.PIPELINE_STAGE_CHANGED, stageSpy);
 
     const options = {
       imageFormat: "jpeg" as const,
@@ -1212,10 +1209,136 @@ describe("Orchestrator — edge cases", () => {
     };
     bus.emit(EventChannel.UI, EngineEvents.EXPORT_REQUESTED, { documentId: "doc-1", options });
 
-    await vi.waitFor(() => expect(failedSpy).toHaveBeenCalled());
+    await vi.waitFor(() => expect(exportFailedSpy).toHaveBeenCalled());
+    await new Promise((resolve) => setTimeout(resolve, 0));
 
-    expect(orchestrator.getState("doc-1").stage).toBe(PipelineStage.Failed);
+    expect(exportFailedSpy).toHaveBeenCalledTimes(1);
+    expect(exportFailedSpy).toHaveBeenCalledWith(
+      expect.objectContaining({
+        documentId: "doc-1",
+        error: expect.objectContaining({ code: EngineErrorCode.INVALID_INPUT }),
+      }),
+    );
+    expect(orchestrator.getState("doc-1").stage).toBe(PipelineStage.Ready);
+    expect(orchestrator.getState("doc-1").errors).toEqual([]);
+    expect(stageSpy).not.toHaveBeenCalled();
+    expect(pipelineFailedSpy).not.toHaveBeenCalled();
     expect(engines.export.export).not.toHaveBeenCalled();
+  });
+
+  it("a failed export returns to the previous stage whatever the error", async () => {
+    const { bus, engines, orchestrator } = makeOrchestrator();
+    await orchestrator.importDocument(createImportInput());
+
+    const exportFailedSpy = vi.fn();
+    bus.on(EventChannel.Export, EngineEvents.EXPORT_FAILED, exportFailedSpy);
+    const pipelineFailedSpy = vi.fn();
+    bus.on(EventChannel.Pipeline, EngineEvents.PIPELINE_FAILED, pipelineFailedSpy);
+
+    const options = {
+      imageFormat: "jpeg" as const,
+      jpegQuality: 0.85,
+      dpi: 150,
+      includeOriginalMetadata: false as const,
+      includeMarkerLegend: false,
+      filename: "out.pdf",
+      output: "pdf-image" as const,
+      pdfA: false,
+    };
+    const request = (): void => {
+      bus.emit(EventChannel.UI, EngineEvents.EXPORT_REQUESTED, { documentId: "doc-1", options });
+    };
+    const succeed = async (): Promise<ExportEngineOutput> => {
+      bus.emit(EventChannel.Export, EngineEvents.EXPORT_FINISHED, {
+        documentId: "doc-1",
+        blobUrl: "blob:bueno",
+        sizeBytes: 1,
+        durationMs: 1,
+        output: "pdf-image",
+        pdfA: false,
+      });
+      return { documentId: "doc-1", buffer: new ArrayBuffer(1), sizeBytes: 1, durationMs: 1 };
+    };
+    // Los tres caminos: el motor emite y lanza, el motor lanza antes de emitir
+    // (su validateInput) y falla el dibujo de una página.
+    const failures = [
+      async (): Promise<ExportEngineOutput> => {
+        const error = new ExportFailedError("doc-1", "no salió");
+        bus.emit(EventChannel.Export, EngineEvents.EXPORT_FAILED, {
+          documentId: "doc-1",
+          error: error.serialize(),
+        });
+        throw error;
+      },
+      async (): Promise<ExportEngineOutput> => {
+        throw new InvalidInputError("options.dpi fuera de rango.");
+      },
+      async (): Promise<ExportEngineOutput> => {
+        throw new RenderFailedError("doc-1", "no se dibujó la página");
+      },
+    ];
+
+    const expectRecovery = async (previous: PipelineStage): Promise<void> => {
+      for (const failure of failures) {
+        exportFailedSpy.mockClear();
+        vi.mocked(engines.export.export).mockImplementationOnce(failure);
+        request();
+        await vi.waitFor(() => expect(exportFailedSpy).toHaveBeenCalled());
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        expect(exportFailedSpy).toHaveBeenCalledTimes(1);
+        expect(orchestrator.getState("doc-1").stage).toBe(previous);
+        expect(orchestrator.getState("doc-1").errors).toEqual([]);
+      }
+    };
+
+    await expectRecovery(PipelineStage.Ready);
+
+    // Otra exportación después anda.
+    vi.mocked(engines.export.export).mockImplementationOnce(succeed);
+    request();
+    await vi.waitFor(() => expect(orchestrator.getState("doc-1").stage).toBe(PipelineStage.Done));
+
+    await expectRecovery(PipelineStage.Done);
+
+    // El que esperaba detrás de uno fallido sigue su curso.
+    exportFailedSpy.mockClear();
+    const calls = vi.mocked(engines.export.export).mock.calls.length;
+    vi.mocked(engines.export.export)
+      .mockImplementationOnce(async () => {
+        throw new InvalidInputError("options.dpi fuera de rango.");
+      })
+      .mockImplementationOnce(succeed);
+    request();
+    request();
+    await vi.waitFor(() => expect(engines.export.export).toHaveBeenCalledTimes(calls + 2));
+    await vi.waitFor(() => expect(orchestrator.getState("doc-1").stage).toBe(PipelineStage.Done));
+    expect(exportFailedSpy).toHaveBeenCalledTimes(1);
+    expect(pipelineFailedSpy).not.toHaveBeenCalled();
+  });
+
+  it("addManualEntity rejects a document whose analysis failed", async () => {
+    const { bus, engines, orchestrator } = makeOrchestrator();
+    vi.mocked(engines.regex.process).mockImplementationOnce(async () => {
+      throw new InvalidInputError("el análisis se cortó");
+    });
+    await orchestrator.importDocument(createImportInput());
+    expect(orchestrator.getState("doc-1").stage).toBe(PipelineStage.Failed);
+
+    const stageSpy = vi.fn();
+    bus.on(EventChannel.Pipeline, EngineEvents.PIPELINE_STAGE_CHANGED, stageSpy);
+
+    await expect(
+      orchestrator.addManualEntity("doc-1", { value: "Jose Perez", entityType: EntityType.Person }),
+    ).rejects.toBeInstanceOf(InvalidInputError);
+    expect(orchestrator.getState("doc-1").stage).toBe(PipelineStage.Failed);
+    expect(stageSpy).not.toHaveBeenCalled();
+    expect(engines.grouping.liftRemoval).not.toHaveBeenCalled();
+    expect(engines.grouping.reopenSession).not.toHaveBeenCalled();
+    expect(engines.regex.findLiteral).not.toHaveBeenCalled();
+
+    // Desde ahí se sale volviendo a analizar, y el literal rechazado no quedó retenido.
+    await orchestrator.reanalyze("doc-1", { ocr: { languages: ["eng"] } });
+    expect(engines.regex.findLiteral).not.toHaveBeenCalled();
   });
 
   // Caso 46 (§13, ADR-176 §1): un conflicto sin resolver bloquea el export
@@ -1325,7 +1448,7 @@ describe("Orchestrator — edge cases", () => {
     });
 
     // Fuerza un SEGUNDO fallo, esta vez DENTRO del propio catch de runExport:
-    // failPipeline emite PIPELINE_FAILED como su último paso — si ese emit
+    // ese catch emite EXPORT_FAILED como su último paso — si ese emit
     // lanza, la excepción escapa del catch que la originó (no se puede
     // atrapar la excepción del propio catch), sube por
     // runExportChain/enqueueExport, y solo el `.catch` terminal de
@@ -1341,8 +1464,8 @@ describe("Orchestrator — edge cases", () => {
       event: EngineEvents,
       payload: unknown,
     ) => {
-      if (channel === EventChannel.Pipeline && event === EngineEvents.PIPELINE_FAILED) {
-        throw new Error("fallo inesperado al emitir PIPELINE_FAILED");
+      if (channel === EventChannel.Export && event === EngineEvents.EXPORT_FAILED) {
+        throw new Error("fallo inesperado al emitir EXPORT_FAILED");
       }
       return originalEmit(channel, event, payload as never);
     }) as typeof bus.emit);
@@ -1362,8 +1485,8 @@ describe("Orchestrator — edge cases", () => {
     };
     bus.emit(EventChannel.UI, EngineEvents.EXPORT_REQUESTED, { documentId: "doc-1", options });
 
-    // Deja correr toda la cadena async (loadDocument rechaza -> failPipeline
-    // -> bus.emit(PIPELINE_FAILED) lanza -> escapa hasta el .catch de
+    // Deja correr toda la cadena async (getSnapshot lanza -> catch de
+    // runExport -> bus.emit(EXPORT_FAILED) lanza -> escapa hasta el .catch de
     // handleExportRequested) antes de verificar.
     await new Promise((resolve) => setTimeout(resolve, 0));
     await new Promise((resolve) => setTimeout(resolve, 0));
@@ -1950,7 +2073,7 @@ describe("Orchestrator — edge cases", () => {
 
       deferred.reject(new Error("cleanup"));
       await vi.waitFor(() =>
-        expect(orchestrator.getState("doc-1").stage).toBe(PipelineStage.Failed),
+        expect(orchestrator.getState("doc-1").stage).toBe(PipelineStage.Ready),
       );
     });
 
@@ -2458,7 +2581,7 @@ describe("Orchestrator — edge cases", () => {
     });
 
     deferred.reject(new Error("cleanup"));
-    await vi.waitFor(() => expect(orchestrator.getState("doc-1").stage).toBe(PipelineStage.Failed));
+    await vi.waitFor(() => expect(orchestrator.getState("doc-1").stage).toBe(PipelineStage.Ready));
   });
 
   it("seed render failure warns without PIPELINE_FAILED", async () => {

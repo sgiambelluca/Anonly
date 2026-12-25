@@ -133,7 +133,8 @@ export interface IPipelineOrchestrator {
    * Valor ausente del documento -> no crea grupo, sin error: devuelve
    * occurrenceCount 0. Es el único modo en que el caller lo distingue de un
    * agregado exitoso (ADR-061 §6 errata) -- 0 NO lanza.
-   * Precondición: stage in {Ready, Failed} (si no, InvalidInputError).
+   * Precondición: stage in {Ready, Done} (si no, InvalidInputError; ADR-277 §2).
+   * Desde Done el documento vuelve a Ready.
    * ADR-219 §1: `request.entityType` es un `EntityType` o un tipo propio guardado
    * (`EngineConfig.detection.userTypes`) o de este documento
    * (`getDocumentEntityTypes`). Si no -> InvalidInputError, sin tocar la sesión.
