@@ -6484,6 +6484,7 @@ describe("GroupingEngine — Iniciales, bordes (ADR-251)", () => {
         fromHiddenLayer: true,
       });
 
+      // La caja de la capa tapa el 87 % de la del OCR: es la misma aparición por su valor.
       for (const [doc, orden, activo, x] of [
         ["dudas-a", [ocr(dudoso), capa(dudoso)], false, 10],
         ["dudas-b", [capa(dudoso), ocr(dudoso)], false, 10],
@@ -6525,6 +6526,176 @@ describe("GroupingEngine — Iniciales, bordes (ADR-251)", () => {
           doc,
         ).toEqual([x]);
       }
+    });
+
+    it("a short confident layer occurrence does not erase a longer doubt", async () => {
+      const larga = {
+        ...dato(EntityType.Person, "Juan Pérez Etcheverry", dudoso, 100),
+        bbox: makeBBox(10, 100, 140, 12),
+      };
+      const corta = {
+        ...dato(EntityType.Person, "Juan", seguro, 100),
+        bbox: makeBBox(10, 100, 30, 12),
+        fromHiddenLayer: true as const,
+      };
+      const confirmada = {
+        ...dato(EntityType.Person, "Juan Pérez Etcheverry", seguro, 100),
+        bbox: makeBBox(10, 100, 140, 12),
+        pageIndex: 1,
+      };
+      const tapadoEnPaginaUno = (documentId: string): boolean =>
+        engine
+          .getSnapshot(documentId)
+          .groups.some(
+            (group) =>
+              group.enabled && group.members.some((m) => m.pageIndex === 0 && m.bbox.width === 140),
+          );
+
+      for (const [doc, orden] of [
+        ["doc-a", [larga, corta, confirmada]],
+        ["doc-b", [corta, confirmada, larga]],
+      ] as const) {
+        engine.startSession(doc);
+        for (const occurrence of orden) emitir(doc, occurrence);
+        await engine.finishSession(doc);
+        expect(tapadoEnPaginaUno(doc), doc).toBe(true);
+
+        // Una pasada más no lo destapa.
+        engine.reopenSession(doc, { expectRegex: false, expectNer: true });
+        await engine.finishSession(doc);
+        expect(tapadoEnPaginaUno(doc), doc).toBe(true);
+      }
+
+      // Sin nombre confirmado, la duda larga se sugiere y la corta sigue tapando.
+      emitir("doc-1", larga);
+      emitir("doc-1", corta);
+      await engine.finishSession("doc-1");
+      engine.reopenSession("doc-1", { expectRegex: false, expectNer: true });
+      await engine.finishSession("doc-1");
+      const { groups } = engine.getSnapshot("doc-1");
+      expect(groups.map((g) => [g.canonicalValue, g.enabled])).toEqual([
+        ["Juan", true],
+        ["Juan Pérez Etcheverry", false],
+      ]);
+    });
+
+    it("a contained occurrence leaves its group whatever the arrival order", async () => {
+      const corta = (extra: Partial<Occurrence> = {}): Partial<Occurrence> => ({
+        ...dato(EntityType.Person, "MOLINA", seguro, 100, extra),
+        bbox: makeBBox(10, 100, 50, 12),
+      });
+      const larga: Partial<Occurrence> = {
+        ...dato(EntityType.Person, "MOLINA, HUGO", seguro, 100),
+        bbox: makeBBox(10, 100, 120, 12),
+      };
+      const valores = (documentId: string): ReadonlyArray<string> =>
+        engine
+          .getSnapshot(documentId)
+          .groups.flatMap((group) => group.members.map((member) => member.value))
+          .sort();
+
+      for (const [doc, orden] of [
+        ["doc-a", [corta(), larga]],
+        ["doc-b", [larga, corta()]],
+      ] as const) {
+        engine.startSession(doc);
+        for (const occurrence of orden) emitir(doc, occurrence);
+        const spy = vi.spyOn(ctx.bus, "emit");
+        await engine.finishSession(doc);
+        expect(valores(doc), doc).toEqual(["MOLINA, HUGO"]);
+        expect(
+          spy.mock.calls.filter(([, event]) => event === EngineEvents.ENTITY_GROUP_REMOVED),
+          doc,
+        ).toHaveLength(doc === "doc-a" ? 1 : 0);
+        spy.mockRestore();
+      }
+
+      engine.startSession("manual");
+      emitir("manual", corta({ source: DetectionSource.Manual }));
+      emitir("manual", larga);
+      await engine.finishSession("manual");
+      expect(valores("manual")).toEqual(["MOLINA", "MOLINA, HUGO"]);
+
+      // Un grupo apagado, o uno que el usuario editó, no se toca.
+      const decisiones = [
+        ["apagada-corta", "MOLINA", { enabled: false }],
+        ["apagada-larga", "MOLINA, HUGO", { enabled: false }],
+        ["valor-editado", "MOLINA", { canonicalValue: "Hugo Molina" }],
+        ["modo-elegido", "MOLINA", { replacementMode: ReplacementMode.Redact }],
+        ["reemplazo-escrito", "MOLINA", { replacementValue: "[X]" }],
+      ] as const;
+      for (const [doc, valor, patch] of decisiones) {
+        engine.startSession(doc);
+        emitir(doc, corta());
+        emitir(doc, larga);
+        const group = engine.getSnapshot(doc).groups.find((g) => g.canonicalValue === valor);
+        await engine.applyGroupUpdate({ documentId: doc, groupId: group?.id ?? "", patch });
+        await engine.finishSession(doc);
+        expect(valores(doc), doc).toEqual(["MOLINA", "MOLINA, HUGO"]);
+      }
+
+      // Agrupación editada a mano: fusión.
+      engine.startSession("fusionada");
+      emitir("fusionada", corta());
+      emitir("fusionada", larga);
+      emitir("fusionada", dato(EntityType.Person, "Ana Gomez", seguro, 300));
+      const grupos = engine.getSnapshot("fusionada").groups;
+      await engine.applyGroupMerge({
+        documentId: "fusionada",
+        sourceGroupId: grupos.find((g) => g.canonicalValue === "Ana Gomez")?.id ?? "",
+        targetGroupId: grupos.find((g) => g.canonicalValue === "MOLINA")?.id ?? "",
+      });
+      await engine.finishSession("fusionada");
+      expect(valores("fusionada")).toEqual(["Ana Gomez", "MOLINA", "MOLINA, HUGO"]);
+    });
+
+    it("a doubt comes back when the occurrence that covered it is dropped", async () => {
+      const direccion: Occurrence = makeOccurrence({
+        ...dato(EntityType.Address, "calle Belgrano 123", 1, 100),
+        bbox: makeBBox(10, 100, 120, 12),
+        source: DetectionSource.Regex,
+      });
+      const belgrano: Partial<Occurrence> = {
+        ...dato(EntityType.Organization, "Belgrano", dudoso, 100),
+        bbox: makeBBox(45, 100, 50, 12),
+      };
+      const preparar = async (documentId: string): Promise<void> => {
+        engine.startSession(documentId);
+        ctx.bus.emit(EventChannel.Regex, EngineEvents.ENTITY_FOUND, {
+          documentId,
+          occurrence: direccion,
+        });
+        emitir(documentId, belgrano);
+        await engine.finishSession(documentId);
+        expect(engine.getSnapshot(documentId).groups).toHaveLength(1);
+      };
+      const rehacer = async (documentId: string): Promise<ReadonlyArray<string>> => {
+        engine.reopenSession(documentId, { expectRegex: true, expectNer: false });
+        await engine.finishSession(documentId);
+        return engine.getSnapshot(documentId).groups.map((g) => g.canonicalValue);
+      };
+
+      await preparar("doc-a");
+      const antes = engine.createCheckpoint("doc-a");
+      engine.dropOccurrences("doc-a", { source: DetectionSource.Regex });
+      expect(await rehacer("doc-a")).toEqual(["Belgrano"]);
+      expect(engine.getSnapshot("doc-a").groups[0]?.needsReview).toBe(true);
+
+      // La copia de sesión recuerda qué la tapaba.
+      await engine.restoreCheckpoint("doc-a", antes);
+      engine.dropOccurrences("doc-a", { source: DetectionSource.Regex });
+      expect(await rehacer("doc-a")).toEqual(["Belgrano"]);
+
+      // Si el filtro alcanza a la propia duda, no vuelve: ni junto con lo que la
+      // tapaba ni antes.
+      await preparar("doc-b");
+      engine.dropOccurrences("doc-b", { pageIndices: [0] });
+      expect(await rehacer("doc-b")).toEqual([]);
+
+      await preparar("doc-c");
+      engine.dropOccurrences("doc-c", { source: DetectionSource.NER });
+      engine.dropOccurrences("doc-c", { source: DetectionSource.Regex });
+      expect(await rehacer("doc-c")).toEqual([]);
     });
 
     it("a doubt that only resembles a group of its type still joins an exact match of another type", async () => {
