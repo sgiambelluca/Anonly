@@ -3,7 +3,7 @@ import { totalmem } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 
-import { app, BrowserWindow, ipcMain, net, protocol, shell } from "electron";
+import { app, BrowserWindow, ipcMain, net, protocol, session, shell } from "electron";
 
 import { convertPathsFrom, createConvertRequests } from "./convert-requests";
 import { PLATFORM_ARG, toDevicePlatform } from "./device-platform";
@@ -208,6 +208,8 @@ function createWindow(): BrowserWindow {
       nodeIntegration: false,
       sandbox: true,
       webSecurity: true,
+      // ADR-132 §4: baja sus diccionarios de internet en Windows y Linux.
+      spellcheck: false,
       devTools: !app.isPackaged,
     },
   });
@@ -227,6 +229,7 @@ async function bootstrap(): Promise<void> {
   });
 
   registerProtocol(root);
+  session.defaultSession.setSpellCheckerEnabled(false);
   const window = createWindow();
 
   /*
