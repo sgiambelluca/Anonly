@@ -152,6 +152,12 @@ interface PendingRemoteJob {
   readonly cleanup?: () => void;
 }
 
+/**
+ * Envía un control (`RUN` sin cola ni slot) a **un** worker concreto y espera
+ * su respuesta (ADR-278 §2). La recibe `WorkerPoolOptions.onWorkerCreated`.
+ */
+export type ControlSender = (payload: unknown) => Promise<unknown>;
+
 export interface WorkerPoolOptions {
   readonly poolKey: PoolKey;
   readonly jobType: WorkerJobType;
@@ -176,11 +182,13 @@ export interface WorkerPoolOptions {
    * `workerForSlot` inmediatamente después de crear un worker real nuevo —
    * ANTES de que ese worker reciba cualquier job — para que el motor dueño
    * de este pool pueda re-enviarle su propio estado retenido (en `RenderPool`:
-   * `load-document` de todos los documentos vigentes vía `broadcast`, ver
-   * `RenderEngine#reprimeWorkers`). Sin uso fuera de `RenderPool`: los demás
-   * pools (pdf/ocr/ner) no tienen estado por documento que re-primear.
+   * `load-document` de todos los documentos vigentes, ver
+   * `RenderEngine#reprimeWorkers`). `send` entrega **solo al worker nuevo**
+   * (ADR-278 §2) y cada envío cuenta como control en vuelo, igual que un
+   * `broadcast`. Sin uso fuera de `RenderPool`: los demás pools
+   * (pdf/ocr/ner) no tienen estado por documento que re-primear.
    */
-  readonly onWorkerCreated?: () => Promise<void>;
+  readonly onWorkerCreated?: (send: ControlSender) => Promise<void>;
   /**
    * Liberación por inactividad (ADR-080, `05_Worker_Architecture.md` §8.1).
    * Tras este tiempo sin trabajo, el pool termina sus `WorkerLike` vivos y
@@ -333,17 +341,24 @@ export class WorkerPool {
   private readonly remoteWorkers = new Map<number, WorkerLike>();
   private readonly pendingRemoteJobs = new Map<string, PendingRemoteJob>();
   /**
-   * Broadcasts de control en vuelo (`broadcast()`). Un `dispatch()` remoto
+   * Controles en vuelo (`broadcast()` y los envíos a un worker nuevo,
+   * ADR-278 §2). Un `dispatch()` remoto
    * espera a que se vacíen antes de postear su `RUN`: los controles de
    * `05_Worker_Architecture.md` §7.4 mutan el estado por documento del worker
    * (`load-document` recrea el `PDFDocumentProxy`, `unload-document` lo
    * libera), así que un `render-page` entregado al mismo worker en el medio
    * trabaja contra un proxy que se está destruyendo — pdf.js lo rechaza con
    * "Rendering cancelled". Los broadcasts nunca esperan a un dispatch, así
-   * que esta espera es unidireccional y no puede deadlockear (incluido el
-   * broadcast anidado que dispara `onWorkerCreated` desde `workerForSlot`).
+   * que esta espera es unidireccional y no puede deadlockear (incluidos los
+   * envíos que dispara `onWorkerCreated` desde `workerForSlot`).
    */
   private readonly inFlightBroadcasts = new Set<Promise<unknown>>();
+  /**
+   * Los `broadcast()` ya enviados que todavía no respondieron. Un worker que
+   * nace en ese momento no estaba entre los destinatarios y el motor aún no los
+   * retiene: los recibe al crearse (ADR-278 §2).
+   */
+  private readonly unansweredBroadcasts = new Set<{ readonly payload: unknown }>();
 
   /** Temporizador de `releaseIdleWorkers` (ADR-080). `null` = no armado. */
   private idleTimer: ReturnType<typeof setTimeout> | null = null;
@@ -480,18 +495,33 @@ export class WorkerPool {
 
     await this.workerForSlot(0);
     const entries = [...this.remoteWorkers.entries()];
-    const all = Promise.all(
-      entries.map(([slot, worker]) => this.sendBroadcastToWorker<TResult>(slot, worker, payload)),
-    );
-    // Registrado para que `dispatchRemote` no entregue un job a un worker
-    // mientras este control le está mutando el estado por documento (ver
-    // `inFlightBroadcasts`).
-    this.inFlightBroadcasts.add(all);
+    const unanswered = { payload };
+    this.unansweredBroadcasts.add(unanswered);
     try {
-      return await all;
+      return await this.trackControl(
+        Promise.all(
+          entries.map(([slot, worker]) =>
+            this.sendBroadcastToWorker<TResult>(slot, worker, payload),
+          ),
+        ),
+      );
     } finally {
-      this.inFlightBroadcasts.delete(all);
-      // Un broadcast no pasa por `pump()`, así que sin esto un pool cuya
+      this.unansweredBroadcasts.delete(unanswered);
+    }
+  }
+
+  /**
+   * Registra un control en `inFlightBroadcasts` hasta que asienta: así
+   * `dispatchRemote` no entrega un job a un worker mientras se le está mutando
+   * el estado por documento, y el pool no se libera. El registro es síncrono.
+   */
+  private async trackControl<TResult>(control: Promise<TResult>): Promise<TResult> {
+    this.inFlightBroadcasts.add(control);
+    try {
+      return await control;
+    } finally {
+      this.inFlightBroadcasts.delete(control);
+      // Un control no pasa por `pump()`, así que sin esto un pool cuya
       // última actividad fue un control (`load-document`/`unload-document`)
       // nunca armaría su temporizador de idle (ADR-080 §2).
       this.refreshIdleTimer();
@@ -499,7 +529,31 @@ export class WorkerPool {
   }
 
   /**
-   * Espera a los `broadcast()` de control en vuelo (una sola pasada: un
+   * Control dirigido a un worker (ADR-278 §2). Si ese worker ya no está en el
+   * pool (cayó o fue dado de baja) se rechaza sin postear: nadie respondería y
+   * el control quedaría en vuelo para siempre.
+   */
+  private sendControlToWorker(
+    slot: number,
+    worker: WorkerLike,
+    payload: unknown,
+  ): Promise<unknown> {
+    if (this.disposed) {
+      return Promise.reject(new CancelledError(nextJobId(this.options.jobType)));
+    }
+    if (this.remoteWorkers.get(slot) !== worker) {
+      return Promise.reject(
+        new WorkerCrashedError(
+          `WorkerPool(${this.options.poolKey}): el worker (slot ${slot}) ya no está en el pool.`,
+          { poolKey: this.options.poolKey, slot },
+        ),
+      );
+    }
+    return this.trackControl(this.sendBroadcastToWorker<unknown>(slot, worker, payload));
+  }
+
+  /**
+   * Espera a los controles en vuelo (una sola pasada: un
    * broadcast que arranque *después* de esta llamada no la extiende, así
    * que un dispatch no puede quedar postergado indefinidamente).
    */
@@ -922,7 +976,15 @@ export class WorkerPool {
     this.remoteWorkers.set(slot, worker);
 
     if (this.options.onWorkerCreated !== undefined) {
-      await this.options.onWorkerCreated();
+      const missed = [...this.unansweredBroadcasts];
+      const primed = this.options.onWorkerCreated((payload) =>
+        this.sendControlToWorker(slot, worker, payload),
+      );
+      // El fallo de un control lo informa el `broadcast` original.
+      const caughtUp = missed.map(({ payload }) =>
+        this.sendControlToWorker(slot, worker, payload).catch(() => undefined),
+      );
+      await Promise.all([primed, ...caughtUp]);
     }
 
     return worker;

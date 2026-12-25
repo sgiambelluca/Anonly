@@ -25,7 +25,15 @@ import { FileTools } from "./file-tools.js";
 import { createNullLogger } from "./logger.js";
 import { PipelineOrchestrator } from "./orchestrator.js";
 import type { AnonymizationCoreEngines, IAnonymizationCore } from "./types.js";
-import { WorkerPool } from "./worker-pool.js";
+import { WorkerPool, type ControlSender } from "./worker-pool.js";
+
+/**
+ * Lo que `onWorkerCreated` necesita de `RenderEngine` (ADR-278 §2): re-enviar
+ * sus documentos a un worker nuevo con el emisor que le pasa el pool.
+ */
+interface RenderWorkerPrimer {
+  reprimeWorkers(send: ControlSender): Promise<void>;
+}
 
 /**
  * Crea una instancia del Core con todos los motores inicializados y el
@@ -97,7 +105,7 @@ export async function createCore(
   // propio `RenderEngine` recién se construye más abajo, recibiendo esta
   // pool ya armada). Para cuando la closure se invoca de verdad, `.current`
   // ya está seteado.
-  const renderEngineRef: { current?: RenderEngine } = {};
+  const renderEngineRef: { current?: RenderWorkerPrimer } = {};
   const renderPool = new WorkerPool({
     poolKey: "render",
     jobType: "render-page",
@@ -114,7 +122,7 @@ export async function createCore(
     bus,
     logger,
     ...(runtime?.workers?.render !== undefined ? { workerFactory: runtime.workers.render } : {}),
-    onWorkerCreated: () => renderEngineRef.current?.reprimeWorkers() ?? Promise.resolve(),
+    onWorkerCreated: (send) => renderEngineRef.current?.reprimeWorkers(send) ?? Promise.resolve(),
   });
 
   // ADR-045 §2: espejo de renderPool, sin onWorkerCreated (sin estado por

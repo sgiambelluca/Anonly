@@ -39,7 +39,7 @@ import { createCore, validateFormatsFile } from "../index.js";
 import { selectLineWords } from "../line-words.js";
 import { PipelineOrchestrator } from "../orchestrator.js";
 import { detectSourceFormat } from "../source-format.js";
-import { WorkerPool, WorkerPoolManager } from "../worker-pool.js";
+import { WorkerPool, WorkerPoolManager, type ControlSender } from "../worker-pool.js";
 
 import {
   bmpBytes,
@@ -2035,6 +2035,96 @@ describe("Orchestrator — unit tests", () => {
       await expect(dispatchPromise).resolves.toBe("ok");
     });
 
+    it("a new worker is primed alone, the others receive nothing (ADR-278 §2)", async () => {
+      const workerA = createFakeWorker();
+      const workerB = createFakeWorker();
+      const factory = vi.fn().mockReturnValueOnce(workerA).mockReturnValueOnce(workerB);
+      const pool = new WorkerPool({
+        poolKey: "render",
+        jobType: "render-page",
+        size: 2,
+        maxQueue: 10,
+        maxRetries: 0,
+        baseRetryDelayMs: 1,
+        maxRetryDelayMs: 1,
+        bus,
+        logger: createMockLogger(),
+        workerFactory: factory,
+        onWorkerCreated: async (send) => {
+          await send({ documentId: "doc-1" });
+        },
+      });
+      const jobIdOf = (worker: typeof workerA, call: number): string =>
+        (worker.postMessage.mock.calls[call]?.[0] as { readonly jobId: string }).jobId;
+      const signal = new AbortController().signal;
+
+      // Primer worker: recibe su re-priming y recién después su job.
+      const first = pool.dispatch({ run: vi.fn(), payload: { job: 1 }, signal });
+      await vi.waitFor(() => expect(workerA.postMessage).toHaveBeenCalledTimes(1));
+      workerA.emitMessage({ type: "COMPLETED", jobId: jobIdOf(workerA, 0), result: null });
+      await vi.waitFor(() => expect(workerA.postMessage).toHaveBeenCalledTimes(2));
+
+      // Segundo worker, con el primero ocupado: solo él recibe el control.
+      const second = pool.dispatch({ run: vi.fn(), payload: { job: 2 }, signal });
+      await vi.waitFor(() => expect(workerB.postMessage).toHaveBeenCalledTimes(1));
+      expect(workerB.postMessage.mock.calls[0]?.[0]).toEqual(
+        expect.objectContaining({ type: "RUN", payload: { documentId: "doc-1" } }),
+      );
+      // El control está en vuelo: ni entra el job ni se libera el pool.
+      expect(pool.releaseIdleWorkers()).toBe(false);
+      expect(workerB.postMessage).toHaveBeenCalledTimes(1);
+      expect(workerA.postMessage).toHaveBeenCalledTimes(2);
+
+      workerB.emitMessage({ type: "COMPLETED", jobId: jobIdOf(workerB, 0), result: null });
+      await vi.waitFor(() => expect(workerB.postMessage).toHaveBeenCalledTimes(2));
+      workerA.emitMessage({ type: "COMPLETED", jobId: jobIdOf(workerA, 1), result: "a" });
+      workerB.emitMessage({ type: "COMPLETED", jobId: jobIdOf(workerB, 1), result: "b" });
+      await expect(Promise.all([first, second])).resolves.toEqual(["a", "b"]);
+      expect(workerA.postMessage).toHaveBeenCalledTimes(2);
+    });
+
+    it("a worker born during an unanswered broadcast receives it too (ADR-278 §2)", async () => {
+      const workerA = createFakeWorker();
+      const workerB = createFakeWorker();
+      const factory = vi.fn().mockReturnValueOnce(workerA).mockReturnValueOnce(workerB);
+      const pool = new WorkerPool({
+        poolKey: "render",
+        jobType: "render-page",
+        size: 2,
+        maxQueue: 10,
+        maxRetries: 0,
+        baseRetryDelayMs: 1,
+        maxRetryDelayMs: 1,
+        bus,
+        logger: createMockLogger(),
+        workerFactory: factory,
+        onWorkerCreated: () => Promise.resolve(),
+      });
+      const jobIdOf = (worker: typeof workerA, call: number): string =>
+        (worker.postMessage.mock.calls[call]?.[0] as { readonly jobId: string }).jobId;
+      const signal = new AbortController().signal;
+
+      // El primero queda ocupado y se manda un control que nadie contestó todavía.
+      const busy = pool.dispatch({ run: vi.fn(), payload: { job: 1 }, signal });
+      await vi.waitFor(() => expect(workerA.postMessage).toHaveBeenCalledTimes(1));
+      const load = pool.broadcast({ documentId: "doc-2" }, vi.fn());
+      await vi.waitFor(() => expect(workerA.postMessage).toHaveBeenCalledTimes(2));
+
+      const next = pool.dispatch({ run: vi.fn(), payload: { job: 2 }, signal });
+      workerA.emitMessage({ type: "COMPLETED", jobId: jobIdOf(workerA, 1), result: null });
+      await load;
+      await vi.waitFor(() => expect(workerB.postMessage).toHaveBeenCalledTimes(1));
+      expect(workerB.postMessage.mock.calls[0]?.[0]).toEqual(
+        expect.objectContaining({ type: "RUN", payload: { documentId: "doc-2" } }),
+      );
+
+      workerB.emitMessage({ type: "COMPLETED", jobId: jobIdOf(workerB, 0), result: null });
+      await vi.waitFor(() => expect(workerB.postMessage).toHaveBeenCalledTimes(2));
+      workerA.emitMessage({ type: "COMPLETED", jobId: jobIdOf(workerA, 0), result: "a" });
+      workerB.emitMessage({ type: "COMPLETED", jobId: jobIdOf(workerB, 1), result: "b" });
+      await expect(Promise.all([busy, next])).resolves.toEqual(["a", "b"]);
+    });
+
     // ─── Regresión: broadcast en vuelo vs. dispatch concurrente ───
     // Los controles de `broadcast()` van "directo a cada worker, sin cola"
     // (`05_Worker_Architecture.md` §7.4): no pasan por el gate `active < size`
@@ -2328,7 +2418,9 @@ describe("Orchestrator — unit tests", () => {
       // necesita `engine`, que a su vez necesita `pool` ya construida —
       // referencia circular de inicializadores, resuelta con un box en vez
       // de una variable directa (evita el ts(7022)/(7023) de tipo implícito).
-      const engineRef: { current?: RenderEngine } = {};
+      const engineRef: {
+        current?: { reprimeWorkers(send: ControlSender): Promise<void> };
+      } = {};
       const pool = new WorkerPool({
         poolKey: "render",
         jobType: "render-page",
@@ -2343,7 +2435,7 @@ describe("Orchestrator — unit tests", () => {
         // El wiring real (create-core.ts) cablea esto a
         // `renderEngine.reprimeWorkers()`; se reproduce igual acá para
         // ejercitar la ruta completa façade↔motor, no un mock del hook.
-        onWorkerCreated: () => engineRef.current?.reprimeWorkers() ?? Promise.resolve(),
+        onWorkerCreated: (send) => engineRef.current?.reprimeWorkers(send) ?? Promise.resolve(),
       });
       const engine = new RenderEngine(pool);
       engineRef.current = engine;
