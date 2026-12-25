@@ -77,9 +77,28 @@ export function useTabKinds(tabs: readonly DocumentTab[]): readonly TabKind[] {
   return tabs.map(kindOf);
 }
 
+/** «Exportado» es que el archivo de esta versión se guardó (ADR-281 §5). */
+function isSaved({
+  savedVersion,
+  currentVersion,
+}: {
+  readonly savedVersion: number | null;
+  readonly currentVersion: number;
+}): boolean {
+  return savedVersion !== null && savedVersion === currentVersion;
+}
+
+/** Los que se perderían al cerrar la aplicación (ADR-280 §1). */
+export function unsavedDocuments(): readonly DocumentTab[] {
+  const { tabs } = useDocumentTabs.getState();
+  const { id, name } = useDocumentStore.forTab(null).getState();
+  const open =
+    tabs.length > 0 ? tabs : id === null ? [] : [singleDocument(id, name ?? "Documento")];
+  return open.filter((tab) => wasReviewed(tab) && !isExported(tab));
+}
+
 export function isExported(tab: DocumentTab): boolean {
-  const { exportedVersion, currentVersion } = usePipelineStore.forTab(tab).getState();
-  return exportedVersion !== null && exportedVersion === currentVersion;
+  return isSaved(usePipelineStore.forTab(tab).getState());
 }
 
 export function useTabStatus(tab: DocumentTab): TabStatus {
@@ -104,8 +123,7 @@ export function useTabStatus(tab: DocumentTab): TabStatus {
     paused,
     // Un documento único siempre es el que se está mirando.
     viewed: tabs.length === 0 || viewed.includes(tab),
-    exported:
-      pipeline.exportedVersion !== null && pipeline.exportedVersion === pipeline.currentVersion,
+    exported: isSaved(pipeline),
     preparingDetector: pipeline.modelLoading !== null,
     counter: progress.kind === "determinate" ? progress.counter : null,
     percent: progress.kind === "determinate" ? progress.percent : null,

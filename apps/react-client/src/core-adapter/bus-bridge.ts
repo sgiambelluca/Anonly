@@ -123,6 +123,8 @@ export function subscribe(
         currentVersion: 0,
         exportedVersion: null,
         exportingVersion: null,
+        savedVersion: null,
+        saveOutcome: null,
         exportResult: null,
       });
       // Documento nuevo, cuenta nueva: si no, el aviso de un análisis viejo

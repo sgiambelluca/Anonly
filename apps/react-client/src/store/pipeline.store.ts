@@ -15,6 +15,12 @@ import type { SkippedFormat } from "../components/toolbar/skippedFormatsText.js"
 
 import { createTabStore } from "./documentTabs.js";
 
+export interface SaveOutcome {
+  /** `cancelled`: se cerró la ventana de guardar. `failed`: no se pudo escribir. */
+  readonly status: "saved" | "cancelled" | "failed";
+  readonly name: string;
+}
+
 export interface PipelineSlice {
   readonly stage: PipelineStage;
   readonly progress: number;
@@ -36,6 +42,10 @@ export interface PipelineSlice {
   readonly currentVersion: number;
   readonly exportedVersion: number | null;
   readonly exportingVersion: number | null;
+  /** La versión cuyo archivo se guardó (ADR-281 §5). De acá sale «Exportado». */
+  readonly savedVersion: number | null;
+  /** Cómo terminó el último intento de guardar `exportResult`. */
+  readonly saveOutcome: SaveOutcome | null;
   readonly error: SerializedEngineError | null;
   /**
    * Jobs que fallaron sin tumbar el pipeline, por tipo. Un worker caído
@@ -94,6 +104,8 @@ const initialState: PipelineData = {
   currentVersion: 0,
   exportedVersion: null,
   exportingVersion: null,
+  savedVersion: null,
+  saveOutcome: null,
   error: null,
   failedJobs: {},
   skippedFormats: [],
