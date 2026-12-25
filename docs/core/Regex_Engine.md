@@ -630,7 +630,7 @@ Casos del catálogo, los formatos del generador y las colisiones (v2.0.0; ADR-22
 58. **Montos** (ADR-275 §1): «$ 12.345.678,50», «U$S 12.345.678», «12.345.678 pesos» y «12.345.678,50» no emiten `DNI`. «DNI 12.345.678, 30 años» y «12.345.678, de» sí. Una copia del usuario de `dni-ar` no pasa por esta guarda.
 59. **Citas de normas** (ADR-275 §1): «LEY 123», «ART 245» y «LCT 245» no emiten `Plate`. «dominio ART 245» y «ABC 123» sí.
 60. **Formas nuevas** (ADR-275 §2 y §3). Emiten, con el mismo `normalizedValue` que su forma canónica: «CUIT 20-12.345.678-6» (con dígito válido), «DNI 12 345 678», «D.N.I. 12.345. 678», «Tel. (011) 4567-8901», «(0351) 15 422 7788», «05.03.2021», «1ro de marzo de 2021», «14 días del mes de julio de 2022» y «14 de julio del año 2022». Las matrículas «Matrícula N° 12345», «Mat. 12345», «MP N° 12345» y «T° 45 F° 123» emiten `License`. No emiten: «son 12 345 678», «art. (12) 2020», «1.2.2020.4», «12.345.2021».
-61. **Carátulas** (ADR-275 §2 y §3): «Gómez Paz, Ana c/», «Gómez, Ana Y OTRO C/», «Firmado: GOMEZ, ANA», «causa Gómez, Ana María», «DE LA CRUZ, JUAN C/» y «GOMEZ ANA MARIA C/» emiten `Person` con el nombre entero, y `normalizedValue` con los nombres adelante. «Firmado: GOMEZ, ANA JUEZA» no incluye el cargo, ni «Autos Gómez, Ana c/» la palabra «Autos». «BANCO SANTA FE C/» no emite.
+61. **Carátulas** (ADR-275 §2 y §3): «Gómez Paz, Ana c/», «Gómez, Ana Y OTRO C/», «Firmado: GOMEZ, ANA», «DE LA CRUZ, JUAN C/» y «GOMEZ ANA MARIA C/» emiten `Person` con el nombre entero, y `normalizedValue` con los nombres adelante. «Firmado: GOMEZ, ANA JUEZA» no incluye el cargo, ni «Autos Gómez, Ana c/» la palabra «Autos». «causa Gómez, Ana María» da «Gómez, Ana»: sin cierre se toma un solo nombre (caso 31). «ANA MARIA GOMEZ C/» y «DE LA CRUZ JUAN C/» también emiten. «BANCO SANTA FE C/» no emite.
 
 ---
 
@@ -958,7 +958,7 @@ ensayo, comprobado con los casos 60 y 61; los nombres de las constantes son libr
 const M="enero|febrero|marzo|abril|mayo|junio|julio|agosto|septiembre|setiembre|octubre|noviembre|diciembre";
 const ac=w=>[...w].map(c=>c.toUpperCase()===c?c:`[${c}${c.toUpperCase()}]`).join("");
 const alt=a=>a.map(ac).join("|");
-const W=String.raw`\p{Lu}[\p{L}'’]+`;
+const W=String.raw`\p{Lu}[\p{L}'’]{1,30}`;
 const NOLEAD=`(?!(?:${alt(["autos","causa","expediente","caratulado","caratulada","caratulados","caratuladas","firmado","firmada","firma","perito","suscribe","suscriben","que","los","el","contra","juicio","demanda"])})(?!\\p{L}))`;
 const NOROLE=`(?!(?:${alt(["abogado","abogada","juez","jueza","fiscal","perito","secretario","secretaria","defensor","defensora","escribano","escribana","doctor","doctora","dni","cuit","cuil","argentino","argentina","contra","sobre"])})(?!\\p{L}))`;
 const GIVEN=`${NOROLE}${W}`;
@@ -972,8 +972,8 @@ export const R={
  phoneParen:/\(0?\d{2,4}\)[ -]?(?:15[ -]?)?\d{2,4}[ -]?\d{4}\b/g,
  date:/\b(?:\d{1,2}[/-]\d{1,2}[/-]\d{2,4}|(?<![\d.])\d{1,2}\.\d{1,2}\.(?:19|20)\d{2}(?!\.?\d))\b/g,
  dateText:new RegExp(`\\b\\d{1,2}\\s{0,3}(?:[°º]|[Ee]?[Rr][Oo]|[Ee][Rr])?\\s{1,3}(?:d[ií]as?\\s{1,3}del\\s{1,3}mes\\s{1,3})?de\\s{1,3}(?:${M})\\s{1,3}(?:del?\\s{1,3}(?:a[ñn]o\\s{1,3})?)\\d{4}\\b`,"gi"),
- lic:new RegExp([String.raw`(?<=${S}[Mm]atr[íi]cula(?:\s{1,3}[Pp]rofesional)?\s{0,3}(?:[Nn][°º]|[Nn]ro\.?)?\s{0,3}:?\s{0,3})\d{1,3}(?:\.\d{3})+\b`,String.raw`(?<=${S}[Mm]atr[íi]cula(?:\s{1,3}[Pp]rofesional)?\s{0,3}(?:[Nn][°º]|[Nn]ro\.?)?\s{0,3}:?\s{0,3})\d{3,8}\b`,String.raw`${S}Mat\.\s{0,3}(?:[Nn][°º]\s{0,3})?\d{3,8}\b`,String.raw`\bM\.?[NP]\.?[\s-]*(?:[Nn][°º]\.?\s{0,3})?(?:\d{1,3}(?:\.\d{3})+|\d{3,8}(?:-\d)?)\b`,String.raw`${S}(?:T[°º]|[Tt]omo|TOMO)\s{0,3}\d{1,4}\s{0,3}[,-]?\s{0,3}(?:F[°º]|[Ff]olio|FOLIO)\s{0,3}\d{1,4}\b`].join("|"),"gu"),
- car:new RegExp(`${S}${SUR},(?:\\s{1,3}${GIVEN}){1,3}(?=${OTROS}\\s{1,3}(?:[cs]\\/|[CS8$]\\/))|${LBL}${SUR},\\s{1,3}${GIVEN}(?:[ \\t]{1,3}${GIVEN}){0,2}(?!\\p{L})`,"gu"),
+ lic:new RegExp([String.raw`(?<=${S}[Mm]atr[íi]cula(?:\s{1,3}[Pp]rofesional)?\s{0,3}(?:[Nn][°º]|[Nn]ro\.?)?\s{0,3}:?\s{0,3})\d{1,3}(?:\.\d{3})+\b`,String.raw`(?<=${S}[Mm]atr[íi]cula(?:\s{1,3}[Pp]rofesional)?\s{0,3}(?:[Nn][°º]|[Nn]ro\.?)?\s{0,3}:?\s{0,3})\d{3,8}\b`,String.raw`${S}Mat\.\s{0,3}(?:[Nn][°º]\s{0,3})?\d{3,8}\b`,String.raw`\bM\.?[NP]\.?[\s-]{0,5}(?:[Nn][°º]\.?\s{0,3})?(?:\d{1,3}(?:\.\d{3})+|\d{3,8}(?:-\d)?)\b`,String.raw`${S}(?:T[°º]|[Tt]omo|TOMO)\s{0,3}\d{1,4}\s{0,3}[,-]?\s{0,3}(?:F[°º]|[Ff]olio|FOLIO)\s{0,3}\d{1,4}\b`].join("|"),"gu"),
+ car:new RegExp(`${S}${SUR},(?:\\s{1,3}${GIVEN}){1,3}(?=${OTROS}\\s{1,3}(?:[cs]\\/|[CS8$]\\/))|${LBL}${SUR},\\s{1,3}${GIVEN}(?!\\p{L})`,"gu"),
  carMay:new RegExp(`${S}${NOLEAD}\\p{Lu}{2,}(?:[ \\t]{1,3}\\p{Lu}{2,}){1,3}(?=${OTROS}\\s{1,3}(?:[cs]\\/|[CS]\\/))`,"gu"),
 };
 ```
@@ -982,7 +982,8 @@ export const R={
 `lic` es `license-ar`, `car` es `caratula-ar` y `carMay` es `caratula-mayusculas-ar`.
 
 - **Normalizadores**: `cuit-ar`, `dni-label-ar` y `phone-paren-ar` dejan solo los dígitos. `date-ar` acepta también el punto. `license-ar` suma quitar los espacios.
-- **`caratula-mayusculas-ar`**: si alguna palabra después de la primera está en `GENDER_LEXICON`, la primera pasa al final; si no, queda como está. Después, la primera del resultado tiene que estar en el léxico. No emite si alguna palabra es de una organización: `banco`, `provincia`, `municipalidad`, `estado`, `nacion`, `empresa`, `sociedad`, `asociacion`, `cooperativa`, `sindicato`, `obra`, `clinica`, `sanatorio`, `hospital`, `consorcio`, `sa`, `srl`, `sas`.
+- **`caratula-mayusculas-ar`**: las palabras anteriores a la primera que está en `GENDER_LEXICON` pasan al final, en su orden («gomez ana maria» → «ana maria gomez»; «ana maria gomez» queda igual). Después, la primera del resultado tiene que estar en el léxico. No emite si alguna palabra es de una organización: `banco`, `provincia`, `municipalidad`, `estado`, `nacion`, `empresa`, `sociedad`, `asociacion`, `cooperativa`, `sindicato`, `obra`, `clinica`, `sanatorio`, `hospital`, `consorcio`, `sa`, `srl`, `sas`.
+- **Guarda de corrida** en `dni-label-ar`, `phone-paren-ar` y `license-ar`: mira solo hacia la derecha (ADR-275 §5). «Tel.(011) 4567-8901» y «DNI Nº12 345 678» emiten.
 - **Guarda de contexto** (`src/context-guard.ts`): corre junto a `passesRunGuard`, con el id del formato base. Las reglas y las listas son las de ADR-275 §1.
 
 > El patrón "Phone (AR mobile)" fue corregido en la versión 1.0.1 del spec agregando límites de
