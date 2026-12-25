@@ -60,6 +60,10 @@ ni una de un grupo donde el usuario ya decidió algo: lo editó, lo prendió o a
 puso una regla propia. **La que sale vuelve** si `dropOccurrences` saca la que la contenía, por ejemplo al apagar un formato o el detector
 de nombres: el dato no puede quedar a la vista por eso.
 
+**Lo mismo vale para la fusión de la capa invisible** (precisa ADR-245): lo que la fusión descarta porque otra detección lo pisa queda
+guardado junto a esa, y vuelve si `dropOccurrences` la saca. Sin esto, un correo que solo se leía bien en la capa quedaba a la vista al
+apagar el detector de nombres. No se guarda lo que cae por una decisión del usuario, como eliminar un grupo: ahí decidió él.
+
 ### 3. Qué forma tiene que tener una sugerencia
 
 Siguen las dos primeras compuertas de ADR-094 §2: tipo de texto libre y confianza de 0,50 o más. La tercera pasa a depender del tipo.
@@ -108,5 +112,5 @@ Las listas (tratamientos y rótulos, palabras de domicilio, organismos y lo que 
 
 ## Validación
 
-Los tests de `Grouping_Engine.md` §14, casos 107 a 119, y la comparación antes y después sobre el dataset de referencia: menos «?»
+Los tests de `Grouping_Engine.md` §14, casos 107 a 120, y la comparación antes y después sobre el dataset de referencia: menos «?»
 inútiles, sin perder ninguna aparición tapada.
