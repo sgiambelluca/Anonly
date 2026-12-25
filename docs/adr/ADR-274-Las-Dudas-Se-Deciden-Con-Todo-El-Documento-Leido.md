@@ -57,12 +57,13 @@ En este orden, y termina en el primero que se cumple:
 `finishSession`, antes de decidir las dudas y otra vez después, también se saca la que llegó antes: si está contenida entera en otra del mismo tipo, las dos
 son de detectores y sus dos grupos están activos, sale de su grupo como en `dropOccurrences`. Una manual no se saca nunca,
 ni una de un grupo donde el usuario ya decidió algo: lo editó, lo prendió o apagó, lo fusionó o dividió, resolvió un conflicto suyo o le
-puso una regla propia. **La que sale vuelve** si `dropOccurrences` saca la que la contenía, por ejemplo al apagar un formato o el detector
+puso una regla propia. **La que sale vuelve** si `dropOccurrences` saca la que la contenía, por ejemplo al apagar el detector
 de nombres: el dato no puede quedar a la vista por eso.
 
 **Lo mismo vale para la fusión de la capa invisible** (precisa ADR-245): lo que la fusión descarta porque otra detección lo pisa queda
 guardado junto a esa, y vuelve si `dropOccurrences` la saca. Sin esto, un correo que solo se leía bien en la capa quedaba a la vista al
-apagar el detector de nombres. No se guarda lo que cae por una decisión del usuario, como eliminar un grupo: ahí decidió él. Si lo elimina
+apagar el detector de nombres. No se guarda lo que cae por una decisión del usuario, como eliminar un grupo: ahí decidió él. Tampoco se
+guarda lo que ADR-117 descarta al llegar: Regex corre antes que NER, y ningún recorrido saca solo lo de Regex. Si el usuario elimina un grupo
 después de guardada, puede volver: tapa de más y nunca de menos.
 
 ### 3. Qué forma tiene que tener una sugerencia
