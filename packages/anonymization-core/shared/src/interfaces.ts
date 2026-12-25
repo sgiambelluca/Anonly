@@ -187,6 +187,9 @@ export interface ReanalyzeConfigPatch {
     readonly languages: ReadonlyArray<string>;
     readonly readHiddenLayer?: boolean;
   };
+  // ADR-279 §2: reintenta solo las páginas con `unread` o `namesNotSearched`.
+  // Va solo: con `ner` u `ocr`, InvalidInputError. Con stage Failed, también.
+  readonly retryIncomplete?: true;
 }
 
 export interface GroupingConfig {
