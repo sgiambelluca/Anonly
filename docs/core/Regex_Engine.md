@@ -1,12 +1,14 @@
-<!-- CONTEXT: scope=regex-engine | dependencias=core/Contracts.md,architecture/06_Pipeline.md,adr/ADR-021-Engines-Inline-Hasta-Hito9.md,adr/ADR-022-Regex-Phone-AR-Word-Boundaries.md,adr/ADR-066-Texto-De-Anotaciones-Y-Reemplazo-Rotado.md,adr/ADR-074-Una-Entidad-Partida-En-Varias-Lineas.md,adr/ADR-075-Fechas-En-Texto-Y-Tramos-De-Identificadores.md,adr/ADR-089-Buscar-No-Es-Agregar.md,adr/ADR-115-La-Puntuacion-Pegada-No-Es-Parte-Del-Valor.md,adr/ADR-091-El-Lexico-De-Nombres-No-Es-De-Un-Motor.md,adr/ADR-092-La-Caratula-Es-Un-Patron-No-Un-Caso-De-Modelo.md,adr/ADR-093-La-Caracteristica-Telefonica-No-Siempre-Tiene-Dos-Digitos.md,adr/ADR-122-Una-Caratula-Se-Escribe-En-Mayusculas.md,adr/ADR-181-Email-Default-Con-Escaner-Lineal.md,adr/ADR-217-Una-Direccion-Con-Palabra-Clave-Es-Un-Patron.md,adr/ADR-219-Un-Tipo-De-Entidad-Puede-Ser-Del-Usuario.md,adr/ADR-220-Un-Formato-Se-Arma-Con-Piezas-Y-Se-Recorre-En-Tiempo-Lineal.md,adr/ADR-221-Los-Formatos-Base-Salen-De-Un-Catalogo-Por-Pais.md,adr/ADR-222-Dos-Formatos-Que-Se-Pisan-Van-Al-Panel-De-Conflicto.md,adr/ADR-223-Los-Formatos-Se-Configuran-Desde-Inicio-Y-Viajan-En-Un-Archivo.md,adr/ADR-233-Una-Variante-Puede-Tener-Nombre.md | audiencia=IA-implementador | fase=3 (§2/§6/§10/§13/§14/§15 y la tabla de patrones en fase 10.9: `fragments` por línea en `mapSpanToWords` —ADR-074 §2—, patrón `date-textual-ar` y guarda de corrida alfanumérica —ADR-075 §1/§2—; la tabla de patrones/§13/§14 en fase 11 por ADR-092: fila `caratula-ar` con el léxico de nombres como checksum; §6/§13/§14 en fase 11 por ADR-089: la comparación literal pasa a ser por sub-token y `searchText` afloja el último por prefijo mientras `findLiteral` no; §6/§13/§14 en fase 11 por la v1.6.2: `runPattern` recorta el espacio de borde del match antes de armar el `RawMatch`, para que el `value` de la ocurrencia se pueda volver a buscar; §6/§13/§14 en fase 10.9 post-mergeo: la guarda recorta el espacio de borde que `phone-mobile-ar` se traga antes de medir la corrida, caso 29, v1.6.1; items §15 1-18 implementados; tests cancel/perf de §14 diferidos a Hito 11; §4/§6/§13/§14/§15 en fase 10.7: findLiteral para el agregado manual de entidades, ADR-061, con sus dos primitivas importadas de shared y no reimplementadas —errata de ADR-061 §2—, y searchText de solo lectura como primitiva de findLiteral y de la lupa —errata de ADR-061 §8—; §6/§13/§14/§15 en fase 10.7 post-aprobación: stripEdgePunctuation, segunda errata de ADR-061 §2; §10/§14/§15 en fase 10.8: propagación de bbox.rotation, ADR-066 §6; la tabla de patrones/§13/§14 en fase 11 por ADR-093: fila `phone-mobile-ar` pasa de característica fija de 2 dígitos a una alternancia de tres ramas, característica+abonado suman 10; §12/§13/§14/§15 en fase 11 por ADR-181: escáner lineal para email default con salida idéntica) -->
+<!-- CONTEXT: scope=regex-engine | dependencias=adr/ADR-275-Montos-Y-Leyes-No-Son-Datos-Y-Mas-Formas-De-Escribir-Uno.md,core/Contracts.md,architecture/06_Pipeline.md,adr/ADR-021-Engines-Inline-Hasta-Hito9.md,adr/ADR-022-Regex-Phone-AR-Word-Boundaries.md,adr/ADR-066-Texto-De-Anotaciones-Y-Reemplazo-Rotado.md,adr/ADR-074-Una-Entidad-Partida-En-Varias-Lineas.md,adr/ADR-075-Fechas-En-Texto-Y-Tramos-De-Identificadores.md,adr/ADR-089-Buscar-No-Es-Agregar.md,adr/ADR-115-La-Puntuacion-Pegada-No-Es-Parte-Del-Valor.md,adr/ADR-091-El-Lexico-De-Nombres-No-Es-De-Un-Motor.md,adr/ADR-092-La-Caratula-Es-Un-Patron-No-Un-Caso-De-Modelo.md,adr/ADR-093-La-Caracteristica-Telefonica-No-Siempre-Tiene-Dos-Digitos.md,adr/ADR-122-Una-Caratula-Se-Escribe-En-Mayusculas.md,adr/ADR-181-Email-Default-Con-Escaner-Lineal.md,adr/ADR-217-Una-Direccion-Con-Palabra-Clave-Es-Un-Patron.md,adr/ADR-219-Un-Tipo-De-Entidad-Puede-Ser-Del-Usuario.md,adr/ADR-220-Un-Formato-Se-Arma-Con-Piezas-Y-Se-Recorre-En-Tiempo-Lineal.md,adr/ADR-221-Los-Formatos-Base-Salen-De-Un-Catalogo-Por-Pais.md,adr/ADR-222-Dos-Formatos-Que-Se-Pisan-Van-Al-Panel-De-Conflicto.md,adr/ADR-223-Los-Formatos-Se-Configuran-Desde-Inicio-Y-Viajan-En-Un-Archivo.md,adr/ADR-233-Una-Variante-Puede-Tener-Nombre.md | audiencia=IA-implementador | fase=3 (§2/§6/§10/§13/§14/§15 y la tabla de patrones en fase 10.9: `fragments` por línea en `mapSpanToWords` —ADR-074 §2—, patrón `date-textual-ar` y guarda de corrida alfanumérica —ADR-075 §1/§2—; la tabla de patrones/§13/§14 en fase 11 por ADR-092: fila `caratula-ar` con el léxico de nombres como checksum; §6/§13/§14 en fase 11 por ADR-089: la comparación literal pasa a ser por sub-token y `searchText` afloja el último por prefijo mientras `findLiteral` no; §6/§13/§14 en fase 11 por la v1.6.2: `runPattern` recorta el espacio de borde del match antes de armar el `RawMatch`, para que el `value` de la ocurrencia se pueda volver a buscar; §6/§13/§14 en fase 10.9 post-mergeo: la guarda recorta el espacio de borde que `phone-mobile-ar` se traga antes de medir la corrida, caso 29, v1.6.1; items §15 1-18 implementados; tests cancel/perf de §14 diferidos a Hito 11; §4/§6/§13/§14/§15 en fase 10.7: findLiteral para el agregado manual de entidades, ADR-061, con sus dos primitivas importadas de shared y no reimplementadas —errata de ADR-061 §2—, y searchText de solo lectura como primitiva de findLiteral y de la lupa —errata de ADR-061 §8—; §6/§13/§14/§15 en fase 10.7 post-aprobación: stripEdgePunctuation, segunda errata de ADR-061 §2; §10/§14/§15 en fase 10.8: propagación de bbox.rotation, ADR-066 §6; la tabla de patrones/§13/§14 en fase 11 por ADR-093: fila `phone-mobile-ar` pasa de característica fija de 2 dígitos a una alternancia de tres ramas, característica+abonado suman 10; §12/§13/§14/§15 en fase 11 por ADR-181: escáner lineal para email default con salida idéntica) -->
 
 # Regex Engine — Spec de Motor
 
 > Detecta patrones determinísticos (DNI, CUIT, teléfono, email, IBAN, tarjeta, fecha, matrícula, patente) y los formatos que arma el usuario con el generador (ADR-220) en el texto de cada página. Emite `Occurrence[]` con `source: "regex"` y `confidence: 1.0`. Es determinista: mismo input → mismo output.
 
 **EngineId**: `regex`
-**Versión del spec**: 2.2.0
-**Última actualización**: 2026-12-03
+**Versión del spec**: 2.3.0
+**Última actualización**: 2026-12-25
+
+> **Nota (v2.3.0, ADR-275, 2026-12-25 — montos y leyes no son datos, y más formas de escribir uno)**: una guarda de contexto para `dni-ar` y `plate-vieja-ar`, más formas en cinco formatos y tres formatos nuevos. El catálogo pasa de quince a dieciocho. No cambia ningún tipo ni evento. Ver «Patrones de ADR-275», §13 casos 58 a 61 y §14.
 
 > **Nota (v2.2.0, ADR-245 §4, 2026-12-03 — la capa invisible de un escaneo también se recorre)**: en una página con `Page.hiddenLayer` (un escaneo con capa invisible que pasó por OCR), `process` y `findLiteral` recorren además `hiddenLayer.text`, **por separado** de `Page.text`: un dato no empieza en una fuente y termina en la otra. Lo que encuentran ahí lleva `Occurrence.fromHiddenLayer: true`, y su `wordSpan`, su caja y sus fragmentos salen de `hiddenLayer.words`. `searchText` no cambia: la lupa busca en lo que se ve. Versión menor: suma un campo a la salida y no retira nada. Ver §2, §9, §10, §13 casos 53 a 57, §14 y §15 ítem 29.
 
@@ -245,7 +247,7 @@ Semántica de la **guarda de corrida** (ADR-075 §2), que se aplica a todo match
 Patrones default exportados desde `index.ts`:
 
 ```ts
-export const DEFAULT_PATTERNS_AR: ReadonlyArray<RegexPattern>;   // los quince, en el orden de siempre
+export const DEFAULT_PATTERNS_AR: ReadonlyArray<RegexPattern>;   // los dieciocho; cada uno nuevo va detrás de su par (ADR-275)
 export const BASE_CATALOG: ReadonlyArray<CatalogFormat>;          // los mismos, con su CatalogFormatInfo (ADR-221)
 ```
 
@@ -625,6 +627,10 @@ Casos del catálogo, los formatos del generador y las colisiones (v2.0.0; ADR-22
 55. **Un dato partido entre las dos fuentes** (el principio al final de `Page.text` y el resto al principio de `hiddenLayer.text`) no se encuentra: las fuentes no se concatenan.
 56. **`findLiteral` con la capa**: encuentra el literal en `hiddenLayer.text` con la marca. `searchText` con la misma consulta no lo encuentra en la capa.
 57. **Sin `hiddenLayer`**: la salida es idéntica a la de la v2.1.0, sin el campo en ninguna ocurrencia.
+58. **Montos** (ADR-275 §1): «$ 12.345.678,50», «U$S 12.345.678», «12.345.678 pesos» y «12.345.678,50» no emiten `DNI`. «DNI 12.345.678, 30 años» y «12.345.678, de» sí. Una copia del usuario de `dni-ar` no pasa por esta guarda.
+59. **Citas de normas** (ADR-275 §1): «LEY 123», «ART 245» y «LCT 245» no emiten `Plate`. «dominio ART 245» y «ABC 123» sí.
+60. **Formas nuevas** (ADR-275 §2 y §3). Emiten, con el mismo `normalizedValue` que su forma canónica: «CUIT 20-12.345.678-6» (con dígito válido), «DNI 12 345 678», «D.N.I. 12.345. 678», «Tel. (011) 4567-8901», «(0351) 15 422 7788», «05.03.2021», «1ro de marzo de 2021», «14 días del mes de julio de 2022» y «14 de julio del año 2022». Las matrículas «Matrícula N° 12345», «Mat. 12345», «MP N° 12345» y «T° 45 F° 123» emiten `License`. No emiten: «son 12 345 678», «art. (12) 2020», «1.2.2020.4», «12.345.2021».
+61. **Carátulas** (ADR-275 §2 y §3): «Gómez Paz, Ana c/», «Gómez, Ana Y OTRO C/», «Firmado: GOMEZ, ANA», «causa Gómez, Ana María», «DE LA CRUZ, JUAN C/» y «GOMEZ ANA MARIA C/» emiten `Person` con el nombre entero, y `normalizedValue` con los nombres adelante. «Firmado: GOMEZ, ANA JUEZA» no incluye el cargo, ni «Autos Gómez, Ana c/» la palabra «Autos». «BANCO SANTA FE C/» no emite.
 
 ---
 
@@ -778,6 +784,13 @@ Casos del catálogo, los formatos del generador y las colisiones (v2.0.0; ADR-22
 | `a match never spans the page text and the hidden layer` | `edge.test.ts` | edge | caso 55 |
 | `findLiteral searches the hidden layer and searchText does not` | `unit.test.ts` | unit | caso 56 |
 | `pages without a hidden layer give the same output as before` | `unit.test.ts` | unit | caso 57 |
+| `an amount of money is not a DNI` | `unit.test.ts` | unit | caso 58 (ADR-275 §1) |
+| `a user copy of dni-ar skips the context guard` | `unit.test.ts` | unit | caso 58 |
+| `a law or article citation is not a plate` | `unit.test.ts` | unit | caso 59 |
+| `alternative spellings give the canonical normalized value` | `unit.test.ts` | unit | caso 60 |
+| `alternative spellings do not match without their cue` | `unit.test.ts` | unit | caso 60 |
+| `captions carry the whole name and nothing else` | `unit.test.ts` | unit | caso 61 |
+| `the ADR-275 patterns stay fast on hostile text` | `edge.test.ts` | edge | ADR-275: páginas de 100 000 caracteres de espacios, dígitos y mayúsculas |
 | `snapshot of occurrences for text-10p.pdf stable` | `snapshot.test.ts` | snapshot | fixture; desde la v2.0.0 cada ocurrencia suma `formatId`/`formatOrigin` y nada más |
 
 Fixtures: `tests/fixtures/text-10p.pdf` (con DNIs, CUITs, emails, teléfonos conocidos).
@@ -839,6 +852,7 @@ Fixtures: `tests/fixtures/text-10p.pdf` (con DNIs, CUITs, emails, teléfonos con
 - [x] 27. (1.1, frente F2 — **ADR-222**) **Colisiones.** `formatId` y `formatOrigin` en cada `Occurrence` de los formatos base y de las referencias (los del generador los llevan desde el ítem 25), y la resolución de solapamientos de §6 (origen en el orden y `emitirAmbos`). Casos 46 y 52. Con el origen en el orden, el test del caso 40 vuelve a los literales del spec: en F1 usa otros largos, porque `"20 12345678"` empata con `phone-mobile-ar` y `digit 8..8` con `dni-ar`, y con la resolución de siempre gana el base.
 - [x] 28. (1.1, frente F2 — **ADR-220 §6**) **Fallos.** Fallo por página (solo formatos del generador) y por definición: saltear el formato, `warn` sin texto (§11) y `REGEX_FINISHED.skippedFormats`, armado en `process` como dice §6 (ausente si no hay). El caso 47 completo, con su `skippedFormats`, y el 48.
 - [x] 29. (1.2 — **ADR-245 §4**) `process` y `findLiteral` recorren `hiddenLayer.text` por separado, mapean contra `hiddenLayer.words` y marcan `fromHiddenLayer`; `searchText` no cambia. El campo de `Occurrence` en `@anonly/shared` es precondición. Casos 53-57 de §13 y sus filas de §14.
+- [ ] 30. (1.3.2 — **ADR-275**) Guarda de contexto en `src/context-guard.ts`, formas nuevas y tres formatos. Casos 58 a 61.
 
 > **Estado Hito 4**: items 1–18 implementados, incluyendo el comportamiento funcional de cancelación
 > cooperativa (chequeo de `abortSignal` entre páginas) y de timeout por patrón custom (1000 ms).
@@ -856,9 +870,11 @@ Fixtures: `tests/fixtures/text-10p.pdf` (con DNIs, CUITs, emails, teléfonos con
 | Id | Nombre en la interfaz | País | Clase |
 |---|---|---|---|
 | `dni-ar` | DNI | AR | `structure` |
+| `dni-label-ar` | DNI con rótulo | AR | `control`: rótulo delante |
 | `cuit-ar` | CUIT/CUIL | AR | `control`: dígito verificador |
 | `phone-mobile-ar` | Celular | AR | `control`: ver la nota |
 | `phone-landline-ar` | Teléfono fijo | AR | `structure` |
+| `phone-paren-ar` | Teléfono con paréntesis | AR | `control`: característica entre paréntesis |
 | `email` | Email | universal | `control`: escáner de ADR-181 y búsqueda de ADR-211 |
 | `iban` | IBAN | universal | `control`: ISO 13616 |
 | `credit-card` | Tarjeta | universal | `control`: Luhn |
@@ -869,6 +885,7 @@ Fixtures: `tests/fixtures/text-10p.pdf` (con DNIs, CUITs, emails, teléfonos con
 | `plate-mercosur-ar` | Patente Mercosur | AR | `structure` |
 | `plate-mercosur-moto-ar` | Patente Mercosur de moto | AR | `structure` |
 | `caratula-ar` | Carátula (Apellido, Nombre) | universal | `control`: léxico de nombres |
+| `caratula-mayusculas-ar` | Carátula en mayúsculas | universal | `control`: léxico de nombres |
 | `address-keyword-ar` | Dirección con palabra clave | universal | `control`: palabras de vía |
 
 El orden de la tabla es el orden en que corren.
@@ -925,12 +942,48 @@ Los patrones exactos viven en `patterns/default-ar.ts` y son parte del contrato 
 
 La implementación debe respetar estos patrones y checksums. Cualquier cambio requiere ADR nuevo.
 
-**Los quince patrones pasan además por la guarda de corrida de §6** (ADR-075 §2): un match sin letras
+**Los dieciocho patrones pasan además por la guarda de corrida de §6** (ADR-075 §2): un match sin letras
 cuya corrida alfanumérica sí las tiene no se emite. La guarda no está en ningún `pattern` de la
 tabla porque no es una propiedad de los patrones sino del **contexto** del match, y por eso alcanza
 también a los formatos del generador (ADR-220 §2). En la práctica solo alcanza a los seis tipos puramente
 numéricos (§6): License, Plate (las tres variantes), IBAN y la dirección con palabra clave llevan letras en el match, así que la
 guarda no los mira nunca.
+
+### Patrones de ADR-275
+
+Reemplazan las filas CUIT, Date, Date en texto, License y Persona (carátula) de la tabla, y agregan tres formatos. Es el código del
+ensayo, comprobado con los casos 60 y 61; los nombres de las constantes son libres.
+
+```js
+const M="enero|febrero|marzo|abril|mayo|junio|julio|agosto|septiembre|setiembre|octubre|noviembre|diciembre";
+const ac=w=>[...w].map(c=>c.toUpperCase()===c?c:`[${c}${c.toUpperCase()}]`).join("");
+const alt=a=>a.map(ac).join("|");
+const W=String.raw`\p{Lu}[\p{L}'’]+`;
+const NOLEAD=`(?!(?:${alt(["autos","causa","expediente","caratulado","caratulada","caratulados","caratuladas","firmado","firmada","firma","perito","suscribe","suscriben","que","los","el","contra","juicio","demanda"])})(?!\\p{L}))`;
+const NOROLE=`(?!(?:${alt(["abogado","abogada","juez","jueza","fiscal","perito","secretario","secretaria","defensor","defensora","escribano","escribana","doctor","doctora","dni","cuit","cuil","argentino","argentina","contra","sobre"])})(?!\\p{L}))`;
+const GIVEN=`${NOROLE}${W}`;
+const SUR=`${NOLEAD}${W}(?:[ \\t]{1,3}${W}){0,2}`;
+const OTROS=`(?:\\s{1,3}[Yy]\\s{1,3}[Oo][Tt][Rr][OoAa][Ss]?)?`;
+const LBL=`(?<=(?:[Cc]aratulad[oa]s?|[Aa]utos|[Cc]ausa|[Ee]xpediente|[Ff]irmad[oa]|[Ff]irma|[Pp]erito|[Ss]uscriben?)\\s{0,3}[:,]?\\s{0,3}(?:a\\s{1,3})?)`;
+const S=String.raw`(?<![\p{L}\p{N}])`;
+export const R={
+ dniLabel:new RegExp(`(?<=${S}(?:[Dd]\\.?\\s?[Nn]\\.?\\s?[Ii]\\.?|${alt(["documento"])}|[Ll]\\.?[EeCc]\\.?)\\s{0,3}(?:[Nn][°ºRr][Oo]?\\.?)?\\s{0,3}:?\\s{0,3})\\d{1,2}[. ]{1,2}\\d{3}[. ]{1,2}\\d{3}(?![\\d]|[.,]\\d)`,"gu"),
+ cuit:/\b\d{2}[- ]?(?:\d{8}|\d{2}\.\d{3}\.\d{3})[- ]?\d\b/g,
+ phoneParen:/\(0?\d{2,4}\)[ -]?(?:15[ -]?)?\d{2,4}[ -]?\d{4}\b/g,
+ date:/\b(?:\d{1,2}[/-]\d{1,2}[/-]\d{2,4}|(?<![\d.])\d{1,2}\.\d{1,2}\.(?:19|20)\d{2}(?!\.?\d))\b/g,
+ dateText:new RegExp(`\\b\\d{1,2}\\s{0,3}(?:[°º]|[Ee]?[Rr][Oo]|[Ee][Rr])?\\s{1,3}(?:d[ií]as?\\s{1,3}del\\s{1,3}mes\\s{1,3})?de\\s{1,3}(?:${M})\\s{1,3}(?:del?\\s{1,3}(?:a[ñn]o\\s{1,3})?)\\d{4}\\b`,"gi"),
+ lic:new RegExp([String.raw`(?<=${S}[Mm]atr[íi]cula(?:\s{1,3}[Pp]rofesional)?\s{0,3}(?:[Nn][°º]|[Nn]ro\.?)?\s{0,3}:?\s{0,3})\d{1,3}(?:\.\d{3})+\b`,String.raw`(?<=${S}[Mm]atr[íi]cula(?:\s{1,3}[Pp]rofesional)?\s{0,3}(?:[Nn][°º]|[Nn]ro\.?)?\s{0,3}:?\s{0,3})\d{3,8}\b`,String.raw`${S}Mat\.\s{0,3}(?:[Nn][°º]\s{0,3})?\d{3,8}\b`,String.raw`\bM\.?[NP]\.?[\s-]*(?:[Nn][°º]\.?\s{0,3})?(?:\d{1,3}(?:\.\d{3})+|\d{3,8}(?:-\d)?)\b`,String.raw`${S}(?:T[°º]|[Tt]omo|TOMO)\s{0,3}\d{1,4}\s{0,3}[,-]?\s{0,3}(?:F[°º]|[Ff]olio|FOLIO)\s{0,3}\d{1,4}\b`].join("|"),"gu"),
+ car:new RegExp(`${S}${SUR},(?:\\s{1,3}${GIVEN}){1,3}(?=${OTROS}\\s{1,3}(?:[cs]\\/|[CS8$]\\/))|${LBL}${SUR},\\s{1,3}${GIVEN}(?:[ \\t]{1,3}${GIVEN}){0,2}(?!\\p{L})`,"gu"),
+ carMay:new RegExp(`${S}${NOLEAD}\\p{Lu}{2,}(?:[ \\t]{1,3}\\p{Lu}{2,}){1,3}(?=${OTROS}\\s{1,3}(?:[cs]\\/|[CS]\\/))`,"gu"),
+};
+```
+
+`dniLabel` es `dni-label-ar`, `cuit` es `cuit-ar`, `phoneParen` es `phone-paren-ar`, `date` es `date-ar`, `dateText` es `date-textual-ar`,
+`lic` es `license-ar`, `car` es `caratula-ar` y `carMay` es `caratula-mayusculas-ar`.
+
+- **Normalizadores**: `cuit-ar`, `dni-label-ar` y `phone-paren-ar` dejan solo los dígitos. `date-ar` acepta también el punto. `license-ar` suma quitar los espacios.
+- **`caratula-mayusculas-ar`**: si alguna palabra después de la primera está en `GENDER_LEXICON`, la primera pasa al final; si no, queda como está. Después, la primera del resultado tiene que estar en el léxico. No emite si alguna palabra es de una organización: `banco`, `provincia`, `municipalidad`, `estado`, `nacion`, `empresa`, `sociedad`, `asociacion`, `cooperativa`, `sindicato`, `obra`, `clinica`, `sanatorio`, `hospital`, `consorcio`, `sa`, `srl`, `sas`.
+- **Guarda de contexto** (`src/context-guard.ts`): corre junto a `passesRunGuard`, con el id del formato base. Las reglas y las listas son las de ADR-275 §1.
 
 > El patrón "Phone (AR mobile)" fue corregido en la versión 1.0.1 del spec agregando límites de
 > palabra (`\b`) en ambos extremos, consistente con los otros patrones de la tabla. Ver
