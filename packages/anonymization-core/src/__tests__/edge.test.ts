@@ -8,6 +8,7 @@ import {
   OfficePasswordRequiredError,
 } from "@anonly/convert-engine";
 import { ExportFailedError, type ExportEngineOutput } from "@anonly/export-engine";
+import { NerTimeoutError } from "@anonly/ner-engine";
 import { PdfInvalidError, PdfPasswordRequiredError } from "@anonly/pdf-engine";
 import { RenderFailedError } from "@anonly/render-engine";
 import {
@@ -58,6 +59,9 @@ import {
 import {
   createHiddenLayerHarness,
   createHiddenLayerPage,
+  createIncompleteHarness,
+  createMockEnginesWithNerPool,
+  incompletePages,
   createLayerWord,
   createOcrWordFor,
   createConvertWorkerHarness,
@@ -3485,6 +3489,8 @@ describe("Orchestrator — la opción de la capa invisible, casos límite (ADR-2
     expect(cancelled).toEqual(["user_requested"]);
     // No se descartó ninguna ocurrencia.
     expect(engines.grouping.dropOccurrences).not.toHaveBeenCalled();
+    // Ni quedó ninguna página como sin leer (ADR-279).
+    expect(incompletePages(orchestrator).unread).toEqual([]);
     // La config efectiva volvió a la opción apagada: pedirla de nuevo corre el OCR otra vez.
     harness.ocrGate = undefined;
     harness.ocrCalls.length = 0;
@@ -3613,5 +3619,196 @@ describe("Orchestrator — un PDF con texto que no se verifica (ADR-244 §7)", (
     await vi.waitFor(() => expect(engines.export.export).toHaveBeenCalledTimes(1));
     expect(failedSpy).not.toHaveBeenCalled();
     await orchestrator.dispose();
+  });
+});
+
+describe("Orchestrator — lo que no se pudo analizar, casos límite (ADR-279)", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  const textless = (index: number) => createPage({ index, requiresOCR: true });
+  const native = (index: number) => createPage({ index, text: "hola" });
+
+  it("a job that succeeds on retry leaves no mark", async () => {
+    const bus = createRealBus();
+    const worker = createFakeWorker();
+    const nerPool = new WorkerPool({
+      poolKey: "ner",
+      jobType: "ner-page",
+      size: 1,
+      maxQueue: 10,
+      maxRetries: 0,
+      baseRetryDelayMs: 1,
+      maxRetryDelayMs: 1,
+      bus,
+      logger: createMockLogger(),
+      workerFactory: () => worker,
+    });
+    const engines = createMockEnginesWithNerPool(nerPool);
+    wireHappyPathSpies(engines, bus, {
+      pdfOutput: createPdfEngineOutput({
+        document: createDocument({
+          pageCount: 1,
+          pages: [createPage({ index: 0, text: "Juan", words: [createWord({ text: "Juan" })] })],
+        }),
+      }),
+    });
+    // El motor de NER real, con su reintento de timeout.
+    vi.spyOn(engines.ner, "processPages").mockRestore();
+    await engines.ner.init({
+      bus,
+      logger: createMockLogger(),
+      cache: new LruCache(),
+      abortSignal: new AbortController().signal,
+      config: createEngineConfig(),
+    });
+    // Grouping está mockeado: su auto-finish al recibir NER_FINISHED, a mano.
+    bus.on(EventChannel.Ner, EngineEvents.NER_FINISHED, (p) => {
+      void engines.grouping.finishSession(p.documentId);
+    });
+    const orchestrator = new PipelineOrchestrator({
+      bus,
+      logger: createMockLogger(),
+      cache: new LruCache(),
+      config: createEngineConfig(),
+      engines,
+    });
+    const jobIds = () => runMessagesOf(worker).map((message) => message.jobId);
+
+    const importing = orchestrator.importDocument(createImportInput());
+    await vi.waitFor(() => expect(jobIds()).toHaveLength(1));
+    worker.emitMessage({
+      type: "FAILED",
+      jobId: jobIds()[0] ?? "",
+      error: new NerTimeoutError("doc-1", 0, 1).serialize(),
+    });
+    await vi.waitFor(() => expect(jobIds()).toHaveLength(2));
+    worker.emitMessage({ type: "COMPLETED", jobId: jobIds()[1] ?? "", result: { spans: [] } });
+    await importing;
+
+    expect(orchestrator.getState("doc-1").stage).toBe(PipelineStage.Ready);
+    expect(incompletePages(orchestrator)).toEqual({ unread: [], namesNotSearched: [] });
+  });
+
+  it("turning names off clears namesNotSearched", async () => {
+    const harness = await createIncompleteHarness({ pages: [native(0)], failNer: [0] });
+    const { orchestrator } = harness;
+    expect(incompletePages(orchestrator).namesNotSearched).toEqual([0]);
+
+    await orchestrator.reanalyze("doc-1", { ner: { enabled: false } });
+    expect(incompletePages(orchestrator).namesNotSearched).toEqual([]);
+    await orchestrator.reanalyze("doc-1", { retryIncomplete: true });
+    expect(harness.nerCalls).toEqual([]);
+  });
+
+  it("retryIncomplete that fails again keeps the mark", async () => {
+    const harness = await createIncompleteHarness({
+      pages: [textless(0), native(1)],
+      textlessPages: [0],
+      failOcr: [0],
+      failNer: [1],
+    });
+    const { orchestrator } = harness;
+
+    await orchestrator.reanalyze("doc-1", { retryIncomplete: true });
+
+    expect(harness.ocrCalls).toEqual([["0"]]);
+    expect(incompletePages(orchestrator)).toEqual({ unread: [0], namesNotSearched: [1] });
+    expect(orchestrator.getState("doc-1").stage).toBe(PipelineStage.Ready);
+  });
+
+  it("retryIncomplete with nothing pending is a no-op", async () => {
+    const harness = await createIncompleteHarness({ pages: [textless(0)], textlessPages: [0] });
+    const { orchestrator, engines, bus } = harness;
+    const events: string[] = [];
+    bus.on(EventChannel.Pipeline, EngineEvents.PIPELINE_STAGE_CHANGED, (p) => events.push(p.stage));
+    bus.on(EventChannel.Pipeline, EngineEvents.PIPELINE_READY, () => events.push("ready"));
+    const reopen = vi.spyOn(engines.grouping, "reopenSession");
+    const discard = vi.spyOn(engines.grouping, "discardCheckpoints");
+
+    await orchestrator.reanalyze("doc-1", { retryIncomplete: true });
+
+    expect(events).toEqual([]);
+    expect(reopen).not.toHaveBeenCalled();
+    expect(discard).not.toHaveBeenCalled();
+    expect(harness.ocrCalls).toEqual([]);
+  });
+
+  it("retryIncomplete rejects combined patches and a failed document", async () => {
+    const harness = await createIncompleteHarness({ pages: [native(0)], failNer: [0] });
+    const { orchestrator, engines, bus } = harness;
+    const events: string[] = [];
+    bus.on(EventChannel.Pipeline, EngineEvents.PIPELINE_STAGE_CHANGED, (p) => events.push(p.stage));
+    const reopen = vi.spyOn(engines.grouping, "reopenSession");
+
+    for (const patch of [
+      { retryIncomplete: true as const, ner: { enabled: false } },
+      { retryIncomplete: true as const, ocr: { languages: ["eng"] } },
+    ]) {
+      await expect(orchestrator.reanalyze("doc-1", patch)).rejects.toThrow(InvalidInputError);
+    }
+    await expect(
+      // @ts-expect-error un cliente sin tipos manda cualquier cosa: la forma se valida en runtime
+      orchestrator.reanalyze("doc-1", { retryIncomplete: false }),
+    ).rejects.toThrow(InvalidInputError);
+    expect(events).toEqual([]);
+    expect(reopen).not.toHaveBeenCalled();
+    expect(incompletePages(orchestrator).namesNotSearched).toEqual([0]);
+
+    // Un análisis que se corta deja el documento en Failed.
+    vi.spyOn(engines.ner, "processPages").mockRejectedValue(new Error("sin modelo"));
+    await orchestrator.reanalyze("doc-1", { retryIncomplete: true });
+    expect(orchestrator.getState("doc-1").stage).toBe(PipelineStage.Failed);
+    reopen.mockClear();
+    await expect(orchestrator.reanalyze("doc-1", { retryIncomplete: true })).rejects.toThrow(
+      InvalidInputError,
+    );
+    expect(reopen).not.toHaveBeenCalled();
+    expect(orchestrator.getState("doc-1").stage).toBe(PipelineStage.Failed);
+  });
+
+  it("cancelling retryIncomplete keeps the unfinished pages marked", async () => {
+    const harness = await createIncompleteHarness({
+      pages: [textless(0), textless(1), native(2), native(3)],
+      textlessPages: [0, 1],
+      failOcr: [0, 1],
+      failNer: [2, 3],
+    });
+    const { orchestrator, bus } = harness;
+    const cancelled: string[] = [];
+    bus.on(EventChannel.Pipeline, EngineEvents.PIPELINE_CANCELLED, (p) => cancelled.push(p.reason));
+    harness.failOcr.clear();
+    harness.failNer.clear();
+
+    // En OCRing: la 0 ya se leyó, la 1 no.
+    const ocrGate = createDeferred<void>();
+    harness.ocrGate = { pageIndex: 1, gate: ocrGate };
+    const reading = orchestrator.reanalyze("doc-1", { retryIncomplete: true });
+    await vi.waitFor(() => expect(incompletePages(orchestrator).unread).toEqual([1]));
+    const cancelling = orchestrator.cancel("doc-1");
+    ocrGate.reject(new CancelledError("doc-1"));
+    await cancelling;
+    await reading;
+    // La 0 se releyó y la 1 se descartó: a ninguna se le buscaron nombres todavía.
+    expect(incompletePages(orchestrator)).toEqual({ unread: [1], namesNotSearched: [0, 1, 2, 3] });
+    expect(harness.nerCalls).toEqual([]);
+    expect(orchestrator.getState("doc-1").stage).toBe(PipelineStage.Ready);
+
+    // Buscando nombres: la 2 ya terminó, la 3 no.
+    harness.ocrGate = undefined;
+    const nerGate = createDeferred<void>();
+    harness.nerGate = { pageIndex: 3, gate: nerGate };
+    const searching = orchestrator.reanalyze("doc-1", { retryIncomplete: true });
+    await vi.waitFor(() => expect(incompletePages(orchestrator).namesNotSearched).toEqual([3]));
+    const cancellingNames = orchestrator.cancel("doc-1");
+    nerGate.reject(new CancelledError("doc-1"));
+    await cancellingNames;
+    await searching;
+    // El reintento siguiente les buscó nombres, también a la 0, que ya estaba leída.
+    expect(harness.nerCalls).toEqual([[0, 1, 2, 3]]);
+    expect(incompletePages(orchestrator)).toEqual({ unread: [], namesNotSearched: [3] });
+    expect(orchestrator.getState("doc-1").stage).toBe(PipelineStage.Ready);
+    expect(cancelled).toEqual(["user_requested", "user_requested"]);
   });
 });
