@@ -39,14 +39,16 @@ Un apellido suelto que el modelo no vio **no** se busca: puede ser otra persona 
 ### 2. Partir lo que cruza un fin de oración
 
 Un span se parte donde hay un punto seguido de espacio y mayúscula, si la palabra antes del punto tiene cuatro letras o más y no es una
-abreviatura de una lista cerrada (`Avda.`, `Gral.`, `Excma.`, `Prof.`, `Pcia.`, `Depto.`…). «Dr. Paz» y «Sur S.A. Rosario» no se parten. Cada
+abreviatura de una lista cerrada (`Avda.`, `Gral.`, `Excma.`, `Prof.`, `Pcia.`, `Depto.`…). «Dr. Paz» y «Sur S.A. Rosario» no se parten. Todo
+tratamiento abreviado de §3 es también una abreviatura (`Cdor.`, `Abog.`), igual que `Hosp.`. Cada
 parte conserva el tipo y la confianza. Se parte antes de extender las direcciones.
 
 ### 3. Un tratamiento o un rótulo solo no es un dato
 
 Se descarta una ocurrencia si **todas** sus palabras son tratamientos o rótulos de una lista cerrada (`sr`, `sra`, `srta`, `dr`, `dra`, `don`,
-`doña`, `lic`, `ing`, `dni`, `cuit`, `cuil`, `domicilio`, `dirección`, `teléfono`), o si no tiene al menos dos letras o dígitos seguidos. Vale
-también para «D.N.I.». Al sacarla no se destapa nada: el dato va al lado, en su propia ocurrencia.
+`doña`, `lic`, `ing`, `dni`, `cuit`, `cuil`, `domicilio`, `dirección`, `teléfono`), o si es una sola letra o no tiene ninguna. Vale
+también para «D.N.I.». Las iniciales de una persona («J. P.», «M. A. G.») **se conservan**: suelen nombrar a un menor. Al sacar un
+tratamiento no se destapa nada: el dato va al lado, en su propia ocurrencia.
 
 ## Alternativas consideradas
 

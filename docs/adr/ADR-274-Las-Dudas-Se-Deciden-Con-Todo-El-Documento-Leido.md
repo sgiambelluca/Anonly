@@ -26,7 +26,7 @@ llegar**: se guarda en la sesión, sin evento. `finishSession` las decide despu�
 inferir géneros y renumerar, **en orden documental** y no de llegada. Los empates se ordenan por tipo y después por valor.
 
 El usuario no ve la diferencia: la pantalla de análisis dura hasta que termina (ADR-150). Si el análisis se cancela o falla antes, las
-dudas no se muestran. `dropOccurrences` también saca las guardadas que alcanza su filtro, y la copia de sesión para deshacer las incluye.
+dudas no se muestran. Al cancelar un reanálisis sí se deciden: el documento vuelve a estar listo. `dropOccurrences` también saca las guardadas que alcanza su filtro, y la copia de sesión para deshacer las incluye.
 
 ### 2. Qué se hace con cada una
 
@@ -36,6 +36,7 @@ En este orden, y termina en el primero que se cumple:
 2. **Ya está tapada.** Si una ocurrencia registrada de **cualquier tipo**, de un grupo con `enabled: true`, la contiene entera
    (`fragmentsContain`, que cuenta como contenidas a dos cajas iguales), se descarta con un `debug`, sin conflicto. Si el usuario apaga
    después ese grupo, no se vuelve a ofrecer: vio ese texto y decidió dejarlo a la vista. Es el criterio de ADR-117 para una detección.
+   Si lo que se va es la ocurrencia que la tapaba (`dropOccurrences`, por ejemplo al apagar un formato), la duda vuelve a la espera.
 3. **Coincide exacto con un grupo de su tipo.** Como hoy: conflicto `low_confidence`, y entra al grupo (ADR-116).
 4. **Coincide exacto con un grupo de otro tipo** de texto libre. Entra a ese grupo, con el mismo conflicto. Primero se busca entre los
    confirmados (`enabled: true` y `needsReview: false`) y después entre los sugeridos; en cada caso gana el primero en orden de creación.
@@ -47,7 +48,14 @@ En este orden, y termina en el primero que se cumple:
 **La capa invisible y las dudas del OCR.** La fusión de ADR-245 §4 mira también las dudas del OCR guardadas, con la misma regla de superposición:
 
 - las dos son dudas: la de la capa se descarta y queda la del OCR;
-- la de la capa es segura: se registra, y la duda del OCR se descarta. Es el mismo dato, y así queda tapado y no como «?».
+- la de la capa es segura y **cubre al menos el 90 % del área de la duda**: se registra, y la duda del OCR se descarta. Es el mismo dato, y
+  así queda tapado y no como «?»;
+- la de la capa es segura y cubre menos: se registran las dos por separado, cada una por su camino. «Juan» en la capa no borra «Juan Pérez
+  Etcheverry» del OCR.
+
+**Contención sin importar el orden.** ADR-117 descarta una ocurrencia contenida en otra del mismo tipo solo si llega después. En
+`finishSession`, antes de decidir las dudas, también se saca la que llegó antes: si está contenida entera en otra del mismo tipo, las dos
+son de detectores y sus dos grupos están activos, sale de su grupo como en `dropOccurrences`. Una manual no se saca nunca.
 
 ### 3. Qué forma tiene que tener una sugerencia
 
@@ -97,5 +105,5 @@ Las listas (tratamientos y rótulos, palabras de domicilio, organismos y lo que 
 
 ## Validación
 
-Los tests de `Grouping_Engine.md` §14, casos 107 a 116, y la comparación antes y después sobre el dataset de referencia: menos «?»
+Los tests de `Grouping_Engine.md` §14, casos 107 a 118, y la comparación antes y después sobre el dataset de referencia: menos «?»
 inútiles, sin perder ninguna aparición tapada.
