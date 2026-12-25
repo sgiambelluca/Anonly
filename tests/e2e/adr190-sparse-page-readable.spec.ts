@@ -15,7 +15,7 @@
  * termina legible, sin aviso de "no se pudo leer", y con el DNI tapado.
  *
  * Cuatro combinaciones en un único test (una instancia de Electron, ciclo de
- * abrir → exportar → "Abrir otro documento", mismo patrón que
+ * abrir → exportar → "Listo" → cerrar la pestaña, mismo patrón que
  * `scenario-7-open-close-cycle.spec.ts`) en vez de cuatro specs: cada una abre
  * su propio Electron + carga el modelo de OCR real, y el costo dominante es
  * ese arranque, no el OCR de una sola página escasa.
@@ -57,6 +57,7 @@ import { resolve } from "node:path";
 
 import { degrees, PDFDocument, StandardFonts, rgb } from "pdf-lib";
 
+import { closeVisibleDocument } from "./support/closeDocument.js";
 import { captureDownload, expect, openApp, test } from "./support/electronApp.js";
 import {
   convertPdfRectsToRegions,
@@ -246,7 +247,8 @@ test("ADR-190: página escasa (nombre y DNI) a 150/300 dpi, derecha y girada —
       `${label}: la entidad no quedó tapada de negro en el export`,
     ).toBeGreaterThanOrEqual(0.6);
 
-    await exportDialog.getByRole("button", { name: "Abrir otro documento" }).click();
+    await exportDialog.getByRole("button", { name: "Listo" }).click();
+    await closeVisibleDocument(page);
     await expect(importButton, `${label}: vuelve a la pantalla de carga`).toBeVisible();
   }
 });
