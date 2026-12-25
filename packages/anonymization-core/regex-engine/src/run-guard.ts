@@ -11,6 +11,17 @@ const RUN_ALNUM_RE = /[\p{L}\p{N}]/u;
 const RUN_SEPARATOR_RE = /[-./]/;
 const HAS_LETTER_RE = /\p{L}/u;
 
+/*
+ * ADR-275 §5: lo que estos formatos base tienen pegado a la izquierda es su
+ * propio rótulo («Tel.(011)…», «DNI Nº12 345 678»), así que la corrida solo se
+ * mide hacia la derecha.
+ */
+const RIGHT_ONLY_FORMAT_IDS: ReadonlySet<string> = new Set([
+  "dni-label-ar",
+  "phone-paren-ar",
+  "license-ar",
+]);
+
 function isRunChar(ch: string | undefined): boolean {
   return ch !== undefined && RUN_ALNUM_RE.test(ch);
 }
@@ -78,8 +89,10 @@ export function passesRunGuard(
   startIndex: number,
   endIndexExclusive: number,
   rawValue: string,
+  formatId?: string,
 ): boolean {
   if (HAS_LETTER_RE.test(rawValue)) return true;
   const { start, end } = computeRunBounds(text, startIndex, endIndexExclusive);
-  return !HAS_LETTER_RE.test(text.slice(start, end));
+  const rightOnly = formatId !== undefined && RIGHT_ONLY_FORMAT_IDS.has(formatId);
+  return !HAS_LETTER_RE.test(text.slice(rightOnly ? startIndex : start, end));
 }
