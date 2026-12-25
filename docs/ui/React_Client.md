@@ -806,7 +806,7 @@ interface EntityFilters {
   readonly types: ReadonlySet<EntityTypeId>;                          // «Tipos» (ADR-229 §5, 2026-11-21)
   readonly formatIds: ReadonlySet<string>;                            // «Tus formatos»
   readonly modes: ReadonlySet<ReplacementMode>;                       // «Modo de reemplazo»
-  readonly review: ReadonlySet<"disabled" | "conflict" | "manual">;   // «Para revisar»
+  readonly review: ReadonlySet<"suggested" | "disabled" | "conflict" | "manual">;   // «Estado» (ADR-281 §1)
 }
 readonly filters: EntityFilters;
 setFilters(filters: EntityFilters): void;

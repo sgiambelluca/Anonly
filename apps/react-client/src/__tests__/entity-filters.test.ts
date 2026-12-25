@@ -51,7 +51,14 @@ describe("hasActiveFilters / activeFilterCount", () => {
   });
 });
 
-describe("«Para revisar»", () => {
+describe("«Estado»", () => {
+  it("«suggested»: solo las sugerencias sin decidir (ADR-281 §1)", () => {
+    const plain = makeGroup({ id: "a" });
+    const doubt = makeGroup({ id: "b", enabled: false, needsReview: true });
+    const review = new Set(["suggested"] as const);
+    expect(applyEntityFilters([plain, doubt], filters({ review }), none)).toEqual([doubt]);
+  });
+
   it("«disabled»: solo los desactivados", () => {
     const on = makeGroup({ id: "on" });
     const off = makeGroup({ id: "off", enabled: false });
@@ -249,8 +256,9 @@ describe("opciones del popover", () => {
     expect(MODE_FILTER_ORDER).toHaveLength(5);
   });
 
-  it("«Para revisar» ofrece las tres opciones, cada una con su línea", () => {
+  it("«Estado» ofrece las cuatro opciones, cada una con su línea", () => {
     expect(REVIEW_FILTER_OPTIONS.map((option) => option.value)).toEqual([
+      "suggested",
       "disabled",
       "conflict",
       "manual",

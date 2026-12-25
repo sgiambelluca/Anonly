@@ -88,6 +88,7 @@ import {
 import { EntityTypeGroup, type OwnTypeBand } from "./EntityTypeGroup.js";
 import { typePlural } from "./entityTypeLabels.js";
 import { RemoveDocumentTypeDialog } from "./RemoveDocumentTypeDialog.js";
+import { SuggestionsCard } from "./SuggestionsCard.js";
 import { groupNodeId, resolveTreeKey, typeNodeId, type TreeNode } from "./treeNavigation.js";
 import { userTypeDefinitions } from "./userTypes.js";
 import { useKnownUserTypes } from "./useUserTypes.js";
@@ -191,6 +192,10 @@ export function EntitiesPanel() {
     ),
   );
   const formatNameOf = userFormatNameOf(detection);
+  // El orden de la lista completa: el recorrido de sugerencias no depende de los filtros.
+  const groupsInOrder = entries.flatMap(([, groups]) =>
+    levelsInOrder(splitByFormat(groups, (formatId) => isUserFormat(detection, formatId))),
+  );
 
   function ownTypeBand(type: EntityTypeId): OwnTypeBand | undefined {
     const known = knownUserTypes.find((entry) => entry.definition.id === type);
@@ -440,6 +445,7 @@ export function EntitiesPanel() {
             <ChevronsDownUpIcon className="h-4 w-4" aria-hidden />
           </button>
         </div>
+        <SuggestionsCard groups={groupsInOrder} />
         {/*
           Nivel documento (ADR-087 §3.9): fuera del árbol y arriba de él.
           Estar entre las filas es exactamente lo que el tratamiento visual
