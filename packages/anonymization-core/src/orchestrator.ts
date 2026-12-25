@@ -175,7 +175,7 @@ function effectiveOcrDpi(page: Page | undefined, configuredDpi: number): number 
 
 // ─── reanalyze (ADR-038 §1): helpers de módulo (sin estado de instancia) ───
 
-const REANALYZE_PATCH_KEYS = new Set(["ner", "ocr"]);
+const REANALYZE_PATCH_KEYS = new Set(["ner", "ocr", "retryIncomplete"]);
 
 /**
  * Precondición de forma de `ReanalyzeConfigPatch` (ADR-038 §1, caso 21 del
@@ -189,13 +189,26 @@ function validateReanalyzePatch(patch: ReanalyzeConfigPatch): void {
   }
   const keys = Object.keys(patch);
   if (keys.length === 0) {
-    throw new InvalidInputError("ReanalyzeConfigPatch vacío: debe incluir 'ner' y/o 'ocr'.");
+    throw new InvalidInputError(
+      "ReanalyzeConfigPatch vacío: debe incluir 'ner', 'ocr' o 'retryIncomplete'.",
+    );
   }
   for (const key of keys) {
     if (!REANALYZE_PATCH_KEYS.has(key)) {
       throw new InvalidInputError(`Campo no soportado en ReanalyzeConfigPatch: '${key}'.`, {
         field: key,
       });
+    }
+  }
+  // ADR-279 §2: el reintento va solo, por el mismo motivo que ADR-081.
+  if ("retryIncomplete" in patch) {
+    if (patch.retryIncomplete !== true) {
+      throw new InvalidInputError("patch.retryIncomplete solo admite true (ADR-279 §2).");
+    }
+    if (patch.ner !== undefined || patch.ocr !== undefined) {
+      throw new InvalidInputError(
+        "ReanalyzeConfigPatch con 'retryIncomplete' no admite 'ner' ni 'ocr' (ADR-279 §2).",
+      );
     }
   }
   // ADR-081: `ner` + `ocr` en el mismo patch se rechaza. La regla 4 de
@@ -281,6 +294,37 @@ interface ReanalyzeOcrChange {
 
 function stringArraysEqual(a: ReadonlyArray<string>, b: ReadonlyArray<string>): boolean {
   return a.length === b.length && a.every((value, index) => value === b[index]);
+}
+
+// ─── Lo pendiente de analizar por página (ADR-279 §1): helpers de módulo ───
+
+/** documentId -> pageIndex -> envíos al motor que todavía no terminaron bien. */
+type PendingPages = Map<string, Map<number, number>>;
+
+/** Anota lo que se manda: la cuenta de cada página enviada reemplaza a la anterior. */
+function markSent(
+  pending: PendingPages,
+  documentId: string,
+  sentPageIndices: ReadonlyArray<number>,
+): void {
+  const counts = new Map<number, number>();
+  for (const pageIndex of sentPageIndices) counts.set(pageIndex, (counts.get(pageIndex) ?? 0) + 1);
+  const pages = pending.get(documentId) ?? new Map<number, number>();
+  for (const [pageIndex, count] of counts) pages.set(pageIndex, count);
+  pending.set(documentId, pages);
+}
+
+/** Descuenta un envío terminado; la página sin nada pendiente sale del mapa. */
+function markFinished(pending: PendingPages, documentId: string, pageIndex: number): void {
+  const pages = pending.get(documentId);
+  const count = pages?.get(pageIndex);
+  if (pages === undefined || count === undefined) return;
+  if (count > 1) pages.set(pageIndex, count - 1);
+  else pages.delete(pageIndex);
+}
+
+function pendingPageIndices(pending: PendingPages, documentId: string): ReadonlyArray<number> {
+  return [...(pending.get(documentId)?.keys() ?? [])].sort((a, b) => a - b);
 }
 
 // ─── Mediación grupos→Render del preview (ADR-044): helper de módulo ───
@@ -421,6 +465,9 @@ export class PipelineOrchestrator implements IPipelineOrchestrator {
   private readonly ocrRegionsByDocument = new Map<string, ReadonlyArray<OcrRegion>>();
   private readonly suspendedPreviews = new Set<string>();
   private readonly renderLoadedDocuments = new Set<string>();
+  // ADR-279 §1: lo que falta leer con OCR y lo que falta de buscar nombres.
+  private readonly pendingOcrByDocument: PendingPages = new Map();
+  private readonly pendingNerByDocument: PendingPages = new Map();
   private readonly exportQueues = new Map<string, ExportOptions[]>();
   private readonly exportInProgress = new Set<string>();
   // Caso 9: documentos con un export cancelado cuya llamada todavía no terminó.
@@ -1066,6 +1113,18 @@ export class PipelineOrchestrator implements IPipelineOrchestrator {
 
     validateReanalyzePatch(patch);
 
+    const retryIncomplete = patch.retryIncomplete === true;
+    if (retryIncomplete && state.stage === PipelineStage.Failed) {
+      // ADR-279 §2: ese análisis se cortó antes de tener qué reintentar.
+      throw new InvalidInputError(
+        `reanalyze con retryIncomplete no admite Failed: ${documentId}.`,
+        {
+          documentId,
+          stage: state.stage,
+        },
+      );
+    }
+
     const currentEffective = this.effectiveConfigFor(documentId);
     const nextEffective = mergeReanalyzePatch(currentEffective, patch);
     const nerChanged = currentEffective.ner.enabled !== nextEffective.ner.enabled;
@@ -1078,12 +1137,18 @@ export class PipelineOrchestrator implements IPipelineOrchestrator {
       patch.ocr?.readHiddenLayer !== undefined &&
       patch.ocr.readHiddenLayer !== previousReadHiddenLayer;
 
-    if (!nerChanged && !ocrChanged && !hiddenLayerChanged) {
+    const nothingPending =
+      pendingPageIndices(this.pendingOcrByDocument, documentId).length === 0 &&
+      pendingPageIndices(this.pendingNerByDocument, documentId).length === 0;
+    if (retryIncomplete) {
+      if (nothingPending) return; // Caso 73: sin nada pendiente, sin eventos.
+    } else if (!nerChanged && !ocrChanged && !hiddenLayerChanged) {
       // Caso 21: patch idéntico a la config efectiva vigente -> no-op sin eventos.
       return;
     }
 
-    this.effectiveConfigByDocument.set(documentId, nextEffective);
+    // ADR-279 §2: el reintento no cambia la configuración.
+    if (!retryIncomplete) this.effectiveConfigByDocument.set(documentId, nextEffective);
     // ADR-172 §1: descarta todos los puntos de restauración ANTES de reabrir
     // la sesión — restaurar a un estado anterior a esta re-detección tiraría
     // lo re-detectado.
@@ -1094,7 +1159,9 @@ export class PipelineOrchestrator implements IPipelineOrchestrator {
 
     this.reanalyzeInFlight.add(documentId);
     try {
-      if (ocrChanged || hiddenLayerChanged) {
+      if (retryIncomplete) {
+        await this.runRetryIncompleteFlow(documentId, ctx); // Casos 72 y 74.
+      } else if (ocrChanged || hiddenLayerChanged) {
         // Caso 20/patch combinado (caso "4" de ADR-038 §5): OCR primero, la
         // config NER final decide si además re-corre NER en las páginas re-OCR.
         // Casos 56 a 59 (ADR-245 §5): la opción de la capa invisible viaja por
@@ -1438,6 +1505,12 @@ export class PipelineOrchestrator implements IPipelineOrchestrator {
       height: page.height,
       ...(page.origin !== undefined ? { origin: page.origin } : {}),
       ...(page.hiddenLayerInWords === true ? { hiddenLayerInWords: true as const } : {}),
+      ...(this.pendingOcrByDocument.get(documentId)?.has(page.index) === true
+        ? { unread: true as const }
+        : {}),
+      ...(this.pendingNerByDocument.get(documentId)?.has(page.index) === true
+        ? { namesNotSearched: true as const }
+        : {}),
     }));
     return {
       pageCount: document.pageCount,
@@ -1577,6 +1650,11 @@ export class PipelineOrchestrator implements IPipelineOrchestrator {
     // batch, contra su `NerPool` (inyectada por el façade en
     // `create-core.ts`), mismo criterio que ADR-043/ADR-045 aplicaron a
     // render/OCR.
+    markSent(
+      this.pendingNerByDocument,
+      documentId,
+      document.pages.map((page) => page.index),
+    );
     await this.engines.ner.processPages(nerInputs, ctx);
     // Auto-finish vía la propia suscripción de GroupingEngine a NER_FINISHED
     // (regexFinished ya es true por reopenSession(expectRegex: false)).
@@ -1587,6 +1665,8 @@ export class PipelineOrchestrator implements IPipelineOrchestrator {
     this.setStage(documentId, PipelineStage.Grouping);
     this.engines.grouping.reopenSession(documentId, { expectRegex: false, expectNer: false });
     this.engines.grouping.dropOccurrences(documentId, { source: DetectionSource.NER });
+    // ADR-279 §1: con los nombres apagados no queda nada por buscar.
+    this.pendingNerByDocument.delete(documentId);
     await this.engines.grouping.finishSession(documentId);
   }
 
@@ -1668,6 +1748,8 @@ export class PipelineOrchestrator implements IPipelineOrchestrator {
 
     const ocrPages = [...new Set<number>([...requiresOcrPages, ...flipOn])].sort(byIndex);
     const needsOcr = ocrPages.length > 0 || retainedRegions.length > 0;
+    // Caso 58: lo que las páginas que cambian tenían pendiente antes del pase.
+    const pendingBeforeFlip = new Map(this.pendingOcrByDocument.get(documentId));
 
     this.setStage(documentId, needsOcr ? PipelineStage.OCRing : PipelineStage.Detecting);
     this.engines.grouping.reopenSession(documentId, {
@@ -1683,6 +1765,11 @@ export class PipelineOrchestrator implements IPipelineOrchestrator {
       this.engines.grouping.dropOccurrences(documentId, {
         pageIndices: [...languagePages].sort(byIndex),
       });
+      // Caso 71: sus nombres quedan pendientes desde que se descartan, no desde
+      // el despacho a NER, así una cancelación en el medio las deja marcadas.
+      if (effectiveConfig.ner.enabled) {
+        markSent(this.pendingNerByDocument, documentId, [...languagePages]);
+      }
     }
 
     if (needsOcr) {
@@ -1702,6 +1789,7 @@ export class PipelineOrchestrator implements IPipelineOrchestrator {
         // config efectiva vuelve a la opción de antes; no se descartó ninguna ocurrencia.
         if (flipOn.length > 0) {
           this.revertHiddenLayerFlips(documentId, allRegions, change.previousReadHiddenLayer);
+          this.restorePendingOcr(documentId, flipOn, pendingBeforeFlip);
         }
         throw err;
       } finally {
@@ -1730,11 +1818,16 @@ export class PipelineOrchestrator implements IPipelineOrchestrator {
       for (const index of flipOff) {
         updatedDocument = applyHiddenLayerOption(updatedDocument, index, false);
         this.incrementInteractionRevision(documentId, index);
+        // ADR-279 §1: la página vuelve a su capa y ya no hay lectura que hacerle.
+        this.pendingOcrByDocument.get(documentId)?.delete(index);
       }
       this.documents.set(documentId, updatedDocument);
       this.engines.grouping.dropOccurrences(documentId, {
         pageIndices: [...flipped].sort(byIndex),
       });
+      if (effectiveConfig.ner.enabled) {
+        markSent(this.pendingNerByDocument, documentId, [...flipped]); // Caso 71.
+      }
     }
 
     // Regex sobre el documento completo: el dedup de Grouping (ADR-038 §3)
@@ -1757,6 +1850,7 @@ export class PipelineOrchestrator implements IPipelineOrchestrator {
       .flatMap((page) => nerInputsForPage(documentId, page));
 
     this.progressByDocument.set(documentId, { total: affectedPages.size, current: 0 });
+    markSent(this.pendingNerByDocument, documentId, [...affectedPages]);
 
     // ADR-046 §7 (mismo tratamiento que el call site de
     // `runReanalyzeNerOnFlow`, aplicado acá por consistencia: el motor ya no
@@ -1767,6 +1861,82 @@ export class PipelineOrchestrator implements IPipelineOrchestrator {
     // cerró la sesión para cuando este await resuelve (misma nota de
     // sincronía). ADR-061 §5: mismo motivo que la rama de arriba.
     await this.reapplyManualLiterals(documentId, ctx);
+  }
+
+  /**
+   * ADR-279 §2: reintenta solo lo pendiente. Lee de nuevo las páginas `unread`
+   * (entera si `requiresOCR`, si no sus regiones retenidas), corre Regex sobre
+   * el documento completo (el dedup de ADR-038 §3 descarta lo que ya estaba) y
+   * busca nombres en las `namesNotSearched` más las releídas.
+   */
+  private async runRetryIncompleteFlow(documentId: string, ctx: EngineContext): Promise<void> {
+    const document = this.documents.get(documentId);
+    if (document === undefined) {
+      throw new InvalidInputError(`Documento ${documentId} no disponible para reanalyze.`, {
+        documentId,
+      });
+    }
+
+    const unread = new Set(pendingPageIndices(this.pendingOcrByDocument, documentId));
+    const ocrPages = [...unread].filter((index) => document.pages[index]?.requiresOCR === true);
+    const regions = (this.ocrRegionsByDocument.get(documentId) ?? []).filter(
+      (region) => unread.has(region.pageIndex) && !ocrPages.includes(region.pageIndex),
+    );
+    const reread = [...new Set([...ocrPages, ...regions.map((region) => region.pageIndex)])].sort(
+      (a, b) => a - b,
+    );
+    const nerPages = new Set<number>(
+      ctx.config.ner.enabled
+        ? [...pendingPageIndices(this.pendingNerByDocument, documentId), ...reread]
+        : [],
+    );
+
+    this.setStage(documentId, reread.length > 0 ? PipelineStage.OCRing : PipelineStage.Detecting);
+    this.engines.grouping.reopenSession(documentId, {
+      expectRegex: true,
+      expectNer: nerPages.size > 0,
+    });
+    if (reread.length > 0) {
+      this.engines.grouping.dropOccurrences(documentId, { pageIndices: reread });
+      if (ctx.config.ner.enabled) {
+        markSent(this.pendingNerByDocument, documentId, reread); // Caso 71.
+      }
+      await this.runOcrStage(documentId, ocrPages, regions, ctx);
+      this.setStage(documentId, PipelineStage.Detecting);
+    }
+
+    const updatedDocument = this.documents.get(documentId);
+    if (updatedDocument === undefined) {
+      throw new InvalidInputError(`Documento ${documentId} no disponible tras re-OCR.`, {
+        documentId,
+      });
+    }
+    await this.engines.regex.process({ document: updatedDocument }, ctx);
+
+    if (nerPages.size > 0) {
+      const nerInputs = updatedDocument.pages
+        .filter((page) => nerPages.has(page.index))
+        .flatMap((page) => nerInputsForPage(documentId, page));
+      this.progressByDocument.set(documentId, { total: nerPages.size, current: 0 });
+      markSent(this.pendingNerByDocument, documentId, [...nerPages]);
+      await this.engines.ner.processPages(nerInputs, ctx);
+    }
+
+    await this.reapplyManualLiterals(documentId, ctx); // ADR-061 §5.
+  }
+
+  /** Caso 58: las páginas revertidas quedan con lo pendiente que tenían antes del pase. */
+  private restorePendingOcr(
+    documentId: string,
+    pageIndices: ReadonlyArray<number>,
+    before: ReadonlyMap<number, number>,
+  ): void {
+    const pages = this.pendingOcrByDocument.get(documentId);
+    for (const pageIndex of pageIndices) {
+      const count = before.get(pageIndex);
+      if (count === undefined) pages?.delete(pageIndex);
+      else pages?.set(pageIndex, count);
+    }
   }
 
   /**
@@ -1901,6 +2071,8 @@ export class PipelineOrchestrator implements IPipelineOrchestrator {
     // estado por documento — no viven en el modelo de datos, así que no hay
     // otra copia de la que recuperarlas.
     this.ocrRegionsByDocument.delete(documentId);
+    this.pendingOcrByDocument.delete(documentId);
+    this.pendingNerByDocument.delete(documentId);
     this.exportQueues.delete(documentId);
     this.exportInProgress.delete(documentId);
     this.cancelledExports.delete(documentId);
@@ -1958,6 +2130,8 @@ export class PipelineOrchestrator implements IPipelineOrchestrator {
     this.wordBatch.clear();
     this.awaitingOfficePassword.clear();
     this.ocrRegionsByDocument.clear();
+    this.pendingOcrByDocument.clear();
+    this.pendingNerByDocument.clear();
     this.suspendedPreviews.clear();
     this.wantedPreviews.clear();
     this.renderLoadedDocuments.clear();
@@ -2218,6 +2392,11 @@ export class PipelineOrchestrator implements IPipelineOrchestrator {
     ocrRegions: ReadonlyArray<OcrRegion>,
     ctx: EngineContext,
   ): Promise<void> {
+    // ADR-279 §1: antes de cualquier espera, así una cancelación las deja marcadas.
+    markSent(this.pendingOcrByDocument, documentId, [
+      ...textlessPages,
+      ...ocrRegions.map((region) => region.pageIndex),
+    ]);
     try {
       // ADR-231: en caliente, el modelo de NER del documento anterior sigue
       // residente (ADR-167: 15 s de inactividad) y el OCR de este documento
@@ -2372,6 +2551,11 @@ export class PipelineOrchestrator implements IPipelineOrchestrator {
     // batch, contra su `NerPool` (inyectada por el façade en
     // `create-core.ts`), mismo criterio que ADR-045 aplicó a `processPages`
     // de OCR.
+    markSent(
+      this.pendingNerByDocument,
+      documentId,
+      document.pages.map((page) => page.index),
+    );
     await this.engines.ner.processPages(nerInputs, ctx);
     // Grouping auto-finaliza al recibir REGEX_FINISHED + NER_FINISHED por su
     // propia suscripción (sin cambios respecto de Hito 6); no hace falta
@@ -2841,6 +3025,8 @@ export class PipelineOrchestrator implements IPipelineOrchestrator {
             );
       this.documents.set(payload.documentId, updatedDocument);
       if (layerAside) flips?.add(payload.pageIndex);
+      // ADR-279 §1: recién acá. Sin palabras o sin fusión, la página sigue `unread`.
+      markFinished(this.pendingOcrByDocument, payload.documentId, payload.pageIndex);
     } catch (err: unknown) {
       this.logger.warn("fuseOcrPage/fuseOcrRegion falló para una página OCR.", {
         documentId: payload.documentId,
@@ -2898,6 +3084,7 @@ export class PipelineOrchestrator implements IPipelineOrchestrator {
     // fijado en runDetectionStage; current incrementa una vez por cada
     // NER_PAGE_FINISHED (spec Orchestrator.md §8).
     this.bumpProgress(payload.documentId);
+    markFinished(this.pendingNerByDocument, payload.documentId, payload.pageIndex);
   }
 
   private handleGroupingFinished(payload: GroupingFinished): void {
