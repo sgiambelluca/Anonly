@@ -1,3 +1,4 @@
+import { existsSync } from "node:fs";
 import { stat } from "node:fs/promises";
 import { totalmem } from "node:os";
 import { basename, join } from "node:path";
@@ -11,6 +12,7 @@ import { convertPathsFrom, createConvertRequests } from "./convert-requests";
 import { createCrashPolicy } from "./crash-policy";
 import { PLATFORM_ARG, toDevicePlatform } from "./device-platform";
 import { rendererRoot, resolveAssetPath } from "./paths";
+import { createSaveFolder } from "./save-folder";
 import { headersFor, opensExternally } from "./security";
 import { createMacUpdateCheckPolicy } from "./update-check-policy";
 import { loadBridge, toUpdateEventPayload, type UpdateEventPayload } from "./updater";
@@ -195,10 +197,34 @@ function listenCloseRequests(): void {
   ipcMain.on("app:close-answer", (_event, accepted: unknown) => closeGuard.answer(accepted));
 }
 
+/** «Exportar varios» elige la carpeta una sola vez (ADR-280 §2). */
+const saveFolder = createSaveFolder({
+  async ask() {
+    const window = currentWindow();
+    if (window === undefined) return null;
+    const { canceled, filePaths } = await dialog.showOpenDialog(window, {
+      title: "Elegí dónde guardar las copias",
+      buttonLabel: "Guardar acá",
+      properties: ["openDirectory", "createDirectory"],
+    });
+    return canceled ? null : (filePaths[0] ?? null);
+  },
+  exists: existsSync,
+  // La raíz de un disco no tiene nombre: se muestra tal cual.
+  nameOf: (path) => basename(path) || path,
+});
+
+function listenSaveFolder(): void {
+  ipcMain.handle("app:choose-save-folder", () => saveFolder.choose());
+  ipcMain.on("app:end-save-folder", () => saveFolder.end());
+}
+
 /** Cómo terminó cada descarga (ADR-280 §2). Va el nombre elegido, nunca la carpeta. */
 function reportDownloads(): void {
   session.defaultSession.on("will-download", (_event, item, webContents) => {
     const url = item.getURL();
+    const path = saveFolder.pathFor(url, item.getFilename());
+    if (path !== null) item.setSavePath(path);
     item.once("done", (_done, state) => {
       if (webContents.isDestroyed()) return;
       const name = basename(item.getSavePath() || item.getFilename());
@@ -216,6 +242,7 @@ function recoverFromCrashes(window: BrowserWindow): void {
     if (action === "ignore" || window.isDestroyed()) return;
     // Lo que había en memoria ya no está: no queda nada por lo que preguntar.
     closeGuard.reset();
+    saveFolder.end();
     if (action === "recover") {
       void window.loadURL(`${ORIGIN}/index.html?recovered=1`);
       return;
@@ -294,6 +321,7 @@ async function bootstrap(): Promise<void> {
       appMenuTemplate({ platform: process.platform, isPackaged: app.isPackaged }),
     ),
   );
+  listenSaveFolder();
   reportDownloads();
   // Antes que el actualizador: su cierre para instalar espera a la respuesta.
   app.on("before-quit", (event) => closeGuard.onBeforeQuit(event));
