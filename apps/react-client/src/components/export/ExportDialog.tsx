@@ -169,7 +169,7 @@ export function ExportDialog({ open, onClose }: ExportDialogProps) {
     // del nombre que el usuario había escrito.
     // «Exportar varios» lo pide sin pasar por este diálogo: vale lo que pidió.
     if (exportResult !== null && exportOptions !== null) {
-      setFilename(exportOptions.filename);
+      setFilename(exportOptions.filename.replace(/\.(pdf|docx)$/i, ""));
       setOutput(exportOptions.output ?? "pdf-image");
     } else if (exportResult === null) {
       setFilename(defaultBasename);

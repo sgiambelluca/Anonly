@@ -53,8 +53,6 @@ describe("entityLineStatus", () => {
     });
     expect(entityLineStatus([match(0)], [wrapped]).kind).toBe("found");
     expect(entityLineStatus([{ ...match(0), bbox: bottom }], [wrapped]).kind).toBe("hidden");
-    const whole = { x: 10, y: 10, width: 390, height: 25 };
-    expect(entityLineStatus([{ ...match(0), bbox: whole }], [wrapped]).kind).toBe("hidden");
   });
 
   it("distingue lo que no aparece", () => {

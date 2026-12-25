@@ -49,12 +49,10 @@ function contains(outer: BoundingBox, inner: BoundingBox): boolean {
 
 /**
  * Una entidad partida en dos renglones se compara por tramo (ADR-074): su caja
- * entera abarca texto que no está oculto. Un hallazgo partido no trae sus
- * tramos, así que vale si su caja es la misma.
+ * entera abarca texto que no está oculto.
  */
 function covers(member: OccurrenceRef, box: BoundingBox): boolean {
-  if ((member.fragments ?? [member.bbox]).some((part) => contains(part, box))) return true;
-  return contains(member.bbox, box) && contains(box, member.bbox);
+  return (member.fragments ?? [member.bbox]).some((part) => contains(part, box));
 }
 
 /** Si cada aparición está dentro de una entidad activa, agregarlo no cambia nada. */
