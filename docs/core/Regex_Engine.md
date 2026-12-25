@@ -630,7 +630,7 @@ Casos del catálogo, los formatos del generador y las colisiones (v2.0.0; ADR-22
 58. **Montos** (ADR-275 §1): «$ 12.345.678,50», «U$S 12.345.678», «12.345.678 pesos» y «12.345.678,50» no emiten `DNI`. «DNI 12.345.678, 30 años» y «12.345.678, de» sí. Una copia del usuario de `dni-ar` no pasa por esta guarda.
 59. **Citas de normas** (ADR-275 §1): «LEY 123», «ART 245» y «LCT 245» no emiten `Plate`. «dominio ART 245» y «ABC 123» sí.
 60. **Formas nuevas** (ADR-275 §2 y §3). Emiten, con el mismo `normalizedValue` que su forma canónica: «CUIT 20-12.345.678-6» (con dígito válido), «DNI 12 345 678», «D.N.I. 12.345. 678», «Tel. (011) 4567-8901», «(0351) 15 422 7788», «05.03.2021», «1ro de marzo de 2021», «14 días del mes de julio de 2022» y «14 de julio del año 2022». Las matrículas «Matrícula N° 12345», «Mat. 12345», «MP N° 12345» y «T° 45 F° 123» emiten `License`. No emiten: «son 12 345 678», «art. (12) 2020», «1.2.2020.4», «12.345.2021».
-61. **Carátulas** (ADR-275 §2 y §3): «Gómez Paz, Ana c/», «Gómez, Ana Y OTRO C/», «Firmado: GOMEZ, ANA», «DE LA CRUZ, JUAN C/» y «GOMEZ ANA MARIA C/» emiten `Person` con el nombre entero, y `normalizedValue` con los nombres adelante. «Firmado: GOMEZ, ANA JUEZA» no incluye el cargo, ni «Autos Gómez, Ana c/» la palabra «Autos». «causa Gómez, Ana María» da «Gómez, Ana»: sin cierre se toma un solo nombre (caso 31). «ANA MARIA GOMEZ C/» y «DE LA CRUZ JUAN C/» también emiten. «BANCO SANTA FE C/» no emite.
+61. **Carátulas** (ADR-275 §2 y §3): «Gómez Paz, Ana c/», «Gómez, Ana Y OTRO C/», «Firmado: GOMEZ, ANA», «DE LA CRUZ, JUAN C/» y «GOMEZ ANA MARIA C/» emiten `Person` con el nombre entero, y `normalizedValue` con los nombres adelante. «Firmado: GOMEZ, ANA JUEZA» no incluye el cargo, ni «En Autos Gómez, Ana c/» las palabras «En Autos», ni «Señor Juez Gómez, Ana c/» el tratamiento, ni «EN AUTOS GOMEZ ANA C/». «causa Gómez, Ana María» da «Gómez, Ana»: sin cierre se toma un solo nombre (caso 31). «ANA MARIA GOMEZ C/» y «DE LA CRUZ JUAN C/» también emiten. «BANCO SANTA FE C/» no emite.
 
 ---
 
@@ -852,7 +852,7 @@ Fixtures: `tests/fixtures/text-10p.pdf` (con DNIs, CUITs, emails, teléfonos con
 - [x] 27. (1.1, frente F2 — **ADR-222**) **Colisiones.** `formatId` y `formatOrigin` en cada `Occurrence` de los formatos base y de las referencias (los del generador los llevan desde el ítem 25), y la resolución de solapamientos de §6 (origen en el orden y `emitirAmbos`). Casos 46 y 52. Con el origen en el orden, el test del caso 40 vuelve a los literales del spec: en F1 usa otros largos, porque `"20 12345678"` empata con `phone-mobile-ar` y `digit 8..8` con `dni-ar`, y con la resolución de siempre gana el base.
 - [x] 28. (1.1, frente F2 — **ADR-220 §6**) **Fallos.** Fallo por página (solo formatos del generador) y por definición: saltear el formato, `warn` sin texto (§11) y `REGEX_FINISHED.skippedFormats`, armado en `process` como dice §6 (ausente si no hay). El caso 47 completo, con su `skippedFormats`, y el 48.
 - [x] 29. (1.2 — **ADR-245 §4**) `process` y `findLiteral` recorren `hiddenLayer.text` por separado, mapean contra `hiddenLayer.words` y marcan `fromHiddenLayer`; `searchText` no cambia. El campo de `Occurrence` en `@anonly/shared` es precondición. Casos 53-57 de §13 y sus filas de §14.
-- [ ] 30. (1.3.2 — **ADR-275**) Guarda de contexto en `src/context-guard.ts`, formas nuevas y tres formatos. Casos 58 a 61.
+- [x] 30. (1.3.2 — **ADR-275**) Guarda de contexto en `src/context-guard.ts`, formas nuevas y tres formatos. Casos 58 a 61.
 
 > **Estado Hito 4**: items 1–18 implementados, incluyendo el comportamiento funcional de cancelación
 > cooperativa (chequeo de `abortSignal` entre páginas) y de timeout por patrón custom (1000 ms).
@@ -962,7 +962,7 @@ const W=String.raw`\p{Lu}[\p{L}'’]{1,30}`;
 const NOLEAD=`(?!(?:${alt(["autos","causa","expediente","caratulado","caratulada","caratulados","caratuladas","firmado","firmada","firma","perito","suscribe","suscriben","que","los","el","contra","juicio","demanda"])})(?!\\p{L}))`;
 const NOROLE=`(?!(?:${alt(["abogado","abogada","juez","jueza","fiscal","perito","secretario","secretaria","defensor","defensora","escribano","escribana","doctor","doctora","dni","cuit","cuil","argentino","argentina","contra","sobre"])})(?!\\p{L}))`;
 const GIVEN=`${NOROLE}${W}`;
-const SUR=`${NOLEAD}${W}(?:[ \\t]{1,3}${W}){0,2}`;
+const SUR=`${NOLEAD}${W}(?:[ \\t]{1,3}${NOLEAD}${W}){0,2}`; // cada palabra, no solo la primera
 const OTROS=`(?:\\s{1,3}[Yy]\\s{1,3}[Oo][Tt][Rr][OoAa][Ss]?)?`;
 const LBL=`(?<=(?:[Cc]aratulad[oa]s?|[Aa]utos|[Cc]ausa|[Ee]xpediente|[Ff]irmad[oa]|[Ff]irma|[Pp]erito|[Ss]uscriben?)\\s{0,3}[:,]?\\s{0,3}(?:a\\s{1,3})?)`;
 const S=String.raw`(?<![\p{L}\p{N}])`;
@@ -981,6 +981,7 @@ export const R={
 `dniLabel` es `dni-label-ar`, `cuit` es `cuit-ar`, `phoneParen` es `phone-paren-ar`, `date` es `date-ar`, `dateText` es `date-textual-ar`,
 `lic` es `license-ar`, `car` es `caratula-ar` y `carMay` es `caratula-mayusculas-ar`.
 
+- **`NOLEAD`** se aplica a cada palabra del apellido, y en `caratula-mayusculas-ar` a cada palabra. A su lista se suman `en`, `por`, `se`, `visto`, `vistos`, `señor`, `señora`, `sr`, `sra`, `dr`, `dra`, `doctor`, `doctora`, `juez` y `jueza`.
 - **Normalizadores**: `cuit-ar`, `dni-label-ar` y `phone-paren-ar` dejan solo los dígitos. `date-ar` acepta también el punto. `license-ar` suma quitar los espacios.
 - **`caratula-mayusculas-ar`**: las palabras anteriores a la primera que está en `GENDER_LEXICON` pasan al final, en su orden («gomez ana maria» → «ana maria gomez»; «ana maria gomez» queda igual). Después, la primera del resultado tiene que estar en el léxico. No emite si alguna palabra es de una organización: `banco`, `provincia`, `municipalidad`, `estado`, `nacion`, `empresa`, `sociedad`, `asociacion`, `cooperativa`, `sindicato`, `obra`, `clinica`, `sanatorio`, `hospital`, `consorcio`, `sa`, `srl`, `sas`.
 - **Guarda de corrida** en `dni-label-ar`, `phone-paren-ar` y `license-ar`: mira solo hacia la derecha (ADR-275 §5). «Tel.(011) 4567-8901» y «DNI Nº12 345 678» emiten.
