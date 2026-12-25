@@ -38,7 +38,7 @@ vi.mock("@huggingface/transformers", () => ({
 import { AbortRegistry } from "../abort-registry.js";
 import { exportBlobKey, previewBlobKey } from "../blob-tracker.js";
 import { LruCache } from "../cache.js";
-import { createCore, validateFormatsFile } from "../index.js";
+import { createCore, validateFormatsFile, type ReanalyzeConfigPatch } from "../index.js";
 import { selectLineWords } from "../line-words.js";
 import { PipelineOrchestrator } from "../orchestrator.js";
 import { detectSourceFormat } from "../source-format.js";
@@ -3810,5 +3810,47 @@ describe("Orchestrator — lo que no se pudo analizar, casos límite (ADR-279)",
     expect(incompletePages(orchestrator)).toEqual({ unread: [], namesNotSearched: [3] });
     expect(orchestrator.getState("doc-1").stage).toBe(PipelineStage.Ready);
     expect(cancelled).toEqual(["user_requested", "user_requested"]);
+  });
+
+  it("cancelling before Regex with names off keeps the re-read pages marked", async () => {
+    const harness = await createIncompleteHarness({
+      pages: [textless(0), textless(1)],
+      textlessPages: [0, 1],
+      failOcr: [1],
+    });
+    const { orchestrator, engines } = harness;
+    await orchestrator.reanalyze("doc-1", { ner: { enabled: false } });
+    harness.failOcr.clear();
+    const values = () =>
+      engines.grouping.getSnapshot("doc-1").groups.map((group) => group.canonicalValue);
+    const cancelBeforeRegex = async (patch: ReanalyzeConfigPatch) => {
+      const gate = createDeferred<void>();
+      const regex = vi.spyOn(engines.regex, "process").mockImplementationOnce(async () => {
+        await gate.promise;
+        return { documentId: "doc-1", occurrenceCount: 0, durationMs: 0 };
+      });
+      regex.mockClear();
+      const running = orchestrator.reanalyze("doc-1", patch);
+      await vi.waitFor(() => expect(regex).toHaveBeenCalled());
+      const cancelling = orchestrator.cancel("doc-1");
+      gate.reject(new CancelledError("doc-1"));
+      await cancelling;
+      await running;
+      regex.mockRestore();
+    };
+
+    // La 1 se leyó, pero nadie buscó datos en ella.
+    await cancelBeforeRegex({ retryIncomplete: true });
+    expect(values()).not.toContain("leido1@ejemplo.com");
+    expect(incompletePages(orchestrator)).toEqual({ unread: [1], namesNotSearched: [] });
+
+    // Cambiar los idiomas descarta las dos.
+    await cancelBeforeRegex({ ocr: { languages: ["eng"] } });
+    expect(values()).toEqual([]);
+    expect(incompletePages(orchestrator)).toEqual({ unread: [0, 1], namesNotSearched: [] });
+
+    await orchestrator.reanalyze("doc-1", { retryIncomplete: true });
+    expect(values().sort()).toEqual(["leido0@ejemplo.com", "leido1@ejemplo.com"]);
+    expect(incompletePages(orchestrator)).toEqual({ unread: [], namesNotSearched: [] });
   });
 });
