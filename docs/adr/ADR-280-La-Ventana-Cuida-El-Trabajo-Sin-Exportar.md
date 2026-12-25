@@ -18,9 +18,10 @@ botón, aunque la ventana de guardar se haya cancelado. Y si el proceso de la pa
 
 ### 1. Cerrar pregunta si hay algo sin exportar
 
-- El renderer avisa con `setUnsavedWork(boolean)` si hay documentos revisados cuya última versión no se guardó.
-- Con `true`, cerrar la ventana o salir se frena, y el contenedor pide confirmar por `onCloseRequest`. El renderer muestra el diálogo y
-  contesta `answerClose(boolean)`. Con `true` sigue lo que se había pedido, cerrar o salir; con `false` no pasa nada.
+- El renderer avisa con `setUnsavedWork(boolean)` si hay documentos abiertos.
+- Con `true`, cerrar la ventana o salir se frena, y el contenedor pide confirmar por `onCloseRequest`. Si
+  hay documentos revisados cuya última versión no se guardó, el renderer muestra el diálogo; si no, contesta que sí. La respuesta va por
+  `answerClose(boolean)`. Con `true` sigue lo que se había pedido, cerrar o salir; con `false` no pasa nada.
 - Esta guarda corre **antes** que la instalación al cerrar de ADR-197: la actualización no arranca mientras la pregunta está abierta.
 - «Reiniciar» para actualizar pregunta en el renderer, antes de pedir la instalación. Después, el cierre no vuelve a preguntar.
 - Si la ventana no responde o su proceso se cayó, se cierra sin preguntar: nadie podría contestar.
