@@ -13,7 +13,7 @@
  *   documento. **Si no hay ninguno, la sección no se muestra** (ADR-226 §3).
  * - **«Modo de reemplazo»**: cada modo con su glifo y su cantidad (ADR-250 §3); un
  *   modo que no usa ninguna entidad queda más claro.
- * - **«Para revisar»**: desactivadas, con conflicto, y agregadas o editadas a
+ * - **«Estado»**, arriba de todo: sugeridas, desactivadas, con conflicto, y agregadas o editadas a
  *   mano, cada una con una línea que dice qué es.
  *
  * Pie con «Quitar filtros» y «Listo». Los filtros son de la interfaz: no emiten
@@ -44,6 +44,7 @@ import {
 } from "./entityFilters.js";
 import { typePlural } from "./entityTypeLabels.js";
 import { REPLACEMENT_MODE_LABEL } from "./replacementModeOptions.js";
+import { pendingSuggestions } from "./suggestionWalk.js";
 import { userTypeDefinitions } from "./userTypes.js";
 import { useKnownUserTypes } from "./useUserTypes.js";
 
@@ -189,6 +190,33 @@ export function EntityFiltersPopover({ groups, typeEntries }: EntityFiltersPopov
           }
         >
           <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-3">
+            <Section title="Estado">
+              {REVIEW_FILTER_OPTIONS.map((option) => (
+                <Checkbox
+                  key={option.value}
+                  checked={filters.review.has(option.value)}
+                  onCheckedChange={() =>
+                    store().setFilters({
+                      ...store().filters,
+                      review: toggleInSet(store().filters.review, option.value),
+                    })
+                  }
+                  label={
+                    <span className="flex min-w-0 flex-1 flex-col">
+                      <span className="flex items-center gap-1.5">
+                        <span className="min-w-0 flex-1 truncate">{option.label}</span>
+                        {option.value === "suggested" ? (
+                          <span className="shrink-0 tabular-nums text-text-secondary">
+                            {pendingSuggestions(groups).length}
+                          </span>
+                        ) : null}
+                      </span>
+                      <span className="text-text-secondary">{option.description}</span>
+                    </span>
+                  }
+                />
+              ))}
+            </Section>
             {typeOptions.length > 0 ? (
               <Section title="Tipos">
                 <div className="grid grid-cols-2 gap-x-3 gap-y-2">
@@ -273,26 +301,6 @@ export function EntityFiltersPopover({ groups, typeEntries }: EntityFiltersPopov
                     }
                   />
                 </div>
-              ))}
-            </Section>
-            <Section title="Para revisar">
-              {REVIEW_FILTER_OPTIONS.map((option) => (
-                <Checkbox
-                  key={option.value}
-                  checked={filters.review.has(option.value)}
-                  onCheckedChange={() =>
-                    store().setFilters({
-                      ...store().filters,
-                      review: toggleInSet(store().filters.review, option.value),
-                    })
-                  }
-                  label={
-                    <span className="flex min-w-0 flex-1 flex-col">
-                      <span>{option.label}</span>
-                      <span className="text-text-secondary">{option.description}</span>
-                    </span>
-                  }
-                />
               ))}
             </Section>
           </div>

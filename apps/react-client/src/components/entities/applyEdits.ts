@@ -29,6 +29,7 @@ import { removedGroupOverlapReveal } from "../conflicts/conflictResolution.js";
 import { editToast, recordEdit } from "./editHistory.js";
 import { typeChangeToastText } from "./editPreviews.js";
 import { typeSingular } from "./entityTypeLabels.js";
+import { SUGGESTIONS_DONE_TEXT, suggestionDecisionText } from "./suggestionWalk.js";
 import {
   discardedTextToastText,
   enabledToastText,
@@ -62,6 +63,24 @@ export function applyEnabled(params: {
     actions.updateGroup(entry.groupId, { enabled: params.next });
   }
   showToast(editToast({ title }, recorded));
+}
+
+/**
+ * Decidir una sugerencia (ADR-281 §1). «No es un dato» se emite aunque el grupo
+ * ya esté apagado: es la decisión lo que limpia `needsReview` (ADR-094 §4).
+ */
+export function applySuggestion(params: {
+  readonly group: EntityGroup;
+  readonly hide: boolean;
+  /** Era la última: el aviso dice que ya están todas. */
+  readonly last: boolean;
+}): void {
+  const title = suggestionDecisionText(params.group.canonicalValue, params.hide);
+  const recorded = recordEdit(title);
+  actions.updateGroup(params.group.id, { enabled: params.hide });
+  showToast(
+    editToast({ title, ...(params.last ? { description: SUGGESTIONS_DONE_TEXT } : {}) }, recorded),
+  );
 }
 
 /** Editar a mano el valor de reemplazo (`EditReplacementDialog`). */
