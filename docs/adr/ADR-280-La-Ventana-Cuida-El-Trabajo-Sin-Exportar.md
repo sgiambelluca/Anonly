@@ -14,7 +14,7 @@ botón, aunque la ventana de guardar se haya cancelado. Y si el proceso de la pa
 
 ## Decisión
 
-`anonlyShell` gana tres mensajes. Ninguno lleva rutas ni contenido.
+`anonlyShell` gana los mensajes del cierre y del guardado. Ninguno lleva rutas ni contenido.
 
 ### 1. Cerrar pregunta si hay algo sin exportar
 
@@ -30,6 +30,9 @@ botón, aunque la ventana de guardar se haya cancelado. Y si el proceso de la pa
 
 El contenedor escucha `will-download` y, al terminar, manda `{ url, state, name }`: la dirección `blob:` que inició la descarga, si se
 completó, se canceló o se cortó, y el nombre elegido, sin la carpeta. Fuera de Electron el clic cuenta como guardado.
+
+Para guardar varios (ADR-281 §3), `chooseSaveFolder()` pide una carpeta y devuelve solo su nombre. Hasta `endSaveFolder()`, las copias
+van ahí sin preguntar por cada una, y nunca pisan un archivo: «X (2).pdf».
 
 ### 3. Menú propio, en español y sin recargar
 
@@ -49,6 +52,7 @@ Un error de dibujo que no tira el proceso lo ataja la interfaz (ADR-281 §7), si
 |---|---|
 | `beforeunload` en el renderer | En Electron frena el cierre sin mostrar nada, y no dice qué documentos son |
 | Guardar el trabajo en disco para recuperarlo | Contradice que nada del documento quede guardado; es otra decisión |
+| Escribir la carpeta desde el renderer | Tendría que leer la copia por `fetch`, y `connect-src 'self'` no admite excepciones |
 | Un cuadro nativo del sistema | No puede listar los documentos con el aspecto del resto de la app |
 
 ## Validación

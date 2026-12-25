@@ -96,6 +96,13 @@ contextBridge.exposeInMainWorld("anonlyShell", {
       listener(download as { url: string; state: string; name: string });
     });
   },
+  /** «Exportar varios»: hasta `endSaveFolder`, las copias van a esta carpeta. Cruza solo su nombre. */
+  chooseSaveFolder(): Promise<string | null> {
+    return ipcRenderer.invoke("app:choose-save-folder") as Promise<string | null>;
+  },
+  endSaveFolder(): void {
+    ipcRenderer.send("app:end-save-folder");
+  },
 });
 
 /*
