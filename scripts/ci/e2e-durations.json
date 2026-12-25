@@ -21,6 +21,7 @@
   "office-import.spec.ts": 98,
   "protocol-headers.spec.ts": 3,
   "release-notes.spec.ts": 10,
+  "save-and-close.spec.ts": 20,
   "scanned-rotated-export.spec.ts": 9,
   "scenario-1-import-edit-export.spec.ts": 9,
   "scenario-10-merge-split-groups.spec.ts": 11,
