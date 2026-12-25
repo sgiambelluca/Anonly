@@ -468,6 +468,8 @@ export class PipelineOrchestrator implements IPipelineOrchestrator {
   // ADR-279 §1: lo que falta leer con OCR y lo que falta de buscar nombres.
   private readonly pendingOcrByDocument: PendingPages = new Map();
   private readonly pendingNerByDocument: PendingPages = new Map();
+  /** Caso 71: páginas cuyas ocurrencias descartó un reanálisis que todavía no las volvió a detectar. */
+  private readonly undetectedByDocument = new Map<string, Set<number>>();
   private readonly exportQueues = new Map<string, ExportOptions[]>();
   private readonly exportInProgress = new Set<string>();
   // Caso 9: documentos con un export cancelado cuya llamada todavía no terminó.
@@ -1138,7 +1140,7 @@ export class PipelineOrchestrator implements IPipelineOrchestrator {
       patch.ocr.readHiddenLayer !== previousReadHiddenLayer;
 
     const nothingPending =
-      pendingPageIndices(this.pendingOcrByDocument, documentId).length === 0 &&
+      this.unreadPages(documentId).length === 0 &&
       pendingPageIndices(this.pendingNerByDocument, documentId).length === 0;
     if (retryIncomplete) {
       if (nothingPending) return; // Caso 73: sin nada pendiente, sin eventos.
@@ -1500,14 +1502,13 @@ export class PipelineOrchestrator implements IPipelineOrchestrator {
     if (document === undefined) {
       throw new InvalidInputError(`Documento ${documentId} no disponible.`, { documentId });
     }
+    const unread = new Set(this.unreadPages(documentId));
     const pages = document.pages.map((page): PageOverview => ({
       width: page.width,
       height: page.height,
       ...(page.origin !== undefined ? { origin: page.origin } : {}),
       ...(page.hiddenLayerInWords === true ? { hiddenLayerInWords: true as const } : {}),
-      ...(this.pendingOcrByDocument.get(documentId)?.has(page.index) === true
-        ? { unread: true as const }
-        : {}),
+      ...(unread.has(page.index) ? { unread: true as const } : {}),
       ...(this.pendingNerByDocument.get(documentId)?.has(page.index) === true
         ? { namesNotSearched: true as const }
         : {}),
@@ -1765,6 +1766,7 @@ export class PipelineOrchestrator implements IPipelineOrchestrator {
       this.engines.grouping.dropOccurrences(documentId, {
         pageIndices: [...languagePages].sort(byIndex),
       });
+      this.markUndetected(documentId, languagePages);
       // Caso 71: sus nombres quedan pendientes desde que se descartan, no desde
       // el despacho a NER, así una cancelación en el medio las deja marcadas.
       if (effectiveConfig.ner.enabled) {
@@ -1825,6 +1827,7 @@ export class PipelineOrchestrator implements IPipelineOrchestrator {
       this.engines.grouping.dropOccurrences(documentId, {
         pageIndices: [...flipped].sort(byIndex),
       });
+      this.markUndetected(documentId, flipped);
       if (effectiveConfig.ner.enabled) {
         markSent(this.pendingNerByDocument, documentId, [...flipped]); // Caso 71.
       }
@@ -1833,6 +1836,7 @@ export class PipelineOrchestrator implements IPipelineOrchestrator {
     // Regex sobre el documento completo: el dedup de Grouping (ADR-038 §3)
     // descarta los duplicados de las páginas intactas.
     await this.engines.regex.process({ document: updatedDocument }, ctx);
+    this.settleDetected(documentId);
 
     if (!effectiveConfig.ner.enabled) {
       // handleRegexFinished ya invocó finishSession (ner off) de forma
@@ -1842,6 +1846,7 @@ export class PipelineOrchestrator implements IPipelineOrchestrator {
       // `dropOccurrences` acaba de descartar — sin esto el dato agregado a
       // mano desaparece del árbol en silencio.
       await this.reapplyManualLiterals(documentId, ctx);
+      this.undetectedByDocument.delete(documentId);
       return;
     }
 
@@ -1861,6 +1866,7 @@ export class PipelineOrchestrator implements IPipelineOrchestrator {
     // cerró la sesión para cuando este await resuelve (misma nota de
     // sincronía). ADR-061 §5: mismo motivo que la rama de arriba.
     await this.reapplyManualLiterals(documentId, ctx);
+    this.undetectedByDocument.delete(documentId);
   }
 
   /**
@@ -1877,7 +1883,7 @@ export class PipelineOrchestrator implements IPipelineOrchestrator {
       });
     }
 
-    const unread = new Set(pendingPageIndices(this.pendingOcrByDocument, documentId));
+    const unread = new Set(this.unreadPages(documentId));
     const ocrPages = [...unread].filter((index) => document.pages[index]?.requiresOCR === true);
     const regions = (this.ocrRegionsByDocument.get(documentId) ?? []).filter(
       (region) => unread.has(region.pageIndex) && !ocrPages.includes(region.pageIndex),
@@ -1898,6 +1904,7 @@ export class PipelineOrchestrator implements IPipelineOrchestrator {
     });
     if (reread.length > 0) {
       this.engines.grouping.dropOccurrences(documentId, { pageIndices: reread });
+      this.markUndetected(documentId, reread);
       if (ctx.config.ner.enabled) {
         markSent(this.pendingNerByDocument, documentId, reread); // Caso 71.
       }
@@ -1912,6 +1919,7 @@ export class PipelineOrchestrator implements IPipelineOrchestrator {
       });
     }
     await this.engines.regex.process({ document: updatedDocument }, ctx);
+    this.settleDetected(documentId);
 
     if (nerPages.size > 0) {
       const nerInputs = updatedDocument.pages
@@ -1923,6 +1931,32 @@ export class PipelineOrchestrator implements IPipelineOrchestrator {
     }
 
     await this.reapplyManualLiterals(documentId, ctx); // ADR-061 §5.
+    this.undetectedByDocument.delete(documentId);
+  }
+
+  private markUndetected(documentId: string, pageIndices: Iterable<number>): void {
+    const pages = this.undetectedByDocument.get(documentId) ?? new Set<number>();
+    for (const pageIndex of pageIndices) pages.add(pageIndex);
+    this.undetectedByDocument.set(documentId, pages);
+  }
+
+  /** Con literales manuales, lo descartado se termina de recuperar recién al volver a aplicarlos. */
+  private settleDetected(documentId: string): void {
+    if ((this.manualLiteralsByDocument.get(documentId)?.length ?? 0) > 0) return;
+    this.undetectedByDocument.delete(documentId);
+  }
+
+  /**
+   * Caso 71: las páginas `unread`. Una que se quedó sin volver a detectar cuenta,
+   * salvo que ya esté en la cuenta de nombres: el reintento también la cubre.
+   */
+  private unreadPages(documentId: string): ReadonlyArray<number> {
+    const names = this.pendingNerByDocument.get(documentId);
+    const undetected = [...(this.undetectedByDocument.get(documentId) ?? [])].filter(
+      (pageIndex) => names?.has(pageIndex) !== true,
+    );
+    const unread = pendingPageIndices(this.pendingOcrByDocument, documentId);
+    return [...new Set([...unread, ...undetected])].sort((a, b) => a - b);
   }
 
   /** Caso 58: las páginas revertidas quedan con lo pendiente que tenían antes del pase. */
@@ -2073,6 +2107,7 @@ export class PipelineOrchestrator implements IPipelineOrchestrator {
     this.ocrRegionsByDocument.delete(documentId);
     this.pendingOcrByDocument.delete(documentId);
     this.pendingNerByDocument.delete(documentId);
+    this.undetectedByDocument.delete(documentId);
     this.exportQueues.delete(documentId);
     this.exportInProgress.delete(documentId);
     this.cancelledExports.delete(documentId);
@@ -2132,6 +2167,7 @@ export class PipelineOrchestrator implements IPipelineOrchestrator {
     this.ocrRegionsByDocument.clear();
     this.pendingOcrByDocument.clear();
     this.pendingNerByDocument.clear();
+    this.undetectedByDocument.clear();
     this.suspendedPreviews.clear();
     this.wantedPreviews.clear();
     this.renderLoadedDocuments.clear();
