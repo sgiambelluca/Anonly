@@ -1,11 +1,14 @@
 import { stat } from "node:fs/promises";
 import { totalmem } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { pathToFileURL } from "node:url";
 
-import { app, BrowserWindow, ipcMain, net, protocol, session, shell } from "electron";
+import { app, BrowserWindow, dialog, ipcMain, Menu, net, protocol, session, shell } from "electron";
 
+import { appMenuTemplate } from "./app-menu";
+import { createCloseGuard } from "./close-guard";
 import { convertPathsFrom, createConvertRequests } from "./convert-requests";
+import { createCrashPolicy } from "./crash-policy";
 import { PLATFORM_ARG, toDevicePlatform } from "./device-platform";
 import { rendererRoot, resolveAssetPath } from "./paths";
 import { headersFor, opensExternally } from "./security";
@@ -175,6 +178,58 @@ function listenConvertRequests(): void {
   });
 }
 
+/** La ventana de Anonly, si está. En macOS puede cerrarse y volver a abrirse. */
+function currentWindow(): BrowserWindow | undefined {
+  return BrowserWindow.getAllWindows()[0];
+}
+
+/** Cerrar con trabajo sin exportar pregunta antes (ADR-280 §1). */
+const closeGuard = createCloseGuard({
+  ask: () => currentWindow()?.webContents.send("app:close-request"),
+  closeWindow: () => currentWindow()?.close(),
+  quit: () => app.quit(),
+});
+
+function listenCloseRequests(): void {
+  ipcMain.on("app:unsaved-work", (_event, value: unknown) => closeGuard.setUnsavedWork(value));
+  ipcMain.on("app:close-answer", (_event, accepted: unknown) => closeGuard.answer(accepted));
+}
+
+/** Cómo terminó cada descarga (ADR-280 §2). Va el nombre elegido, nunca la carpeta. */
+function reportDownloads(): void {
+  session.defaultSession.on("will-download", (_event, item, webContents) => {
+    const url = item.getURL();
+    item.once("done", (_done, state) => {
+      if (webContents.isDestroyed()) return;
+      const name = basename(item.getSavePath() || item.getFilename());
+      webContents.send("app:download-done", { url, state, name });
+    });
+  });
+}
+
+/** Si se cae el proceso de la pantalla, se carga de nuevo (ADR-280 §4). */
+const onCrash = createCrashPolicy(Date.now);
+
+function recoverFromCrashes(window: BrowserWindow): void {
+  window.webContents.on("render-process-gone", (_event, { reason }) => {
+    const action = onCrash(reason);
+    if (action === "ignore" || window.isDestroyed()) return;
+    // Lo que había en memoria ya no está: no queda nada por lo que preguntar.
+    closeGuard.reset();
+    if (action === "recover") {
+      void window.loadURL(`${ORIGIN}/index.html?recovered=1`);
+      return;
+    }
+    dialog.showErrorBox(
+      "Anonly se tuvo que cerrar",
+      "Algo falló dos veces seguidas. Abrilo de nuevo. Los archivos originales no cambiaron.",
+    );
+    app.exit(1);
+  });
+  window.on("unresponsive", () => closeGuard.setResponsive(false));
+  window.on("responsive", () => closeGuard.setResponsive(true));
+}
+
 function createWindow(): BrowserWindow {
   const window = new BrowserWindow({
     width: 1440,
@@ -215,6 +270,10 @@ function createWindow(): BrowserWindow {
   });
 
   lockNavigation(window);
+  closeGuard.reset();
+  window.on("close", (event) => closeGuard.onWindowClose(event));
+  window.on("closed", () => closeGuard.reset());
+  recoverFromCrashes(window);
   window.once("ready-to-show", () => window.show());
   return window;
 }
@@ -230,6 +289,15 @@ async function bootstrap(): Promise<void> {
 
   registerProtocol(root);
   session.defaultSession.setSpellCheckerEnabled(false);
+  Menu.setApplicationMenu(
+    Menu.buildFromTemplate(
+      appMenuTemplate({ platform: process.platform, isPackaged: app.isPackaged }),
+    ),
+  );
+  reportDownloads();
+  // Antes que el actualizador: su cierre para instalar espera a la respuesta.
+  app.on("before-quit", (event) => closeGuard.onBeforeQuit(event));
+  listenCloseRequests();
   const window = createWindow();
 
   /*
@@ -245,9 +313,9 @@ async function bootstrap(): Promise<void> {
    *
    * Es seguro: sin la búsqueda automática al arrancar (ADR-188 §3), ya no hay
    * ningún evento que `emitir` pueda mandar antes de que el renderer esté
-   * suscripto, y `emitir` igual chequea `window.isDestroyed()`.
+   * suscripto, y `emitir` no hace nada sin ventana.
    */
-  startUpdater(window);
+  startUpdater();
   listenConvertRequests();
   await window.loadURL(`${ORIGIN}/index.html`);
 
@@ -271,14 +339,15 @@ async function bootstrap(): Promise<void> {
  * grave que no arrancar. En macOS sin clave pública no arranca, y eso es un
  * caso normal —la app desempaquetada de los E2E—, no un error.
  */
-function startUpdater(window: BrowserWindow): void {
+function startUpdater(): void {
   /*
    * Solo el ciclo de vida de la actualización: tipo, versión y progreso.
    * Nunca contenido, nombre ni metadato de un documento (ADR-131 §5).
    */
   const emitir = (payload: UpdateEventPayload): void => {
-    if (window.isDestroyed()) return;
-    window.webContents.send("updater:event", payload);
+    // El instalador no se lanzó: el próximo cierre vuelve a preguntar.
+    if (payload.type === "update-rejected") closeGuard.revoke();
+    currentWindow()?.webContents.send("updater:event", payload);
   };
   const anotar = (message: string): void => {
     process.stdout.write(`${message}\n`);
@@ -310,7 +379,10 @@ function startUpdater(window: BrowserWindow): void {
     });
     ipcMain.on("updater:check", () => checkWindowsUpdates(emitir));
     // ADR-197: el usuario aceptó el aviso. Verifica, instala en silencio y reabre.
-    ipcMain.on("updater:install", () => windowsUpdater.installNow());
+    ipcMain.on("updater:install", () => {
+      closeGuard.approve();
+      windowsUpdater.installNow();
+    });
     // ADR-188: el main no busca nada hasta que este mensaje llegue.
     ipcMain.on("updater:set-automatic-checks", (_event, payload: unknown) => {
       windowsUpdater.setAutomaticChecks(payload);
@@ -320,7 +392,9 @@ function startUpdater(window: BrowserWindow): void {
       windowsUpdater.setInstallOnQuit(payload);
     });
     // ADR-197 §1: instalar al cerrar. Cancela el cierre, verifica, instala y cierra.
-    app.on("before-quit", (event) => windowsUpdater.onBeforeQuit(event));
+    app.on("before-quit", (event) => {
+      if (!event.defaultPrevented) windowsUpdater.onBeforeQuit(event);
+    });
     return;
   }
 
@@ -387,7 +461,9 @@ function startUpdater(window: BrowserWindow): void {
     if (bridgeReady) bridge.checkForUpdates();
   });
   ipcMain.on("updater:install", () => {
-    if (bridgeReady) bridge.installUpdateNow();
+    if (!bridgeReady) return;
+    closeGuard.approve();
+    bridge.installUpdateNow();
   });
 }
 
