@@ -1710,7 +1710,7 @@ describe("NerEngine — unit tests", () => {
     });
 
     it("a lone title or label is not an entity", async () => {
-      const lone = ["Sr", "Dra.", "D.N.I.", "D", ".", "Doña", "Teléfono:", "Sr. Dr."];
+      const lone = ["Sr", "Dra.", "D.N.I.", "D", ".", "Doña", "Teléfono:", "Sr. Dr.", "Cdor."];
       for (const phrase of lone) {
         const text = `Consta ${phrase} aquí`;
         const marked = new NerEngine(createMarkingPool({ [text]: [{ phrase }] }));
@@ -1719,11 +1719,17 @@ describe("NerEngine — unit tests", () => {
         expect(output.occurrences, phrase).toEqual([]);
       }
 
-      const text = "Consta Sr. Paz aquí";
-      const marked = new NerEngine(createMarkingPool({ [text]: [{ phrase: "Sr. Paz" }] }));
-      await marked.init(ctx);
-      const output = await marked.processPage(pageOf(0, text), ctx);
-      expect(output.occurrences.map((o) => o.value)).toEqual(["Sr. Paz"]);
+      // Las iniciales de una persona no son un rótulo; las abreviaturas no cortan (caso 42).
+      for (const phrase of ["Sr. Paz", "J. P.", "M. A. G.", "Cdor. Juan Paz", "Hosp. Italiano"]) {
+        const text = `Consta ${phrase} aquí`;
+        const marked = new NerEngine(createMarkingPool({ [text]: [{ phrase }] }));
+        await marked.init(ctx);
+        const output = await marked.processPage(pageOf(0, text), ctx);
+        expect(
+          output.occurrences.map((o) => o.value),
+          phrase,
+        ).toEqual([phrase]);
+      }
     });
   });
 });
