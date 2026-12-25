@@ -572,6 +572,23 @@ referencia y la aplicación sigue usando CPU por defecto.
     de corridas, el pico mediano de RSS sumado pasó de 2.270 a 2.359 MiB
     al adelantar la liberación. Se mantiene la liberación al entrar en OCR.
 
+### 6.1 Qué suma la 1.3.2
+
+Decidido por el mantenedor el 25 de diciembre de 2026, además de la detección y de lo que ya estaba:
+
+1. **Fallas a corregir:**
+   - un análisis fallido no pasa a «Listo» por agregar una entidad a mano;
+   - el diálogo de exportar avisa si el análisis quedó incompleto;
+   - se puede agregar una entidad después de exportar;
+   - cerrar o recargar la ventana pregunta si hay trabajo sin exportar;
+   - el corrector ortográfico no baja diccionarios de internet.
+2. **Uso:** un filtro para recorrer las sugerencias «?», y exportar varios documentos juntos. El aviso de que el nombre del archivo puede
+   revelar a la persona **no se hace**.
+3. **Velocidad y memoria:** se miden y se hacen las que den una mejora: no enviar los píxeles crudos al exportar, no recargar el PDF en todos
+   los procesos de dibujo, índices en el agrupador, y el panel de entidades con miles de grupos.
+
+Todo lo que cambia la interfaz pasa antes por un prototipo.
+
 ## 7. 1.4 — Trabajo con IA
 
 Pensado para quien usa el documento anonimizado con un asistente de IA y
