@@ -3,8 +3,9 @@
 import { init } from "@embedpdf/pdfium";
 import wasmUrl from "@embedpdf/pdfium/pdfium.wasm?url";
 
+import { isReplacementFont } from "./fontChoice.js";
 import { PdfiumText } from "./pdfiumText.js";
-import type { Box, LineEdits, PageText } from "./types.js";
+import type { Box, TextEdits, PageText } from "./types.js";
 
 export type PdfTextRequest =
   | { readonly op: "open"; readonly bytes: ArrayBuffer; readonly password: string }
@@ -12,14 +13,15 @@ export type PdfTextRequest =
   | {
       readonly op: "draw";
       readonly pageIndex: number;
-      readonly edits: LineEdits;
+      readonly edits: TextEdits;
       readonly widthPx: number;
     }
-  | { readonly op: "save"; readonly edits: LineEdits };
+  | { readonly op: "save"; readonly edits: TextEdits };
 
 export interface DrawnPage {
   readonly image: Blob;
   readonly substituted: readonly string[];
+  readonly crowded: readonly string[];
   readonly boxes: Readonly<Record<string, Box>>;
 }
 export interface PdfTextAnswers {
@@ -29,8 +31,31 @@ export interface PdfTextAnswers {
   readonly save: ArrayBuffer;
 }
 
-/** La letra que ya viene con el lector de PDF, para lo que las comunes no tienen. */
-const FALLBACK_FONT = "/pdfjs/standard_fonts/LiberationSans-Regular.ttf";
+/** El paquete del conversor de Word trae las letras de reemplazo; su índice dice dónde. */
+const OFFICE = "/lowa/soffice.data";
+interface OfficeIndex {
+  readonly files: readonly {
+    readonly filename: string;
+    readonly start: number;
+    readonly end: number;
+  }[];
+}
+
+const fonts = new Map<string, Uint8Array>();
+let fontsReady: Promise<void> | null = null;
+
+/** Recién con el primer cambio. Sin ellas quedan las que trae todo lector de PDF. */
+async function loadFonts(): Promise<void> {
+  try {
+    const [index, data] = await Promise.all([load(`${OFFICE}.js.metadata`), load(OFFICE)]);
+    const { files } = JSON.parse(new TextDecoder().decode(index)) as OfficeIndex;
+    for (const { filename, start, end } of files)
+      if (isReplacementFont(filename))
+        fonts.set(filename.split("/").pop() ?? "", new Uint8Array(data.slice(start, end)));
+  } catch {
+    fonts.clear();
+  }
+}
 
 let pdf: PdfiumText | null = null;
 
@@ -42,30 +67,25 @@ async function load(url: string): Promise<ArrayBuffer> {
 
 async function answer(request: PdfTextRequest): Promise<PdfTextAnswers[PdfTextRequest["op"]]> {
   if (request.op === "open") {
-    const [wasmBinary, font] = await Promise.all([load(wasmUrl), load(FALLBACK_FONT)]);
-    const pdfium = await init({ wasmBinary });
+    const pdfium = await init({ wasmBinary: await load(wasmUrl) });
     pdfium.PDFiumExt_Init();
-    pdf = new PdfiumText(
-      pdfium,
-      new Uint8Array(request.bytes),
-      new Uint8Array(font),
-      request.password,
-    );
+    pdf = new PdfiumText(pdfium, new Uint8Array(request.bytes), fonts, request.password);
     return null;
   }
   if (pdf === null) throw new Error("No hay un PDF abierto.");
+  if (request.op !== "read") await (fontsReady ??= loadFonts());
   switch (request.op) {
     case "read":
       return { ...pdf.readPage(request.pageIndex), damaged: pdf.damages(request.pageIndex) };
     case "draw": {
-      const { width, height, rgba, substituted, boxes } = pdf.drawPage(
+      const { width, height, rgba, ...changed } = pdf.drawPage(
         request.pageIndex,
         request.edits,
         request.widthPx,
       );
       const canvas = new OffscreenCanvas(width, height);
       canvas.getContext("2d")?.putImageData(new ImageData(rgba, width, height), 0, 0);
-      return { image: await canvas.convertToBlob({ type: "image/png" }), substituted, boxes };
+      return { image: await canvas.convertToBlob({ type: "image/png" }), ...changed };
     }
     case "save":
       return pdf.save(request.edits).buffer;
