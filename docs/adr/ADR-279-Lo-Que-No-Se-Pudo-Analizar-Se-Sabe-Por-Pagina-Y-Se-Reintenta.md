@@ -30,6 +30,10 @@ bajar es lo que falta, haya fallado o se haya cancelado un reanálisis a mitad d
 Mientras el análisis corre, los dos campos describen lo que todavía no terminó. La interfaz los lee con cada llegada a `Ready`, como el resto
 del resumen (ADR-249 §2), y también con `PIPELINE_CANCELLED` de un reanálisis.
 
+**Lo descartado también cuenta.** Un reanálisis descarta las ocurrencias de una página antes de volver a detectarla. Si se cancela en el
+medio con los nombres apagados, la página sigue como `unread` hasta que un reintento termine: si no, sus datos quedarían a la vista sin
+ningún aviso (agregado en la revisión del 2026-12-25).
+
 **Límites.** Dos fallas no quedan marcadas, porque el motor de nombres no las informa por página: que falle la búsqueda en la capa
 invisible de un escaneo cuyo texto visible sí se analizó, y que se cancele el repaso de nombres de ADR-276.
 
