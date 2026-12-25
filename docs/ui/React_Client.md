@@ -726,7 +726,6 @@ interface DetectionSlice {
 - **Qué nunca entra a este store**: valores detectados, apariciones, texto del documento, el texto
   de prueba del generador ni un tipo del documento que el usuario no guardó (`08_Security_Model.md`
   §10.2).
-- **«Borrar datos locales» no lo toca** (ADR-223 §3).
 
 **Mapeo `detection.saved` → `EngineConfig.detection`** (`detectionToEngineConfig`, función pura,
 junto a `settingsToEngineConfig`):
