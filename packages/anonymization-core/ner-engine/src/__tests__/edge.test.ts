@@ -25,6 +25,7 @@ import { NerEngine } from "../ner.engine.js";
 import { NerModelMissingError } from "../ner.errors.js";
 
 import { extendedAddressText } from "./fixtures/address-helpers.js";
+import { createMarkingPool, pageOf } from "./fixtures/rescan-helpers.js";
 import {
   asPipelineMock,
   createEngineContext,
@@ -731,5 +732,85 @@ describe("NerEngine — edge case tests", () => {
       expect(dispatched).toHaveLength(2);
       await pausedEngine.dispose();
     });
+  });
+
+  // Caso 44 (§13, ADR-276 §1).
+  it("the final pass honours cancellation and the hidden layer", async () => {
+    const confirmed = "Declara Hugo Molina hoy";
+    const cover = "MOLINA, HUGO";
+    const pool = createMarkingPool({ [confirmed]: [{ phrase: "Hugo Molina" }] });
+    const marked = new NerEngine(pool);
+    await marked.init(ctx);
+
+    // La capa invisible se repasa aparte, con su marca.
+    const layer = pageOf(0, "Molina Hugo", { fromHiddenLayer: true });
+    const outputs = await marked.processPages([pageOf(0, confirmed), layer], ctx);
+    expect(outputs[0]?.occurrences.map((o) => o.fromHiddenLayer)).toEqual([undefined]);
+    expect(outputs[1]?.occurrences.map((o) => o.fromHiddenLayer)).toEqual([true]);
+
+    // Un nombre no cruza palabras de distinto ángulo.
+    const rotatedInput = pageOf(1, cover);
+    const rotatedWords = rotatedInput.words.map((word, i) =>
+      i === 1 ? { ...word, bbox: { ...word.bbox, rotation: 90 as const } } : word,
+    );
+    const rotated = await marked.processPages(
+      [pageOf(0, confirmed), { ...rotatedInput, words: rotatedWords }],
+      ctx,
+    );
+    expect(rotated[1]?.occurrences).toEqual([]);
+
+    // Con el NER apagado no hay repaso ni modelo.
+    const off = { ...ctx, config: { ...ctx.config, ner: { ...ctx.config.ner, enabled: false } } };
+    const disabled = await marked.processPages([pageOf(0, confirmed), pageOf(1, cover)], off);
+    expect(disabled.flatMap((o) => o.occurrences)).toEqual([]);
+
+    // La señal se aborta durante el repaso: CancelledError y sin NER_FINISHED.
+    const controller = new AbortController();
+    const cancellable = { ...ctx, abortSignal: controller.signal };
+    const busEmitSpy = vi.spyOn(ctx.bus, "emit");
+    busEmitSpy.mockClear();
+    let found = 0;
+    busEmitSpy.mockImplementation((_channel, event) => {
+      if (event === EngineEvents.ENTITY_FOUND) {
+        found += 1;
+        // La primera es la del modelo; la segunda, la primera del repaso.
+        if (found === 2) controller.abort();
+      }
+    });
+
+    await expect(
+      marked.processPages(
+        [pageOf(0, confirmed), pageOf(1, cover), pageOf(2, "Molina Hugo")],
+        cancellable,
+      ),
+    ).rejects.toThrow(CancelledError);
+    expect(found).toBe(2);
+    expect(busEmitSpy.mock.calls.map(([, event]) => event)).not.toContain(
+      EngineEvents.NER_FINISHED,
+    );
+
+    // Entre página y página se cede el hilo: entra una cancelación que llega
+    // como otra macrotarea, y la página siguiente ya no se repasa.
+    const late = new AbortController();
+    const channel = new MessageChannel();
+    channel.port1.onmessage = (): void => late.abort();
+    busEmitSpy.mockClear();
+    found = 0;
+    busEmitSpy.mockImplementation((_channel, event) => {
+      if (event === EngineEvents.ENTITY_FOUND) {
+        found += 1;
+        if (found === 2) channel.port2.postMessage(null);
+      }
+    });
+
+    await expect(
+      marked.processPages([pageOf(0, confirmed), pageOf(1, cover), pageOf(2, "Molina Hugo")], {
+        ...ctx,
+        abortSignal: late.signal,
+      }),
+    ).rejects.toThrow(CancelledError);
+    expect(found).toBe(2);
+    channel.port1.close();
+    channel.port2.close();
   });
 });

@@ -54,6 +54,7 @@ import {
 } from "@anonly/shared";
 
 import { extendAddressSpan } from "./address-extension.js";
+import { buildNameIndex, findKnownNames, type NameIndex } from "./known-names.js";
 import {
   NerModelLoadFailedError,
   NerModelMissingError,
@@ -61,6 +62,7 @@ import {
   NerTimeoutError,
 } from "./ner.errors.js";
 import type { NerPageInput, NerPageOutput } from "./ner.types.js";
+import { isNotAnEntity, splitAtSentenceEnds } from "./span-cleanup.js";
 
 /*
  * ADR-099: el kernel se importa **dinámicamente**.
@@ -148,6 +150,29 @@ function fragmentWordsByLine(
 
   fragments.sort((a, b) => (a.y !== b.y ? a.y - b.y : a.x - b.x));
   return fragments;
+}
+
+/** Un input que dio salida, y la posición de ésta en la lista de salidas. */
+interface ProcessedPage {
+  readonly input: NerPageInput;
+  readonly outputIndex: number;
+}
+
+/*
+ * Cede el hilo con una macrotarea, para que una cancelación pueda entrar. Con
+ * `MessageChannel` y no con un timer: no sufre el mínimo de 4 ms de los timers
+ * anidados ni deja nada que limpiar en `dispose()`.
+ */
+function yieldToEventLoop(): Promise<void> {
+  return new Promise((resolve) => {
+    const channel = new MessageChannel();
+    channel.port1.onmessage = (): void => {
+      channel.port1.close();
+      channel.port2.close();
+      resolve();
+    };
+    channel.port2.postMessage(null);
+  });
 }
 
 interface WordChunk {
@@ -758,12 +783,15 @@ export class NerEngine implements IEngine {
 
       try {
         const modelSpans = await this.runInferenceInBatches(input, batchSize, timeoutMs, ctx);
+        // ADR-276 §2/§3: partir en el fin de oración y descartar tratamientos y
+        // rótulos sueltos, antes de extender direcciones.
         // ADR-212 / caso 34: paso posterior al modelo, sobre el texto completo
         // de la página y antes de mapear a palabras. Solo toca spans de Address
         // y no cruza a una palabra de otro ángulo.
-        const spans = modelSpans.map((span) =>
-          extendAddressSpanWithinAngle(span, input.text, words),
-        );
+        const spans = modelSpans
+          .flatMap((span) => splitAtSentenceEnds(span, input.text))
+          .filter((span) => !isNotAnEntity(span.value))
+          .map((span) => extendAddressSpanWithinAngle(span, input.text, words));
         const occurrences = spans.map((span) =>
           this.buildOccurrence(span, words, pageIndex, input.text, fromHiddenLayer),
         );
@@ -854,6 +882,8 @@ export class NerEngine implements IEngine {
     });
 
     const outputs: NerPageOutput[] = [];
+    // Las páginas que dieron salida, con su texto: son las que repasa ADR-276 §1.
+    const processed: ProcessedPage[] = [];
     let occurrenceCount = 0;
 
     for (const input of inputs) {
@@ -867,6 +897,7 @@ export class NerEngine implements IEngine {
         // vez y se reutiliza entre páginas (spec §12) porque el kernel lo
         // retiene por (modelId, dtype).
         const output = await this.processPage(input, ctx);
+        processed.push({ input, outputIndex: outputs.length });
         outputs.push(output);
         occurrenceCount += output.occurrences.length;
       } catch (err: unknown) {
@@ -906,6 +937,10 @@ export class NerEngine implements IEngine {
       }
     }
 
+    if (ctx.config.ner.enabled) {
+      occurrenceCount += await this.rescanConfirmedNames(processed, outputs, documentId, ctx);
+    }
+
     const durationMs = Date.now() - startedAt;
     ctx.bus.emit(EventChannel.Ner, EngineEvents.NER_FINISHED, {
       documentId,
@@ -914,6 +949,92 @@ export class NerEngine implements IEngine {
     });
 
     return outputs;
+  }
+
+  /**
+   * ADR-276 §1: busca en las páginas ya procesadas los nombres completos que el
+   * modelo confirmó en cualquiera de ellas. Emite `ENTITY_FOUND` por lo que no
+   * estaba cubierto, lo suma a la salida de su página y devuelve cuántas fueron.
+   * Cede el hilo entre páginas y ahí mira la cancelación (caso 44).
+   */
+  private async rescanConfirmedNames(
+    processed: ReadonlyArray<ProcessedPage>,
+    outputs: NerPageOutput[],
+    documentId: string,
+    ctx: EngineContext,
+  ): Promise<number> {
+    const threshold = ctx.config.ner.confidenceThreshold;
+    const isConfirmedPerson = (occurrence: Occurrence): boolean =>
+      occurrence.entityType === EntityType.Person && occurrence.confidence >= threshold;
+    const index = buildNameIndex(
+      outputs.flatMap((output) => output.occurrences.filter(isConfirmedPerson)),
+    );
+    if (index.size === 0) return 0;
+
+    let total = 0;
+    for (const [position, { input, outputIndex }] of processed.entries()) {
+      if (position > 0) await yieldToEventLoop();
+      if (ctx.abortSignal.aborted) throw new CancelledError(documentId);
+      const output = outputs[outputIndex];
+      if (!output) continue;
+      const found = this.findUncoveredNames(
+        input,
+        index,
+        output.occurrences.filter(isConfirmedPerson),
+      );
+      if (found.length === 0) continue;
+      for (const occurrence of found) {
+        ctx.bus.emit(EventChannel.Ner, EngineEvents.ENTITY_FOUND, { documentId, occurrence });
+      }
+      outputs[outputIndex] = { ...output, occurrences: [...output.occurrences, ...found] };
+      total += found.length;
+    }
+    if (ctx.abortSignal.aborted) throw new CancelledError(documentId);
+    return total;
+  }
+
+  /**
+   * Las apariciones de una página que ninguna persona confirmada cubre ya y que
+   * no cruzan palabras de distinto ángulo (casos 19 y 41).
+   */
+  private findUncoveredNames(
+    input: NerPageInput,
+    index: NameIndex,
+    confirmed: ReadonlyArray<Occurrence>,
+  ): ReadonlyArray<Occurrence> {
+    const { text, words, pageIndex } = input;
+    const found: Occurrence[] = [];
+
+    for (const match of findKnownNames(text, index)) {
+      const occurrence = this.buildOccurrence(
+        {
+          entityType: EntityType.Person,
+          value: text.slice(match.startIndex, match.endIndexExclusive),
+          normalizedValue: match.source.normalizedValue,
+          confidence: match.source.confidence,
+          startIndex: match.startIndex,
+          endIndexExclusive: match.endIndexExclusive,
+        },
+        words,
+        pageIndex,
+        text,
+        input.fromHiddenLayer === true,
+      );
+      const span = occurrence.wordSpan;
+      if (!span) continue;
+      const covered = confirmed.some(
+        (other) =>
+          other.wordSpan !== undefined &&
+          other.wordSpan.startIndex <= span.startIndex &&
+          other.wordSpan.endIndexExclusive >= span.endIndexExclusive,
+      );
+      if (covered) continue;
+      const angles = new Set(words.slice(span.startIndex, span.endIndexExclusive).map(rotationOf));
+      if (angles.size > 1) continue;
+      found.push(occurrence);
+    }
+
+    return found;
   }
 
   async dispose(): Promise<void> {
