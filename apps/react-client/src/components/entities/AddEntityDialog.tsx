@@ -2,7 +2,10 @@
  * `AddEntityDialog` (`ui/Components.md` §3.4c, ADR-061 §3 ruta A; rehecho en
  * dos pasos por ADR-169 §7).
  *
- * 1. *¿Qué texto querés ocultar?* — mientras se escribe (con debounce), una
+ * Con varios renglones (ADR-281 §2) la misma caja lista los datos y dice de
+ * cada uno cuántas veces aparece, si ya está oculto o si no está.
+ *
+ * 1. *¿Qué querés ocultar?* — mientras se escribe (con debounce), una
  *    caja de **alto fijo** muestra dónde aparece: `findText` → por cada
  *    resultado, la página y la frase alrededor con el texto resaltado. Sin
  *    coincidencias, la misma caja dice *"No aparece en el documento"* **antes**
@@ -29,22 +32,24 @@ import {
   type TextMatch,
   type Word,
 } from "@anonly/anonymization-core";
-import {
-  CheckIcon,
-  InfoIcon,
-  MousePointerClickIcon,
-  SearchIcon,
-  TriangleAlertIcon,
-} from "lucide-react";
+import { CheckIcon, InfoIcon, MousePointerClickIcon, TriangleAlertIcon } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 
 import { actions } from "../../core-adapter/actions.js";
+import { useEntitiesStore } from "../../store/entities.store.js";
 import { Button } from "../common/Button.js";
 import { Dialog } from "../common/Dialog.js";
 import { createSearchDebouncer } from "../viewer/searchDebounce.js";
 import { matchContext } from "../viewer/searchResults.js";
 
-import { addManualEntityWithFeedback } from "./addManualEntity.js";
+import { addManualEntities, addManualEntityWithFeedback } from "./addManualEntity.js";
+import {
+  addLinesLabel,
+  entityLines,
+  entityLineStatus,
+  entityLineStatusText,
+  type EntityLineStatus,
+} from "./entityLines.js";
 import { EntityTypePicker } from "./EntityTypePicker.js";
 import { useTypeChoice } from "./useTypeChoice.js";
 
@@ -55,16 +60,32 @@ export interface AddEntityDialogProps {
   readonly initialType?: EntityTypeId;
 }
 
-/** Por debajo de esto no se busca: dos letras cualesquiera aparecen en todo documento. */
-const MIN_QUERY_LENGTH = 2;
+interface Search {
+  /** Los renglones que se buscaron: distinto de los escritos ⇒ falta buscar. */
+  readonly key: string;
+  readonly lines: ReadonlyArray<{
+    readonly value: string;
+    readonly matches: ReadonlyArray<TextMatch>;
+    readonly status: EntityLineStatus;
+  }>;
+}
+
+const NO_SEARCH: Search = { key: "", lines: [] };
+
+function searchLines(values: ReadonlyArray<string>): Search["lines"] {
+  const groups = [...useEntitiesStore.getState().groupsByType.values()].flat();
+  return values.map((value) => {
+    const matches = actions.findText(value);
+    return { value, matches, status: entityLineStatus(matches, groups) };
+  });
+}
 
 export function AddEntityDialog({ open, onClose, initialType }: AddEntityDialogProps) {
   const startType = initialType ?? EntityType.Person;
   const choice = useTypeChoice(startType);
   const resetChoice = choice.reset;
   const [value, setValue] = useState("");
-  const [matches, setMatches] = useState<ReadonlyArray<TextMatch>>([]);
-  const [searched, setSearched] = useState("");
+  const [search, setSearch] = useState<Search>(NO_SEARCH);
   const [submitting, setSubmitting] = useState(false);
   const [notFound, setNotFound] = useState(false);
   const debouncerRef = useRef(createSearchDebouncer());
@@ -74,31 +95,31 @@ export function AddEntityDialog({ open, onClose, initialType }: AddEntityDialogP
     if (!open) return;
     resetChoice(startType);
     setValue("");
-    setMatches([]);
-    setSearched("");
+    setSearch(NO_SEARCH);
     setSubmitting(false);
     setNotFound(false);
   }, [open, resetChoice, startType]);
 
-  const trimmed = value.trim();
+  const values = useMemo(() => entityLines(value), [value]);
+  const key = values.join("\n");
+  const many = values.length > 1;
 
   // Búsqueda en vivo (`findText` es sincrónica y recorre el documento: con
   // debounce, igual que la lupa).
   useEffect(() => {
     const debouncer = debouncerRef.current;
     setNotFound(false);
-    if (trimmed.length < MIN_QUERY_LENGTH) {
+    if (values.length === 0) {
       debouncer.cancel();
-      setMatches([]);
-      setSearched("");
+      setSearch(NO_SEARCH);
       return;
     }
-    debouncer.schedule(() => {
-      setMatches(actions.findText(trimmed));
-      setSearched(trimmed);
-    });
+    debouncer.schedule(() => setSearch({ key, lines: searchLines(values) }));
     return () => debouncer.cancel();
-  }, [trimmed]);
+  }, [key]);
+
+  // Con un solo renglón, sus apariciones; con varios se cuenta por renglón.
+  const matches = !many ? (search.lines[0]?.matches ?? NO_MATCHES) : NO_MATCHES;
 
   const hits = useMemo(() => {
     const wordsByPage = new Map<number, ReadonlyArray<Word>>();
@@ -112,15 +133,26 @@ export function AddEntityDialog({ open, onClose, initialType }: AddEntityDialogP
     });
   }, [matches]);
 
-  const pending = trimmed.length >= MIN_QUERY_LENGTH && searched !== trimmed;
-  const count = pending ? 0 : matches.length;
+  const pending = search.key !== key;
+  const toAdd = search.lines.filter((line) => line.status.kind === "found");
+  const count = pending ? 0 : many ? toAdd.length : matches.length;
 
   async function handleConfirm(): Promise<void> {
     if (count === 0) return;
     setSubmitting(true);
     setNotFound(false);
+    if (many) {
+      const missing = await addManualEntities(
+        toAdd.map((line) => line.value),
+        choice.value,
+      );
+      setSubmitting(false);
+      if (missing === null) setNotFound(true);
+      else onClose();
+      return;
+    }
     const feedback = await addManualEntityWithFeedback({
-      value: trimmed,
+      value: key,
       entityType: choice.value,
     });
     setSubmitting(false);
@@ -132,15 +164,18 @@ export function AddEntityDialog({ open, onClose, initialType }: AddEntityDialogP
     else if (feedback === "not-found") setNotFound(true);
   }
 
-  const addLabel =
-    count === 0 ? "Agregar" : count === 1 ? "Agregar 1 aparición" : `Agregar ${count} apariciones`;
+  const addLabel = many
+    ? addLinesLabel(count)
+    : count === 0
+      ? "Agregar"
+      : `Agregar ${entityLineStatusText({ kind: "found", count })}`;
 
   return (
     <Dialog
       open={open}
       onClose={onClose}
       title="Agregar entidad"
-      description="Marcá un dato que el análisis no encontró. Se oculta en todas sus apariciones."
+      description="Marcá datos que el análisis no encontró. Se ocultan en todas sus apariciones."
       size="lg"
       // Alto de diálogo alto: con los tipos propios en el selector, el de 85vh
       // scrolleaba por unos píxeles (UX_Guidelines.md §11b.18).
@@ -176,27 +211,25 @@ export function AddEntityDialog({ open, onClose, initialType }: AddEntityDialogP
             className="flex items-center gap-2 text-sm font-semibold text-text-primary"
           >
             <StepNumber>1</StepNumber>
-            ¿Qué texto querés ocultar?
+            ¿Qué querés ocultar?
           </label>
-          <div className="flex h-11 items-center gap-2.5 rounded-lg border border-border bg-bg-primary px-3 focus-within:border-accent focus-within:ring-2 focus-within:ring-accent/20">
-            <SearchIcon className="h-4 w-4 shrink-0 text-text-secondary" aria-hidden />
-            <input
-              id="add-entity-value"
-              type="text"
-              value={value}
-              onChange={(event) => setValue(event.target.value)}
-              disabled={submitting}
-              autoComplete="off"
-              placeholder="Escribilo como aparece en el documento"
-              className="min-w-0 flex-1 border-0 bg-transparent text-base text-text-primary outline-none placeholder:text-text-secondary disabled:opacity-50"
-            />
-          </div>
+          {/* Alto fijo con lugar para tres renglones; con más, scrollea (UX-10). */}
+          <textarea
+            id="add-entity-value"
+            value={value}
+            onChange={(event) => setValue(event.target.value)}
+            disabled={submitting}
+            autoComplete="off"
+            spellCheck={false}
+            placeholder="Escribilo como aparece en el documento. Para agregar varios, uno por renglón."
+            className="h-[88px] resize-none rounded-lg border border-border bg-bg-primary px-3 py-2 text-base text-text-primary outline-none placeholder:text-text-secondary focus:border-accent focus:ring-2 focus:ring-accent/20 disabled:opacity-50"
+          />
           {/* Caja de alto fijo (UX-10): los tres estados miden lo mismo. */}
           <div
             aria-live="polite"
             className="flex h-32 flex-col overflow-hidden rounded-lg border border-border bg-bg-secondary"
           >
-            {trimmed.length < MIN_QUERY_LENGTH ? (
+            {values.length === 0 ? (
               // Antes de escribir, la caja también da el consejo de las formas
               // distintas, que tenía su propio recuadro abajo (§11b.18).
               <div className="flex flex-col gap-2 p-3.5 text-sm">
@@ -210,6 +243,8 @@ export function AddEntityDialog({ open, onClose, initialType }: AddEntityDialogP
               </div>
             ) : pending ? (
               <p className="p-3.5 text-sm text-text-secondary">Buscando…</p>
+            ) : many ? (
+              <LineResults lines={search.lines} notFound={notFound} />
             ) : notFound || matches.length === 0 ? (
               <div className="flex gap-2.5 p-3.5 text-sm">
                 <TriangleAlertIcon
@@ -269,6 +304,46 @@ export function AddEntityDialog({ open, onClose, initialType }: AddEntityDialogP
         </div>
       </div>
     </Dialog>
+  );
+}
+
+const NO_MATCHES: ReadonlyArray<TextMatch> = [];
+
+/** Un renglón por dato: si está, cuántas veces, o por qué no se agrega. */
+function LineResults({
+  lines,
+  notFound,
+}: {
+  readonly lines: Search["lines"];
+  /** Ninguno entró al confirmar: la lupa acepta una palabra a medias y el agregado no. */
+  readonly notFound: boolean;
+}) {
+  return (
+    <ul className="min-h-0 flex-1 overflow-y-auto">
+      {lines.map(({ value, status }) => {
+        const shown: EntityLineStatus =
+          notFound && status.kind === "found" ? { kind: "missing" } : status;
+        const missing = shown.kind === "missing";
+        const Icon = missing ? TriangleAlertIcon : CheckIcon;
+        return (
+          <li
+            key={value}
+            className="flex items-center gap-2.5 border-t border-border px-3.5 py-2 text-sm first:border-t-0"
+          >
+            <Icon
+              className={`h-4 w-4 shrink-0 ${missing ? "text-warning-strong" : "text-success"}`}
+              aria-hidden
+            />
+            <span className="min-w-0 flex-1 truncate text-text-primary" title={value}>
+              {value}
+            </span>
+            <span className={`shrink-0 ${missing ? "text-warning-strong" : "text-text-secondary"}`}>
+              {entityLineStatusText(shown)}
+            </span>
+          </li>
+        );
+      })}
+    </ul>
   );
 }
 

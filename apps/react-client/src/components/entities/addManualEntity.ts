@@ -27,7 +27,7 @@
  * emite y se muestra.
  */
 
-import type { ManualEntityRequest } from "@anonly/anonymization-core";
+import type { EntityTypeId, ManualEntityRequest } from "@anonly/anonymization-core";
 
 import { actions } from "../../core-adapter/actions.js";
 import { useEntitiesStore } from "../../store/entities.store.js";
@@ -35,6 +35,7 @@ import { showToast } from "../common/toast.js";
 import { openManualOverlapDialog } from "../conflicts/manualOverlapController.js";
 
 import { discardLastEdit, editToast, recordEdit } from "./editHistory.js";
+import { linesAddedText } from "./entityLines.js";
 import {
   describeManualAdd,
   manualEntityFeedback,
@@ -120,4 +121,53 @@ export async function addManualEntityWithFeedback(
   // (N-3, ronda 1).
   if (recorded) discardLastEdit();
   return feedback;
+}
+
+/**
+ * Varios datos del mismo tipo (ADR-281 §2): un solo punto de deshacer, un solo
+ * aviso, y los choques de todos en un mismo diálogo. Devuelve los que no se
+ * encontraron, o `null` si no entró ninguno. Si uno falla, los anteriores ya
+ * están: el aviso los cuenta y se pueden deshacer.
+ */
+export async function addManualEntities(
+  values: ReadonlyArray<string>,
+  entityType: EntityTypeId,
+): Promise<ReadonlyArray<string> | null> {
+  const recorded = recordEdit(linesAddedText(values.length, []).title);
+  const notFound: string[] = [];
+  const held: string[] = [];
+  let added = 0;
+  let failed = false;
+  for (const value of values) {
+    try {
+      const result = await actions.addManualEntity({ value, entityType });
+      const feedback = manualEntityFeedback(result);
+      if (feedback === "held" && result !== null) held.push(...result.heldConflictIds);
+      if (feedback === "not-found") notFound.push(value);
+      else if (feedback === "error") failed = true;
+      else if (feedback === "added") added += 1;
+    } catch (error: unknown) {
+      console.error("No se pudo agregar un dato de la lista.", error);
+      failed = true;
+      break;
+    }
+  }
+  if (added === 0 && held.length === 0) {
+    if (recorded) discardLastEdit();
+    if (failed) showToast({ title: "No se pudieron agregar los datos.", tone: "error" });
+    return failed ? notFound : null;
+  }
+  if (added > 0) {
+    const text = linesAddedText(added, notFound);
+    showToast(
+      editToast(
+        failed
+          ? { ...text, description: "El resto no se pudo agregar.", tone: "warning" }
+          : { ...text, tone: "success" },
+        recorded,
+      ),
+    );
+  }
+  if (held.length > 0) openManualOverlapDialog(held);
+  return notFound;
 }
