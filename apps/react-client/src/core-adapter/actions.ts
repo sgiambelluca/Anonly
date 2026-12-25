@@ -465,6 +465,7 @@ export const actions = {
     pipeline.setState({
       exportingVersion: pipeline.currentVersion,
       exportResult: null,
+      saveOutcome: null,
       exportProgress: null,
       error: null,
     });

@@ -13,25 +13,7 @@ import { useDocumentStore } from "../store/document.store.js";
 import { useDocumentTabs } from "../store/documentTabs.js";
 
 import { addFiles, openConvertScreen } from "./fileTools.js";
-
-interface ConvertEntry {
-  readonly token: string;
-  readonly name: string;
-}
-
-interface ShellFiles {
-  onConvertFiles(listener: (entries: readonly ConvertEntry[]) => void): void;
-  readConvertFile(
-    token: string,
-  ): Promise<{ readonly name: string; readonly bytes: Uint8Array } | null>;
-}
-
-declare global {
-  interface Window {
-    /** Lo pone el contenedor; en un navegador no está. */
-    readonly anonlyShell?: ShellFiles;
-  }
-}
+import type { AnonlyShell } from "./shellBridge.js";
 
 interface WaitingFile {
   readonly name: string;
@@ -102,7 +84,7 @@ function announceWaiting(): void {
   });
 }
 
-async function readFrom(shell: ShellFiles, token: string): Promise<File | null> {
+async function readFrom(shell: AnonlyShell, token: string): Promise<File | null> {
   const file = await shell.readConvertFile(token);
   return file === null ? null : new File([file.bytes as BlobPart], file.name);
 }

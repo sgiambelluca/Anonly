@@ -29,9 +29,11 @@ import { useEffect, useRef, useState } from "react";
 
 import { readShellPlatform } from "../../core-adapter/settingsToEngineConfig.js";
 import { useDocumentStore } from "../../store/document.store.js";
+import { useDocumentsUi } from "../../store/documentsUi.js";
 import { usePipelineStore } from "../../store/pipeline.store.js";
 import { useSettingsStore } from "../../store/settings.store.js";
 import { getShellUpdater, type ShellUpdater } from "../../updater/index.js";
+import { unsavedDocuments } from "../documents/useOpenDocuments.js";
 
 import {
   describeUpdateNotice,
@@ -175,7 +177,11 @@ export function UpdateNotice() {
             ) : view.action !== null ? (
               <button
                 type="button"
-                onClick={() => updater.install()}
+                onClick={() => {
+                  // ADR-280 §1: reiniciar también pierde lo que no se exportó.
+                  if (unsavedDocuments().length === 0) updater.install();
+                  else useDocumentsUi.setState({ leaving: "update" });
+                }}
                 className="inline-flex h-8 items-center rounded-md bg-accent/10 px-2.5 text-sm font-semibold text-accent hover:bg-accent/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
               >
                 {view.action.label}

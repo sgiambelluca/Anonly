@@ -49,7 +49,12 @@
  * usuario reabre el diálogo sin haber vuelto a exportar.
  */
 
-import type { EntityGroup, EntityTypeId, ExportOutput } from "@anonly/anonymization-core";
+import type {
+  EntityGroup,
+  EntityTypeId,
+  ExportOptions,
+  ExportOutput,
+} from "@anonly/anonymization-core";
 import {
   CircleAlertIcon,
   FileTextIcon,
@@ -122,6 +127,7 @@ export function ExportDialog({ open, onClose }: ExportDialogProps) {
   const exportResult = usePipelineStore((state) => state.exportResult);
   const currentVersion = usePipelineStore((state) => state.currentVersion);
   const exportedVersion = usePipelineStore((state) => state.exportedVersion);
+  const savedVersion = usePipelineStore((state) => state.savedVersion);
   const exportingVersion = usePipelineStore((state) => state.exportingVersion);
   const exportError = usePipelineStore((state) => state.error);
 
@@ -224,11 +230,19 @@ export function ExportDialog({ open, onClose }: ExportDialogProps) {
     if (height !== formHeight) setFormHeight(height);
   });
 
+  /** Lo último que se pidió: «Reintentar» repite eso mismo (ADR-281 §6). */
+  const lastOptions = useRef<ExportOptions | null>(null);
+
+  function request(options: ExportOptions): void {
+    lastOptions.current = options;
+    if (actions.requestExport(options)) setSubmitted(true);
+  }
+
   function startExport(outputOverride?: ExportOutput): void {
     // Sin DOCUMENT_PARSED no hay documento que exportar.
     if (sourceFormat === null) return;
     const chosen = outputOverride ?? output;
-    const accepted = actions.requestExport(
+    request(
       buildExportOptions({
         output: chosen,
         defaultBasename,
@@ -237,7 +251,6 @@ export function ExportDialog({ open, onClose }: ExportDialogProps) {
         coveredPages: buildCoveredPages(pendingPages, uncheckedPendingPages),
       }),
     );
-    if (accepted) setSubmitted(true);
   }
 
   // ADR-247 §5: «Exportar en PDF de imagen» pide el export de nuevo con esa
@@ -336,7 +349,10 @@ export function ExportDialog({ open, onClose }: ExportDialogProps) {
       ) : submitted ? (
         <ExportProgress
           filename={exportedFilename}
-          onExportAnother={() => setSubmitted(false)}
+          onChangeOptions={() => setSubmitted(false)}
+          onRetry={() => {
+            if (lastOptions.current !== null) request(lastOptions.current);
+          }}
           onClose={onClose}
         />
       ) : (
@@ -459,7 +475,7 @@ export function ExportDialog({ open, onClose }: ExportDialogProps) {
             <p className="m-0 line-clamp-2 h-[38px] text-text-secondary">
               {EXPORT_OUTPUT_COPY[output].line}
             </p>
-            {exportedVersion !== null && currentVersion !== exportedVersion ? (
+            {savedVersion !== null && currentVersion !== savedVersion ? (
               <span role="status" className="text-text-secondary">
                 Ya exportaste este documento anteriormente. Hay cambios pendientes de exportar.
               </span>

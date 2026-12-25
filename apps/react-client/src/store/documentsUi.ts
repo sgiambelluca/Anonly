@@ -22,10 +22,13 @@ interface DocumentsUiState {
     readonly kind: TabKind;
     readonly confirmation: CloseConfirmation;
   } | null;
+  /** Se pidió cerrar la aplicación, o reiniciarla para actualizar, con trabajo sin exportar. */
+  readonly leaving: "close" | "update" | null;
 }
 
 export const useDocumentsUi = create<DocumentsUiState>(() => ({
   listOpen: false,
   passwordOpen: false,
   closing: null,
+  leaving: null,
 }));
