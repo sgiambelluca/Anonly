@@ -8,6 +8,7 @@ import type { PdfFormField } from "@anonly/anonymization-core";
 import { XIcon } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, type CSSProperties, type PointerEvent } from "react";
 
+import { undoFill } from "../../core-adapter/fillHistory.js";
 import {
   clickPage,
   dragStampTo,
@@ -21,10 +22,8 @@ import {
   setField,
   startStampChange,
   stretchStamp,
-  undoStamps,
   writeStamp,
 } from "../../core-adapter/formFill.js";
-import { selectLine, undoPdfText } from "../../core-adapter/pdfText.js";
 import { useConvertStore, type ConvertFile } from "../../store/convert.store.js";
 import { useFillStore } from "../../store/fill.store.js";
 import { usePdfTextStore } from "../../store/pdfText.store.js";
@@ -43,7 +42,7 @@ import {
   type Point,
 } from "./fillTools.js";
 import { PdfHeader } from "./PdfHeader.js";
-import { TextLines } from "./TextLines.js";
+import { TextBlocks } from "./TextBlocks.js";
 import { usePageImage } from "./usePageImage.js";
 import { useUndoKey } from "./useUndoKey.js";
 
@@ -56,8 +55,7 @@ const FIELD =
 export function FillPages({ file }: { readonly file: ConvertFile }) {
   const editable = useConvertStore((state) => state.phase === "choose");
   const form = useFillStore((state) => state.form);
-  const onText = usePdfTextStore((state) => state.on);
-  useUndoKey(editable, onText ? undoPdfText : undoStamps);
+  useUndoKey(editable, undoFill);
   // Escape suelta la herramienta: si no, no se puede tocar lo que ya está puesto.
   useEffect(() => {
     if (!editable) return;
@@ -90,17 +88,14 @@ function FillPage({
   fileId,
   index,
   page,
-  editable: choosing,
+  editable,
 }: {
   readonly fileId: string;
   readonly index: number;
   readonly page: PageSize;
   readonly editable: boolean;
 }) {
-  const onText = usePdfTextStore((state) => state.on);
   const changed = usePdfTextStore((state) => state.drawn.get(index)?.url);
-  // Mientras se cambia el texto, lo que se agregó encima se ve pero no se toca.
-  const editable = choosing && !onText;
   const wide = Math.max(1, page.height / page.width);
   const { ref, image } = usePageImage<HTMLDivElement>(
     fileId,
@@ -131,7 +126,6 @@ function FillPage({
       role="group"
       aria-label={`Página ${index + 1}`}
       onClick={(event) => {
-        if (onText) selectLine(null);
         if (!editable) return;
         const { x, y } = pointAt(event);
         clickPage(index, x, y);
@@ -151,7 +145,7 @@ function FillPage({
       onPointerCancel={() => finish(false)}
       className={`relative w-full shrink-0 bg-white shadow-md [container-type:inline-size] ${
         placing ? "cursor-crosshair [&_*]:pointer-events-none" : ""
-      } ${drawing ? "touch-none" : ""} ${onText ? "[&_[data-stamp]]:pointer-events-none" : ""}`}
+      } ${drawing ? "touch-none" : ""}`}
       style={{ maxWidth: SHEET_WIDTH, aspectRatio: `${page.width} / ${page.height}` }}
     >
       {image === null ? null : (
@@ -162,6 +156,7 @@ function FillPage({
           className="absolute inset-0 h-full w-full select-none"
         />
       )}
+      <TextBlocks pageIndex={index} page={page} visible={image !== null} editable={editable} />
       {(fields ?? []).flatMap((field) =>
         field.readOnly
           ? []
@@ -182,9 +177,6 @@ function FillPage({
           <Stamp key={stamp.id} stamp={stamp} page={page} editable={editable} />
         ) : null,
       )}
-      {onText ? (
-        <TextLines pageIndex={index} page={page} visible={image !== null} editable={choosing} />
-      ) : null}
       {draft === null ? null : (
         <div aria-hidden className="absolute" style={placeOf(draft, page)}>
           <StampPicture stamp={draft} />
@@ -351,7 +343,7 @@ function erase(stamp: FillStamp): void {
   removeStamp(stamp.id);
   showToast({
     title: `${STAMP_NAME[stamp.kind]}: fuera de la página`,
-    actions: [{ label: "Deshacer", shortcut: shortcutHint("undo"), run: undoStamps }],
+    actions: [{ label: "Deshacer", shortcut: shortcutHint("undo"), run: undoFill }],
   });
 }
 

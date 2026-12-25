@@ -7,8 +7,10 @@
 
 import type { WrappedPdfiumModule } from "@embedpdf/pdfium";
 
+import { fontChoice } from "./fontChoice.js";
+import { flow, isJustified, paragraphs, splitsWord, type Row, type Word } from "./paragraph.js";
 import { changedPieces, lineText, type Piece } from "./textChange.js";
-import type { Box, LineEdit, LineEdits, PageImageData, PageText, TextLine } from "./types.js";
+import type { Box, TextEdit, TextEdits, PageImageData, PageText, TextBlock } from "./types.js";
 
 /** Lo que se usa del módulo de WebAssembly: el paquete lo declara con tipos que no trae. */
 interface WasmMemory {
@@ -46,9 +48,36 @@ interface Part extends Piece {
   readonly matrix: Matrix;
   readonly glyphs: readonly Glyph[];
 }
-interface RawLine {
+type Direction = readonly [number, number];
+interface RawRow extends Row {
   readonly parts: readonly Part[];
-  readonly line: TextLine;
+}
+interface RawBlock {
+  readonly rows: readonly RawRow[];
+  readonly block: TextBlock;
+  /** Hacia dónde se lee. */
+  readonly along: Direction;
+  /** Un título centrado sigue centrado: acá está su medio. */
+  readonly center: number | null;
+}
+/** Una letra del párrafo: de qué renglón y de qué parte sale. */
+interface Char {
+  readonly char: string;
+  readonly part: Part;
+  readonly row: number;
+}
+/** Un pedazo de palabra que va todo con la misma letra. */
+interface Segment {
+  readonly text: string;
+  readonly model: Part;
+  readonly font: number;
+  readonly own: boolean;
+  readonly width: number;
+}
+interface LaidWord extends Word {
+  readonly segments: readonly Segment[];
+  /** Dónde empieza en el texto nuevo. */
+  readonly start: number;
 }
 interface Spacing {
   readonly space: number | null;
@@ -57,29 +86,27 @@ interface Spacing {
 interface FontInfo {
   readonly name: string;
   readonly subset: boolean;
-  readonly family: TextLine["family"];
+  readonly family: TextBlock["family"];
   readonly bold: boolean;
   readonly italic: boolean;
 }
 interface Applied {
   readonly substituted: boolean;
   readonly objects: readonly number[];
+  /** Cuánto más ocupa hacia abajo. */
+  readonly grew: number;
 }
 interface Changed {
   readonly substituted: readonly string[];
+  readonly crowded: readonly string[];
   readonly boxes: Readonly<Record<string, Box>>;
 }
-/** Las letras de reemplazo ya cargadas en un documento. */
-class Fonts {
-  private readonly loaded = new Map<string, number>();
-  get(key: string, load: (key: string) => number): number {
-    const known = this.loaded.get(key);
-    if (known !== undefined) return known;
-    const font = load(key);
-    if (font === 0) throw new Error("PDFium no pudo cargar la letra de reemplazo.");
-    this.loaded.set(key, font);
-    return font;
-  }
+/** Lo que comparten los cambios de una página. */
+interface Pass {
+  readonly doc: number;
+  readonly open: OpenPage;
+  readonly seen: Map<number, Set<string>>;
+  readonly fonts: Map<string, number>;
 }
 interface OpenPage {
   readonly page: number;
@@ -92,22 +119,56 @@ const TEXT_OBJECT = 1;
 const INVISIBLE = 3;
 const TRUETYPE = 2;
 const PRECISION = 100;
-/** Común, negrita, cursiva, y las dos juntas. */
-const STANDARD: Readonly<Record<TextLine["family"], readonly string[]>> = {
-  sans: ["Helvetica", "Helvetica-Bold", "Helvetica-Oblique", "Helvetica-BoldOblique"],
-  serif: ["Times-Roman", "Times-Bold", "Times-Italic", "Times-BoldItalic"],
-  mono: ["Courier", "Courier-Bold", "Courier-Oblique", "Courier-BoldOblique"],
-};
 const SPACE = " ";
+const RIGHT_TO_LEFT = /[\p{Script=Arabic}\p{Script=Hebrew}]/u;
 const DEFAULT_SPACE = 0.25;
 /** Hasta dónde se busca una letra que falta: un archivo largo no se lee entero. */
 const OTHER_PAGES = 10;
+/** Lo que baja una letra del renglón, y lo que hay de uno a otro si no se puede medir. */
+const DESCENT = 0.22;
+const LEADING = 1.2;
+/** Un borde de tabla apenas afuera del párrafo también va con él, en puntos. */
+const TOUCH = 8;
+/** Un enlace, entre las anotaciones de un PDF. */
+const LINK = 2;
+/** Lo mínimo que se deja libre al pie, en puntos. */
+const FOOT = 24;
 /** Con cuánto cambio fuera de los renglones tocados se da por rota la página. */
 const DAMAGE = { widthPx: 500, tone: 48, pixels: 12 };
 
 const hex = (n: number) => n.toString(16).padStart(2, "0");
 const size = (m: Matrix) => Math.hypot(m[2], m[3]);
 const across = (m: Matrix) => Math.hypot(m[0], m[1]);
+
+const dot = (at: { readonly x: number; readonly y: number }, [x, y]: Direction) =>
+  at.x * x + at.y * y;
+const directionOf = ({ matrix }: Part): Direction => {
+  const wide = across(matrix) || 1;
+  return [matrix[0] / wide, matrix[1] / wide];
+};
+const sameStyle = (one: Part, other: Part) =>
+  one === other ||
+  (one.font === other.font &&
+    one.size === other.size &&
+    [0, 1, 2, 3].every((i) => one.matrix[i] === other.matrix[i]));
+
+/** El texto nuevo con la letra que le toca: lo escrito sigue a lo que reemplaza. */
+function restyle(chars: readonly Char[], old: string, text: string) {
+  const most = Math.min(old.length, text.length);
+  let head = 0;
+  while (head < most && old[head] === text[head]) head += 1;
+  let tail = 0;
+  while (tail < most - head && old[old.length - 1 - tail] === text[text.length - 1 - tail])
+    tail += 1;
+  const model = chars[head < old.length - tail ? head : Math.max(0, head - 1)] ?? chars[0];
+  const middle = text.slice(head, text.length - tail);
+  const next: readonly Char[] = [
+    ...chars.slice(0, head),
+    ...(model === undefined ? [] : Array.from(middle, (char) => ({ ...model, char }))),
+    ...chars.slice(chars.length - tail),
+  ];
+  return { next, head, tail };
+}
 
 export class PdfiumText {
   private readonly file: number;
@@ -116,7 +177,7 @@ export class PdfiumText {
   constructor(
     private readonly pdfium: WrappedPdfiumModule,
     private readonly bytes: Uint8Array,
-    private readonly fallback: Uint8Array,
+    private readonly fontFiles: ReadonlyMap<string, Uint8Array>,
     private readonly password = "",
   ) {
     this.wasm = pdfium.pdfium as unknown as WasmMemory;
@@ -136,14 +197,15 @@ export class PdfiumText {
   readPage(pageIndex: number): PageText {
     return this.withDocument((doc) =>
       this.withPage(doc, pageIndex, (open) => {
-        const { lines, locked } = this.readLines(open, pageIndex);
-        return { width: open.width, height: open.height, locked, lines: lines.map((l) => l.line) };
+        const { blocks, locked } = this.readBlocks(open, pageIndex);
+        const { width, height } = open;
+        return { width, height, locked, blocks: blocks.map(({ block }) => block) };
       }),
     );
   }
 
   /** La página con los cambios puestos. */
-  drawPage(pageIndex: number, edits: LineEdits, widthPx: number): PageImageData {
+  drawPage(pageIndex: number, edits: TextEdits, widthPx: number): PageImageData {
     return this.withDocument((doc) => {
       const changed = this.applyToPage(doc, pageIndex, edits);
       return this.withPage(doc, pageIndex, (open) => ({
@@ -159,7 +221,7 @@ export class PdfiumText {
    * renglones: prender y apagar un renglón alcanza, no depende de qué se escribió.
    */
   damages(pageIndex: number): boolean {
-    const [line] = this.readPage(pageIndex).lines;
+    const [line] = this.readPage(pageIndex).blocks;
     if (line === undefined) return false;
     const before = this.drawPage(pageIndex, {}, DAMAGE.widthPx);
     const after = this.drawPage(pageIndex, { [line.id]: { color: line.color } }, DAMAGE.widthPx);
@@ -169,7 +231,7 @@ export class PdfiumText {
     return changed > DAMAGE.pixels;
   }
 
-  save(edits: LineEdits): Uint8Array<ArrayBuffer> {
+  save(edits: TextEdits): Uint8Array<ArrayBuffer> {
     return this.withDocument((doc) => {
       for (const page of new Set(Object.keys(edits).map((id) => Number(id.split(":")[0]))))
         this.applyToPage(doc, page, edits);
@@ -193,150 +255,421 @@ export class PdfiumText {
 
   // ─── Cambiar ───
 
-  private applyToPage(doc: number, pageIndex: number, edits: LineEdits): Changed {
+  private applyToPage(doc: number, pageIndex: number, edits: TextEdits): Changed {
     const own = Object.entries(edits).filter(([id]) => id.startsWith(`${pageIndex}:`));
-    if (own.length === 0) return { substituted: [], boxes: {} };
+    if (own.length === 0) return { substituted: [], crowded: [], boxes: {} };
     return this.withPage(doc, pageIndex, (open) => {
-      const { lines } = this.readLines(open, pageIndex);
-      const seen = new Map<number, Set<string>>();
-      for (const { parts } of lines) this.see(seen, parts);
-      this.seeOtherPages(doc, pageIndex, own, lines, seen);
+      const { blocks } = this.readBlocks(open, pageIndex);
+      const pass: Pass = { doc, open, seen: new Map(), fonts: new Map() };
+      for (const block of blocks) this.see(pass.seen, block);
+      this.seeOtherPages(pass, pageIndex, own, blocks);
       const substituted: string[] = [];
-      const boxes: Record<string, Box> = {};
-      const fonts = new Fonts();
-      for (const [id, edit] of own) {
-        const raw = lines.find(({ line }) => line.id === id);
-        if (raw === undefined) continue;
-        const applied = this.applyToLine(doc, open.page, raw, edit, seen, fonts);
+      const crowded: string[] = [];
+      const touched = new Set<string>();
+      const objects = new Map(
+        blocks.map(({ block, rows }) => [
+          block.id,
+          rows.flatMap(({ parts }) => parts.map(({ object }) => object)) as readonly number[],
+        ]),
+      );
+      const changes = own.flatMap(([id, edit]) => {
+        const raw = blocks.find(({ block }) => block.id === id);
+        return raw === undefined ? [] : [{ id, edit, raw }];
+      });
+      // De abajo hacia arriba: lo que crece corre a lo de abajo, que ya está escrito.
+      for (const { id, edit, raw } of [...changes].reverse()) {
+        const applied = this.write(pass, raw, edit);
+        touched.add(id);
+        objects.set(id, applied.objects);
         if (applied.substituted) substituted.push(id);
-        boxes[id] = this.boxOf(open, applied.objects) ?? raw.line;
+        if (applied.grew <= 0.5) continue;
+        const moved = this.pushDown(pass, raw, applied);
+        if (moved === null) crowded.push(id);
+        else
+          for (const [other, its] of objects)
+            if (other !== id && its.some((object) => moved.has(object))) touched.add(other);
       }
+      for (const { id, edit } of changes) this.place(open.page, objects.get(id) ?? [], edit);
+      const boxes: Record<string, Box> = {};
+      for (const { block } of blocks)
+        if (touched.has(block.id))
+          boxes[block.id] = this.boxOf(open, objects.get(block.id) ?? []) ?? block;
       if (!this.pdfium.FPDFPage_GenerateContent(open.page))
         throw new Error("PDFium no pudo escribir la página.");
-      return { substituted, boxes };
+      return { substituted, crowded, boxes };
     });
   }
 
   /** Si a la letra le falta algo en esta página, quizás está en otra del mismo archivo. */
   private seeOtherPages(
-    doc: number,
+    { doc, seen }: Pass,
     pageIndex: number,
-    edits: readonly (readonly [string, LineEdit])[],
-    lines: readonly RawLine[],
-    seen: Map<number, Set<string>>,
+    edits: readonly (readonly [string, TextEdit])[],
+    blocks: readonly RawBlock[],
   ): void {
     const missing = (): boolean =>
       edits.some(([id, { text }]) => {
-        const parts = lines.find(({ line }) => line.id === id)?.parts ?? [];
+        const parts =
+          blocks.find(({ block }) => block.id === id)?.rows.flatMap((row) => row.parts) ?? [];
         return Array.from(text ?? "").some(
-          (char) => char !== SPACE && !parts.some(({ font }) => this.has(font, char, seen)),
+          (char) => char.trim() !== "" && !parts.some(({ font }) => this.has(font, char, seen)),
         );
       });
     const count = Math.min(this.pdfium.FPDF_GetPageCount(doc), pageIndex + OTHER_PAGES);
     for (let i = Math.max(0, pageIndex - OTHER_PAGES); i < count && missing(); i += 1) {
       if (i === pageIndex) continue;
       this.withPage(doc, i, (open) => {
-        for (const { parts } of this.readLines(open, i).lines) this.see(seen, parts);
+        for (const block of this.readBlocks(open, i).blocks) this.see(seen, block);
       });
     }
   }
 
-  private see(seen: Map<number, Set<string>>, parts: readonly Part[]): void {
-    for (const { font, glyphs } of parts) {
+  private see(seen: Map<number, Set<string>>, { rows }: RawBlock): void {
+    for (const { font, glyphs } of rows.flatMap(({ parts }) => parts)) {
       const known = seen.get(font) ?? new Set();
       for (const { char, unwritten } of glyphs) if (unwritten !== true) known.add(char);
       seen.set(font, known);
     }
   }
 
-  private applyToLine(
-    doc: number,
-    page: number,
-    { parts, line }: RawLine,
-    edit: LineEdit,
-    seen: ReadonlyMap<number, ReadonlySet<string>>,
-    fonts: Fonts,
-  ): Applied {
-    const p = this.pdfium;
-    const [first] = parts;
-    if (first === undefined) return { substituted: false, objects: [] };
-    let objects = parts.map(({ object }) => object);
+  /** El texto y el tamaño, que son lo que reacomoda el párrafo. */
+  private write(pass: Pass, raw: RawBlock, edit: TextEdit): Applied {
+    const { rows, block } = raw;
+    const objects = rows.flatMap(({ parts }) => parts.map(({ object }) => object));
+    const text = edit.text ?? block.text;
+    const scale = (edit.fontSize ?? block.fontSize) / block.fontSize;
+    if (text.trim() === "") {
+      for (const object of objects) this.remove(pass.open.page, object);
+      return { substituted: false, objects: [], grew: 0 };
+    }
+    if (text === block.text && scale === 1) return { substituted: false, objects, grew: 0 };
+    return this.rewrite(pass, raw, text, scale);
+  }
+
+  /**
+   * Vuelve a armar los renglones desde el que cambió hasta que las palabras caen igual que
+   * antes. Los de arriba no se tocan; los de abajo, a lo sumo se corren.
+   */
+  private rewrite(pass: Pass, raw: RawBlock, text: string, scale: number): Applied {
+    const { rows, block, along, center } = raw;
+    const { chars, starts } = this.charsOf(rows);
+    const { next, head, tail } = restyle(chars, block.text, text);
+    const words = this.wordsOf(pass, next, scale);
+    const justified = isJustified(rows);
+    const parts = rows.flatMap((row) => row.parts);
+    const [model] = parts;
+    if (model === undefined) return { substituted: false, objects: [], grew: 0 };
+    const measured = this.spacing(parts, along);
+    const natural = this.naturalSpace(model);
+    const space = (justified ? natural : (measured.space ?? natural)) * scale;
+    let first = scale === 1 ? (chars[Math.min(head, chars.length - 1)]?.row ?? 0) : 0;
+    // La primera palabra del renglón, más corta, puede entrar en el de arriba.
+    while (first > 0) {
+      const start = starts[first] ?? 0;
+      const wordEnd = /\s/.exec(block.text.slice(start))?.index ?? Infinity;
+      if (block.text[start - 1] === SPACE && head > start + wordEnd) break;
+      first -= 1;
+    }
+    const from = words.findIndex(({ start }) => start >= (starts[first] ?? 0));
+    const rejoin = new Map<number, number>();
+    if (scale === 1)
+      starts.forEach((start, row) => {
+        if (row <= first || start < block.text.length - tail) return;
+        if (block.text[start - 1] !== SPACE) return;
+        const word = words.findIndex(
+          (one) => one.start === start + text.length - block.text.length,
+        );
+        if (word >= 0) rejoin.set(word, row);
+      });
+    const second = rows[1] ?? rows[0];
+    const leftOf = (row: number) => (row === 0 ? rows[0] : second)?.left ?? 0;
+    const edge = (rows[0]?.left ?? 0) + block.room;
+    const slack = block.fontSize * 0.05;
+    const { rows: laid, rejoins } = flow(
+      words,
+      Math.max(0, from),
+      (row) => (center === null ? edge - leftOf(first + row) : block.room) + slack,
+      space,
+      rejoin,
+    );
+    const end = rejoins ?? rows.length;
+    // Un solo renglón que sigue siendo uno: se toca nada más que la parte que cambió.
+    const only = rows[first];
+    const same =
+      laid.length === 1 && end === first + 1 && !justified && scale === 1 && center === null;
+    if (same && only !== undefined) {
+      const [start, stop] = laid[0] ?? [0, 0];
+      const to = words[stop]?.start ?? next.length;
+      const line = text.slice(words[start]?.start ?? 0, to).trimEnd();
+      const done = this.writeRow(pass, only.parts, line, along);
+      const others = rows.filter((row) => row !== only).flatMap((row) => row.parts);
+      return { ...done, objects: [...others.map(({ object }) => object), ...done.objects] };
+    }
+    const leading = block.leading * scale;
+    const down: Direction = [along[1], -along[0]];
+    const base = rows[first]?.base ?? 0;
+    const index = this.indexOf(pass.open.page, rows[first]?.parts[0]?.object ?? 0);
+    const made: number[] = [];
     let substituted = false;
-    if (edit.text !== undefined && edit.text.trim() === "") {
-      for (const object of objects) this.remove(page, object);
-      return { substituted: false, objects: [] };
-    }
-    const change = edit.text === undefined ? null : changedPieces(parts, edit.text);
-    if (change !== null) {
-      const old = parts.slice(change.from, change.to);
-      const [model] = old;
-      if (model === undefined) return { substituted: false, objects };
-      const start = model.glyphs[0] ?? { x: model.matrix[4], y: model.matrix[5], char: "" };
-      const direction = [
-        model.matrix[0] / across(model.matrix),
-        model.matrix[1] / across(model.matrix),
-      ] as const;
-      const along = (at: { readonly x: number; readonly y: number }) =>
-        (at.x - start.x) * direction[0] + (at.y - start.y) * direction[1];
-      const index = this.indexOf(page, model.object);
-      const spacing = this.spacing(old, direction);
-      const made: number[] = [];
-      let x = 0;
-      for (const run of this.runs(change.text, model, seen, spacing.byWord)) {
-        const font = run.own ? model.font : this.replacement(doc, model.font, run.text, fonts);
-        if (run.text.trim() !== "") {
-          if (!run.own) substituted = true;
-          const object = p.FPDFPageObj_CreateTextObj(doc, font, model.size);
-          this.withText(run.text, (at) => p.FPDFText_SetText(object, at));
-          const [a, b, c, d] = model.matrix;
-          this.setMatrix(object, [
-            a,
-            b,
-            c,
-            d,
-            start.x + direction[0] * x,
-            start.y + direction[1] * x,
-          ]);
-          this.copyColor(model.object, object);
-          if (!p.FPDFPage_InsertObjectAtIndex(page, object, index + made.length))
-            p.FPDFPage_InsertObject(page, object);
-          made.push(object);
-        }
-        x += this.advance(font, model, run.text, spacing);
+    laid.forEach(([start, stop], n) => {
+      const line = words.slice(start, stop);
+      const spaces = line.slice(1).reduce((sum, word) => sum + word.spaces, 0);
+      const used = line.reduce((sum, word) => sum + word.width, 0);
+      const left = center === null ? leftOf(first + n) : center - (used + spaces * space) / 2;
+      const inner = stop < words.length && words[stop]?.newRow !== true;
+      const gap = justified && inner && spaces > 0 ? (edge - left - used) / spaces : space;
+      const apart = measured.byWord || justified || Math.abs(gap - natural * scale) > gap * 0.08;
+      const y = base + n * leading;
+      let x = left;
+      let run: { text: string; x: number; readonly segment: Segment } | null = null;
+      const flush = (): void => {
+        if (run === null) return;
+        const { segment } = run;
+        if (!segment.own) substituted = true;
+        const object = this.makeText(pass, segment, run.text, scale, [
+          along[0] * run.x + down[0] * y,
+          along[1] * run.x + down[1] * y,
+        ]);
+        this.insert(pass.open.page, object, index + made.length);
+        made.push(object);
+        run = null;
+      };
+      line.forEach((word, w) => {
+        const before = w === 0 ? 0 : word.spaces;
+        x += before * gap;
+        word.segments.forEach((segment, s) => {
+          const last: { text: string; readonly segment: Segment } | null = run;
+          const joins =
+            last !== null &&
+            last.segment.model === segment.model &&
+            last.segment.font === segment.font &&
+            (s > 0 || (!apart && this.has(segment.font, SPACE, pass.seen)));
+          if (joins && last !== null)
+            last.text += (s === 0 ? SPACE.repeat(before) : "") + segment.text;
+          else {
+            flush();
+            run = { text: segment.text, x, segment };
+          }
+          x += segment.width;
+        });
+      });
+      flush();
+    });
+    for (const row of rows.slice(first, end))
+      for (const { object } of row.parts) this.remove(pass.open.page, object);
+    const step = first + laid.length - end;
+    const rest = rows.slice(end).flatMap((row) => row.parts.map(({ object }) => object));
+    for (const object of rest)
+      this.transform(object, [1, 0, 0, 1, down[0] * step * leading, down[1] * step * leading]);
+    const kept = rows.slice(0, first).flatMap((row) => row.parts.map(({ object }) => object));
+    const bottom = rows.at(-1)?.base ?? base;
+    const newBottom =
+      rejoins === null ? base + (laid.length - 1) * leading : bottom + step * leading;
+    return {
+      substituted,
+      objects: [...kept, ...made, ...rest],
+      grew: newBottom - bottom + block.fontSize * DESCENT * (scale - 1),
+    };
+  }
+
+  /** Cambia un renglón que sigue entrando: lo que quedó igual conserva sus letras y su lugar. */
+  private writeRow(pass: Pass, parts: readonly Part[], text: string, along: Direction): Applied {
+    const page = pass.open.page;
+    const objects = parts.map(({ object }) => object);
+    const change = changedPieces(parts, text);
+    const old = change === null ? [] : parts.slice(change.from, change.to);
+    const [model] = old;
+    if (change === null || model === undefined) return { substituted: false, objects, grew: 0 };
+    const start = model.glyphs[0] ?? { x: model.matrix[4], y: model.matrix[5] };
+    const index = this.indexOf(page, model.object);
+    const spacing = this.spacing(old, along);
+    const made: number[] = [];
+    let substituted = false;
+    let x = 0;
+    for (const run of this.runs(change.text, model, pass.seen, spacing.byWord)) {
+      const font = run.own ? model.font : this.replacement(pass, model.font, run.text);
+      if (run.text.trim() !== "") {
+        if (!run.own) substituted = true;
+        const segment: Segment = { text: run.text, model, font, own: run.own, width: 0 };
+        const object = this.makeText(pass, segment, run.text, 1, [
+          start.x + along[0] * x,
+          start.y + along[1] * x,
+        ]);
+        this.insert(page, object, index + made.length);
+        made.push(object);
       }
-      const last = old.at(-1);
-      const end = last === undefined ? 0 : this.endOf(last, along);
-      // Lo que sigue en el renglón se corre lo que creció o se achicó el texto.
-      const shift = x - end;
-      for (const part of parts.slice(change.to))
-        this.transform(part.object, [1, 0, 0, 1, direction[0] * shift, direction[1] * shift]);
-      for (const part of old) this.remove(page, part.object);
-      objects = [
-        ...parts.slice(0, change.from).map(({ object }) => object),
-        ...made,
-        ...parts.slice(change.to).map(({ object }) => object),
-      ];
+      x += this.advance(font, model, run.text, spacing);
     }
-    const scale = edit.fontSize === undefined ? 1 : edit.fontSize / line.fontSize;
-    const move = this.toPage(page, edit.dx ?? 0, edit.dy ?? 0);
-    if (scale !== 1 || move.x !== 0 || move.y !== 0) {
-      const anchor = first.glyphs[0] ?? { x: first.matrix[4], y: first.matrix[5] };
-      const place: Matrix = [
-        scale,
-        0,
-        0,
-        scale,
-        anchor.x * (1 - scale) + move.x,
-        anchor.y * (1 - scale) + move.y,
-      ];
-      for (const object of objects) this.transform(object, place);
+    const last = old.at(-1);
+    const end = last === undefined ? 0 : this.endOf(last, along) - dot(start, along);
+    // Lo que sigue en el renglón se corre lo que creció o se achicó el texto.
+    for (const part of parts.slice(change.to))
+      this.transform(part.object, [1, 0, 0, 1, along[0] * (x - end), along[1] * (x - end)]);
+    for (const part of old) this.remove(page, part.object);
+    const kept = [...parts.slice(0, change.from), ...parts.slice(change.to)];
+    return { substituted, objects: [...kept.map(({ object }) => object), ...made], grew: 0 };
+  }
+
+  private makeText(
+    { doc }: Pass,
+    { model, font }: Segment,
+    text: string,
+    scale: number,
+    [x, y]: readonly [number, number],
+  ): number {
+    const object = this.pdfium.FPDFPageObj_CreateTextObj(doc, font, model.size);
+    this.withText(text, (at) => this.pdfium.FPDFText_SetText(object, at));
+    const [a, b, c, d] = model.matrix;
+    this.setMatrix(object, [a * scale, b * scale, c * scale, d * scale, x, y]);
+    this.copyColor(model.object, object);
+    return object;
+  }
+
+  private insert(page: number, object: number, index: number): void {
+    if (!this.pdfium.FPDFPage_InsertObjectAtIndex(page, object, index))
+      this.pdfium.FPDFPage_InsertObject(page, object);
+  }
+
+  /** El color y el lugar, sobre lo que haya quedado. */
+  private place(page: number, objects: readonly number[], { dx, dy, color }: TextEdit): void {
+    const move = this.toPage(page, dx ?? 0, dy ?? 0);
+    if (move.x !== 0 || move.y !== 0)
+      for (const object of objects) this.transform(object, [1, 0, 0, 1, move.x, move.y]);
+    if (color === undefined) return;
+    const rgb = Number.parseInt(color.slice(1), 16);
+    for (const object of objects)
+      this.pdfium.FPDFPageObj_SetFillColor(object, rgb >> 16, (rgb >> 8) & 255, rgb & 255, 255);
+  }
+
+  /**
+   * Corre lo que está debajo de un párrafo que creció, hasta donde un hueco lo absorbe: el pie
+   * de página queda en su lugar. `null` si no hay dónde.
+   */
+  private pushDown(
+    { open }: Pass,
+    { block, rows, along }: RawBlock,
+    { grew, objects }: Applied,
+  ): ReadonlySet<number> | null {
+    if (along[0] < 0.999) return null;
+    const p = this.pdfium;
+    const own = new Set(objects);
+    const under = -(rows.at(-1)?.base ?? 0) - block.fontSize * DESCENT;
+    const start = Math.min(...rows.map(({ left }) => left));
+    let range = [start - TOUCH, (rows[0]?.left ?? start) + block.room + TOUCH] as const;
+    const below = this.objectsOf(open.page)
+      .filter((object) => !own.has(object))
+      .flatMap((object) => {
+        const [l, b, r, t] = this.boundsOf(object);
+        if (l === undefined || b === undefined || r === undefined || t === undefined) return [];
+        return t <= under + block.fontSize * 0.3 ? [{ object, l, b, r, t }] : [];
+      })
+      .sort((one, other) => other.t - one.t);
+    const moving = new Set<number>();
+    let bottom = under;
+    for (const { object, l, b, r, t } of below) {
+      if (r < range[0] || l > range[1]) continue;
+      if (bottom - t > grew + block.leading) break;
+      moving.add(object);
+      bottom = Math.min(bottom, b);
+      range = [Math.min(range[0], l), Math.max(range[1], r)];
     }
-    if (edit.color !== undefined) {
-      const rgb = Number.parseInt(edit.color.slice(1), 16);
-      for (const object of objects)
-        p.FPDFPageObj_SetFillColor(object, rgb >> 16, (rgb >> 8) & 255, rgb & 255, 255);
+    if (bottom - grew < FOOT) return null;
+    // Los enlaces van con su texto. Un casillero o una nota no se pueden dejar atrás.
+    const links: { readonly at: number; readonly rect: readonly number[] }[] = [];
+    const notes = p.FPDFPage_GetAnnotCount(open.page);
+    for (let i = 0; i < notes; i += 1) {
+      const note = p.FPDFPage_GetAnnot(open.page, i);
+      const rect = this.withFloats(4, (at) =>
+        p.FPDFAnnot_GetRect(note, at) ? this.floats(at, 4) : [],
+      );
+      const link = p.FPDFAnnot_GetSubtype(note) === LINK;
+      p.FPDFPage_CloseAnnot(note);
+      // Van como izquierda, arriba, derecha y abajo.
+      const [l = 0, t = 0, r = 0, b = 0] = rect;
+      if (r < range[0] || l > range[1] || b > under || t < bottom) continue;
+      if (!link) return null;
+      links.push({ at: i, rect: [l, t - grew, r, b - grew] });
     }
-    return { substituted, objects };
+    for (const { at: i, rect } of links) {
+      const note = p.FPDFPage_GetAnnot(open.page, i);
+      this.withFloats(4, (at) => {
+        rect.forEach((value, n) => this.wasm.setValue(at + n * 4, value, "float"));
+        p.FPDFAnnot_SetRect(note, at);
+      });
+      p.FPDFPage_CloseAnnot(note);
+    }
+    for (const object of moving) this.transform(object, [1, 0, 0, 1, 0, -grew]);
+    return moving;
+  }
+
+  private objectsOf(page: number): readonly number[] {
+    const count = this.pdfium.FPDFPage_CountObjects(page);
+    return Array.from({ length: count }, (_, i) => this.pdfium.FPDFPage_GetObject(page, i));
+  }
+
+  /** El texto del párrafo, letra por letra, y dónde empieza cada renglón. */
+  private charsOf(rows: readonly RawRow[]): {
+    readonly chars: readonly Char[];
+    readonly starts: readonly number[];
+  } {
+    const chars: Char[] = [];
+    const starts: number[] = [];
+    rows.forEach(({ parts, text }, row) => {
+      const before = rows[row - 1];
+      const joined = chars.at(-1);
+      if (before !== undefined && joined !== undefined) {
+        if (splitsWord(before.text, text)) chars.pop();
+        else chars.push({ ...joined, char: SPACE });
+      }
+      starts.push(chars.length);
+      const own: Char[] = [];
+      parts.forEach((part, i) => {
+        for (const char of (i === 0 ? "" : part.gap) + part.text) own.push({ char, part, row });
+      });
+      while (own.at(-1)?.char.trim() === "") own.pop();
+      chars.push(...own.slice(own.findIndex(({ char }) => char.trim() !== "")));
+    });
+    return { chars, starts };
+  }
+
+  private wordsOf(pass: Pass, chars: readonly Char[], scale: number): readonly LaidWord[] {
+    const words: LaidWord[] = [];
+    let spaces = 0;
+    let newRow = false;
+    let i = 0;
+    while (i < chars.length) {
+      const { char } = chars[i] ?? { char: SPACE };
+      if (char.trim() === "") {
+        if (char === "\n") newRow = true;
+        else spaces += 1;
+        i += 1;
+        continue;
+      }
+      const start = i;
+      while (i < chars.length && chars[i]?.char.trim() !== "") i += 1;
+      const segments = this.segmentsOf(pass, chars.slice(start, i), scale);
+      const width = segments.reduce((sum, segment) => sum + segment.width, 0);
+      words.push({ segments, width, start, spaces: Math.max(1, spaces), newRow });
+      spaces = 0;
+      newRow = false;
+    }
+    return words;
+  }
+
+  private segmentsOf(pass: Pass, chars: readonly Char[], scale: number): readonly Segment[] {
+    const pieces: { text: string; readonly model: Part }[] = [];
+    for (const { char, part } of chars) {
+      const last = pieces.at(-1);
+      if (last !== undefined && sameStyle(last.model, part)) last.text += char;
+      else pieces.push({ text: char, model: part });
+    }
+    return pieces.map(({ text, model }) => {
+      const own = Array.from(text).every((char) => this.has(model.font, char, pass.seen));
+      const font = own ? model.font : this.replacement(pass, model.font, text);
+      const size = model.size * across(model.matrix) * scale;
+      const width = Array.from(text).reduce((sum, char) => sum + this.width(font, char, size), 0);
+      return { text, model, font, own, width };
+    });
   }
 
   /** El texto partido donde cambia la letra; por palabra, si el renglón está justificado. */
@@ -373,25 +706,30 @@ export class PdfiumText {
     return path !== 0 && this.pdfium.FPDFGlyphPath_CountGlyphSegments(path) > 0;
   }
 
-  /**
-   * La letra de reemplazo más parecida. Primero, una de las que todo lector de PDF ya tiene
-   * (son las mismas con las que se agrega un texto); si tampoco alcanza, la incluida.
-   */
-  private replacement(doc: number, original: number, text: string, fonts: Fonts): number {
-    const { family, bold, italic } = this.fontInfo(original);
-    const standard = fonts.get(
-      STANDARD[family][(bold ? 1 : 0) + (italic ? 2 : 0)] ?? "Helvetica",
-      (name) =>
+  /** La letra de reemplazo más parecida que tenga todo lo que hay que escribir. */
+  private replacement({ doc, fonts }: Pass, original: number, text: string): number {
+    const { standard, file } = fontChoice(this.fontInfo(original));
+    const load = (key: string, open: () => number): number => {
+      const font = fonts.get(key) ?? open();
+      if (font === 0) throw new Error("PDFium no pudo cargar la letra de reemplazo.");
+      fonts.set(key, font);
+      return font;
+    };
+    const common = (name: string) =>
+      load(name, () =>
         this.withUtf8(name, (at) =>
           this.wasm.ccall("FPDFText_LoadStandardFont", "number", ["number", "number"], [doc, at]),
-        ) as number,
-    );
-    if (Array.from(text).every((char) => char === SPACE || this.width(standard, char, 100) > 0))
-      return standard;
-    return fonts.get("incluida", () =>
-      this.withMemory(this.fallback.length, (at) => {
-        this.heap.set(this.fallback, at);
-        return this.pdfium.FPDFText_LoadFont(doc, at, this.fallback.length, TRUETYPE, true);
+        ),
+      );
+    const complete = (font: number) =>
+      Array.from(text).every((char) => char === SPACE || this.width(font, char, 100) > 0);
+    if (standard !== null && complete(common(standard))) return common(standard);
+    const bytes = this.fontFiles.get(file) ?? this.fontFiles.get("LiberationSans-Regular.ttf");
+    if (bytes === undefined) return common(standard ?? "Helvetica");
+    return load(file, () =>
+      this.withMemory(bytes.length, (at) => {
+        this.heap.set(bytes, at);
+        return this.pdfium.FPDFText_LoadFont(doc, at, bytes.length, TRUETYPE, true);
       }),
     );
   }
@@ -407,7 +745,7 @@ export class PdfiumText {
   }
 
   /** Cuánto ocupa un espacio en este renglón, y si hay que ubicar palabra por palabra. */
-  private spacing(parts: readonly Part[], direction: readonly [number, number]): Spacing {
+  private spacing(parts: readonly Part[], direction: Direction): Spacing {
     const seen: number[] = [];
     let natural = 0;
     let unwritten = false;
@@ -437,10 +775,15 @@ export class PdfiumText {
     return total;
   }
 
-  private endOf(part: Part, along: (at: Glyph) => number): number {
+  private naturalSpace(part: Part): number {
+    const wide = across(part.matrix);
+    return this.width(part.font, SPACE, part.size) * wide || part.size * wide * DEFAULT_SPACE;
+  }
+
+  private endOf(part: Part, along: Direction): number {
     const last = part.glyphs.at(-1);
     if (last === undefined) return 0;
-    return along(last) + this.width(part.font, last.char, part.size) * across(part.matrix);
+    return dot(last, along) + this.width(part.font, last.char, part.size) * across(part.matrix);
   }
 
   private fontInfo(font: number): FontInfo {
@@ -469,11 +812,9 @@ export class PdfiumText {
 
   // ─── Leer ───
 
-  private readLines(open: OpenPage, pageIndex: number) {
+  private readBlocks(open: OpenPage, pageIndex: number) {
     const p = this.pdfium;
-    const top = new Set<number>();
-    const count = p.FPDFPage_CountObjects(open.page);
-    for (let i = 0; i < count; i += 1) top.add(p.FPDFPage_GetObject(open.page, i));
+    const top = new Set(this.objectsOf(open.page));
     const groups: Part[][] = [];
     let locked = 0;
     let part: (Part & { glyphs: Glyph[]; text: string }) | null = null;
@@ -483,7 +824,8 @@ export class PdfiumText {
     const chars = p.FPDFText_CountChars(open.text);
     for (let i = 0; i < chars; i += 1) {
       const code = p.FPDFText_GetUnicode(open.text, i);
-      const char = String.fromCodePoint(code);
+      // Así marca PDFium el guion que corta una palabra al final del renglón.
+      const char = code === 0xfffe || code === 2 ? "-" : String.fromCodePoint(code);
       if (p.FPDFText_IsGenerated(open.text, i) === 1) {
         if (code === 13 || code === 10) broken = true;
         else {
@@ -541,10 +883,79 @@ export class PdfiumText {
       gap = "";
       broken = false;
     }
-    const lines = groups
-      .filter((parts) => lineText(parts).trim() !== "")
-      .map((parts, order) => ({ parts, line: this.lineOf(open, `${pageIndex}:${order}`, parts) }));
-    return { lines, locked };
+    const rows = groups
+      .filter((parts) => {
+        const text = lineText(parts);
+        // Lo que se lee de derecha a izquierda no se sabe reescribir.
+        if (RIGHT_TO_LEFT.test(text)) locked += text.length;
+        return text.trim() !== "" && !RIGHT_TO_LEFT.test(text);
+      })
+      .map((parts) => this.rowOf(parts));
+    const left = Math.min(...rows.map((row) => row.left));
+    const farthest = Math.max(...rows.map((row) => row.right));
+    // Aunque todos los renglones sean cortos, se puede escribir hasta un margen como el izquierdo.
+    const upright = p.FPDFPage_GetRotation(open.page) === 0;
+    const right = upright ? Math.max(farthest, open.width - Math.max(left, FOOT)) : farthest;
+    const blocks = paragraphs(rows).map((at, order): RawBlock => {
+      const own = at.flatMap((i) => rows[i] ?? []);
+      const [part] = own[0]?.parts ?? [];
+      const along: Direction = part === undefined ? [1, 0] : directionOf(part);
+      const [only] = own;
+      const wall = this.wallOf(open.page, only, along);
+      const center = only === undefined || own.length > 1 ? null : (only.left + only.right) / 2;
+      const inMiddle =
+        center !== null &&
+        only !== undefined &&
+        wall > right &&
+        only.left > left + only.fontSize * 2 &&
+        Math.abs(center - (left + right) / 2) < only.fontSize;
+      const edge =
+        own.length > 1 ? Math.max(...own.map((row) => row.right)) : Math.min(right, wall);
+      const room = inMiddle ? right - left : edge - (only?.left ?? 0);
+      const block = this.blockOf(open, `${pageIndex}:${order}`, own, room);
+      return { rows: own, along, block, center: inMiddle ? center : null };
+    });
+    return { blocks, locked };
+  }
+
+  private rowOf(parts: readonly Part[]): RawRow {
+    const [first] = parts as unknown as readonly [Part];
+    const last = parts.at(-1) ?? first;
+    const along = directionOf(first);
+    const start = first.glyphs[0] ?? { x: first.matrix[4], y: first.matrix[5] };
+    const text = lineText(parts).trim();
+    let firstWord = 0;
+    for (const char of /^\S+/.exec(text)?.[0] ?? "")
+      firstWord += this.width(first.font, char, first.size) * across(first.matrix);
+    return {
+      parts,
+      text,
+      firstWord,
+      left: dot(start, along),
+      right: this.endOf(last, along),
+      base: dot(start, [along[1], -along[0]]),
+      fontSize: first.size * size(first.matrix),
+      bold: parts.every(({ font }) => this.fontInfo(font).bold),
+      angle: Math.round((Math.atan2(along[1], along[0]) * 180) / Math.PI),
+    };
+  }
+
+  /** Lo primero que un renglón suelto se choca si crece: otro texto, o el borde de una tabla. */
+  private wallOf(page: number, row: RawRow | undefined, along: Direction): number {
+    if (row === undefined || along[0] < 0.999) return Infinity;
+    const own = new Set(row.parts.map(({ object }) => object));
+    const [low, high] = [-row.base, -row.base + row.fontSize * 0.6];
+    const pad = row.fontSize * 0.2;
+    let wall = Infinity;
+    for (const object of this.objectsOf(page)) {
+      if (own.has(object)) continue;
+      const [l, b, r, t] = this.boundsOf(object);
+      if (l === undefined || b === undefined || r === undefined || t === undefined) continue;
+      if (b > high || t < low) continue;
+      if (l >= row.right - pad) wall = Math.min(wall, l - pad);
+      else if (l <= row.left && r >= row.right) wall = Math.min(wall, r - pad);
+    }
+    return Math.max(wall, row.right);
   }
 
   /** Si va en el mismo renglón: misma dirección, misma altura y sin un hueco de columna. */
@@ -565,7 +976,8 @@ export class PdfiumText {
     return Math.abs(up) < em * 0.15 && gap > -em * 0.6 && gap < em * 1.2;
   }
 
-  private lineOf(open: OpenPage, id: string, parts: readonly Part[]): TextLine {
+  private blockOf(open: OpenPage, id: string, rows: readonly RawRow[], room: number): TextBlock {
+    const parts = rows.flatMap((row) => row.parts);
     let [left, top, right, bottom] = [Infinity, Infinity, -Infinity, -Infinity];
     const include = (x: number, y: number) => {
       const seen = this.toSeen(open, x, y);
@@ -587,18 +999,25 @@ export class PdfiumText {
         include(glyph.x - matrix[2] * written * 0.22, glyph.y - matrix[3] * written * 0.22);
       }
     }
-    const [first] = parts as readonly [Part];
+    const [first] = parts as unknown as readonly [Part];
     const info = this.fontInfo(first.font);
     const from = this.toSeen(open, 0, 0);
     const to = this.toSeen(open, first.matrix[0] * 1000, first.matrix[1] * 1000);
     return {
       id,
-      text: lineText(parts),
+      text: this.charsOf(rows)
+        .chars.map(({ char }) => char)
+        .join(""),
       x: left,
       y: top,
       width: right - left,
       height: bottom - top,
       fontSize: Math.round(first.size * size(first.matrix) * 10) / 10,
+      leading:
+        rows.length > 1
+          ? ((rows.at(-1)?.base ?? 0) - (rows[0]?.base ?? 0)) / (rows.length - 1)
+          : first.size * size(first.matrix) * LEADING,
+      room: Math.max(room, (rows[0]?.right ?? 0) - (rows[0]?.left ?? 0)),
       color: this.colorOf(first.object),
       family: info.family,
       bold: info.bold,

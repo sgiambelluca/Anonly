@@ -9,20 +9,23 @@ import { PDFDocument, PDFRawStream, rgb, StandardFonts } from "pdf-lib";
 import { beforeAll, describe, expect, it } from "vitest";
 
 import { textNotes } from "../components/convert/textNotes.js";
+import { fontChoice, isReplacementFont } from "../pdf-text/fontChoice.js";
+import { flow, paragraphs } from "../pdf-text/paragraph.js";
 import { PdfiumText } from "../pdf-text/pdfiumText.js";
 import { changedPieces } from "../pdf-text/textChange.js";
-import type { TextLine } from "../pdf-text/types.js";
+import type { TextBlock } from "../pdf-text/types.js";
 
 const require = createRequire(import.meta.url);
 let pdfium: WrappedPdfiumModule;
-let fallback: Uint8Array;
+const fonts = new Map<string, Uint8Array>();
 
 beforeAll(async () => {
   const wasm = await readFile(require.resolve("@embedpdf/pdfium/pdfium.wasm"));
   pdfium = await init({ wasmBinary: Uint8Array.from(wasm).buffer });
   pdfium.PDFiumExt_Init();
-  const fonts = require.resolve("pdfjs-dist/package.json").replace("package.json", "");
-  fallback = new Uint8Array(await readFile(`${fonts}standard_fonts/LiberationSans-Regular.ttf`));
+  const folder = require.resolve("pdfjs-dist/package.json").replace("package.json", "");
+  const file = "LiberationSans-Regular.ttf";
+  fonts.set(file, new Uint8Array(await readFile(`${folder}standard_fonts/${file}`)));
 });
 
 async function note(): Promise<Uint8Array> {
@@ -34,17 +37,31 @@ async function note(): Promise<Uint8Array> {
   );
   return source.save();
 }
-const open = (bytes: Uint8Array) => new PdfiumText(pdfium, bytes, fallback);
+const PARAGRAPH = [
+  "Por la presente se deja constancia de que se entregaron doce cajas en el",
+  "depósito central de la empresa, en presencia de las dos personas que firman al",
+  "pie, y que ninguna de ellas tenía daños a la vista.",
+];
+async function article(): Promise<Uint8Array> {
+  const source = await PDFDocument.create();
+  const font = await source.embedFont(StandardFonts.Helvetica);
+  const sheet = source.addPage([595, 842]);
+  PARAGRAPH.forEach((line, i) => sheet.drawText(line, { x: 60, y: 700 - i * 16, size: 12, font }));
+  sheet.drawText("Lo que sigue es otro párrafo.", { x: 60, y: 640, size: 12, font });
+  sheet.drawText("Página 1", { x: 60, y: 40, size: 9, font });
+  return source.save();
+}
+const open = (bytes: Uint8Array) => new PdfiumText(pdfium, bytes, fonts);
 const texts = (bytes: Uint8Array): readonly string[] => {
   const pdf = open(bytes);
   try {
-    return pdf.readPage(0).lines.map(({ text }) => text);
+    return pdf.readPage(0).blocks.map(({ text }) => text);
   } finally {
     pdf.close();
   }
 };
-function lineWith(pdf: PdfiumText, text: string): TextLine {
-  const line = pdf.readPage(0).lines.find((one) => one.text.includes(text));
+function lineWith(pdf: PdfiumText, text: string): TextBlock {
+  const line = pdf.readPage(0).blocks.find((one) => one.text.includes(text));
   if (line === undefined) throw new Error(`No está «${text}»`);
   return line;
 }
@@ -84,7 +101,7 @@ describe("PdfiumText", () => {
       [lineWith(pdf, "sobra").id]: { text: "" },
     });
     // El original no cambia: deshacer es sacar un cambio de la lista.
-    expect(pdf.readPage(0).lines).toHaveLength(3);
+    expect(pdf.readPage(0).blocks).toHaveLength(3);
     pdf.close();
     expect(texts(saved)).toEqual(["Se entregaron quince cajas en el depósito", "Queda igual"]);
   });
@@ -103,6 +120,43 @@ describe("PdfiumText", () => {
     expect(holds(all, "Queda igual")).toBe(true);
     expect(holds(all, "doce")).toBe(false);
     expect(holds(all, "Este sobra")).toBe(false);
+  });
+
+  it("un párrafo se reacomoda y empuja lo de abajo, pero no el pie", async () => {
+    const pdf = open(await article());
+    const [first, second, foot] = pdf.readPage(0).blocks;
+    if (first === undefined || second === undefined || foot === undefined)
+      throw new Error("faltan");
+    // Tres renglones que se leen como un solo texto.
+    expect(first.text).toBe(PARAGRAPH.join(" "));
+    const text = first.text.replace("doce cajas", `doce cajas ${"de madera y cartón ".repeat(5)}`);
+    const { boxes, crowded } = pdf.drawPage(0, { [first.id]: { text } }, 300);
+    const saved = pdf.save({ [first.id]: { text } });
+    pdf.close();
+    expect(crowded).toEqual([]);
+    const grew = (boxes[first.id]?.height ?? 0) - first.height;
+    expect(grew).toBeGreaterThan(first.leading * 0.7);
+    expect(boxes[second.id]?.y).toBeGreaterThan(second.y + first.leading * 0.9);
+    expect(boxes[foot.id]).toBeUndefined();
+    const again = open(saved);
+    const after = again.readPage(0).blocks;
+    again.close();
+    expect(after[0]?.text).toBe(text.replace(/\s+/g, " "));
+    expect(after[0]?.width).toBeLessThanOrEqual(first.width + 2);
+  });
+
+  it("si vuelve a entrar, los renglones de abajo no se tocan", async () => {
+    const pdf = open(await article());
+    const [first] = pdf.readPage(0).blocks;
+    if (first === undefined) throw new Error("falta");
+    const { boxes } = pdf.drawPage(
+      0,
+      { [first.id]: { text: first.text.replace("doce", "once") } },
+      300,
+    );
+    pdf.close();
+    expect(Object.keys(boxes)).toEqual([first.id]);
+    expect(boxes[first.id]?.height).toBeCloseTo(first.height, -1);
   });
 
   it("mueve, agranda y pinta, y dice dónde quedó", async () => {
@@ -172,17 +226,87 @@ describe("changedPieces", () => {
   });
 });
 
+describe("paragraphs", () => {
+  const row = {
+    left: 0,
+    right: 300,
+    base: 0,
+    fontSize: 10,
+    text: "Un renglón cualquiera",
+    firstWord: 12,
+    bold: false,
+    angle: 0,
+  };
+  it("junta los renglones llenos, y corta en uno corto, una viñeta o un título", () => {
+    const rows = [
+      { ...row, bold: true, right: 120 },
+      { ...row, base: 14 },
+      { ...row, base: 28, right: 290 },
+      { ...row, base: 42, right: 150 },
+      { ...row, base: 56 },
+      { ...row, base: 70, text: "2) Otro punto" },
+    ];
+    expect(paragraphs(rows)).toEqual([[0], [1, 2, 3], [4], [5]]);
+  });
+  it("dos frases enteras y separadas son dos textos; con el renglón pegado, uno", () => {
+    const phrase = { ...row, text: "Se entregaron las cajas." };
+    expect(paragraphs([phrase, { ...phrase, base: 20 }])).toEqual([[0], [1]]);
+    expect(paragraphs([phrase, { ...phrase, base: 13 }])).toEqual([[0, 1]]);
+  });
+  it("las filas de una tabla no son un párrafo", () => {
+    const cell = { ...row, right: 40, firstWord: 40 };
+    expect(paragraphs([cell, { ...cell, base: 14 }])).toEqual([[0], [1]]);
+  });
+});
+
+describe("flow", () => {
+  const word = { width: 30, spaces: 1, newRow: false };
+  it("llena cada renglón y para donde todo vuelve a caer igual", () => {
+    const words = Array.from({ length: 9 }, () => word);
+    expect(flow(words, 0, () => 100, 5, new Map([[6, 1]]))).toEqual({
+      rows: [
+        [0, 3],
+        [3, 6],
+      ],
+      rejoins: 1,
+    });
+  });
+  it("respeta un renglón nuevo, y una palabra larga va sola", () => {
+    const words = [word, { ...word, newRow: true }, { ...word, width: 500 }];
+    expect(flow(words, 0, () => 100, 5, new Map()).rows).toEqual([
+      [0, 1],
+      [1, 2],
+      [2, 3],
+    ]);
+  });
+});
+
+describe("fontChoice", () => {
+  const plain = { family: "sans", bold: false, italic: false } as const;
+  it("usa la que mide igual", () => {
+    expect(fontChoice({ ...plain, name: "ABCDEF+Calibri-Bold", bold: true })).toEqual({
+      standard: null,
+      file: "Carlito-Bold.ttf",
+    });
+    expect(fontChoice({ ...plain, name: "Cambria", family: "serif" }).file).toBe(
+      "Caladea-Regular.ttf",
+    );
+    expect(fontChoice({ ...plain, name: "ArialMT" }).standard).toBe("Helvetica");
+    expect(isReplacementFont("/instdir/fonts/Carlito-Bold.ttf")).toBe(true);
+    expect(isReplacementFont("/instdir/fonts/opens___.ttf")).toBe(false);
+  });
+});
+
 describe("textNotes", () => {
-  const page = { width: 100, height: 100, lines: [], locked: 0, damaged: false };
+  const block = { id: "0:0" } as TextBlock;
+  const page = { width: 100, height: 100, blocks: [], locked: 0, damaged: false };
   it("dice en qué páginas no se puede", () => {
     const pages = new Map([
       [2, { ...page, damaged: true }],
-      [0, page],
-      [4, page],
+      [0, { ...page, blocks: [block] }],
     ]);
     expect(textNotes(pages, new Map())).toEqual([
-      "En la página 3 no se puede cambiar el texto sin alterar el resto.",
-      "En las páginas 1 y 5 no hay texto que se pueda cambiar: puede ser un escaneo.",
+      "En la página 3 no se puede corregir el texto sin alterar el resto.",
     ]);
   });
 });
