@@ -30,6 +30,9 @@ bajar es lo que falta, haya fallado o se haya cancelado un reanálisis a mitad d
 Mientras el análisis corre, los dos campos describen lo que todavía no terminó. La interfaz los lee con cada llegada a `Ready`, como el resto
 del resumen (ADR-249 §2), y también con `PIPELINE_CANCELLED` de un reanálisis.
 
+**Límites.** Dos fallas no quedan marcadas, porque el motor de nombres no las informa por página: que falle la búsqueda en la capa
+invisible de un escaneo cuyo texto visible sí se analizó, y que se cancele el repaso de nombres de ADR-276.
+
 ### 2. `reanalyze(documentId, { retryIncomplete: true })`
 
 Vuelve a intentar **solo lo que falta**. Va solo en el patch: con `ner` u `ocr` se rechaza con `InvalidInputError`, por el mismo motivo que
