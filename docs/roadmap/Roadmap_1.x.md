@@ -424,6 +424,15 @@ detalle está en [`Plan_1.1.md`](./Plan_1.1.md).
 > versión. Al retomarlo se le asigna número, que por §1 es una versión menor.
 > El trabajo de la tanda 1 se conserva y se retoma por `Plan_1.1.1.md` §6.
 
+**Lugar en el plan (mantenedor, 2026-12-25).** Es lo último del plan, después
+de la 1.4, y va en este orden:
+
+1. **La interfaz en inglés.** Hoy no hay nada hecho: los textos están en
+   español dentro de cada pantalla. El primer trabajo es separarlos del código.
+2. **Los formatos según el país elegido.** Está investigada y medida la tanda 1
+   (Chile, Uruguay, Paraguay y Bolivia), sin implementar. Empieza por el **CBU
+   y el CVU de Argentina**, que ya tienen su forma decidida (ADR-236 §3).
+
 **Decidido por el mantenedor el 2026-10-19 y ampliado el 2026-11-22**
 (ADR-236). La 1.1 salió con Argentina sola. Este tema suma diecinueve
 países: Bolivia, Chile, Colombia, Costa Rica, Cuba, Ecuador, El Salvador,
