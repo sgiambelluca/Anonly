@@ -443,6 +443,11 @@ interface SessionOccurrenceRecord {
    * `OccurrenceRef`.
    */
   readonly fromHiddenLayer?: true;
+  /**
+   * ADR-274 §2: la ocurrencia tal como llegó. Si sale por contenida, es lo que
+   * vuelve a entrar cuando se va la que la contenía.
+   */
+  readonly occurrence: Occurrence;
   groupId: string;
 }
 
@@ -582,6 +587,12 @@ interface Session {
    * mutan en el lugar, así que una copia superficial del Map basta.
    */
   readonly coveredDoubts: Map<string, ReadonlyArray<Occurrence>>;
+  /**
+   * ADR-274 §2: las que salieron de su grupo por contenidas, indexadas por el
+   * `occurrenceId` de la que las contiene: si `dropOccurrences` saca esa,
+   * vuelven a entrar. Mismo tratamiento de vida que `coveredDoubts`.
+   */
+  readonly releasedContained: Map<string, ReadonlyArray<Occurrence>>;
   readonly seed: string;
   /**
    * ADR-219 §5 / ADR-225 §6: los tipos propios del documento, en orden de
@@ -868,6 +879,7 @@ function cloneSession(session: Session): Session {
     // ADR-274 §1: igual que las de la capa; `Occurrence` es inmutable.
     pendingDoubts: new Map(session.pendingDoubts),
     coveredDoubts: new Map(session.coveredDoubts),
+    releasedContained: new Map(session.releasedContained),
     seed: session.seed,
     // ADR-225 §6: las definiciones de los tipos de la sesión viajan en la
     // copia; el array nunca se muta en el lugar, así que se comparte.
@@ -1227,6 +1239,22 @@ function identityKey(occurrence: Occurrence): string {
     width,
     height,
   ]);
+}
+
+/**
+ * Agrega a la lista guardada bajo `holderId`, sin repetir identidades
+ * (ADR-038 §3). Reemplaza el array: así `cloneSession` copia solo el Map.
+ */
+function holdUnder(
+  held: Map<string, ReadonlyArray<Occurrence>>,
+  holderId: string,
+  occurrences: ReadonlyArray<Occurrence>,
+): void {
+  if (occurrences.length === 0) return;
+  const byIdentity = new Map(
+    [...(held.get(holderId) ?? []), ...occurrences].map((o) => [identityKey(o), o]),
+  );
+  held.set(holderId, [...byIdentity.values()]);
 }
 
 /** Palabra → personas confirmadas del documento que la tienen (ADR-274 §3). */
@@ -1621,6 +1649,7 @@ export class GroupingEngine implements IEngine {
       pendingHiddenLayer: [],
       pendingDoubts: new Map(),
       coveredDoubts: new Map(),
+      releasedContained: new Map(),
       seed: crypto.randomUUID(),
       sessionTypes: [],
       reservedSplitGroupId: crypto.randomUUID(),
@@ -1670,6 +1699,8 @@ export class GroupingEngine implements IEngine {
     // ADR-274 §1: las dudas se deciden con todo el documento leído, también las
     // que la fusión acaba de dejar guardadas.
     this.resolvePendingDoubts(session);
+    // Una duda que entró a un grupo activo puede contener a una anterior.
+    this.dropContainedRecords(session);
 
     // ADR-069 §6(b): red de convergencia — corre ANTES de la renumeración
     // canónica para que un género recién resuelto entre en la misma pasada
@@ -1772,13 +1803,15 @@ export class GroupingEngine implements IEngine {
     for (const [key, occurrence] of session.pendingDoubts) {
       if (matchesDropFilter(occurrence, filter)) session.pendingDoubts.delete(key);
     }
-    // Y con las que están tapadas: una alcanzada no vuelve aunque se vaya lo
-    // que la tapaba.
-    for (const [covererId, doubts] of session.coveredDoubts) {
-      session.coveredDoubts.set(
-        covererId,
-        doubts.filter((occurrence) => !matchesDropFilter(occurrence, filter)),
-      );
+    // Y con las tapadas y las contenidas: una alcanzada no vuelve aunque se
+    // vaya lo que la tapaba o contenía.
+    for (const held of [session.coveredDoubts, session.releasedContained]) {
+      for (const [holderId, occurrences] of held) {
+        held.set(
+          holderId,
+          occurrences.filter((occurrence) => !matchesDropFilter(occurrence, filter)),
+        );
+      }
     }
     this.doDropOccurrences(session, filter);
   }
@@ -1943,6 +1976,7 @@ export class GroupingEngine implements IEngine {
     // ADR-178 §2: al final, para que el re-proceso vea la sesión ya
     // consistente (registros recortados, grupos y conflictos resueltos).
     this.reconcileContainedOccurrencesForDrop(session, filter, droppedIds);
+    this.restoreReleasedContained(session, droppedIds);
     // ADR-251 §3: grupos eliminados o con otro `canonicalValue`.
     this.syncInitials(session);
   }
@@ -1958,10 +1992,30 @@ export class GroupingEngine implements IEngine {
   }
 
   /**
+   * ADR-274 §2: las contenidas cuya contenedora se fue vuelven a entrar por el
+   * camino normal, de la caja más grande a la más chica. La que sigue contenida
+   * en otra queda guardada junto a esa.
+   */
+  private restoreReleasedContained(session: Session, droppedIds: ReadonlySet<string>): void {
+    const returning: Occurrence[] = [];
+    for (const holderId of droppedIds) {
+      returning.push(...(session.releasedContained.get(holderId) ?? []));
+      session.releasedContained.delete(holderId);
+    }
+    returning.sort((a, b) => b.bbox.width * b.bbox.height - a.bbox.width * a.bbox.height);
+    for (const occurrence of returning) {
+      const container = this.findContainingRecord(session, occurrence);
+      if (container) holdUnder(session.releasedContained, container.occurrenceId, [occurrence]);
+      else this.processOccurrenceNow(session, occurrence);
+    }
+  }
+
+  /**
    * ADR-274 §2: ADR-117 solo descarta la contenida que llega después. Acá sale
    * de su grupo la que llegó antes, por el mismo camino que `dropOccurrences`:
    * contenida entera en otra del mismo tipo, ninguna manual, los dos grupos
-   * activos, y sin decisiones del usuario sobre el grupo que la pierde.
+   * activos, y sin decisiones del usuario sobre el grupo que la pierde. Queda
+   * guardada junto a la que la contiene.
    */
   private dropContainedRecords(session: Session): void {
     const ruledGroupIds = new Set(
@@ -1979,19 +2033,41 @@ export class GroupingEngine implements IEngine {
 
     const contains = (outer: SessionOccurrenceRecord, inner: SessionOccurrenceRecord): boolean =>
       fragmentsContain(outer.bbox, outer.fragments, inner.bbox, inner.fragments);
+    // Contención estricta: dos que se contienen entre sí se quedan.
+    const strictlyContains = (
+      outer: SessionOccurrenceRecord,
+      inner: SessionOccurrenceRecord,
+    ): boolean =>
+      !bboxEquals(outer.bbox, inner.bbox) && contains(outer, inner) && !contains(inner, outer);
+
     const contained = new Set<string>();
     for (const bucket of byPageAndType.values()) {
-      for (const inner of bucket) {
-        if (session.groups.get(inner.groupId)?.userDecided === true) continue;
-        if (ruledGroupIds.has(inner.groupId)) continue;
-        // Contención estricta: dos que se contienen entre sí se quedan.
-        const isContained = bucket.some(
-          (outer) =>
-            !bboxEquals(outer.bbox, inner.bbox) &&
-            contains(outer, inner) &&
-            !contains(inner, outer),
+      const removable = bucket.filter(
+        (inner) =>
+          session.groups.get(inner.groupId)?.userDecided !== true &&
+          !ruledGroupIds.has(inner.groupId) &&
+          bucket.some((outer) => strictlyContains(outer, inner)),
+      );
+      const leaving = new Set(removable);
+      for (const inner of removable) {
+        // Se guarda junto a una que se queda: en una cadena, la de más afuera.
+        const holder = bucket.find(
+          (outer) => !leaving.has(outer) && strictlyContains(outer, inner),
         );
-        if (isContained) contained.add(inner.occurrenceId);
+        if (!holder) continue;
+        contained.add(inner.occurrenceId);
+        // Lo que dependía de la que sale pasa a depender de la que se queda.
+        holdUnder(session.releasedContained, holder.occurrenceId, [
+          inner.occurrence,
+          ...(session.releasedContained.get(inner.occurrenceId) ?? []),
+        ]);
+        holdUnder(
+          session.coveredDoubts,
+          holder.occurrenceId,
+          session.coveredDoubts.get(inner.occurrenceId) ?? [],
+        );
+        session.releasedContained.delete(inner.occurrenceId);
+        session.coveredDoubts.delete(inner.occurrenceId);
       }
     }
     if (contained.size > 0) {
@@ -4313,12 +4389,7 @@ export class GroupingEngine implements IEngine {
       if (this.discardBeforeGrouping(session, occurrence)) continue;
       const coverer = findCoverer(occurrence);
       if (coverer) {
-        session.coveredDoubts.set(coverer.occurrenceId, [
-          ...(session.coveredDoubts.get(coverer.occurrenceId) ?? []).filter(
-            (held) => identityKey(held) !== identityKey(occurrence),
-          ),
-          occurrence,
-        ]);
+        holdUnder(session.coveredDoubts, coverer.occurrenceId, [occurrence]);
         this.ctx?.logger.debug(
           "Ocurrencia NER de baja confianza ya tapada por un grupo activo; se descarta (ADR-274).",
           {
@@ -5129,6 +5200,7 @@ export class GroupingEngine implements IEngine {
 
   private recordOccurrence(session: Session, occurrence: Occurrence, groupId: string): void {
     session.recordedOccurrences.push({
+      occurrence,
       occurrenceId: occurrence.id,
       entityType: occurrence.entityType,
       source: occurrence.source,

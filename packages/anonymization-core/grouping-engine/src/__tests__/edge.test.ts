@@ -6698,6 +6698,119 @@ describe("GroupingEngine — Iniciales, bordes (ADR-251)", () => {
       expect(await rehacer("doc-c")).toEqual([]);
     });
 
+    it("a contained occurrence comes back when its container is dropped", async () => {
+      const persona = (value: string, width: number, source: DetectionSource): Occurrence =>
+        makeOccurrence({
+          ...dato(EntityType.Person, value, source === DetectionSource.Regex ? 1 : seguro, 100),
+          bbox: makeBBox(10, 100, width, 12),
+          source,
+        });
+      const detectar = (documentId: string, ...occurrences: Occurrence[]): void => {
+        engine.startSession(documentId);
+        for (const occurrence of occurrences) {
+          ctx.bus.emit(
+            occurrence.source === DetectionSource.NER ? EventChannel.Ner : EventChannel.Regex,
+            EngineEvents.ENTITY_FOUND,
+            { documentId, occurrence },
+          );
+        }
+      };
+      const tapados = (documentId: string): ReadonlyArray<string> =>
+        engine
+          .getSnapshot(documentId)
+          .groups.filter((group) => group.enabled)
+          .flatMap((group) => group.members.map((member) => member.value))
+          .sort();
+      /** El recorrido de `runReanalyzeNerOffFlow` del Orchestrator. */
+      const apagar = async (documentId: string, source: DetectionSource): Promise<void> => {
+        engine.reopenSession(documentId, { expectRegex: false, expectNer: false });
+        engine.dropOccurrences(documentId, { source });
+        // Ya vuelve a estar tapada antes de finalizar.
+        const antesDeFinalizar = tapados(documentId);
+        await engine.finishSession(documentId);
+        expect(tapados(documentId), documentId).toEqual(antesDeFinalizar);
+      };
+
+      const corta = persona("PEREZ, JUAN", 70, DetectionSource.Regex);
+      const larga = persona("PEREZ, JUAN CARLOS", 120, DetectionSource.NER);
+      detectar("doc-a", corta, larga);
+      await engine.finishSession("doc-a");
+      expect(tapados("doc-a")).toEqual(["PEREZ, JUAN CARLOS"]);
+      const conLaLarga = engine.createCheckpoint("doc-a");
+      await apagar("doc-a", DetectionSource.NER);
+      expect(tapados("doc-a")).toEqual(["PEREZ, JUAN"]);
+
+      // Después de deshacer sigue recordando qué contenía a qué.
+      await engine.restoreCheckpoint("doc-a", conLaLarga);
+      expect(tapados("doc-a")).toEqual(["PEREZ, JUAN CARLOS"]);
+      await apagar("doc-a", DetectionSource.NER);
+      expect(tapados("doc-a")).toEqual(["PEREZ, JUAN"]);
+
+      detectar(
+        "doc-b",
+        persona("Juan Perez", 70, DetectionSource.NER),
+        persona("Sr Juan Perez", 90, DetectionSource.Regex),
+      );
+      await engine.finishSession("doc-b");
+      expect(tapados("doc-b")).toEqual(["Sr Juan Perez"]);
+      await apagar("doc-b", DetectionSource.Regex);
+      expect(tapados("doc-b")).toEqual(["Juan Perez"]);
+
+      // Si el filtro alcanza a las dos, no vuelve.
+      detectar("doc-c", corta, larga);
+      await engine.finishSession("doc-c");
+      engine.dropOccurrences("doc-c", { pageIndices: [0] });
+      expect(engine.getSnapshot("doc-c").groups).toEqual([]);
+
+      // Si alcanza solo a la contenida, tampoco vuelve después.
+      detectar("doc-d", corta, larga);
+      await engine.finishSession("doc-d");
+      await apagar("doc-d", DetectionSource.Regex);
+      await apagar("doc-d", DetectionSource.NER);
+      expect(engine.getSnapshot("doc-d").groups).toEqual([]);
+
+      // En cadena: la corta vuelve aunque la del medio se vaya con la de afuera.
+      detectar(
+        "cadena",
+        persona("Juan", 30, DetectionSource.Regex),
+        persona("Juan Perez", 70, DetectionSource.NER),
+        persona("Juan Perez Soler", 110, DetectionSource.NER),
+      );
+      await engine.finishSession("cadena");
+      expect(tapados("cadena")).toEqual(["Juan Perez Soler"]);
+      await apagar("cadena", DetectionSource.NER);
+      expect(tapados("cadena")).toEqual(["Juan"]);
+
+      // En cadena, yéndose solo la de afuera: queda la del medio, y la corta
+      // sigue guardada junto a ella.
+      detectar(
+        "cadena-2",
+        persona("Juan", 30, DetectionSource.NER),
+        persona("Juan Perez", 70, DetectionSource.NER),
+        persona("Juan Perez Soler", 110, DetectionSource.Regex),
+      );
+      await engine.finishSession("cadena-2");
+      await apagar("cadena-2", DetectionSource.Regex);
+      expect(tapados("cadena-2")).toEqual(["Juan Perez"]);
+
+      // La que sale en la pasada de después de las dudas también vuelve: la
+      // contenedora es una duda que entra a un nombre ya confirmado.
+      const duda = makeOccurrence({
+        ...dato(EntityType.Person, "Juan Perez Soler", dudoso, 100),
+        bbox: makeBBox(10, 100, 110, 12),
+        source: DetectionSource.NER,
+      });
+      const confirmada = makeOccurrence({
+        ...persona("Juan Perez Soler", 110, DetectionSource.NER),
+        pageIndex: 1,
+      });
+      detectar("con-duda", persona("Juan", 30, DetectionSource.Regex), duda, confirmada);
+      await engine.finishSession("con-duda");
+      expect(tapados("con-duda")).toEqual(["Juan Perez Soler", "Juan Perez Soler"]);
+      await apagar("con-duda", DetectionSource.NER);
+      expect(tapados("con-duda")).toEqual(["Juan"]);
+    });
+
     it("a doubt that only resembles a group of its type still joins an exact match of another type", async () => {
       emitir("doc-1", dato(EntityType.Person, "Juan Pérez", seguro, 100));
       emitir("doc-1", dato(EntityType.Organization, "Juan Perez", seguro, 200));
