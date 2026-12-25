@@ -52,14 +52,15 @@
  *    perdedor (ya emitido previamente) no se corrige retroactivamente — el
  *    spec no describe un mecanismo de "desagrupar" un miembro ya emitido, y
  *    ningún test de §14 lo ejercita.
- * 7. Conflicto `low_confidence`: la ocurrencia NER descartada solo genera
+ * 7. Conflicto `low_confidence`: una duda de NER (que desde ADR-274 se decide
+ *    en `finishSession`, `resolvePendingDoubts`) solo genera
  *    `CONFLICT_DETECTED` cuando existe un grupo candidato (mismo
  *    `entityType`, match exacto/fuzzy) al que asociar `Conflict.groupId`
  *    (campo obligatorio, `03_Data_Model.md` §15) y del que derivar un segundo
  *    `ConflictCandidate` (invariante `candidates.length >= 2`). Si no hay
  *    grupo candidato, no existe forma de construir un `Conflict` válido sin
- *    violar esos invariantes; se registra por `ctx.logger.warn` en su lugar
- *    (ver reporte final del PR).
+ *    violar esos invariantes: se sugiere (ADR-094) o se registra por
+ *    `ctx.logger.warn`.
  * 8. `applyConflictResolve` con `conflictId` desconocido, y
  *    `applyGroupUpdate`/`applyGroupMerge`/`applyGroupSplit` con `groupId`
  *    desconocido, lanzan `GroupingGroupNotFoundError` (único error de
@@ -168,7 +169,6 @@ import {
   isUserEntityType,
   maskByCharacters,
   normalizeEntityValue,
-  normalizeForComparison,
   EngineDisposedError,
   EngineEvents,
   type EntityTypeId,
@@ -230,6 +230,7 @@ import {
   type PlaceholderValueInput,
 } from "./labels.js";
 import { levenshteinNormalizedAtLeast } from "./levenshtein.js";
+import { comparisonWords, hasSuggestionShape } from "./suggestions.js";
 import { validateUserEntityType } from "./user-types.js";
 
 const DEFAULT_SIMILARITY_THRESHOLD = 0.88;
@@ -312,7 +313,7 @@ interface InternalGroup {
   replacementValue: string;
   indexInType: number;
   enabled: boolean;
-  /** ADR-094 §4: el detector lo sugirió sin estar seguro. Ver `handleLowConfidence`. */
+  /** ADR-094 §4: el detector lo sugirió sin estar seguro. Ver `resolveDoubt`. */
   needsReview: boolean;
   aliases: string[];
   /** Solo relevante para type === Person; ausente = sin determinar (ADR-060 §2). */
@@ -552,6 +553,14 @@ interface Session {
    * sesión; no sale en el snapshot.
    */
   pendingHiddenLayer: Occurrence[];
+  /**
+   * ADR-274 §1: las dudas de NER (bajo `confidenceThreshold`) que esperan a
+   * `finishSession`, indexadas por identidad (`identityKey`) para no guardar
+   * una repetida. Viaja en los puntos de restauración, `dropOccurrences` se
+   * lleva las que alcanza su filtro, sobrevive a `reopenSession` (se vacía al
+   * finalizar) y muere con la sesión; no sale en el snapshot.
+   */
+  pendingDoubts: Map<string, Occurrence>;
   readonly seed: string;
   /**
    * ADR-219 §5 / ADR-225 §6: los tipos propios del documento, en orden de
@@ -835,6 +844,8 @@ function cloneSession(session: Session): Session {
     // ADR-245 §4: las ocurrencias de la capa guardadas viajan en la copia;
     // las `Occurrence` son inmutables, así que alcanza copiar el array.
     pendingHiddenLayer: [...session.pendingHiddenLayer],
+    // ADR-274 §1: igual que las de la capa; `Occurrence` es inmutable.
+    pendingDoubts: new Map(session.pendingDoubts),
     seed: session.seed,
     // ADR-225 §6: las definiciones de los tipos de la sesión viajan en la
     // copia; el array nunca se muta en el lugar, así que se comparte.
@@ -1157,6 +1168,39 @@ function bboxEquals(a: BoundingBox, b: BoundingBox): boolean {
  */
 const NO_STORED_OCCURRENCE_FILTER: DropOccurrencesFilter = { pageIndices: [] };
 
+/** Lo que la fusión de ADR-245 §4 compara de cada lado. */
+type LayerFusionCandidate = Pick<Occurrence, "pageIndex" | "entityType" | "bbox">;
+
+/** La identidad de una ocurrencia (ADR-038 §3) como clave. */
+function identityKey(occurrence: Occurrence): string {
+  const { x, y, width, height } = occurrence.bbox;
+  return JSON.stringify([
+    occurrence.entityType,
+    occurrence.pageIndex,
+    occurrence.normalizedValue,
+    x,
+    y,
+    width,
+    height,
+  ]);
+}
+
+/** Palabra → personas confirmadas del documento que la tienen (ADR-274 §3). */
+function confirmedPersonWords(session: Session): ReadonlyMap<string, ReadonlySet<string>> {
+  const index = new Map<string, Set<string>>();
+  for (const group of session.groups.values()) {
+    if (group.type !== EntityType.Person || !group.enabled || group.needsReview) continue;
+    for (const value of [group.canonicalValue, ...group.normalizedValues]) {
+      for (const word of comparisonWords(value)) {
+        const owners = index.get(word);
+        if (owners) owners.add(group.id);
+        else index.set(word, new Set([group.id]));
+      }
+    }
+  }
+  return index;
+}
+
 /** `DropOccurrencesFilter`: al menos un campo presente, AND si ambos (ADR-038 §2). */
 function matchesDropFilter(
   rec: Pick<SessionOccurrenceRecord, "source" | "pageIndex">,
@@ -1186,6 +1230,18 @@ function compareDocumentPosition(a: DocumentPosition, b: DocumentPosition): numb
   if (a.x !== b.x) return a.x - b.x;
   if (a.normalizedValue < b.normalizedValue) return -1;
   if (a.normalizedValue > b.normalizedValue) return 1;
+  return 0;
+}
+
+/** ADR-274 §1: orden documental de las dudas; empates por tipo y después por valor. */
+function compareDoubts(a: Occurrence, b: Occurrence): number {
+  const byPosition = compareDocumentPosition(
+    { pageIndex: a.pageIndex, y: a.bbox.y, x: a.bbox.x, normalizedValue: "" },
+    { pageIndex: b.pageIndex, y: b.bbox.y, x: b.bbox.x, normalizedValue: "" },
+  );
+  if (byPosition !== 0) return byPosition;
+  if (a.entityType !== b.entityType) return a.entityType < b.entityType ? -1 : 1;
+  if (a.value !== b.value) return a.value < b.value ? -1 : 1;
   return 0;
 }
 
@@ -1519,6 +1575,7 @@ export class GroupingEngine implements IEngine {
       containedManualOccurrences: new Map(),
       manualOutcomes: new Map(),
       pendingHiddenLayer: [],
+      pendingDoubts: new Map(),
       seed: crypto.randomUUID(),
       sessionTypes: [],
       reservedSplitGroupId: crypto.randomUUID(),
@@ -1561,6 +1618,10 @@ export class GroupingEngine implements IEngine {
     // antes de renumerar, así los índices y los placeholders ya salen con lo
     // que queda.
     this.fuseHiddenLayerOccurrences(session);
+
+    // ADR-274 §1: las dudas se deciden con todo el documento leído, también las
+    // que la fusión acaba de dejar guardadas.
+    this.resolvePendingDoubts(session);
 
     // ADR-069 §6(b): red de convergencia — corre ANTES de la renumeración
     // canónica para que un género recién resuelto entre en la misma pasada
@@ -1659,6 +1720,10 @@ export class GroupingEngine implements IEngine {
     session.pendingHiddenLayer = session.pendingHiddenLayer.filter(
       (occurrence) => !matchesDropFilter(occurrence, filter),
     );
+    // ADR-274 §1: lo mismo con las dudas guardadas.
+    for (const [key, occurrence] of session.pendingDoubts) {
+      if (matchesDropFilter(occurrence, filter)) session.pendingDoubts.delete(key);
+    }
     this.doDropOccurrences(session, filter);
   }
 
@@ -1715,7 +1780,7 @@ export class GroupingEngine implements IEngine {
     // Grupos efectivamente eliminados EN ESTA llamada (no re-derivado de
     // "groupId ausente" en general: los conflictos overlap/disagree/
     // low_confidence nacen con resolved=true desde su creación —
-    // emitOverlapOrDisagreeConflict/handleLowConfidence pasan resolved=true—,
+    // emitOverlapOrDisagreeConflict/joinDoubtToGroup pasan resolved=true—,
     // así que "ya resuelto" no sirve como marca de "ya procesado por
     // dropOccurrences"; solo el conjunto preciso de grupos borrados AHORA
     // dispara CONFLICT_RESOLVED, evitando reprocesar el mismo conflicto en
@@ -3758,27 +3823,59 @@ export class GroupingEngine implements IEngine {
    *     cuenta como absorbida por la que la pisó, ADR-176 §3). Las demás siguen
    *     el camino de siempre, en orden de llegada: una que está solo en la capa
    *     se queda, con el valor de la capa.
+   *
+   * ADR-274 §2: las dudas del OCR guardadas también cuentan, con la misma regla.
+   * Entre dos dudas queda la del OCR; una segura de la capa se registra y la
+   * duda del OCR se descarta.
    */
   private fuseHiddenLayerOccurrences(session: Session): void {
-    const overlappingOcrRecord = (occurrence: {
-      readonly pageIndex: number;
-      readonly entityType: EntityTypeId;
-      readonly bbox: BoundingBox;
-    }): SessionOccurrenceRecord | undefined =>
-      session.recordedOccurrences.find(
-        (rec) =>
-          rec.fromHiddenLayer !== true &&
-          rec.pageIndex === occurrence.pageIndex &&
-          rec.entityType === occurrence.entityType &&
-          bboxIntersectionRatio(rec.bbox, occurrence.bbox) >= HIDDEN_LAYER_FUSION_MIN_OVERLAP &&
-          occurrence.bbox.width * occurrence.bbox.height <=
-            rec.bbox.width * rec.bbox.height * HIDDEN_LAYER_FUSION_MAX_AREA_RATIO,
-      );
+    const overlapsOcr = (
+      layer: LayerFusionCandidate,
+      ocr: LayerFusionCandidate & { readonly fromHiddenLayer?: true },
+    ): boolean =>
+      ocr.fromHiddenLayer !== true &&
+      ocr.pageIndex === layer.pageIndex &&
+      ocr.entityType === layer.entityType &&
+      bboxIntersectionRatio(ocr.bbox, layer.bbox) >= HIDDEN_LAYER_FUSION_MIN_OVERLAP &&
+      layer.bbox.width * layer.bbox.height <=
+        ocr.bbox.width * ocr.bbox.height * HIDDEN_LAYER_FUSION_MAX_AREA_RATIO;
+    const overlappingOcrRecord = (
+      layer: LayerFusionCandidate,
+    ): SessionOccurrenceRecord | undefined =>
+      session.recordedOccurrences.find((rec) => overlapsOcr(layer, rec));
+
+    const ocrDoubtsByPage = new Map<number, Array<readonly [string, Occurrence]>>();
+    for (const entry of session.pendingDoubts) {
+      if (entry[1].fromHiddenLayer === true) continue;
+      const page = ocrDoubtsByPage.get(entry[1].pageIndex);
+      if (page) page.push(entry);
+      else ocrDoubtsByPage.set(entry[1].pageIndex, [entry]);
+    }
+    const overlappingOcrDoubts = (
+      layer: LayerFusionCandidate,
+    ): ReadonlyArray<readonly [string, Occurrence]> =>
+      (ocrDoubtsByPage.get(layer.pageIndex) ?? []).filter(([, doubt]) => overlapsOcr(layer, doubt));
+    // Se sacan al final: así una duda de la capa encuentra a su gemela aunque
+    // antes haya llegado una segura sobre el mismo dato.
+    const replacedDoubtKeys = new Set<string>();
+    const replaceDoubts = (layer: LayerFusionCandidate): void => {
+      for (const [key] of overlappingOcrDoubts(layer)) replacedDoubtKeys.add(key);
+    };
 
     const staleLayerRecordIds = new Set<string>();
     for (const rec of session.recordedOccurrences) {
-      if (rec.fromHiddenLayer === true && overlappingOcrRecord(rec) !== undefined) {
+      if (rec.fromHiddenLayer !== true) continue;
+      if (overlappingOcrRecord(rec) !== undefined) {
         staleLayerRecordIds.add(rec.occurrenceId);
+      } else if (overlappingOcrDoubts(rec).length > 0) {
+        // Una duda de la capa que sigue siendo solo una sugerencia sin decidir
+        // le deja el lugar a la del OCR; si ya está segura, tapada o decidida
+        // por el usuario, se queda.
+        if (this.isDoubt(rec) && session.groups.get(rec.groupId)?.needsReview === true) {
+          staleLayerRecordIds.add(rec.occurrenceId);
+        } else {
+          replaceDoubts(rec);
+        }
       }
     }
     if (staleLayerRecordIds.size > 0) {
@@ -3794,39 +3891,58 @@ export class GroupingEngine implements IEngine {
           kind: "record",
           occurrenceId: twin.occurrenceId,
         });
-        this.ctx?.logger.debug(
-          "ENTITY_FOUND de la capa pisada por una del OCR; se descarta (ADR-245 §4).",
-          {
-            documentId: session.documentId,
-            occurrenceId: occurrence.id,
-            entityType: occurrence.entityType,
-            pageIndex: occurrence.pageIndex,
-          },
-        );
+        this.logDiscardedLayerOccurrence(session, occurrence);
+        continue;
+      }
+      const hasDoubtTwin = overlappingOcrDoubts(occurrence).length > 0;
+      if (hasDoubtTwin && this.isDoubt(occurrence)) {
+        this.logDiscardedLayerOccurrence(session, occurrence);
         continue;
       }
       this.processOccurrenceNow(session, occurrence);
+      // La duda del OCR solo se va si la segura quedó registrada.
+      if (
+        hasDoubtTwin &&
+        session.recordedOccurrences.some((rec) => rec.occurrenceId === occurrence.id)
+      ) {
+        replaceDoubts(occurrence);
+      }
     }
+    for (const key of replacedDoubtKeys) session.pendingDoubts.delete(key);
   }
 
-  private processOccurrenceNow(session: Session, occurrence: Occurrence): void {
-    if (!this.ctx) return;
+  private logDiscardedLayerOccurrence(session: Session, occurrence: Occurrence): void {
+    this.ctx?.logger.debug(
+      "ENTITY_FOUND de la capa pisada por una del OCR; se descarta (ADR-245 §4).",
+      {
+        documentId: session.documentId,
+        occurrenceId: occurrence.id,
+        entityType: occurrence.entityType,
+        pageIndex: occurrence.pageIndex,
+      },
+    );
+  }
 
-    // Caso 88 (§9, ADR-219): una ocurrencia de un tipo propio desconocido se
-    // descarta con `warn` y no crea grupo. No debería pasar: Regex solo emite
-    // tipos de `detection.userTypes` y el Orchestrator valida el agregado manual.
-    if (!this.isKnownType(session, occurrence.entityType)) {
-      this.ctx.logger.warn(
-        "ENTITY_FOUND con un tipo propio desconocido; se descarta sin agrupar (ADR-219).",
-        {
-          documentId: session.documentId,
-          occurrenceId: occurrence.id,
-          entityType: occurrence.entityType,
-        },
-      );
-      return;
-    }
+  /** Caso 9 (§13): la baja confianza solo aplica a ocurrencias NER. */
+  private isDoubt(occurrence: {
+    readonly source: DetectionSource;
+    readonly confidence: number;
+  }): boolean {
+    const threshold = this.ctx?.config.ner.confidenceThreshold;
+    return (
+      threshold !== undefined &&
+      occurrence.source === DetectionSource.NER &&
+      occurrence.confidence < threshold
+    );
+  }
 
+  /**
+   * Los tres descartes que van antes de todo lo demás: dedup por identidad
+   * (ADR-038 §3), supresión (ADR-171) y contención (ADR-117). Corren al llegar
+   * la ocurrencia y otra vez al decidir una duda (ADR-274 §2.1), porque pudo
+   * entrar algo en el medio. `true` = la ocurrencia ya quedó resuelta.
+   */
+  private discardBeforeGrouping(session: Session, occurrence: Occurrence): boolean {
     // Caso 23 (§13, ADR-038 §3): invariante permanente de dedup por
     // identidad — no exclusivo de sesiones reabiertas. Se descarta en
     // silencio (sin eventos, sin tocar frecuencias/aliases) toda ocurrencia
@@ -3834,7 +3950,7 @@ export class GroupingEngine implements IEngine {
     const duplicateAnnotation = this.findDuplicateAnnotation(session, occurrence);
     if (duplicateAnnotation) {
       this.recordManualOutcome(session, occurrence, duplicateAnnotation);
-      this.ctx.logger.debug(
+      this.ctx?.logger.debug(
         "ENTITY_FOUND con identidad duplicada; se descarta en silencio (ADR-038 §3).",
         {
           documentId: session.documentId,
@@ -3843,7 +3959,7 @@ export class GroupingEngine implements IEngine {
           pageIndex: occurrence.pageIndex,
         },
       );
-      return;
+      return true;
     }
 
     /*
@@ -3864,7 +3980,7 @@ export class GroupingEngine implements IEngine {
      */
     if (session.removedValues.has(occurrence.normalizedValue)) {
       this.recordOccurrence(session, occurrence, SUPPRESSED_GROUP_ID);
-      this.ctx.logger.debug(
+      this.ctx?.logger.debug(
         "ENTITY_FOUND con valor eliminado por el usuario; se descarta sin agrupar (ADR-171 §3).",
         {
           documentId: session.documentId,
@@ -3872,7 +3988,7 @@ export class GroupingEngine implements IEngine {
           entityType: occurrence.entityType,
         },
       );
-      return;
+      return true;
     }
 
     /*
@@ -3928,7 +4044,7 @@ export class GroupingEngine implements IEngine {
         kind: "record",
         occurrenceId: container.occurrenceId,
       });
-      this.ctx.logger.debug(
+      this.ctx?.logger.debug(
         "ENTITY_FOUND contenida entera en otra ocurrencia del mismo tipo; se descarta (ADR-117).",
         {
           documentId: session.documentId,
@@ -3937,15 +4053,36 @@ export class GroupingEngine implements IEngine {
           pageIndex: occurrence.pageIndex,
         },
       );
+      return true;
+    }
+    return false;
+  }
+
+  private processOccurrenceNow(session: Session, occurrence: Occurrence): void {
+    if (!this.ctx) return;
+
+    // Caso 88 (§9, ADR-219): una ocurrencia de un tipo propio desconocido se
+    // descarta con `warn` y no crea grupo. No debería pasar: Regex solo emite
+    // tipos de `detection.userTypes` y el Orchestrator valida el agregado manual.
+    if (!this.isKnownType(session, occurrence.entityType)) {
+      this.ctx.logger.warn(
+        "ENTITY_FOUND con un tipo propio desconocido; se descarta sin agrupar (ADR-219).",
+        {
+          documentId: session.documentId,
+          occurrenceId: occurrence.id,
+          entityType: occurrence.entityType,
+        },
+      );
       return;
     }
 
-    // Caso 9 (§13): low_confidence — solo aplica a ocurrencias NER.
-    if (
-      occurrence.source === DetectionSource.NER &&
-      occurrence.confidence < this.ctx.config.ner.confidenceThreshold
-    ) {
-      this.handleLowConfidence(session, occurrence);
+    if (this.discardBeforeGrouping(session, occurrence)) return;
+
+    // Caso 9 (§13): low_confidence.
+    if (this.isDoubt(occurrence)) {
+      // ADR-274 §1: la duda espera a `finishSession`, sin evento.
+      const key = identityKey(occurrence);
+      if (!session.pendingDoubts.has(key)) session.pendingDoubts.set(key, occurrence);
       return;
     }
 
@@ -4006,55 +4143,152 @@ export class GroupingEngine implements IEngine {
     session.manualOutcomes.set(occurrence.id, annotation);
   }
 
-  /*
-   * ADR-094 §2: las tres compuertas de la sugerencia. Sin filtro el panel se
-   * llena de ruido y la marca deja de significar algo.
-   *
-   * 1. Solo tipos de texto libre — los mismos tres de ADR-073 §1. Una fecha o
-   *    un teléfono de confianza baja no aporta: esos los cubre Regex con 1.0.
-   * 2. Por encima del piso (arriba): debajo el modelo adivina.
-   * 3. Si es `Person`, que el valor parezca un nombre propio — su primer
-   *    token en el léxico de `@anonly/shared` (ADR-091). Es la misma
-   *    compuerta que ADR-092 usó para la carátula, del otro lado del pipeline.
+  /**
+   * ADR-274 §1: decide las dudas guardadas, en orden documental y no de llegada
+   * (empates por tipo y después por valor).
    */
-  private isSuggestable(occurrence: Occurrence): boolean {
-    if (!FUZZY_MATCHING_TYPES.has(occurrence.entityType)) return false;
-    if (occurrence.confidence < MIN_SUGGESTION_CONFIDENCE) return false;
-    if (occurrence.entityType !== EntityType.Person) return true;
-    const firstToken = normalizeForComparison(occurrence.value).split(" ")[0];
-    return firstToken !== undefined && GENDER_LEXICON.has(firstToken);
+  private resolvePendingDoubts(session: Session): void {
+    if (session.pendingDoubts.size === 0) return;
+    const doubts = [...session.pendingDoubts.values()].sort(compareDoubts);
+    session.pendingDoubts = new Map();
+
+    // Índice por página de lo registrado, para §2.2. Durante esta pasada los
+    // registros solo se agregan al final, así que se completa de a tramos.
+    const recordsByPage = new Map<number, SessionOccurrenceRecord[]>();
+    let indexed = 0;
+    const isCovered = (occurrence: Occurrence): boolean => {
+      for (; indexed < session.recordedOccurrences.length; indexed++) {
+        const rec = session.recordedOccurrences[indexed];
+        if (!rec) continue;
+        const page = recordsByPage.get(rec.pageIndex);
+        if (page) page.push(rec);
+        else recordsByPage.set(rec.pageIndex, [rec]);
+      }
+      return (recordsByPage.get(occurrence.pageIndex) ?? []).some(
+        (rec) =>
+          session.groups.get(rec.groupId)?.enabled === true &&
+          fragmentsContain(rec.bbox, rec.fragments, occurrence.bbox, occurrence.fragments),
+      );
+    };
+
+    // Las personas confirmadas no cambian en esta pasada: una duda nunca
+    // confirma un grupo y solo entra con un valor que el grupo ya tiene.
+    const confirmedPersons = confirmedPersonWords(session);
+    const confirmedPersonCarries = (words: ReadonlyArray<string>): boolean => {
+      const [first, ...rest] = words;
+      if (first === undefined) return false;
+      return [...(confirmedPersons.get(first) ?? [])].some((groupId) =>
+        rest.every((word) => confirmedPersons.get(word)?.has(groupId) === true),
+      );
+    };
+
+    for (const occurrence of doubts) {
+      if (this.discardBeforeGrouping(session, occurrence)) continue;
+      if (isCovered(occurrence)) {
+        this.ctx?.logger.debug(
+          "Ocurrencia NER de baja confianza ya tapada por un grupo activo; se descarta (ADR-274).",
+          {
+            documentId: session.documentId,
+            occurrenceId: occurrence.id,
+            entityType: occurrence.entityType,
+            pageIndex: occurrence.pageIndex,
+          },
+        );
+        continue;
+      }
+      this.resolveDoubt(session, occurrence, confirmedPersonCarries);
+    }
   }
 
-  private handleLowConfidence(session: Session, occurrence: Occurrence): void {
-    const candidateGroup = this.findMatchingGroup(session, occurrence);
-    if (!candidateGroup) {
-      /*
-       * ADR-094 §1: hasta este ADR, acá había un `warn` y un `return` — y el
-       * logger de producción es nulo, así que la herramienta veía un nombre
-       * propio y lo tiraba sin dejar rastro. Ahora crea el grupo APAGADO y
-       * marcado: no tapa nada hasta que el usuario decida, o sea que esto
-       * cambia qué se le muestra, no qué se anonimiza.
-       */
-      if (this.isSuggestable(occurrence)) {
-        const suggested = this.createGroup(session, occurrence);
-        suggested.enabled = false;
-        suggested.needsReview = true;
-        this.recordOccurrence(session, occurrence, suggested.id);
-        if (occurrence.formatId !== undefined) this.refreshFormatId(session, suggested);
-        this.emitGroupCreated(session, suggested);
-        this.syncInitials(session);
-        return;
-      }
-      this.ctx?.logger.warn(
-        "Ocurrencia NER de baja confianza descartada sin grupo candidato; no se emite CONFLICT_DETECTED.",
-        {
-          documentId: session.documentId,
-          occurrenceId: occurrence.id,
-          confidence: occurrence.confidence,
-        },
-      );
+  /** ADR-274 §2.3 a §2.6: el primero que se cumple. */
+  private resolveDoubt(
+    session: Session,
+    occurrence: Occurrence,
+    confirmedPersonCarries: (words: ReadonlyArray<string>) => boolean,
+  ): void {
+    // Exacto de su tipo, después exacto de otro tipo, y recién después el
+    // parecido de su tipo (§2.3 a §2.5).
+    const sameType = this.findMatchingGroup(session, occurrence);
+    const candidateGroup =
+      sameType?.normalizedValues.has(occurrence.normalizedValue) === true
+        ? sameType
+        : (this.findExactGroupOfAnotherType(session, occurrence) ?? sameType);
+    if (candidateGroup) {
+      this.joinDoubtToGroup(session, candidateGroup, occurrence);
       return;
     }
+    /*
+     * ADR-094 §1: sin grupo al que parecerse, la duda no se tira en silencio:
+     * crea el grupo APAGADO y marcado, que no tapa nada hasta que el usuario
+     * decida.
+     */
+    if (this.isSuggestable(occurrence, confirmedPersonCarries)) {
+      const suggested = this.createGroup(session, occurrence);
+      suggested.enabled = false;
+      suggested.needsReview = true;
+      this.recordOccurrence(session, occurrence, suggested.id);
+      if (occurrence.formatId !== undefined) this.refreshFormatId(session, suggested);
+      this.emitGroupCreated(session, suggested);
+      this.syncInitials(session);
+      return;
+    }
+    this.ctx?.logger.warn(
+      "Ocurrencia NER de baja confianza descartada sin grupo candidato; no se emite CONFLICT_DETECTED.",
+      {
+        documentId: session.documentId,
+        occurrenceId: occurrence.id,
+        confidence: occurrence.confidence,
+      },
+    );
+  }
+
+  /*
+   * ADR-094 §2 y ADR-274 §3: solo tipos de texto libre (ADR-073 §1), por
+   * encima del piso —debajo el modelo adivina— y con la forma de su tipo.
+   */
+  private isSuggestable(
+    occurrence: Occurrence,
+    confirmedPersonCarries: (words: ReadonlyArray<string>) => boolean,
+  ): boolean {
+    if (!FUZZY_MATCHING_TYPES.has(occurrence.entityType)) return false;
+    if (occurrence.confidence < MIN_SUGGESTION_CONFIDENCE) return false;
+    return hasSuggestionShape(occurrence, confirmedPersonCarries);
+  }
+
+  /**
+   * ADR-274 §2.4: la duda cuyo valor es EXACTAMENTE el de un grupo de otro tipo
+   * de texto libre. Primero los confirmados y después los sugeridos; en cada
+   * caso, el primero en orden de creación. Un grupo que el usuario apagó no es
+   * ninguna de las dos cosas.
+   */
+  private findExactGroupOfAnotherType(
+    session: Session,
+    occurrence: Occurrence,
+  ): InternalGroup | null {
+    if (!FUZZY_MATCHING_TYPES.has(occurrence.entityType)) return null;
+    const entries = this.getCandidateIndex(session).exact.get(occurrence.normalizedValue) ?? [];
+    const groups = [...entries]
+      .sort((left, right) => left.groupOrder - right.groupOrder)
+      .map((entry) => session.groups.get(entry.groupId))
+      .filter(
+        (group): group is InternalGroup =>
+          group !== undefined &&
+          group.type !== occurrence.entityType &&
+          FUZZY_MATCHING_TYPES.has(group.type) &&
+          group.normalizedValues.has(occurrence.normalizedValue),
+      );
+    return (
+      groups.find((group) => group.enabled && !group.needsReview) ??
+      groups.find((group) => group.needsReview) ??
+      null
+    );
+  }
+
+  private joinDoubtToGroup(
+    session: Session,
+    candidateGroup: InternalGroup,
+    occurrence: Occurrence,
+  ): void {
     const conflict = this.buildConflict(
       session,
       candidateGroup.id,
@@ -4293,7 +4527,7 @@ export class GroupingEngine implements IEngine {
        * introduciría la clase de defecto que viene a cerrar.
        *
        * Se llega acá solo con ocurrencias que NO son de baja confianza — el
-       * guard de `low_confidence` corre antes y desvía a `handleLowConfidence`.
+       * guard de `low_confidence` corre antes y guarda la duda, que no pasa por acá.
        */
       if (match.needsReview) {
         match.enabled = true;
