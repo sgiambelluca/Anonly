@@ -302,3 +302,22 @@ describe("addManualEntities (ADR-281 §2)", () => {
     error.mockRestore();
   });
 });
+
+it("un agregado que el Core rechaza avisa, y no deja el globo trabado ni nada para deshacer", async () => {
+  const error = captureConsoleError();
+  useDocumentStore.setState({ id: "doc-1" });
+  useHistoryStore.getState().clear();
+  createEditCheckpoint.mockReturnValue("cp-x");
+  addManualEntity.mockReset();
+  addManualEntity.mockRejectedValueOnce(new Error("Failed"));
+  const toast = captureLastToast();
+  const feedback = await addManualEntityWithFeedback({
+    value: "Ana",
+    entityType: EntityType.Person,
+  });
+  expect(feedback).toBe("error");
+  expect(toast.get()?.title).toBe("No se pudo agregar «Ana».");
+  expect(useHistoryStore.getState().past).toHaveLength(0);
+  toast.unsubscribe();
+  error.mockRestore();
+});

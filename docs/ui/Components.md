@@ -1222,7 +1222,7 @@ sale sólido y nada avisa.
 --color-bg-tertiary: #f3f4f6;
 --color-border: #e5e7eb;
 --color-text-primary: #111827;
---color-text-secondary: #6b7280;
+--color-text-secondary: #646c7a;   /* 4.81:1 sobre --color-bg-tertiary */
 --color-accent: #2563eb;       /* azul primario — 5.17:1 con blanco */
 --color-success: #10b981;
 --color-warning: #f59e0b;        /* solo relleno decorativo — ver nota */
@@ -1256,7 +1256,7 @@ dark` cuando el usuario no eligió explícitamente. La preferencia vive en
 --color-bg-tertiary: #374151;       /* hover */
 --color-border: #6b7280;            /* 3.04:1 sobre la superficie */
 --color-text-primary: #f9fafb;      /* 14.05:1 */
---color-text-secondary: #9ca3af;    /* 5.78:1 */
+--color-text-secondary: #aab1bc;    /* 4.77:1 sobre --color-bg-tertiary */
 --color-accent: #60a5fa;            /* 5.77:1 como texto/link */
 --color-accent-foreground: #111827; /* 6.98:1 sobre el relleno accent */
 --color-success: #34d399;           /* 7.64:1 */

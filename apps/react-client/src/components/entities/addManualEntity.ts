@@ -27,7 +27,11 @@
  * emite y se muestra.
  */
 
-import type { EntityTypeId, ManualEntityRequest } from "@anonly/anonymization-core";
+import type {
+  EntityTypeId,
+  ManualEntityRequest,
+  ManualEntityResult,
+} from "@anonly/anonymization-core";
 
 import { actions } from "../../core-adapter/actions.js";
 import { useEntitiesStore } from "../../store/entities.store.js";
@@ -53,7 +57,16 @@ export async function addManualEntityWithFeedback(
 ): Promise<ManualEntityFeedback> {
   const recorded = recordEdit(`Agregaste «${request.value}»`);
   const userTypes = currentUserTypes();
-  const result = await actions.addManualEntity(request);
+  let result: ManualEntityResult | null;
+  try {
+    result = await actions.addManualEntity(request);
+  } catch (error: unknown) {
+    // Rechaza con el análisis fallido o cortado (ADR-277): nada cambió.
+    if (recorded) discardLastEdit();
+    console.error("No se pudo agregar la entidad.", error);
+    showToast({ title: `No se pudo agregar «${request.value}».`, tone: "error" });
+    return "error";
+  }
   const feedback = manualEntityFeedback(result);
 
   // `result !== null` en cada rama es siempre cierto para el feedback que la

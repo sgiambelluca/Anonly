@@ -12,8 +12,7 @@
  *   "al próximo documento" — se muestra un hint cuando hay un documento
  *   abierto (ADR-038 §7 Q3).
  * - `nerEnabled` / `ocrLanguages`: si cambiaron Y hay un documento abierto,
- *   `ConfirmDialog` ("¿Reanalizar el documento con la nueva configuración? Tus
- *   ediciones se conservan.") → al confirmar, `actions.reanalyze` (mitigación
+ *   `ConfirmDialog` (`REANALYZE_CONFIRMATION`) → al confirmar, `actions.reanalyze` (mitigación
  *   de doble llamada secuencial si ambos cambiaron, ver `reanalyzePlan.ts`) →
  *   `actions.requestRender(...)` para refrescar previews, sobre el rango
  *   visible del visor — uno solo desde ADR-087 §2; hasta entonces era la
@@ -97,6 +96,7 @@ import { diffReanalyzeChange, planReanalyzePatches } from "./reanalyzePlan.js";
 import {
   describeTheme,
   OCR_LANGUAGES_SLOT_TEXT,
+  REANALYZE_CONFIRMATION,
   describePerformancePreset,
   HIGHLIGHT_ENTITIES_HINT,
   HIGHLIGHT_ENTITIES_LABEL,
@@ -400,7 +400,9 @@ export function SettingsDialog({ open, onClose }: SettingsDialogProps) {
       setConfirmOpen(false);
       onClose();
     } catch (error) {
-      setSaveError(error instanceof Error ? error.message : "No se pudo reanalizar el documento.");
+      setSaveError(
+        error instanceof Error ? error.message : "No se pudo volver a analizar el documento.",
+      );
     } finally {
       setSaving(false);
     }
@@ -807,10 +809,8 @@ export function SettingsDialog({ open, onClose }: SettingsDialogProps) {
 
       <ConfirmDialog
         open={confirmOpen}
-        title="Reanalizar documento"
         // ADR-172 §2: la pila de deshacer no cruza un re-análisis.
-        message="¿Reanalizar el documento con la nueva configuración? Tus ediciones se conservan, pero lo hecho hasta acá ya no se va a poder deshacer."
-        confirmLabel="Reanalizar"
+        {...REANALYZE_CONFIRMATION}
         cancelLabel="Cancelar"
         busy={saving}
         errorMessage={saveError}

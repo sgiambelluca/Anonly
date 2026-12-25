@@ -30,6 +30,7 @@ import { Button } from "../common/Button.js";
 import { Checkbox } from "../common/Checkbox.js";
 import { EntityTypeIcon } from "../common/EntityTypeIcon.js";
 import { ModeGlyph } from "../common/ModeGlyph.js";
+import { useMenuFocus } from "../common/useMenuFocus.js";
 
 import {
   activeFilterCount,
@@ -146,6 +147,10 @@ export function EntityFiltersPopover({ groups, typeEntries }: EntityFiltersPopov
     };
   }, [open]);
 
+  // Hasta que tiene lugar está invisible, y ahí no puede recibir el foco.
+  const panelRef = useRef<HTMLDivElement>(null);
+  useMenuFocus(open && place !== null, panelRef, false);
+
   const knownUserTypes = useKnownUserTypes();
   const userTypes = userTypeDefinitions(knownUserTypes);
   const typeOptions = typeFilterOptions(typeEntries, filters.types);
@@ -178,6 +183,7 @@ export function EntityFiltersPopover({ groups, typeEntries }: EntityFiltersPopov
       </button>
       {open ? (
         <div
+          ref={panelRef}
           role="group"
           aria-label="Filtros de la lista"
           className={`fixed z-50 flex w-[22.5rem] max-w-[calc(100vw-2rem)] flex-col rounded-xl border border-border bg-bg-primary text-sm shadow-md ${

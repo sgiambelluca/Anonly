@@ -15,10 +15,9 @@
  * auto-dismiss) que no está especificado en ningún doc y que ninguno de los
  * componentes de este PR requiere de forma aislada.
  *
- * `OCR_PAGE_FAILED` (evento) queda **fuera** de esta función a propósito: el
- * bus-bridge de PR5 no lo suscribe a ningún store (no hay `pageIndex` ni
- * `error` disponibles para ese caso) — reportado como ambigüedad/gap en el
- * reporte del PR, no implementado acá.
+ * Un export que falla no pasa por acá: el documento vuelve a su etapa (ADR-277)
+ * y lo dice `ExportProgress`. Las páginas que no se pudieron leer salen del
+ * resumen del documento (`incompleteAnalysisNotice.ts`, ADR-279).
  */
 
 import {
@@ -186,7 +185,7 @@ export function getLoadErrorCopy(
 const MESSAGE_BY_CODE: Readonly<Partial<Record<EngineErrorCode, string>>> = {
   [EngineErrorCode.PDF_INVALID]: "El archivo no es un PDF válido. Probá con otro documento.",
   [EngineErrorCode.NER_MODEL_MISSING]:
-    "No se pudo cargar el detector de nombres, así que el documento no se puede analizar completo. Recargá la página y probá de nuevo.",
+    "No se pudo cargar el detector de nombres, así que el documento no se puede analizar completo. Cerralo y volvé a abrirlo.",
   [EngineErrorCode.EXPORT_FAILED]: "No se pudo exportar el documento. Probá de nuevo.",
   /*
    * Sin esta fila, el `?? error.message` de abajo mostraba el string interno
@@ -195,13 +194,12 @@ const MESSAGE_BY_CODE: Readonly<Partial<Record<EngineErrorCode, string>>> = {
    * mensaje no le dice qué hacer — justo lo que ADR-087 §4 prohíbe.
    * `WORKER_CRASHED` existe desde ADR-077 y nunca se agregó acá.
    *
-   * La salida ofrecida es recargar: el pool construye un worker nuevo por
-   * slot caído, así que un crash aislado se recupera solo al reintentar, y
-   * uno sistemático (visto el 2026-08-28: caché HTTP del navegador con una
-   * copia podrida de una dependencia) se arregla recargando sin caché.
+   * La salida es volver a abrir el documento (ADR-281 §7): el pool construye
+   * un worker nuevo por slot caído, y recargar la aplicación cerraría también
+   * los demás documentos.
    */
   [EngineErrorCode.WORKER_CRASHED]:
-    "Se interrumpió uno de los procesos que analizan el documento. Recargá la página y probá de nuevo.",
+    "Se interrumpió uno de los procesos que analizan el documento. Cerralo y volvé a abrirlo.",
 };
 
 /**

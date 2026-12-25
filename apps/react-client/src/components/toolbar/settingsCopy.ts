@@ -171,18 +171,29 @@ export function readHiddenLayerHint(params: {
   readonly documentOpen: boolean;
 }): string {
   if (params.checked !== params.saved && params.documentOpen) {
-    return "Al guardar se vuelve a analizar el documento abierto. Tus ediciones se conservan.";
+    return "Al guardar, las páginas escaneadas del documento abierto se leen de nuevo.";
   }
   return params.checked
     ? "Solo cambia los escaneos que traen texto. Los PDF digitales y los escaneos sin texto se leen igual que siempre."
     : "Viene apagada. Si un escaneo trae texto, Anonly avisa en la revisión y al exportar qué páginas se leyeron así.";
 }
 
+/**
+ * La confirmación de releer los escaneos (ADR-281, `Components.md` §13f): releer
+ * una página descarta sus detecciones, y con ellas lo que se les cambió.
+ */
+export const REANALYZE_CONFIRMATION = {
+  title: "Volver a analizar el documento",
+  message:
+    "Las páginas escaneadas se leen de nuevo y se pierde lo que cambiaste en ellas: uniones, reemplazos propios y casillas. Lo que agregaste a mano se conserva. Lo hecho hasta acá ya no se va a poder deshacer.",
+  confirmLabel: "Volver a analizar",
+} as const;
+
 export const OCR_LANGUAGES_SLOT_TEXT: Readonly<Record<OcrLanguagesSlot, string>> = {
-  idle: "Si cambiás los idiomas con un documento abierto, al guardar se vuelve a analizar. Tus ediciones se conservan.",
+  idle: "Si cambiás los idiomas con un documento abierto, al guardar se leen de nuevo sus páginas escaneadas.",
   empty: "Elegí al menos un idioma para poder guardar.",
   reanalyze:
-    "Al guardar, el documento abierto se vuelve a analizar con estos idiomas. Tus ediciones se conservan.",
+    "Al guardar, las páginas escaneadas del documento abierto se leen de nuevo con estos idiomas.",
 };
 
 /**
