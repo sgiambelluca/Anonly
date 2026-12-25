@@ -470,6 +470,8 @@ export class PipelineOrchestrator implements IPipelineOrchestrator {
   private readonly pendingNerByDocument: PendingPages = new Map();
   /** Caso 71: páginas cuyas ocurrencias descartó un reanálisis que todavía no las volvió a detectar. */
   private readonly undetectedByDocument = new Map<string, Set<number>>();
+  /** Documentos cuyo reanálisis ya pasa Regex por el documento completo. */
+  private readonly redetecting = new Set<string>();
   private readonly exportQueues = new Map<string, ExportOptions[]>();
   private readonly exportInProgress = new Set<string>();
   // Caso 9: documentos con un export cancelado cuya llamada todavía no terminó.
@@ -1184,6 +1186,7 @@ export class PipelineOrchestrator implements IPipelineOrchestrator {
       if (err instanceof CancelledError) return;
       this.failPipeline(documentId, err);
     } finally {
+      this.redetecting.delete(documentId);
       this.reanalyzeInFlight.delete(documentId);
     }
   }
@@ -1835,6 +1838,7 @@ export class PipelineOrchestrator implements IPipelineOrchestrator {
 
     // Regex sobre el documento completo: el dedup de Grouping (ADR-038 §3)
     // descarta los duplicados de las páginas intactas.
+    this.redetecting.add(documentId);
     await this.engines.regex.process({ document: updatedDocument }, ctx);
     this.settleDetected(documentId);
 
@@ -1846,7 +1850,6 @@ export class PipelineOrchestrator implements IPipelineOrchestrator {
       // `dropOccurrences` acaba de descartar — sin esto el dato agregado a
       // mano desaparece del árbol en silencio.
       await this.reapplyManualLiterals(documentId, ctx);
-      this.undetectedByDocument.delete(documentId);
       return;
     }
 
@@ -1866,7 +1869,6 @@ export class PipelineOrchestrator implements IPipelineOrchestrator {
     // cerró la sesión para cuando este await resuelve (misma nota de
     // sincronía). ADR-061 §5: mismo motivo que la rama de arriba.
     await this.reapplyManualLiterals(documentId, ctx);
-    this.undetectedByDocument.delete(documentId);
   }
 
   /**
@@ -1918,6 +1920,7 @@ export class PipelineOrchestrator implements IPipelineOrchestrator {
         documentId,
       });
     }
+    this.redetecting.add(documentId);
     await this.engines.regex.process({ document: updatedDocument }, ctx);
     this.settleDetected(documentId);
 
@@ -1931,7 +1934,6 @@ export class PipelineOrchestrator implements IPipelineOrchestrator {
     }
 
     await this.reapplyManualLiterals(documentId, ctx); // ADR-061 §5.
-    this.undetectedByDocument.delete(documentId);
   }
 
   private markUndetected(documentId: string, pageIndices: Iterable<number>): void {
@@ -2036,6 +2038,8 @@ export class PipelineOrchestrator implements IPipelineOrchestrator {
         ctx,
       );
     }
+    // Antes de cerrar: la interfaz lee el resumen con el `Ready` que sale de ahí.
+    if (this.redetecting.has(documentId)) this.undetectedByDocument.delete(documentId);
     await this.engines.grouping.finishSession(documentId);
   }
 
@@ -2108,6 +2112,7 @@ export class PipelineOrchestrator implements IPipelineOrchestrator {
     this.pendingOcrByDocument.delete(documentId);
     this.pendingNerByDocument.delete(documentId);
     this.undetectedByDocument.delete(documentId);
+    this.redetecting.delete(documentId);
     this.exportQueues.delete(documentId);
     this.exportInProgress.delete(documentId);
     this.cancelledExports.delete(documentId);
@@ -2168,6 +2173,7 @@ export class PipelineOrchestrator implements IPipelineOrchestrator {
     this.pendingOcrByDocument.clear();
     this.pendingNerByDocument.clear();
     this.undetectedByDocument.clear();
+    this.redetecting.clear();
     this.suspendedPreviews.clear();
     this.wantedPreviews.clear();
     this.renderLoadedDocuments.clear();
@@ -3141,6 +3147,8 @@ export class PipelineOrchestrator implements IPipelineOrchestrator {
       // PIPELINE_READY derivado.
       return;
     }
+    // Antes de avisar: la interfaz lee el resumen con este `Ready` (ADR-279 §1).
+    if (this.redetecting.has(payload.documentId)) this.settleDetected(payload.documentId);
     this.state.update(payload.documentId, { stage: PipelineStage.Ready, progress: 100 });
     // ADR-252: termina el turno de análisis. La sesión sigue viva hasta su cierre.
     this.releaseActiveDocument(payload.documentId);

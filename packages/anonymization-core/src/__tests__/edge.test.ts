@@ -3812,6 +3812,44 @@ describe("Orchestrator — lo que no se pudo analizar, casos límite (ADR-279)",
     expect(cancelled).toEqual(["user_requested", "user_requested"]);
   });
 
+  it("a finished re-read is unmarked by the time Ready is announced", async () => {
+    for (const { names, manual } of [
+      { names: false, manual: false },
+      { names: false, manual: true },
+      { names: true, manual: false },
+      { names: true, manual: true },
+    ]) {
+      const harness = await createIncompleteHarness({
+        pages: [textless(0), textless(1)],
+        textlessPages: [0, 1],
+        failOcr: [1],
+      });
+      const { orchestrator, bus } = harness;
+      if (!names) await orchestrator.reanalyze("doc-1", { ner: { enabled: false } });
+      if (manual) {
+        await orchestrator.addManualEntity("doc-1", {
+          value: "leido0@ejemplo.com",
+          entityType: EntityType.Email,
+        });
+      }
+      harness.failOcr.clear();
+      const seen: ReturnType<typeof incompletePages>[] = [];
+      bus.on(EventChannel.Pipeline, EngineEvents.PIPELINE_READY, () => {
+        seen.push(incompletePages(orchestrator));
+      });
+
+      for (const patch of [
+        { retryIncomplete: true } as const,
+        { ocr: { languages: ["eng"] } } as const,
+      ]) {
+        seen.length = 0;
+        await orchestrator.reanalyze("doc-1", patch);
+        // El último `Ready` es con el que se queda la interfaz.
+        expect(seen.at(-1)).toEqual({ unread: [], namesNotSearched: [] });
+      }
+    }
+  });
+
   it("cancelling before Regex with names off keeps the re-read pages marked", async () => {
     const harness = await createIncompleteHarness({
       pages: [textless(0), textless(1)],
