@@ -172,6 +172,23 @@ function describeDraws(draws: ReadonlyArray<DrawRecord>, from: number): string {
   return `[${draws.map((draw) => `${draw.width}px @+${Math.round(draw.at - from)}ms`).join(", ")}]`;
 }
 
+/**
+ * Los dibujos de `pageLabel` que son de su propio lado. Mirando Original, la página sostiene la
+ * anonimizada hasta que llega la nítida (ADR-213 §3), y esa puede cambiar de escala mientras tanto:
+ * el canvas ya se rotula «original», pero no es una original a escala vieja. Se descarta solo lo que
+ * consta como anonimizado; una imagen de origen desconocido cuenta.
+ */
+async function ownDrawsSince(
+  page: Page,
+  mark: number,
+  pageLabel: string,
+): Promise<ReadonlyArray<DrawRecord>> {
+  const draws = await drawsSince(page, mark, pageLabel);
+  if (!pageLabel.endsWith("original")) return draws;
+  const held = await previewBlobsOf(page, "anonymized");
+  return draws.filter((draw) => !held.has(draw.src));
+}
+
 /** Espera al menos un dibujo de `pageLabel` posterior a `mark` y devuelve los que haya. */
 async function firstDrawsSince(
   page: Page,
@@ -179,12 +196,12 @@ async function firstDrawsSince(
   pageLabel: string,
 ): Promise<ReadonlyArray<DrawRecord>> {
   await expect
-    .poll(async () => (await drawsSince(page, mark, pageLabel)).length, {
+    .poll(async () => (await ownDrawsSince(page, mark, pageLabel)).length, {
       message: `algún dibujo de «${pageLabel}» después del cambio`,
       timeout: 20_000,
     })
     .toBeGreaterThan(0);
-  return drawsSince(page, mark, pageLabel);
+  return ownDrawsSince(page, mark, pageLabel);
 }
 
 /** El primer dibujo, y todos los que hubo, están a la escala del zoom: ninguno a la vieja. */
@@ -202,7 +219,7 @@ async function expectNeverOldScale(
   await expect
     .poll(
       async () => {
-        const all = await drawsSince(page, mark, pageLabel);
+        const all = await ownDrawsSince(page, mark, pageLabel);
         return all.every((draw) => near(draw.width, ZOOM));
       },
       { message: detail, timeout: 5_000 },
