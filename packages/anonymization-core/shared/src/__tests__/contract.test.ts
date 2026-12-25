@@ -1092,6 +1092,8 @@ describe("@anonly/shared — Contracts", () => {
       expect(scanned.hiddenLayer?.words).toHaveLength(1);
       expect(native.hiddenLayerInWords).toBe(true);
       expect(occurrence.fromHiddenLayer).toBe(true);
+      const retry: ReanalyzeConfigPatch = { retryIncomplete: true };
+      expect(retry.retryIncomplete).toBe(true);
       expect(patch.ocr?.readHiddenLayer).toBe(true);
       expect(languagesOnly.ocr?.readHiddenLayer).toBeUndefined();
     });
