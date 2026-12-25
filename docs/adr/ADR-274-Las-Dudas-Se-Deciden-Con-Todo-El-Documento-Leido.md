@@ -36,12 +36,18 @@ En este orden, y termina en el primero que se cumple:
 2. **Ya está tapada.** Si una ocurrencia registrada de **cualquier tipo**, de un grupo con `enabled: true`, la contiene entera
    (`fragmentsContain`, que cuenta como contenidas a dos cajas iguales), se descarta con un `debug`, sin conflicto. Si el usuario apaga
    después ese grupo, no se vuelve a ofrecer: vio ese texto y decidió dejarlo a la vista. Es el criterio de ADR-117 para una detección.
-3. **Coincide con un grupo de su tipo.** Como hoy: conflicto `low_confidence`, y si la clave es exacta entra al grupo (ADR-116).
+3. **Coincide exacto con un grupo de su tipo.** Como hoy: conflicto `low_confidence`, y entra al grupo (ADR-116).
 4. **Coincide exacto con un grupo de otro tipo** de texto libre. Entra a ese grupo, con el mismo conflicto. Primero se busca entre los
    confirmados (`enabled: true` y `needsReview: false`) y después entre los sugeridos; en cada caso gana el primero en orden de creación.
    No enciende un grupo sugerido, no agrega nada a `absorbedTypes`, y el registro conserva el tipo del detector (ADR-082 §3).
    Un grupo que el usuario apagó no cuenta.
-5. **Se sugiere**, si pasa §3. Si no, se descarta con el `warn` de siempre.
+5. **Se parece a un grupo de su tipo**, sin ser igual. Conflicto `low_confidence` y se descarta, como hoy.
+6. **Se sugiere**, si pasa §3. Si no, se descarta con el `warn` de siempre.
+
+**La capa invisible y las dudas del OCR.** La fusión de ADR-245 §4 mira también las dudas del OCR guardadas, con la misma regla de superposición:
+
+- las dos son dudas: la de la capa se descarta y queda la del OCR;
+- la de la capa es segura: se registra, y la duda del OCR se descarta. Es el mismo dato, y así queda tapado y no como «?».
 
 ### 3. Qué forma tiene que tener una sugerencia
 
@@ -52,7 +58,7 @@ Las palabras se comparan con `normalizeForComparison`.
 
 - La primera palabra está en `GENDER_LEXICON`. Es la regla de hoy.
 - **Todas sus palabras de tres letras o más están en una persona confirmada** del documento. «Gómez» se sugiere si «Ana Gómez» está
-  confirmada. No se tapa solo: puede ser otra persona.
+  confirmada. Tienen que estar todas en la misma persona, y cuentan todas sus escrituras. No se tapa solo: puede ser otra persona.
 - **Apellido adelante**: tiene dos palabras o más, una que no es la primera está en el léxico, y además el valor tiene una coma o
   `context.before` termina en un tratamiento o un rótulo de nombre (`Dr.`, `Sra.`, `Firmado:`, `Apellido y nombre:`, `actora`…).
 
@@ -61,9 +67,10 @@ suelta, como «Rosario», es ruido.
 
 **`Organization`**: tiene alguna palabra de tres letras o más que empieza con mayúscula, y **no es un organismo público genérico**, como
 «Juzgado Civil N° 3» o «Ministerio de Salud». Si nombra a una persona (alguna palabra después del nombre del organismo está en
-`GENDER_LEXICON`, o hay un tratamiento), se sugiere igual.
+`GENDER_LEXICON`, o hay un tratamiento), se sugiere igual. Los ordinales no cuentan como nombre: «segunda» está en el léxico, y «Juzgado
+de Segunda Instancia» es genérico.
 
-Las tres listas (tratamientos y rótulos, palabras de domicilio y organismos) son constantes cerradas y con nombre en un archivo propio.
+Las listas (tratamientos y rótulos, palabras de domicilio, organismos y lo que puede ir delante de un organismo) son constantes cerradas y con nombre en un archivo propio.
 
 ### 4. Lo que no cambia
 
@@ -90,5 +97,5 @@ Las tres listas (tratamientos y rótulos, palabras de domicilio y organismos) so
 
 ## Validación
 
-Los tests de `Grouping_Engine.md` §14, casos 107 a 115, y la comparación antes y después sobre el dataset de referencia: menos «?»
+Los tests de `Grouping_Engine.md` §14, casos 107 a 116, y la comparación antes y después sobre el dataset de referencia: menos «?»
 inútiles, sin perder ninguna aparición tapada.
