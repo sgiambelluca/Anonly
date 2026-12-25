@@ -17,48 +17,70 @@ hace ese trabajo, no sabe leer ni reescribir el texto de una página.
 ### 1. PDFium cambia el texto
 
 Se suma `@embedpdf/pdfium` 2.15.1 exacta: PDFium, el motor de PDF de Chrome, compilado a WebAssembly (4,6 MB). El envoltorio es MIT
-y PDFium trae BSD-3-Clause y Apache-2.0. Corre en un worker propio, sin red, y se carga recién cuando el usuario elige «Corregir el texto».
+y PDFium trae BSD-3-Clause y Apache-2.0. Corre en un worker propio, sin red, y se carga al
+entrar a «Editar y firmar».
 
-### 2. Cómo se usa
+### 2. Una sola pantalla, sin modos
 
-«Editar y firmar» tiene dos modos: «Agregar», que es lo de siempre, y «Corregir el texto». En el segundo:
+La primera versión separaba «Agregar» de «Corregir el texto». El mantenedor lo descartó: editar tiene que permitir las dos cosas.
 
-- un clic en un renglón lo deja escribir ahí mismo; Enter lo confirma y Escape lo deja como estaba;
-- arrastrarlo o usar las flechas lo mueve, y Suprimir lo borra;
-- del renglón marcado se cambian el color y el tamaño;
-- Ctrl+Z deshace.
+- Sin una herramienta elegida, un clic en un texto lo deja corregir ahí mismo. Con una elegida, el clic agrega.
+- Al escribir, Enter hace un renglón nuevo; un clic afuera o Ctrl+Enter confirma, y Escape lo deja como estaba.
+- Lo corregido y lo agregado se manejan igual: arrastrar o las flechas mueven, la cruz o Suprimir sacan, y el color y el tamaño
+  se eligen en «Cómo sale». Hay un solo «Deshacer», en el orden en que se hizo todo.
 
 La hoja se dibuja con los cambios ya puestos: lo que se ve es lo que se guarda. Al guardar, primero PDFium cambia el texto y
 después lo agregado va encima, con el camino de siempre.
 
-### 3. Se toca lo menos posible
+### 3. Párrafos
 
-- Dentro del renglón, solo se reescribe la parte que cambió. Lo demás conserva su letra, y lo que sigue se corre.
-- **El texto no pasa de un renglón a otro.** Si el nuevo es más largo, se sale por la derecha; si se sale de la hoja, se avisa.
-- Un PDF suele traer solo las letras que usó. Si falta alguna, esa palabra va con Helvetica, Times o Courier, la que más se
-  parezca, y se avisa.
-- Si al escribir una página cambia algo que nadie tocó, su texto no se ofrece y se avisa.
-- Un escaneo no tiene texto que cambiar. Tampoco se cambia el que está metido en un bloque reutilizado del PDF.
+Un PDF guarda renglones sueltos. Los que forman un párrafo se reconocen por la letra, la separación y el borde, y se corrigen
+como un solo texto:
 
-### 4. Lo borrado no queda en la página
+- las palabras pasan al renglón siguiente, y se respeta si estaba justificado o si un título estaba centrado;
+- los renglones que vuelven a caer igual no se tocan, y lo que no se cambió conserva su letra, su negrita y su cursiva;
+- si el párrafo crece, lo de abajo se corre, con sus tablas y sus enlaces. El pie de página queda en su lugar;
+- si no hay lugar, o abajo hay un casillero o una nota, no se corre nada y se avisa. **El texto no pasa a otra página**;
+- si el párrafo se achica, lo de abajo no sube.
+
+### 4. Letras
+
+Un PDF suele traer solo las letras que usó. Si falta alguna, esa palabra va con otra letra y se avisa. Se cubren las comunes en
+documentos, con las que ya vienen en el conversor de Word, sin sumar peso al instalador:
+
+| En el PDF                             | Se usa                             |
+| ------------------------------------- | ---------------------------------- |
+| Arial, Helvetica, Times New Roman     | Helvetica o Times, las del lector  |
+| Calibri, Cambria                      | Carlito, Caladea: miden lo mismo   |
+| Arial Narrow, Courier New             | Liberation: miden lo mismo         |
+| Verdana                               | DejaVu Sans, parecida              |
+| Segoe UI, Open Sans, Roboto, Aptos    | Noto Sans, parecida                |
+| Cualquier otra                        | La que más se parezca de las de arriba |
+
+Cuando la letra se incluye, el PDF crece unos 200 a 300 KB.
+
+No se ofrecen, y se avisa: los textos de una página en la que escribir cambia algo que nadie tocó, los que están dentro de un
+bloque reutilizado del PDF y los que se leen de derecha a izquierda. Un escaneo no tiene texto que corregir.
+
+### 5. Lo borrado no queda en la página
 
 El archivo se escribe entero de nuevo, sin el texto anterior; una prueba lo busca en todo el archivo. **No es una anonimización**:
 el mismo dato puede seguir en otros renglones, en los marcadores o en las propiedades. Para eso está el camino de anonimizar.
 
 ## Qué se midió
 
-Se probaron dos cambios por renglón en la primera página de 53 PDF públicos o inventados. En la mayoría, el texto nuevo se lee
-bien y no cambia nada fuera del renglón. Los casos que no:
+Se agregó una frase larga a un párrafo de la primera página de 53 PDF públicos o inventados. En los que son como una carta, un
+contrato o un artículo, el texto se reacomoda bien. Los casos que no:
 
-- uno con transparencias cambia en otras partes: lo detecta el control de §3;
-- uno con letras hechas a mano (Type 3) cambia de letra en todo lo que se reescribe, y a veces pierde texto al releerlo.
+- uno con transparencias cambia en otras partes: lo detecta el control de §4;
+- el texto vertical, y el que trae letras con códigos propios, puede cambiar de letra o leerse mal después;
+- un renglón con superíndices no conserva bien la altura de cada parte.
 
 ## Antes de publicarlo
 
 - Confirmar qué bibliotecas lleva compiladas PDFium y sumar sus licencias (ADR-196).
 - Resolver los PDF con letras Type 3, o no ofrecer esos renglones.
-- Unir los renglones de un párrafo, para que el texto se reacomode, si el mantenedor lo quiere.
-- Un solo «Deshacer» para los dos modos: hoy cada uno deshace lo suyo.
+- Probar un PDF con contraseña.
 - Pasar por `ui/Components.md` y por el revisor.
 
 ## Alternativas
