@@ -71,8 +71,9 @@ test("cancelar el guardado deja la copia lista, y solo guardarla cuenta como exp
   await expect(dialog).toContainText("Se guardó informe-anonimizado.pdf");
   await dialog.getByRole("button", { name: "Listo" }).click();
 
-  // Ya no hay nada que perder: cierra sin preguntar.
-  const closed = electronApp.waitForEvent("close");
+  // Ya no hay nada que perder: cierra sin preguntar. Se mira la ventana y no la app, que en
+  // macOS sigue abierta sin ventanas.
+  const closed = page.waitForEvent("close");
   await requestClose(electronApp);
   await closed;
 });
