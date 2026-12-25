@@ -250,6 +250,15 @@ D1, D2 y D3 comparten código: conviene un solo ADR. Ninguna de D1 a D5 ni de D8
 5. D8 a D11, con las decisiones de §8 tomadas.
 6. Otro modelo, solo si quedan errores que las reglas no resuelven.
 
+### Estado al 25 de diciembre
+
+- **D1, D2, D3, D9 y D10**: hechas en el agrupador ([ADR-274](../../adr/ADR-274-Las-Dudas-Se-Deciden-Con-Todo-El-Documento-Leido.md)).
+- **D4 y D5**: decididas ([ADR-275](../../adr/ADR-275-Montos-Y-Leyes-No-Son-Datos-Y-Mas-Formas-De-Escribir-Uno.md)).
+- **D6: no se hace.** Con el modelo real sobre escritos inventados, convertir el apellido suelto pasó de 49 a 50 nombres sobre 62, con los
+  mismos falsos positivos. Dejar los conectores en minúscula dio 50, con tres falsos positivos más.
+- **D7: no se hace.** Cortar en el fin de oración encontró 307 nombres sobre 408, contra 312 del corte fijo, con las mismas llamadas.
+- **D8 y D11**: pendientes. En ese ensayo, varios nombres perdidos estaban confirmados en otra parte del mismo escrito: es lo que ataca D8.
+
 ### Cambios que esto le haría al plan de detección
 
 Sobre [`Plan_Deteccion.md`](../Plan_Deteccion.md):
