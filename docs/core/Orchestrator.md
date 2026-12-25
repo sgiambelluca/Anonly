@@ -877,7 +877,7 @@ Los tests de contract/unit/edge mockean los motores (interfaces de `Contracts.md
 - [x] 47. (1.2, frente 4 — **ADR-243 §7 y §9**) El Word: `align-docx` con el techo `docxMaxChars`, las páginas extra con `pageIndexOffset` y `pageOrigin`, `docxUnavailable`, y `coverImagePart` en el `RenderPageProvider` del export. Caso 4sexies y sus filas de §14.
 - [x] 48. (1.2, frente 7 — **ADR-249**) `getDocumentOverview(documentId)`: copia de `Document.pageCount`, `docxUnavailable`, `figureText` y, por página, `width`, `height`, `origin` y `hiddenLayerInWords`. Síncrono, sin emitir; `documentId` desconocido → `InvalidInputError`.
 - [x] 49. (1.3 — **ADR-260**) Los Word en lote: `waitingWords`, lo preparado por `documentId` y sus topes en `@anonly/shared`. Casos 63 a 65.
-- [ ] 50. (1.3.2 — **ADR-277**) Toda exportación que falla vuelve a su etapa con un solo `EXPORT_FAILED`; `addManualEntity` acepta `Ready` y `Done`. Casos 24 y 68 a 70.
+- [x] 50. (1.3.2 — **ADR-277**) Toda exportación que falla vuelve a su etapa con un solo `EXPORT_FAILED`; `addManualEntity` acepta `Ready` y `Done`. Casos 24 y 68 a 70.
 
 ---
 
