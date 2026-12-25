@@ -2,6 +2,8 @@
 
 # Anonly — Contratos Base (`@anonly/shared`)
 
+> **1.3.2 / ADR-277, aceptado el 2026-12-25**: sin tipos, eventos ni códigos nuevos. En §3.5, `addManualEntity` pide `stage` en `{Ready, Done}`: gana `Done` y pierde `Failed`. `EXPORT_FAILED` puede venir del Orchestrator si falla la preparación, y ya no lleva a `PIPELINE_FAILED`.
+
 > **T-5 / ADR-164, revisión 2026-09-15**: orientación separada en `ocr-orient` y factory `ocr-orientation`; ver §7.2. La evolución añade un consumidor de preparación con dos LSTM (§6), sin nuevos tipos ni campos públicos. **Aceptado, implementado y validado** (T-5 cerrada el 2026-09-15, ADR-164). ADR-190 (2026-09-27) agrega `OcrOrientationResult.inkRatio` y `OcrPagePayload.upscale` (§7.1/§7.2); su enmienda de 2026-09-28 agrega `OcrOrientationResult.osdHadVerdict` (implementada en la ronda B).
 
 > **1.1 / ADR-219 a ADR-224, aceptados el 2026-10-19**: tipos propios, formatos del generador y catálogos por país. §3.1 gana `EngineConfig.detection`; §3.5 gana `defineDocumentEntityType`/`getDocumentEntityTypes`, las funciones puras de formatos y la declaración de `ManualEntityRequest`; §5.2 declara los tipos nuevos y los campos nuevos sobre tipos existentes; §6 gana los límites `FORMAT_*`/`USER_TYPE_*`; §8 gana `RegexFinished.skippedFormats` y pasa a `EntityTypeId` los payloads de conflicto. **Contrato escrito, implementación pendiente** (frente F0 de `roadmap/Plan_1.1.md`; la hoja paginada, frente F4b).
@@ -360,7 +362,8 @@ export interface IPipelineOrchestrator {
    * Valor ausente del documento -> no crea grupo, sin error: devuelve
    * occurrenceCount 0. Es el único modo en que el caller lo distingue de un
    * agregado exitoso (ADR-061 §6 errata) -- 0 NO lanza.
-   * Precondición: stage in {Ready, Failed} (si no, InvalidInputError).
+   * Precondición: stage in {Ready, Done} (si no, InvalidInputError; ADR-277 §2).
+   * Desde Done el documento vuelve a Ready.
    * ADR-171 §4: antes de reopenSession llama a grouping.liftRemoval(value): un
    * agregado manual NUEVO revierte la eliminación de ese valor. La re-aplicación
    * automática de literales tras un re-análisis (ADR-061 §5) NO la llama.

@@ -582,6 +582,10 @@ Decidido por el mantenedor el 25 de diciembre de 2026, además de la detección 
    - se puede agregar una entidad después de exportar;
    - cerrar o recargar la ventana pregunta si hay trabajo sin exportar;
    - el corrector ortográfico no baja diccionarios de internet.
+   - de la auditoría general, sumadas el mismo día: una exportación que falla no traba la revisión (ADR-277); el reanálisis de un escaneo
+     avisa que se pierden ediciones, y conservarlas queda para otra versión; «Exportado» solo si el archivo se guardó; si el motor no
+     arranca, se ve el error y se puede reintentar; «Análisis incompleto» se va cuando se resuelve; y arreglos chicos de textos, teclado,
+     contraste y cancelar desde el progreso de la exportación.
 2. **Uso:** un filtro para recorrer las sugerencias «?», y exportar varios documentos juntos. El aviso de que el nombre del archivo puede
    revelar a la persona **no se hace**.
 3. **Velocidad y memoria:** se miden y se hacen las que den una mejora: no enviar los píxeles crudos al exportar, no recargar el PDF en todos
