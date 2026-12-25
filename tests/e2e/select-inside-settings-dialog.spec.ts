@@ -56,10 +56,16 @@ test("el diálogo de confirmación conserva su aislamiento sobre Configuración"
   const checkedBefore = await englishCheckbox.getAttribute("aria-checked");
   const checkboxBox = await englishCheckbox.boundingBox();
   expect(checkboxBox).not.toBeNull();
-  await page.mouse.click(
-    (checkboxBox?.x ?? 0) + (checkboxBox?.width ?? 0) / 2,
-    (checkboxBox?.y ?? 0) + (checkboxBox?.height ?? 0) / 2,
-  );
+  const x = (checkboxBox?.x ?? 0) + (checkboxBox?.width ?? 0) / 2;
+  const y = (checkboxBox?.y ?? 0) + (checkboxBox?.height ?? 0) / 2;
+  // Recién abierto, el diálogo no recibe clics por un instante y los toma su fondo, que lo cierra.
+  // El clic de prueba espera a que ese punto sea del diálogo.
+  const confirmBox = await confirmDialog.boundingBox();
+  await confirmDialog.click({
+    trial: true,
+    position: { x: x - (confirmBox?.x ?? 0), y: y - (confirmBox?.y ?? 0) },
+  });
+  await page.mouse.click(x, y);
   await expect(confirmDialog).toBeVisible();
   await expect(englishCheckbox).toHaveAttribute("aria-checked", checkedBefore ?? "false");
 
