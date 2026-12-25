@@ -86,6 +86,17 @@ async function prepare(page: Page): Promise<void> {
 
 async function openLines(page: Page): Promise<void> {
   await prepare(page);
+  await importLines(page);
+}
+
+/** Vuelve a empezar en la misma ventana, sin instalar otra vez las sondas de `prepare`. */
+async function reopenLines(page: Page): Promise<void> {
+  await openApp(page, "networkidle");
+  await startRenderTap(page);
+  await importLines(page);
+}
+
+async function importLines(page: Page): Promise<void> {
   const { file } = await lineDocumentFile("kind-switch-hold.pdf", LINES);
   await page.locator('input[type="file"]').setInputFiles(file);
   await expect(page.getByRole("button", { name: "Exportar" })).toBeVisible({ timeout: 45_000 });
@@ -391,16 +402,25 @@ for (const edit of EDITS) {
 test("conmutar a Original de inmediato tras un zoom mantiene la anonimizada y después aparece la nítida, sin dibujo a escala vieja", async ({
   page,
 }) => {
-  await openLines(page);
-  await visitBothAt100(page, "anonimizado");
-  // Los renders llegan 60 ms más tarde: el lado nuevo no está al conmutar, pero llega antes del tope.
-  await setWorkerMessageDelay(page, 60);
-  await zoomInThrice(page);
-
-  const mark = await drawLogLength(page);
-  const clickAt = await pageNow(page);
-  await showView(page, "original");
-  const draws = await firstDrawsSince(page, mark, label(1, "original"));
+  const attempt = async (open: (page: Page) => Promise<void>) => {
+    await open(page);
+    await visitBothAt100(page, "anonimizado");
+    // Los renders llegan 60 ms más tarde: el lado nuevo no está al conmutar, pero llega antes del tope.
+    await setWorkerMessageDelay(page, 60);
+    await zoomInThrice(page);
+    const mark = await drawLogLength(page);
+    const clickAt = await pageNow(page);
+    await showView(page, "original");
+    return { mark, clickAt, draws: await firstDrawsSince(page, mark, label(1, "original")) };
+  };
+  let result = await attempt(openLines);
+  // En una máquina lenta el render puede tardar más que el tope, y ahí lo decidido es mostrar la
+  // que haya (ADR-213): ese intento no dice nada. Una imagen vieja antes del tope sí es una falla.
+  for (let left = 2; left > 0; left -= 1) {
+    if ((result.draws[0]?.at ?? 0) - result.clickAt < HOLD_LIMIT_MS) break;
+    result = await attempt(reopenLines);
+  }
+  const { mark, clickAt, draws } = result;
   const detail = `dibujos de «Página 1, original»: ${describeDraws(draws, clickAt)}`;
   test.info().annotations.push({ type: "dibujos", description: detail });
 
