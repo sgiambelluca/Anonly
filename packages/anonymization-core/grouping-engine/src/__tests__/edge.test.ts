@@ -6884,6 +6884,23 @@ describe("GroupingEngine — Iniciales, bordes (ADR-251)", () => {
       expect(tapados("dos")).toEqual(["ana@correo.com"]);
       expect(engine.getSnapshot("dos").groups[0]?.members.map((m) => m.bbox.x)).toEqual([10]);
 
+      // Una segura no espera detrás de una duda del OCR mal leída.
+      const nombre = (value: string, source: DetectionSource, confidence: number, x = 10) =>
+        makeOccurrence({
+          ...dato(EntityType.Person, value, confidence, 100),
+          bbox: makeBBox(x, 100, 100, 12),
+          source,
+        });
+      await detectar(
+        "con-duda",
+        nombre("Ana Perez", DetectionSource.Regex, 1),
+        { ...nombre("Ana Perez", DetectionSource.NER, seguro, 12), fromHiddenLayer: true },
+        nombre("Ana Peres", DetectionSource.NER, dudoso),
+      );
+      expect(tapados("con-duda")).toEqual(["Ana Perez"]);
+      await apagar("con-duda", DetectionSource.Regex);
+      expect(tapados("con-duda")).toContain("Ana Perez");
+
       await detectar("ambas", capa, ocrNer);
       engine.dropOccurrences("ambas", { pageIndices: [0] });
       expect(engine.getSnapshot("ambas").groups).toEqual([]);

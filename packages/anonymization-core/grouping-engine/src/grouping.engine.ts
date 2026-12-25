@@ -4171,10 +4171,11 @@ export class GroupingEngine implements IEngine {
     const live = (rec: SessionOccurrenceRecord | undefined): string | undefined =>
       rec && session.groups.has(rec.groupId) ? rec.occurrenceId : undefined;
     if (occurrence.fromHiddenLayer === true) {
-      return (
-        live(this.findOcrTwinRecord(session, occurrence)) ??
-        [...session.pendingDoubts.values()].find((doubt) => overlapsOcr(occurrence, doubt))?.id
-      );
+      const twinId = live(this.findOcrTwinRecord(session, occurrence));
+      // Una segura no se guarda detrás de una duda: quedaría a la vista.
+      if (twinId !== undefined || !this.isDoubt(occurrence)) return twinId;
+      return [...session.pendingDoubts.values()].find((doubt) => overlapsOcr(occurrence, doubt))
+        ?.id;
     }
     if (!this.isDoubt(occurrence)) return undefined;
     return live(
