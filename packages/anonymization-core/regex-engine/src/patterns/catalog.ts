@@ -50,6 +50,7 @@ const CATALOG_ENTRIES: Readonly<Record<string, CatalogEntry>> = {
     kind: "structure",
     pieces: [digits(1, 2), dot, digits(3, 3), dot, digits(3, 3)],
   },
+  "dni-label-ar": { country: "AR", name: "DNI con rótulo", kind: "control" },
   "cuit-ar": { country: "AR", name: "CUIT/CUIL", kind: "control" },
   "phone-mobile-ar": { country: "AR", name: "Celular", kind: "control" },
   "phone-landline-ar": {
@@ -65,6 +66,7 @@ const CATALOG_ENTRIES: Readonly<Record<string, CatalogEntry>> = {
       digits(4, 4),
     ],
   },
+  "phone-paren-ar": { country: "AR", name: "Teléfono con paréntesis", kind: "control" },
   email: { country: "universal", name: "Email", kind: "control" },
   iban: { country: "universal", name: "IBAN", kind: "control" },
   "credit-card": { country: "universal", name: "Tarjeta", kind: "control" },
@@ -92,6 +94,11 @@ const CATALOG_ENTRIES: Readonly<Record<string, CatalogEntry>> = {
   "caratula-ar": {
     country: "universal",
     name: "Carátula (Apellido, Nombre)",
+    kind: "control",
+  },
+  "caratula-mayusculas-ar": {
+    country: "universal",
+    name: "Carátula en mayúsculas",
     kind: "control",
   },
   "address-keyword-ar": {
