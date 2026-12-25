@@ -2,6 +2,8 @@
 
 # Anonly — Contratos Base (`@anonly/shared`)
 
+> **1.3.2 / ADR-279, aceptado el 2026-12-25**: en §3.5, `PageOverview` gana `unread` y `namesNotSearched`, y `ReanalyzeConfigPatch` gana `retryIncomplete`. Sin eventos ni códigos nuevos.
+
 > **1.3.2 / ADR-277, aceptado el 2026-12-25**: sin tipos, eventos ni códigos nuevos. En §3.5, `addManualEntity` pide `stage` en `{Ready, Done}`: gana `Done` y pierde `Failed`. `EXPORT_FAILED` puede venir del Orchestrator si falla la preparación, y ya no lleva a `PIPELINE_FAILED`.
 
 > **T-5 / ADR-164, revisión 2026-09-15**: orientación separada en `ocr-orient` y factory `ocr-orientation`; ver §7.2. La evolución añade un consumidor de preparación con dos LSTM (§6), sin nuevos tipos ni campos públicos. **Aceptado, implementado y validado** (T-5 cerrada el 2026-09-15, ADR-164). ADR-190 (2026-09-27) agrega `OcrOrientationResult.inkRatio` y `OcrPagePayload.upscale` (§7.1/§7.2); su enmienda de 2026-09-28 agrega `OcrOrientationResult.osdHadVerdict` (implementada en la ronda B).
@@ -466,6 +468,8 @@ export interface PageOverview {
   readonly height: number;              // Page.height
   readonly origin?: "unseen-text";      // Page.origin
   readonly hiddenLayerInWords?: true;   // Page.hiddenLayerInWords
+  readonly unread?: true;               // ADR-279 §1: su lectura con OCR no terminó bien
+  readonly namesNotSearched?: true;     // ADR-279 §1: la búsqueda de nombres no terminó en ella
 }
 
 // ─── Vistas previas de edición (ADR-170 §2) ───
@@ -509,6 +513,9 @@ export interface ReanalyzeConfigPatch {
     readonly languages: ReadonlyArray<string>;
     readonly readHiddenLayer?: boolean;
   };
+  // ADR-279 §2: reintenta solo las páginas con `unread` o `namesNotSearched`.
+  // Va solo: con `ner` u `ocr`, InvalidInputError. Con stage Failed, también.
+  readonly retryIncomplete?: true;
 }
 
 // ─── Transporte de Web Workers reales (Hito 10, ADR-036 §2) ───
