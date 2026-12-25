@@ -281,12 +281,14 @@ export function applyManualOverlapResolution(params: {
   readonly conflictIds: ReadonlyArray<string>;
   readonly winner: "manual" | "detected";
   readonly value: string;
+  /** Cuántos datos distintos entran en la decisión: más de uno al agregar una lista. */
+  readonly valueCount?: number;
 }): void {
   const count = params.conflictIds.length;
+  const many = params.valueCount !== undefined && params.valueCount > 1;
+  const what = many ? `${params.valueCount} datos` : `«${params.value}»`;
   const recorded = recordEdit(
-    count === 1
-      ? `Resolviste el choque de «${params.value}»`
-      : `Resolviste ${count} choques de «${params.value}»`,
+    count === 1 ? `Resolviste el choque de ${what}` : `Resolviste ${count} choques de ${what}`,
   );
   for (const conflictId of params.conflictIds) {
     actions.resolveConflict(conflictId, { winner: params.winner });
@@ -299,7 +301,7 @@ export function applyManualOverlapResolution(params: {
       {
         title:
           params.winner === "manual"
-            ? `Ocultaste «${params.value}»${suffix}`
+            ? `Ocultaste ${what}${suffix}`
             : `Dejaste lo que ya estaba detectado${suffix}`,
         tone: "success",
       },

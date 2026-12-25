@@ -64,20 +64,23 @@ export function ManualOverlapDialog({ conflictIds, open, onClose }: ManualOverla
     if (open && unresolved.length === 0) onClose();
   }, [open, unresolved.length, onClose]);
 
+  const pairs = unresolved
+    .map((conflict) => manualOverlapCandidates(conflict))
+    .filter((pair): pair is NonNullable<typeof pair> => pair !== null);
+  const manualValues = new Set(pairs.map((pair) => pair.manual.value));
+
   function choose(winner: "manual" | "detected", value: string): void {
     applyManualOverlapResolution({
       conflictIds: unresolved.map((conflict) => conflict.id),
       winner,
       value,
+      valueCount: manualValues.size,
     });
     onClose();
   }
 
   if (unresolved.length === 0) return null;
 
-  const pairs = unresolved
-    .map((conflict) => manualOverlapCandidates(conflict))
-    .filter((pair): pair is NonNullable<typeof pair> => pair !== null);
   const first = pairs[0];
   const count = unresolved.length;
   const extra = count - 1;
@@ -114,7 +117,21 @@ export function ManualOverlapDialog({ conflictIds, open, onClose }: ManualOverla
         ) : undefined
       }
     >
-      {first !== undefined ? (
+      {manualValues.size > 1 ? (
+        // Una lista de datos (ADR-281 §2): todos los choques, y una sola decisión.
+        <ul className="divide-y divide-border rounded-lg border border-border bg-bg-secondary text-sm">
+          {pairs.map((pair, index) => (
+            <li key={index} className="flex flex-col gap-0.5 px-3.5 py-2.5">
+              <span className="break-words font-semibold text-text-primary">
+                «{pair.manual.value}»
+              </span>
+              <span className="break-words text-text-secondary">
+                Ya estaba detectado «{pair.detected.value}»
+              </span>
+            </li>
+          ))}
+        </ul>
+      ) : first !== undefined ? (
         <div className="flex flex-col gap-2.5 text-sm">
           <CandidateCard
             label="Lo que marcaste"
