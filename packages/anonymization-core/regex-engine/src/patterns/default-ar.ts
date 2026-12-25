@@ -297,13 +297,16 @@ function firstNameIsInLexicon(normalizedValue: string): boolean {
 const CAPTION_WORD = String.raw`\p{Lu}[\p{L}'’]{1,30}`;
 
 /* Palabras que introducen o rodean una carátula: nunca son parte del apellido. */
-const NOT_A_SURNAME = String.raw`(?!(?:${anyCaseAlternation(["autos", "causa", "expediente", "caratulado", "caratulada", "caratulados", "caratuladas", "firmado", "firmada", "firma", "perito", "suscribe", "suscriben", "que", "los", "el", "contra", "juicio", "demanda", "en", "por", "se", "visto", "vistos", "señor", "señora", "sr", "sra", "dr", "dra", "doctor", "doctora", "juez", "jueza"])})(?!\p{L}))`;
+const NOT_A_SURNAME = String.raw`(?!(?:${anyCaseAlternation(["autos", "causa", "expediente", "caratulado", "caratulada", "caratulados", "caratuladas", "firmado", "firmada", "firma", "perito", "suscribe", "suscriben", "que", "contra", "juicio", "demanda", "en", "por", "se", "visto", "vistos", "señor", "señora", "sr", "sra", "dr", "dra", "doctor", "doctora", "juez", "jueza"])})(?!\p{L}))`;
+
+/* «los» y «el» solo se excluyen al principio: «DE LOS SANTOS» es un apellido. */
+const NOT_A_SURNAME_LEAD = String.raw`${NOT_A_SURNAME}(?!(?:${anyCaseAlternation(["los", "el"])})(?!\p{L}))`;
 
 /* Cargos y rótulos que siguen a un nombre: no son un nombre de pila. */
 const NOT_A_ROLE = String.raw`(?!(?:${anyCaseAlternation(["abogado", "abogada", "juez", "jueza", "fiscal", "perito", "secretario", "secretaria", "defensor", "defensora", "escribano", "escribana", "doctor", "doctora", "dni", "cuit", "cuil", "argentino", "argentina", "contra", "sobre"])})(?!\p{L}))`;
 
 const GIVEN_NAME = `${NOT_A_ROLE}${CAPTION_WORD}`;
-const SURNAME = String.raw`${NOT_A_SURNAME}${CAPTION_WORD}(?:[ \t]{1,3}${NOT_A_SURNAME}${CAPTION_WORD}){0,2}`;
+const SURNAME = String.raw`${NOT_A_SURNAME_LEAD}${CAPTION_WORD}(?:[ \t]{1,3}${NOT_A_SURNAME}${CAPTION_WORD}){0,2}`;
 const AND_OTHERS = String.raw`(?:\s{1,3}[Yy]\s{1,3}[Oo][Tt][Rr][OoAa][Ss]?)?`;
 const CAPTION_MARK = String.raw`(?<=(?:[Cc]aratulad[oa]s?|[Aa]utos|[Cc]ausa|[Ee]xpediente|[Ff]irmad[oa]|[Ff]irma|[Pp]erito|[Ss]uscriben?)\s{0,3}[:,]?\s{0,3}(?:a\s{1,3})?)`;
 
@@ -319,7 +322,7 @@ const CAPTION_PATTERN = new RegExp(
 
 /* Apellido y nombres sin coma, en mayúsculas, justo antes de `c/` o `s/`. */
 const UPPERCASE_CAPTION_PATTERN = new RegExp(
-  String.raw`${WORD_START}${NOT_A_SURNAME}\p{Lu}{2,}(?:[ \t]{1,3}${NOT_A_SURNAME}\p{Lu}{2,}){1,3}(?=${AND_OTHERS}\s{1,3}(?:[cs]\/|[CS]\/))`,
+  String.raw`${WORD_START}${NOT_A_SURNAME_LEAD}\p{Lu}{2,}(?:[ \t]{1,3}${NOT_A_SURNAME}\p{Lu}{2,}){1,3}(?=${AND_OTHERS}\s{1,3}(?:[cs]\/|[CS]\/))`,
   "gu",
 );
 

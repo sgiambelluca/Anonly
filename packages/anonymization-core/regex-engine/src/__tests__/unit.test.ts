@@ -2733,6 +2733,7 @@ describe("RegexEngine — unit tests", () => {
         ["Autos Gómez, Ana c/", "Gómez, Ana", "ana gomez"],
         ["En Autos Gómez, Ana c/", "Gómez, Ana", "ana gomez"],
         ["Señor Juez Gómez, Ana c/", "Gómez, Ana", "ana gomez"],
+        ["DE LOS SANTOS, JUAN C/", "DE LOS SANTOS, JUAN", "juan de los santos"],
         ["EN AUTOS GOMEZ ANA C/", "GOMEZ ANA", "ana gomez"],
       ];
       for (const [sentence, value, normalized] of cases) {
