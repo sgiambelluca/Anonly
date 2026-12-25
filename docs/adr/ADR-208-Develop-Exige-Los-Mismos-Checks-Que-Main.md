@@ -71,4 +71,5 @@ frase de ADR-148 y ADR-203 "no añade este costo a cada PR hacia develop".
 
 > **Actualización (2026-12-24).** Los E2E se reparten ahora en tres partes, por lo que tarda cada
 > archivo (`scripts/ci/run-e2e-part.ts`). Donde este ADR dice «dos mitades», son tres partes, y cada
-> PR suma cuatro jobs en macOS. Los checks exigidos no cambian.
+> PR suma cinco jobs en macOS: las tres partes, `Export verification` y Performance. Los checks
+> exigidos no cambian.
