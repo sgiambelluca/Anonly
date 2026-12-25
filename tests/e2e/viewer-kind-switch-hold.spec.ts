@@ -418,6 +418,11 @@ test("conmutar a Original de inmediato tras un zoom mantiene la anonimizada y de
   // que haya (ADR-213): ese intento no dice nada. Una imagen vieja antes del tope sí es una falla.
   for (let left = 2; left > 0; left -= 1) {
     if ((result.draws[0]?.at ?? 0) - result.clickAt < HOLD_LIMIT_MS) break;
+    // Queda en el reporte: si aparece seguido, la imagen nítida está tardando de más.
+    test.info().annotations.push({
+      type: "reintento por render lento",
+      description: describeDraws(result.draws, result.clickAt),
+    });
     result = await attempt(reopenLines);
   }
   const { mark, clickAt, draws } = result;
