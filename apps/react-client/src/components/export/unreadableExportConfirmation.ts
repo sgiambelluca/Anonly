@@ -13,37 +13,79 @@
 import type { EntityGroup, EntityTypeId } from "@anonly/anonymization-core";
 
 import { pageHasEntity } from "../../store/entities.store.js";
+import { describePages } from "../viewer/incompletePages.js";
+
+export interface PendingPage {
+  readonly pageIndex: number;
+  /** `ink`: tiene contenido ilegible (ADR-190). `failed`: su lectura falló (ADR-279). */
+  readonly reason: "ink" | "failed";
+  /** Tiene algo marcado: taparla entera también tapa lo que sí se leyó. */
+  readonly hasEntity: boolean;
+}
 
 /**
- * Las páginas pendientes: tienen `unreadableInk` y ninguna entidad. El orden
- * de salida es ascendente — es el orden en el que se listan las filas de la
- * confirmación y en el que tiene sentido revisarlas.
+ * Las páginas pendientes, en orden: las que tienen `unreadableInk` y ninguna
+ * entidad, y todas las que no se pudieron leer (ADR-281 §4).
  */
 export function computePendingPages(
   unreadableInkPages: ReadonlySet<number>,
+  unreadPages: ReadonlyArray<number>,
   groupsByType: ReadonlyMap<EntityTypeId, ReadonlyArray<EntityGroup>>,
-): ReadonlyArray<number> {
-  const pending: number[] = [];
-  for (const pageIndex of unreadableInkPages) {
-    if (!pageHasEntity(groupsByType, pageIndex)) pending.push(pageIndex);
-  }
-  return pending.sort((a, b) => a - b);
+): ReadonlyArray<PendingPage> {
+  const failed = new Set(unreadPages);
+  return [...new Set([...unreadableInkPages, ...failed])]
+    .sort((a, b) => a - b)
+    .map((pageIndex): PendingPage => ({
+      pageIndex,
+      reason: failed.has(pageIndex) ? "failed" : "ink",
+      hasEntity: pageHasEntity(groupsByType, pageIndex),
+    }))
+    .filter((page) => page.reason === "failed" || !page.hasEntity);
 }
 
-/** La confirmación se abre solo si hay algo que confirmar. */
-export function shouldConfirmPendingPages(pendingPages: ReadonlyArray<number>): boolean {
-  return pendingPages.length > 0;
+/** Las que arrancan sin «Tapar la página entera»: tienen datos marcados. */
+export function initialUncheckedPages(
+  pendingPages: ReadonlyArray<PendingPage>,
+): ReadonlySet<number> {
+  return new Set(pendingPages.filter((page) => page.hasEntity).map((page) => page.pageIndex));
+}
+
+export const PENDING_REASON_TEXT: Readonly<Record<PendingPage["reason"], string>> = {
+  ink: "Tiene contenido que no se pudo leer",
+  failed: "Falló la lectura",
+};
+
+export function pendingPagesIntro(pendingPages: ReadonlyArray<PendingPage>): string {
+  return pendingPages.some((page) => page.hasEntity)
+    ? "Estas páginas no se pudieron leer del todo."
+    : "Estas páginas no se pudieron leer y no tienen nada marcado para tapar.";
+}
+
+export interface NamesWarning {
+  readonly title: string;
+  readonly text: string;
+}
+
+/** `null` si se buscaron nombres en todas (ADR-279 §1). */
+export function namesNotSearchedWarning(pages: ReadonlyArray<number>): NamesWarning | null {
+  if (pages.length === 0) return null;
+  return {
+    title: `No se buscaron nombres en ${pages.length === 1 ? "1 página" : `${pages.length} páginas`}`,
+    text: `Puede haber datos sin ocultar en ${describePages(pages)}.`,
+  };
 }
 
 /**
  * `coveredPages` a partir de la lista de pendientes y las filas que el
- * usuario destildó (`uncheckedPages`). "Tapar página entera" viene **marcado
+ * usuario destildó (`uncheckedPages`). "Tapar la página entera" viene **marcado
  * por defecto** (`ui/Components.md` §7.1): una página pendiente entra en
  * `coveredPages` salvo que su fila se haya destildado a mano.
  */
 export function buildCoveredPages(
-  pendingPages: ReadonlyArray<number>,
+  pendingPages: ReadonlyArray<PendingPage>,
   uncheckedPages: ReadonlySet<number>,
 ): ReadonlyArray<number> {
-  return pendingPages.filter((pageIndex) => !uncheckedPages.has(pageIndex));
+  return pendingPages
+    .map((page) => page.pageIndex)
+    .filter((pageIndex) => !uncheckedPages.has(pageIndex));
 }
