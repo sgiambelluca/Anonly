@@ -13,6 +13,7 @@ import {
   EngineErrorCode,
   type EncodedPageImage,
   type FileToolRequest,
+  type FileToolResult,
   type FileToolRunOptions,
   type IFileTools,
   type OpenedFile,
@@ -44,6 +45,13 @@ import { EMPTY_CONVERT_STATE, useConvertStore, type ConvertFile } from "../store
 
 import { applyDeferredSettings } from "./documentQueue.js";
 import { filled, forgetSignature, loadForm, resetFill } from "./formFill.js";
+import {
+  forgetSource,
+  hasTextChanges,
+  pdfWithText,
+  rememberSource,
+  resetPdfText,
+} from "./pdfText.js";
 import { readImage } from "./pickedImages.js";
 import {
   closeReview,
@@ -81,6 +89,7 @@ function isListed(id: string): boolean {
 }
 
 function release(id: string): void {
+  forgetSource(id);
   void tools()
     .then((files) => files.close(id))
     .catch(() => undefined); // cerrar uno que nunca se abrió no cambia nada
@@ -108,6 +117,7 @@ function reset(open: boolean): void {
   useConvertStore.setState({ ...EMPTY_CONVERT_STATE, open });
   // Lo escrito en los casilleros y el texto de la comparación son de esos archivos.
   resetFill();
+  resetPdfText();
   resetReview();
   useCompareStore.setState(EMPTY_COMPARE_STATE);
   // Un ajuste guardado con archivos abiertos esperaba a que no quede ninguno.
@@ -224,7 +234,10 @@ async function openAsking(
         ...(password === null ? {} : { password }),
         ...(repair ? { repair: true } : {}),
       });
-      if (wanted()) return opened;
+      if (wanted()) {
+        rememberSource(id, file, password);
+        return opened;
+      }
       release(id);
       return null;
     } catch (error) {
@@ -315,6 +328,7 @@ function onlyPdf() {
 function resetPages(): void {
   const file = onlyPdf();
   resetFill(file?.id);
+  resetPdfText(file?.id);
   useCompareStore.setState(EMPTY_COMPARE_STATE);
   for (const guest of useConvertStore.getState().guests.keys()) release(guest);
   pagesBefore = [];
@@ -561,7 +575,8 @@ export function requestFor(
     }
     case "fill-pdf": {
       const content = filled();
-      return content === null ? null : { kind: action, fileIds, ...content };
+      if (content !== null) return { kind: action, fileIds, ...content };
+      return hasTextChanges() ? { kind: action, fileIds, fields: [], stamps: [] } : null;
     }
     case "convert-images":
       return { kind: action, fileIds, format: recodeTo };
@@ -625,7 +640,7 @@ export async function runAction(action: ConvertActionId): Promise<void> {
     }
     const fileIds = ready.map((file) => file.id);
     await sendCorrections(files, fileIds);
-    const result = await files.run(request, options);
+    const result = await runWithText(files, request, options);
     if (running !== controller) return;
     await findDoubtfulWords(files, action, result.outputs, fileIds, controller.signal);
     if (running !== controller) return;
@@ -655,6 +670,34 @@ export async function runAction(action: ConvertActionId): Promise<void> {
     useConvertStore.setState({ phase: "done", outputs: [] });
   } finally {
     if (running === controller) running = null;
+  }
+}
+
+/**
+ * En «Editar y firmar», primero se cambia el texto del PDF con PDFium (ADR-285) y lo que se
+ * agregó encima va sobre ese archivo. Las demás acciones corren como siempre.
+ */
+async function runWithText(
+  files: IFileTools,
+  request: FileToolRequest,
+  options: FileToolRunOptions,
+): Promise<FileToolResult> {
+  const [fileId] = request.fileIds;
+  if (request.kind !== "fill-pdf" || fileId === undefined || !hasTextChanges())
+    return files.run(request, options);
+  const bytes = await pdfWithText();
+  if (filled() === null)
+    return { outputs: [{ fileIds: [fileId], extension: "pdf", bytes }], failures: [] };
+  const changed = crypto.randomUUID();
+  try {
+    await files.open({ fileId: changed, name: "texto.pdf", buffer: bytes });
+    const result = await files.run({ ...request, fileIds: [changed] }, options);
+    return {
+      outputs: result.outputs.map((output) => ({ ...output, fileIds: [fileId] })),
+      failures: result.failures.map((failure) => ({ ...failure, fileId })),
+    };
+  } finally {
+    void files.close(changed).catch(() => undefined);
   }
 }
 

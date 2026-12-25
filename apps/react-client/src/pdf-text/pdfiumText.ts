@@ -1,0 +1,804 @@
+/**
+ * `pdfiumText.ts` — lee y cambia el texto de un PDF con PDFium (ADR-285).
+ *
+ * El original no se modifica: cada dibujo y cada guardado abre el archivo de nuevo y
+ * aplica todos los cambios. Así deshacer es sacar un cambio de la lista.
+ */
+
+import type { WrappedPdfiumModule } from "@embedpdf/pdfium";
+
+import { changedPieces, lineText, type Piece } from "./textChange.js";
+import type { Box, LineEdit, LineEdits, PageImageData, PageText, TextLine } from "./types.js";
+
+/** Lo que se usa del módulo de WebAssembly: el paquete lo declara con tipos que no trae. */
+interface WasmMemory {
+  readonly HEAPU8: Uint8Array;
+  readonly wasmExports: {
+    readonly malloc: (bytes: number) => number;
+    readonly free: (at: number) => void;
+  };
+  readonly ccall: (
+    name: string,
+    returns: "number",
+    argTypes: readonly "number"[],
+    args: readonly number[],
+  ) => number;
+  readonly getValue: (at: number, type: "i32" | "float" | "double") => number;
+  readonly setValue: (at: number, value: number, type: "float") => void;
+  readonly UTF8ToString: (at: number) => string;
+  readonly stringToUTF8: (text: string, at: number, bytes: number) => void;
+  readonly stringToUTF16: (text: string, at: number, bytes: number) => void;
+}
+type Matrix = readonly [number, number, number, number, number, number];
+interface Glyph {
+  readonly char: string;
+  readonly x: number;
+  readonly y: number;
+  /** Un espacio que no está escrito: es solo un hueco. */
+  readonly unwritten?: boolean;
+}
+/** Un objeto de texto del PDF. */
+interface Part extends Piece {
+  readonly object: number;
+  readonly font: number;
+  /** El tamaño escrito en el PDF, antes de la matriz. */
+  readonly size: number;
+  readonly matrix: Matrix;
+  readonly glyphs: readonly Glyph[];
+}
+interface RawLine {
+  readonly parts: readonly Part[];
+  readonly line: TextLine;
+}
+interface Spacing {
+  readonly space: number | null;
+  readonly byWord: boolean;
+}
+interface FontInfo {
+  readonly name: string;
+  readonly subset: boolean;
+  readonly family: TextLine["family"];
+  readonly bold: boolean;
+  readonly italic: boolean;
+}
+interface Applied {
+  readonly substituted: boolean;
+  readonly objects: readonly number[];
+}
+interface Changed {
+  readonly substituted: readonly string[];
+  readonly boxes: Readonly<Record<string, Box>>;
+}
+/** Las letras de reemplazo ya cargadas en un documento. */
+class Fonts {
+  private readonly loaded = new Map<string, number>();
+  get(key: string, load: (key: string) => number): number {
+    const known = this.loaded.get(key);
+    if (known !== undefined) return known;
+    const font = load(key);
+    if (font === 0) throw new Error("PDFium no pudo cargar la letra de reemplazo.");
+    this.loaded.set(key, font);
+    return font;
+  }
+}
+interface OpenPage {
+  readonly page: number;
+  readonly text: number;
+  readonly width: number;
+  readonly height: number;
+}
+
+const TEXT_OBJECT = 1;
+const INVISIBLE = 3;
+const TRUETYPE = 2;
+const PRECISION = 100;
+/** Común, negrita, cursiva, y las dos juntas. */
+const STANDARD: Readonly<Record<TextLine["family"], readonly string[]>> = {
+  sans: ["Helvetica", "Helvetica-Bold", "Helvetica-Oblique", "Helvetica-BoldOblique"],
+  serif: ["Times-Roman", "Times-Bold", "Times-Italic", "Times-BoldItalic"],
+  mono: ["Courier", "Courier-Bold", "Courier-Oblique", "Courier-BoldOblique"],
+};
+const SPACE = " ";
+const DEFAULT_SPACE = 0.25;
+/** Hasta dónde se busca una letra que falta: un archivo largo no se lee entero. */
+const OTHER_PAGES = 10;
+/** Con cuánto cambio fuera de los renglones tocados se da por rota la página. */
+const DAMAGE = { widthPx: 500, tone: 48, pixels: 12 };
+
+const hex = (n: number) => n.toString(16).padStart(2, "0");
+const size = (m: Matrix) => Math.hypot(m[2], m[3]);
+const across = (m: Matrix) => Math.hypot(m[0], m[1]);
+
+export class PdfiumText {
+  private readonly file: number;
+  private readonly wasm: WasmMemory;
+
+  constructor(
+    private readonly pdfium: WrappedPdfiumModule,
+    private readonly bytes: Uint8Array,
+    private readonly fallback: Uint8Array,
+    private readonly password = "",
+  ) {
+    this.wasm = pdfium.pdfium as unknown as WasmMemory;
+    this.file = this.wasm.wasmExports.malloc(bytes.length);
+    this.heap.set(bytes, this.file);
+    this.withDocument(() => undefined);
+  }
+
+  close(): void {
+    this.wasm.wasmExports.free(this.file);
+  }
+
+  pageCount(): number {
+    return this.withDocument((doc) => this.pdfium.FPDF_GetPageCount(doc));
+  }
+
+  readPage(pageIndex: number): PageText {
+    return this.withDocument((doc) =>
+      this.withPage(doc, pageIndex, (open) => {
+        const { lines, locked } = this.readLines(open, pageIndex);
+        return { width: open.width, height: open.height, locked, lines: lines.map((l) => l.line) };
+      }),
+    );
+  }
+
+  /** La página con los cambios puestos. */
+  drawPage(pageIndex: number, edits: LineEdits, widthPx: number): PageImageData {
+    return this.withDocument((doc) => {
+      const changed = this.applyToPage(doc, pageIndex, edits);
+      return this.withPage(doc, pageIndex, (open) => ({
+        ...this.bitmap(open, widthPx),
+        ...changed,
+      }));
+    });
+  }
+
+  /**
+   * Si escribir la página cambió algo que nadie tocó. PDFium la escribe entera de nuevo, y con
+   * algunas transparencias y rellenos no la deja igual. Se mira en la imagen, fuera de los
+   * renglones: prender y apagar un renglón alcanza, no depende de qué se escribió.
+   */
+  damages(pageIndex: number): boolean {
+    const [line] = this.readPage(pageIndex).lines;
+    if (line === undefined) return false;
+    const before = this.drawPage(pageIndex, {}, DAMAGE.widthPx);
+    const after = this.drawPage(pageIndex, { [line.id]: { color: line.color } }, DAMAGE.widthPx);
+    let changed = 0;
+    for (let i = 0; i < before.rgba.length; i += 1)
+      if (Math.abs((before.rgba[i] ?? 0) - (after.rgba[i] ?? 0)) > DAMAGE.tone) changed += 1;
+    return changed > DAMAGE.pixels;
+  }
+
+  save(edits: LineEdits): Uint8Array<ArrayBuffer> {
+    return this.withDocument((doc) => {
+      for (const page of new Set(Object.keys(edits).map((id) => Number(id.split(":")[0]))))
+        this.applyToPage(doc, page, edits);
+      const p = this.pdfium;
+      // Con la contraseña ya puesta, lo que sale de las herramientas va sin ella.
+      p.EPDF_RemoveEncryption(doc);
+      const writer = p.PDFiumExt_OpenFileWriter();
+      try {
+        p.PDFiumExt_SaveAsCopy(doc, writer);
+        const length = p.PDFiumExt_GetFileWriterSize(writer);
+        if (length === 0) throw new Error("PDFium no pudo guardar el archivo.");
+        return this.withMemory(length, (at) => {
+          p.PDFiumExt_GetFileWriterData(writer, at, length);
+          return this.heap.slice(at, at + length) as Uint8Array<ArrayBuffer>;
+        });
+      } finally {
+        p.PDFiumExt_CloseFileWriter(writer);
+      }
+    });
+  }
+
+  // ─── Cambiar ───
+
+  private applyToPage(doc: number, pageIndex: number, edits: LineEdits): Changed {
+    const own = Object.entries(edits).filter(([id]) => id.startsWith(`${pageIndex}:`));
+    if (own.length === 0) return { substituted: [], boxes: {} };
+    return this.withPage(doc, pageIndex, (open) => {
+      const { lines } = this.readLines(open, pageIndex);
+      const seen = new Map<number, Set<string>>();
+      for (const { parts } of lines) this.see(seen, parts);
+      this.seeOtherPages(doc, pageIndex, own, lines, seen);
+      const substituted: string[] = [];
+      const boxes: Record<string, Box> = {};
+      const fonts = new Fonts();
+      for (const [id, edit] of own) {
+        const raw = lines.find(({ line }) => line.id === id);
+        if (raw === undefined) continue;
+        const applied = this.applyToLine(doc, open.page, raw, edit, seen, fonts);
+        if (applied.substituted) substituted.push(id);
+        boxes[id] = this.boxOf(open, applied.objects) ?? raw.line;
+      }
+      if (!this.pdfium.FPDFPage_GenerateContent(open.page))
+        throw new Error("PDFium no pudo escribir la página.");
+      return { substituted, boxes };
+    });
+  }
+
+  /** Si a la letra le falta algo en esta página, quizás está en otra del mismo archivo. */
+  private seeOtherPages(
+    doc: number,
+    pageIndex: number,
+    edits: readonly (readonly [string, LineEdit])[],
+    lines: readonly RawLine[],
+    seen: Map<number, Set<string>>,
+  ): void {
+    const missing = (): boolean =>
+      edits.some(([id, { text }]) => {
+        const parts = lines.find(({ line }) => line.id === id)?.parts ?? [];
+        return Array.from(text ?? "").some(
+          (char) => char !== SPACE && !parts.some(({ font }) => this.has(font, char, seen)),
+        );
+      });
+    const count = Math.min(this.pdfium.FPDF_GetPageCount(doc), pageIndex + OTHER_PAGES);
+    for (let i = Math.max(0, pageIndex - OTHER_PAGES); i < count && missing(); i += 1) {
+      if (i === pageIndex) continue;
+      this.withPage(doc, i, (open) => {
+        for (const { parts } of this.readLines(open, i).lines) this.see(seen, parts);
+      });
+    }
+  }
+
+  private see(seen: Map<number, Set<string>>, parts: readonly Part[]): void {
+    for (const { font, glyphs } of parts) {
+      const known = seen.get(font) ?? new Set();
+      for (const { char, unwritten } of glyphs) if (unwritten !== true) known.add(char);
+      seen.set(font, known);
+    }
+  }
+
+  private applyToLine(
+    doc: number,
+    page: number,
+    { parts, line }: RawLine,
+    edit: LineEdit,
+    seen: ReadonlyMap<number, ReadonlySet<string>>,
+    fonts: Fonts,
+  ): Applied {
+    const p = this.pdfium;
+    const [first] = parts;
+    if (first === undefined) return { substituted: false, objects: [] };
+    let objects = parts.map(({ object }) => object);
+    let substituted = false;
+    if (edit.text !== undefined && edit.text.trim() === "") {
+      for (const object of objects) this.remove(page, object);
+      return { substituted: false, objects: [] };
+    }
+    const change = edit.text === undefined ? null : changedPieces(parts, edit.text);
+    if (change !== null) {
+      const old = parts.slice(change.from, change.to);
+      const [model] = old;
+      if (model === undefined) return { substituted: false, objects };
+      const start = model.glyphs[0] ?? { x: model.matrix[4], y: model.matrix[5], char: "" };
+      const direction = [
+        model.matrix[0] / across(model.matrix),
+        model.matrix[1] / across(model.matrix),
+      ] as const;
+      const along = (at: { readonly x: number; readonly y: number }) =>
+        (at.x - start.x) * direction[0] + (at.y - start.y) * direction[1];
+      const index = this.indexOf(page, model.object);
+      const spacing = this.spacing(old, direction);
+      const made: number[] = [];
+      let x = 0;
+      for (const run of this.runs(change.text, model, seen, spacing.byWord)) {
+        const font = run.own ? model.font : this.replacement(doc, model.font, run.text, fonts);
+        if (run.text.trim() !== "") {
+          if (!run.own) substituted = true;
+          const object = p.FPDFPageObj_CreateTextObj(doc, font, model.size);
+          this.withText(run.text, (at) => p.FPDFText_SetText(object, at));
+          const [a, b, c, d] = model.matrix;
+          this.setMatrix(object, [
+            a,
+            b,
+            c,
+            d,
+            start.x + direction[0] * x,
+            start.y + direction[1] * x,
+          ]);
+          this.copyColor(model.object, object);
+          if (!p.FPDFPage_InsertObjectAtIndex(page, object, index + made.length))
+            p.FPDFPage_InsertObject(page, object);
+          made.push(object);
+        }
+        x += this.advance(font, model, run.text, spacing);
+      }
+      const last = old.at(-1);
+      const end = last === undefined ? 0 : this.endOf(last, along);
+      // Lo que sigue en el renglón se corre lo que creció o se achicó el texto.
+      const shift = x - end;
+      for (const part of parts.slice(change.to))
+        this.transform(part.object, [1, 0, 0, 1, direction[0] * shift, direction[1] * shift]);
+      for (const part of old) this.remove(page, part.object);
+      objects = [
+        ...parts.slice(0, change.from).map(({ object }) => object),
+        ...made,
+        ...parts.slice(change.to).map(({ object }) => object),
+      ];
+    }
+    const scale = edit.fontSize === undefined ? 1 : edit.fontSize / line.fontSize;
+    const move = this.toPage(page, edit.dx ?? 0, edit.dy ?? 0);
+    if (scale !== 1 || move.x !== 0 || move.y !== 0) {
+      const anchor = first.glyphs[0] ?? { x: first.matrix[4], y: first.matrix[5] };
+      const place: Matrix = [
+        scale,
+        0,
+        0,
+        scale,
+        anchor.x * (1 - scale) + move.x,
+        anchor.y * (1 - scale) + move.y,
+      ];
+      for (const object of objects) this.transform(object, place);
+    }
+    if (edit.color !== undefined) {
+      const rgb = Number.parseInt(edit.color.slice(1), 16);
+      for (const object of objects)
+        p.FPDFPageObj_SetFillColor(object, rgb >> 16, (rgb >> 8) & 255, rgb & 255, 255);
+    }
+    return { substituted, objects };
+  }
+
+  /** El texto partido donde cambia la letra; por palabra, si el renglón está justificado. */
+  private runs(
+    text: string,
+    model: Part,
+    seen: ReadonlyMap<number, ReadonlySet<string>>,
+    byWord: boolean,
+  ): readonly { readonly text: string; readonly own: boolean }[] {
+    const runs: { text: string; own: boolean }[] = [];
+    const apart = byWord || !this.has(model.font, SPACE, seen);
+    for (const word of text.match(/\s+|\S+/g) ?? []) {
+      const space = word.trim() === "";
+      const last = runs.at(-1);
+      const own = space
+        ? (last?.own ?? true) && this.has(model.font, SPACE, seen)
+        : Array.from(word).every((char) => this.has(model.font, char, seen));
+      if (!apart && last?.own === own) last.text += word;
+      else runs.push({ text: word, own });
+    }
+    return runs;
+  }
+
+  /** Si la letra del PDF tiene ese carácter. Muchas traen solo los que el documento usa. */
+  private has(font: number, char: string, seen: ReadonlyMap<number, ReadonlySet<string>>): boolean {
+    // Lo que PDFium lee pero no sabe volver a escribir también mide cero.
+    if (char !== SPACE && this.width(font, char, 100) === 0) return false;
+    if (seen.get(font)?.has(char) === true) return true;
+    if (this.fontInfo(font).subset) return false;
+    // Sin su prefijo, una letra incluida igual puede venir recortada: lo que falta mide cero.
+    if (this.width(font, char, 100) === 0) return false;
+    if (char === SPACE) return true;
+    const path = this.pdfium.FPDFFont_GetGlyphPath(font, char.codePointAt(0) ?? 0, 10);
+    return path !== 0 && this.pdfium.FPDFGlyphPath_CountGlyphSegments(path) > 0;
+  }
+
+  /**
+   * La letra de reemplazo más parecida. Primero, una de las que todo lector de PDF ya tiene
+   * (son las mismas con las que se agrega un texto); si tampoco alcanza, la incluida.
+   */
+  private replacement(doc: number, original: number, text: string, fonts: Fonts): number {
+    const { family, bold, italic } = this.fontInfo(original);
+    const standard = fonts.get(
+      STANDARD[family][(bold ? 1 : 0) + (italic ? 2 : 0)] ?? "Helvetica",
+      (name) =>
+        this.withUtf8(name, (at) =>
+          this.wasm.ccall("FPDFText_LoadStandardFont", "number", ["number", "number"], [doc, at]),
+        ) as number,
+    );
+    if (Array.from(text).every((char) => char === SPACE || this.width(standard, char, 100) > 0))
+      return standard;
+    return fonts.get("incluida", () =>
+      this.withMemory(this.fallback.length, (at) => {
+        this.heap.set(this.fallback, at);
+        return this.pdfium.FPDFText_LoadFont(doc, at, this.fallback.length, TRUETYPE, true);
+      }),
+    );
+  }
+
+  // ─── Medir ───
+
+  private width(font: number, char: string, fontSize: number): number {
+    return this.withFloats(1, (at) =>
+      this.pdfium.FPDFFont_GetGlyphWidth(font, char.codePointAt(0) ?? 0, fontSize, at)
+        ? (this.floats(at, 1)[0] ?? 0)
+        : 0,
+    );
+  }
+
+  /** Cuánto ocupa un espacio en este renglón, y si hay que ubicar palabra por palabra. */
+  private spacing(parts: readonly Part[], direction: readonly [number, number]): Spacing {
+    const seen: number[] = [];
+    let natural = 0;
+    let unwritten = false;
+    for (const part of parts) {
+      const wide = across(part.matrix);
+      part.glyphs.forEach((glyph, i) => {
+        const [before, next] = [part.glyphs[i - 1], part.glyphs[i + 1]];
+        if (glyph.char !== SPACE || before === undefined || next === undefined) return;
+        const step = (next.x - before.x) * direction[0] + (next.y - before.y) * direction[1];
+        seen.push(step - this.width(part.font, before.char, part.size) * wide);
+        natural = this.width(part.font, SPACE, part.size) * wide;
+        unwritten ||= glyph.unwritten === true;
+      });
+    }
+    if (seen.length === 0) return { space: null, byWord: false };
+    const space = seen.reduce((sum, one) => sum + one, 0) / seen.length;
+    return { space, byWord: unwritten || Math.abs(space - natural) > space * 0.08 };
+  }
+
+  private advance(font: number, model: Part, text: string, { space }: Spacing): number {
+    let total = 0;
+    for (const char of text) {
+      const own = this.width(font, char, model.size) * across(model.matrix);
+      const em = model.size * across(model.matrix);
+      total += char === SPACE ? (space ?? (own || em * DEFAULT_SPACE)) : own;
+    }
+    return total;
+  }
+
+  private endOf(part: Part, along: (at: Glyph) => number): number {
+    const last = part.glyphs.at(-1);
+    if (last === undefined) return 0;
+    return along(last) + this.width(part.font, last.char, part.size) * across(part.matrix);
+  }
+
+  private fontInfo(font: number): FontInfo {
+    const p = this.pdfium;
+    const length = p.FPDFFont_GetBaseFontName(font, 0, 0);
+    const name = this.withMemory(Math.max(1, length), (at) => {
+      p.FPDFFont_GetBaseFontName(font, at, length);
+      return this.wasm.UTF8ToString(at);
+    });
+    const flags = p.FPDFFont_GetFlags(font);
+    const mono = (flags & 1) !== 0 || /courier|mono|consol/i.test(name);
+    const serif =
+      ((flags & 2) !== 0 ||
+        /times|serif|georgia|garamond|rom|cambria|book|minion|palat|^(?:[A-Z]{6}\+)?cm[rb]/i.test(
+          name,
+        )) &&
+      !/sans|arial|helvet|calibri|verdana/i.test(name);
+    return {
+      name,
+      subset: /^[A-Z]{6}\+/.test(name),
+      family: mono ? "mono" : serif ? "serif" : "sans",
+      bold: /bold|black|heavy|semibold|demi/i.test(name) || p.FPDFFont_GetWeight(font) >= 600,
+      italic: /ital|obli/i.test(name) || (flags & 64) !== 0,
+    };
+  }
+
+  // ─── Leer ───
+
+  private readLines(open: OpenPage, pageIndex: number) {
+    const p = this.pdfium;
+    const top = new Set<number>();
+    const count = p.FPDFPage_CountObjects(open.page);
+    for (let i = 0; i < count; i += 1) top.add(p.FPDFPage_GetObject(open.page, i));
+    const groups: Part[][] = [];
+    let locked = 0;
+    let part: (Part & { glyphs: Glyph[]; text: string }) | null = null;
+    let gap = "";
+    let broken = true;
+    let pending = false;
+    const chars = p.FPDFText_CountChars(open.text);
+    for (let i = 0; i < chars; i += 1) {
+      const code = p.FPDFText_GetUnicode(open.text, i);
+      const char = String.fromCodePoint(code);
+      if (p.FPDFText_IsGenerated(open.text, i) === 1) {
+        if (code === 13 || code === 10) broken = true;
+        else {
+          gap = SPACE;
+          // Muchos PDF no escriben los espacios: solo dejan un hueco dentro del mismo objeto.
+          pending = true;
+        }
+        continue;
+      }
+      const object = p.FPDFText_GetTextObject(open.text, i);
+      if (object === 0 || code === 0 || code === 13 || code === 10) continue;
+      const origin = this.withDoubles(2, (at) =>
+        p.FPDFText_GetCharOrigin(open.text, i, at, at + 8) ? this.doubles(at, 2) : [0, 0],
+      );
+      const glyph = { char, x: origin[0] ?? 0, y: origin[1] ?? 0 };
+      if (part?.object === object) {
+        if (pending) {
+          part.glyphs.push({ char: SPACE, x: glyph.x, y: glyph.y, unwritten: true });
+          part.text += SPACE;
+        }
+        pending = false;
+        part.glyphs.push(glyph);
+        part.text += char;
+        gap = "";
+        continue;
+      }
+      pending = false;
+      if (
+        !top.has(object) ||
+        p.FPDFPageObj_GetType(object) !== TEXT_OBJECT ||
+        p.FPDFTextObj_GetTextRenderMode(object) === INVISIBLE
+      ) {
+        locked += 1;
+        part = null;
+        broken = true;
+        continue;
+      }
+      const matrix = this.matrixOf(object);
+      const next: Part & { glyphs: Glyph[]; text: string } = {
+        object,
+        font: p.FPDFTextObj_GetFont(object),
+        size: this.withFloats(1, (at) =>
+          p.FPDFTextObj_GetFontSize(object, at) ? (this.floats(at, 1)[0] ?? 0) : 0,
+        ),
+        matrix,
+        glyphs: [glyph],
+        text: char,
+        gap,
+      };
+      const group = groups.at(-1);
+      if (!broken && part !== null && group !== undefined && this.follows(part, next))
+        group.push(next);
+      else groups.push([next]);
+      part = next;
+      gap = "";
+      broken = false;
+    }
+    const lines = groups
+      .filter((parts) => lineText(parts).trim() !== "")
+      .map((parts, order) => ({ parts, line: this.lineOf(open, `${pageIndex}:${order}`, parts) }));
+    return { lines, locked };
+  }
+
+  /** Si va en el mismo renglón: misma dirección, misma altura y sin un hueco de columna. */
+  private follows(before: Part, next: Part): boolean {
+    const m = before.matrix;
+    const wide = across(m) || 1;
+    const em = before.size * size(m) || 1;
+    const turn =
+      (m[0] * next.matrix[1] - m[1] * next.matrix[0]) / wide / (across(next.matrix) || 1);
+    if (Math.abs(turn) > 0.02) return false;
+    const last = before.glyphs.at(-1);
+    const [first] = next.glyphs;
+    if (last === undefined || first === undefined) return false;
+    const [dx, dy] = [first.x - last.x, first.y - last.y];
+    const forward = (dx * m[0] + dy * m[1]) / wide;
+    const up = (dy * m[0] - dx * m[1]) / wide;
+    const gap = forward - this.width(before.font, last.char, before.size) * wide;
+    return Math.abs(up) < em * 0.15 && gap > -em * 0.6 && gap < em * 1.2;
+  }
+
+  private lineOf(open: OpenPage, id: string, parts: readonly Part[]): TextLine {
+    let [left, top, right, bottom] = [Infinity, Infinity, -Infinity, -Infinity];
+    const include = (x: number, y: number) => {
+      const seen = this.toSeen(open, x, y);
+      left = Math.min(left, seen.x);
+      right = Math.max(right, seen.x);
+      top = Math.min(top, seen.y);
+      bottom = Math.max(bottom, seen.y);
+    };
+    for (const { object, glyphs, matrix, size: written } of parts) {
+      const [l, b, r, t] = this.boundsOf(object);
+      if (l !== undefined && b !== undefined && r !== undefined && t !== undefined && r > l) {
+        include(l, b);
+        include(r, t);
+      }
+      // El alto es el de la letra, no el de lo escrito: «casa» y «Página» miden igual.
+      for (const glyph of [glyphs[0], glyphs.at(-1)]) {
+        if (glyph === undefined) continue;
+        include(glyph.x + matrix[2] * written * 0.78, glyph.y + matrix[3] * written * 0.78);
+        include(glyph.x - matrix[2] * written * 0.22, glyph.y - matrix[3] * written * 0.22);
+      }
+    }
+    const [first] = parts as readonly [Part];
+    const info = this.fontInfo(first.font);
+    const from = this.toSeen(open, 0, 0);
+    const to = this.toSeen(open, first.matrix[0] * 1000, first.matrix[1] * 1000);
+    return {
+      id,
+      text: lineText(parts),
+      x: left,
+      y: top,
+      width: right - left,
+      height: bottom - top,
+      fontSize: Math.round(first.size * size(first.matrix) * 10) / 10,
+      color: this.colorOf(first.object),
+      family: info.family,
+      bold: info.bold,
+      italic: info.italic,
+      angle: Math.round((Math.atan2(to.y - from.y, to.x - from.x) * 180) / Math.PI),
+    };
+  }
+
+  private boundsOf(object: number): readonly number[] {
+    return this.withFloats(4, (at) =>
+      this.pdfium.FPDFPageObj_GetBounds(object, at, at + 4, at + 8, at + 12)
+        ? this.floats(at, 4)
+        : [],
+    );
+  }
+
+  private boxOf(open: OpenPage, objects: readonly number[]): Box | null {
+    const corners = objects.flatMap((object) => {
+      const [l, b, r, t] = this.boundsOf(object);
+      if (l === undefined || b === undefined || r === undefined || t === undefined) return [];
+      return [this.toSeen(open, l, b), this.toSeen(open, r, t)];
+    });
+    if (corners.length === 0) return null;
+    const [xs, ys] = [corners.map(({ x }) => x), corners.map(({ y }) => y)];
+    const [x, y] = [Math.min(...xs), Math.min(...ys)];
+    return { x, y, width: Math.max(...xs) - x, height: Math.max(...ys) - y };
+  }
+
+  /** De las coordenadas del PDF a las de la página como se ve: girada y recortada. */
+  private toSeen(open: OpenPage, x: number, y: number): { x: number; y: number } {
+    return this.withMemory(8, (at) => {
+      const [w, h] = [Math.round(open.width * PRECISION), Math.round(open.height * PRECISION)];
+      this.pdfium.FPDF_PageToDevice(open.page, 0, 0, w, h, 0, x, y, at, at + 4);
+      const { getValue } = this.wasm;
+      return { x: getValue(at, "i32") / PRECISION, y: getValue(at + 4, "i32") / PRECISION };
+    });
+  }
+
+  /** Un corrimiento visto en pantalla, en las coordenadas del PDF. */
+  private toPage(page: number, dx: number, dy: number): { x: number; y: number } {
+    switch (this.pdfium.FPDFPage_GetRotation(page)) {
+      case 1:
+        return { x: dy, y: dx };
+      case 2:
+        return { x: -dx, y: dy };
+      case 3:
+        return { x: -dy, y: -dx };
+      default:
+        return { x: dx, y: -dy };
+    }
+  }
+
+  private bitmap(open: OpenPage, widthPx: number) {
+    const p = this.pdfium;
+    const width = Math.max(1, Math.round(widthPx));
+    const height = Math.max(1, Math.round((widthPx * open.height) / open.width));
+    const bitmap = p.FPDFBitmap_Create(width, height, 0);
+    try {
+      p.FPDFBitmap_FillRect(bitmap, 0, 0, width, height, 0xffffffff);
+      // 1: anotaciones; 16: en el orden rojo, verde, azul del canvas.
+      p.FPDF_RenderPageBitmap(bitmap, open.page, 0, 0, width, height, 0, 1 | 16);
+      const at = p.FPDFBitmap_GetBuffer(bitmap);
+      const rgba = new Uint8ClampedArray(
+        this.heap.slice(at, at + width * height * 4).buffer as ArrayBuffer,
+      );
+      for (let i = 3; i < rgba.length; i += 4) rgba[i] = 255;
+      return { width, height, rgba };
+    } finally {
+      p.FPDFBitmap_Destroy(bitmap);
+    }
+  }
+
+  // ─── Lo de abajo: memoria y objetos ───
+
+  /** Se pide cada vez: cuando la memoria crece, la anterior deja de servir. */
+  private get heap(): Uint8Array {
+    return this.wasm.HEAPU8;
+  }
+
+  private withDocument<T>(use: (doc: number) => T): T {
+    const p = this.pdfium;
+    const doc = this.withUtf8(this.password, (at) =>
+      this.wasm.ccall(
+        "FPDF_LoadMemDocument",
+        "number",
+        ["number", "number", "number"],
+        [this.file, this.bytes.length, at],
+      ),
+    ) as number;
+    if (doc === 0) throw new Error("PDFium no pudo abrir el archivo.");
+    try {
+      return use(doc);
+    } finally {
+      p.FPDF_CloseDocument(doc);
+    }
+  }
+
+  private withPage<T>(doc: number, index: number, use: (open: OpenPage) => T): T {
+    const p = this.pdfium;
+    const page = p.FPDF_LoadPage(doc, index);
+    if (page === 0) throw new Error("PDFium no pudo abrir la página.");
+    const text = p.FPDFText_LoadPage(page);
+    try {
+      return use({
+        page,
+        text,
+        width: p.FPDF_GetPageWidthF(page),
+        height: p.FPDF_GetPageHeightF(page),
+      });
+    } finally {
+      p.FPDFText_ClosePage(text);
+      p.FPDF_ClosePage(page);
+    }
+  }
+
+  private indexOf(page: number, object: number): number {
+    const count = this.pdfium.FPDFPage_CountObjects(page);
+    for (let i = 0; i < count; i += 1)
+      if (this.pdfium.FPDFPage_GetObject(page, i) === object) return i;
+    return count;
+  }
+
+  private remove(page: number, object: number): void {
+    // No se destruye: la página de texto abierta todavía lo mira.
+    this.pdfium.FPDFPage_RemoveObject(page, object);
+  }
+
+  private matrixOf(object: number): Matrix {
+    return this.withFloats(6, (at) =>
+      this.pdfium.FPDFPageObj_GetMatrix(object, at)
+        ? (this.floats(at, 6) as unknown as Matrix)
+        : ([1, 0, 0, 1, 0, 0] as const),
+    );
+  }
+
+  private setMatrix(object: number, matrix: Matrix): void {
+    this.withFloats(6, (at) => {
+      matrix.forEach((value, i) => this.wasm.setValue(at + i * 4, value, "float"));
+      this.pdfium.FPDFPageObj_SetMatrix(object, at);
+    });
+  }
+
+  private transform(object: number, matrix: Matrix): void {
+    this.withFloats(6, (at) => {
+      matrix.forEach((value, i) => this.wasm.setValue(at + i * 4, value, "float"));
+      this.pdfium.FPDFPageObj_TransformF(object, at);
+    });
+  }
+
+  private rgba(object: number): readonly number[] {
+    return this.withMemory(16, (at) => {
+      if (!this.pdfium.FPDFPageObj_GetFillColor(object, at, at + 4, at + 8, at + 12))
+        return [0, 0, 0, 255];
+      return [0, 4, 8, 12].map((i) => this.wasm.getValue(at + i, "i32"));
+    });
+  }
+
+  private colorOf(object: number): string {
+    const [r = 0, g = 0, b = 0] = this.rgba(object);
+    return `#${hex(r)}${hex(g)}${hex(b)}`;
+  }
+
+  private copyColor(from: number, to: number): void {
+    const [r = 0, g = 0, b = 0, a = 255] = this.rgba(from);
+    this.pdfium.FPDFPageObj_SetFillColor(to, r, g, b, a);
+  }
+
+  private withMemory<T>(bytes: number, use: (at: number) => T): T {
+    const { malloc, free } = this.wasm.wasmExports;
+    const at = malloc(bytes);
+    try {
+      return use(at);
+    } finally {
+      free(at);
+    }
+  }
+  private withFloats<T>(count: number, use: (at: number) => T): T {
+    return this.withMemory(count * 4, use);
+  }
+  private withDoubles<T>(count: number, use: (at: number) => T): T {
+    return this.withMemory(count * 8, use);
+  }
+  private floats(at: number, count: number): number[] {
+    return Array.from({ length: count }, (_, i) => this.wasm.getValue(at + i * 4, "float"));
+  }
+  private doubles(at: number, count: number): number[] {
+    return Array.from({ length: count }, (_, i) => this.wasm.getValue(at + i * 8, "double"));
+  }
+  private withText<T>(text: string, use: (at: number) => T): T {
+    const bytes = (text.length + 1) * 2;
+    return this.withMemory(bytes, (at) => {
+      this.wasm.stringToUTF16(text, at, bytes);
+      return use(at);
+    });
+  }
+  private withUtf8<T>(text: string, use: (at: number) => T): T {
+    const bytes = text.length * 4 + 1;
+    return this.withMemory(bytes, (at) => {
+      this.wasm.stringToUTF8(text, at, bytes);
+      return use(at);
+    });
+  }
+}

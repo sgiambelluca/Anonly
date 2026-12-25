@@ -24,8 +24,10 @@ import {
   undoStamps,
   writeStamp,
 } from "../../core-adapter/formFill.js";
+import { selectLine, undoPdfText } from "../../core-adapter/pdfText.js";
 import { useConvertStore, type ConvertFile } from "../../store/convert.store.js";
 import { useFillStore } from "../../store/fill.store.js";
+import { usePdfTextStore } from "../../store/pdfText.store.js";
 import { showToast } from "../common/toast.js";
 import { formatFileSize } from "../export/exportProgressFormat.js";
 import { shortcutHint } from "../toolbar/shortcutHint.js";
@@ -41,6 +43,7 @@ import {
   type Point,
 } from "./fillTools.js";
 import { PdfHeader } from "./PdfHeader.js";
+import { TextLines } from "./TextLines.js";
 import { usePageImage } from "./usePageImage.js";
 import { useUndoKey } from "./useUndoKey.js";
 
@@ -53,7 +56,8 @@ const FIELD =
 export function FillPages({ file }: { readonly file: ConvertFile }) {
   const editable = useConvertStore((state) => state.phase === "choose");
   const form = useFillStore((state) => state.form);
-  useUndoKey(editable, undoStamps);
+  const onText = usePdfTextStore((state) => state.on);
+  useUndoKey(editable, onText ? undoPdfText : undoStamps);
   // Escape suelta la herramienta: si no, no se puede tocar lo que ya está puesto.
   useEffect(() => {
     if (!editable) return;
@@ -86,13 +90,17 @@ function FillPage({
   fileId,
   index,
   page,
-  editable,
+  editable: choosing,
 }: {
   readonly fileId: string;
   readonly index: number;
   readonly page: PageSize;
   readonly editable: boolean;
 }) {
+  const onText = usePdfTextStore((state) => state.on);
+  const changed = usePdfTextStore((state) => state.drawn.get(index)?.url);
+  // Mientras se cambia el texto, lo que se agregó encima se ve pero no se toca.
+  const editable = choosing && !onText;
   const wide = Math.max(1, page.height / page.width);
   const { ref, image } = usePageImage<HTMLDivElement>(
     fileId,
@@ -123,6 +131,7 @@ function FillPage({
       role="group"
       aria-label={`Página ${index + 1}`}
       onClick={(event) => {
+        if (onText) selectLine(null);
         if (!editable) return;
         const { x, y } = pointAt(event);
         clickPage(index, x, y);
@@ -142,12 +151,12 @@ function FillPage({
       onPointerCancel={() => finish(false)}
       className={`relative w-full shrink-0 bg-white shadow-md [container-type:inline-size] ${
         placing ? "cursor-crosshair [&_*]:pointer-events-none" : ""
-      } ${drawing ? "touch-none" : ""}`}
+      } ${drawing ? "touch-none" : ""} ${onText ? "[&_[data-stamp]]:pointer-events-none" : ""}`}
       style={{ maxWidth: SHEET_WIDTH, aspectRatio: `${page.width} / ${page.height}` }}
     >
       {image === null ? null : (
         <img
-          src={image.url}
+          src={changed ?? image.url}
           alt=""
           draggable={false}
           className="absolute inset-0 h-full w-full select-none"
@@ -173,6 +182,9 @@ function FillPage({
           <Stamp key={stamp.id} stamp={stamp} page={page} editable={editable} />
         ) : null,
       )}
+      {onText ? (
+        <TextLines pageIndex={index} page={page} visible={image !== null} editable={choosing} />
+      ) : null}
       {draft === null ? null : (
         <div aria-hidden className="absolute" style={placeOf(draft, page)}>
           <StampPicture stamp={draft} />
