@@ -307,6 +307,8 @@ export function subscribe(
         exportingVersion: null,
         exportProgress: null,
       });
+      // ADR-279: un reanálisis cortado deja páginas a medias; el aviso sale de acá.
+      if (reanalyzeInFlight) readDocumentOverview(stores, payload.documentId);
     }),
   );
 

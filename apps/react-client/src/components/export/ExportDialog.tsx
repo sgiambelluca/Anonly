@@ -20,7 +20,7 @@
  * Pre-flight (`ui/React_Client.md` §8, cálculo **local**, no evento):
  * `enabledGroups === 0` → `ConfirmDialog` anidado antes de exportar.
  *
- * **Páginas que no se pudieron leer** (ADR-190 §4, `ui/Components.md` §7.1):
+ * **«Revisá esto antes de exportar»** (ADR-190 §4, `ui/Components.md` §7.1):
  * segundo pre-flight, también local. Si `computePendingPages` (misma regla
  * que el aviso de `PageCanvas`, §5.4) devuelve algo, se abre
  * `PendingPagesDialog` en vez de exportar directo — a diferencia del de
@@ -55,13 +55,7 @@ import type {
   ExportOptions,
   ExportOutput,
 } from "@anonly/anonymization-core";
-import {
-  CircleAlertIcon,
-  FileTextIcon,
-  FileWarningIcon,
-  InfoIcon,
-  TriangleAlertIcon,
-} from "lucide-react";
+import { CircleAlertIcon, FileTextIcon, InfoIcon, TriangleAlertIcon } from "lucide-react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
 import { actions } from "../../core-adapter/actions.js";
@@ -77,9 +71,12 @@ import { Dialog } from "../common/Dialog.js";
 import { typeSingular } from "../entities/entityTypeLabels.js";
 import { useUserTypes } from "../entities/useUserTypes.js";
 import { FORMAT_NAME, formatColorFor, openingKindFor } from "../screens/openingCopy.js";
+import { retryIncompleteAnalysis } from "../toolbar/retryIncomplete.js";
 import { useSkippedFormatEntries } from "../toolbar/SkippedFormatsNotice.js";
+import { incompletePages } from "../viewer/incompletePages.js";
 import { countPages, firstUnseenPageIndex, scannerTextPages } from "../viewer/pageLabels.js";
 
+import { BeforeExportDialog } from "./BeforeExportDialog.js";
 import {
   DOCX_UNAVAILABLE_TEXT,
   DOCX_UNAVAILABLE_TITLE,
@@ -105,7 +102,8 @@ import { SkippedFormatsExportNotice } from "./SkippedFormatsExportNotice.js";
 import {
   buildCoveredPages,
   computePendingPages,
-  shouldConfirmPendingPages,
+  initialUncheckedPages,
+  namesNotSearchedWarning,
 } from "./unreadableExportConfirmation.js";
 
 export interface ExportDialogProps {
@@ -144,7 +142,7 @@ export function ExportDialog({ open, onClose }: ExportDialogProps) {
   const [includeMarkerLegend, setIncludeMarkerLegend] = useState(false);
   const [submitted, setSubmitted] = useState(false);
   const [preflightOpen, setPreflightOpen] = useState(false);
-  // ADR-190 §4: filas destildadas de "Tapar página entera" en la confirmación
+  // ADR-190 §4: filas destildadas de "Tapar la página entera" en la confirmación
   // de páginas no leídas — vacío ≡ todas tildadas (default de la fila).
   const [pendingConfirmOpen, setPendingConfirmOpen] = useState(false);
   const [uncheckedPendingPages, setUncheckedPendingPages] = useState<ReadonlySet<number>>(
@@ -202,7 +200,9 @@ export function ExportDialog({ open, onClose }: ExportDialogProps) {
   }, [submitted, exportingVersion, exportedVersion, currentVersion, exportResult, exportError]);
 
   const counts = countGroups(groupsByType);
-  const pendingPages = computePendingPages(unreadableInkPages, groupsByType);
+  const { unread, namesNotSearched } = incompletePages(overview);
+  const pendingPages = computePendingPages(unreadableInkPages, unread, groupsByType);
+  const namesWarning = namesNotSearchedWarning(namesNotSearched);
   const groups = useMemo(
     (): ReadonlyArray<EntityGroup> => [...groupsByType.values()].flat(),
     [groupsByType],
@@ -267,8 +267,8 @@ export function ExportDialog({ open, onClose }: ExportDialogProps) {
   }
 
   function proceedPastPendingPages(): void {
-    if (shouldConfirmPendingPages(pendingPages)) {
-      setUncheckedPendingPages(new Set());
+    if (pendingPages.length > 0 || namesWarning !== null) {
+      setUncheckedPendingPages(initialUncheckedPages(pendingPages));
       setPendingConfirmOpen(true);
       return;
     }
@@ -517,7 +517,7 @@ export function ExportDialog({ open, onClose }: ExportDialogProps) {
         independientes abiertos a la vez, sin relación de anidamiento en el
         árbol de React, confunden la pila de "dismissable layers" de Radix —
         el foco que vuelve a `document.body` cuando el interno se cierra sin
-        que nada más lo reciba (el caso de `PendingPagesDialog` confirmando:
+        que nada más lo reciba (el caso de `BeforeExportDialog` confirmando:
         no se abre ningún diálogo detrás) se leía como una interacción "de
         afuera" del externo y lo cerraba también, perdiendo `submitted` justo
         antes de mostrar el resultado del export. Anidado como hijo real de
@@ -537,9 +537,16 @@ export function ExportDialog({ open, onClose }: ExportDialogProps) {
         }}
       />
 
-      <PendingPagesDialog
+      <BeforeExportDialog
         open={pendingConfirmOpen}
+        names={namesWarning}
         pendingPages={pendingPages}
+        canRetry={unread.length > 0 || namesWarning !== null}
+        onRetry={() => {
+          setPendingConfirmOpen(false);
+          onClose();
+          retryIncompleteAnalysis();
+        }}
         uncheckedPages={uncheckedPendingPages}
         onToggleCoverPage={togglePendingPage}
         onGoToPage={handleGoToPendingPage}
@@ -678,74 +685,5 @@ function ExportOutputErrorView({
         ) : null}
       </div>
     </div>
-  );
-}
-
-/**
- * Confirmación de páginas con `unreadableInk` y ninguna entidad (ADR-190 §4,
- * `ui/Components.md` §7.1). No bloquea: siempre hay un botón "Exportar" acá
- * también, a diferencia de `ManualOverlapDialog`/ADR-176.
- */
-interface PendingPagesDialogProps {
-  readonly open: boolean;
-  readonly pendingPages: ReadonlyArray<number>;
-  readonly uncheckedPages: ReadonlySet<number>;
-  readonly onToggleCoverPage: (pageIndex: number) => void;
-  readonly onGoToPage: (pageIndex: number) => void;
-  readonly onCancel: () => void;
-  readonly onConfirm: () => void;
-}
-
-function PendingPagesDialog({
-  open,
-  pendingPages,
-  uncheckedPages,
-  onToggleCoverPage,
-  onGoToPage,
-  onCancel,
-  onConfirm,
-}: PendingPagesDialogProps) {
-  return (
-    <Dialog
-      open={open}
-      onClose={onCancel}
-      title="Páginas que no se pudieron leer"
-      description="Estas páginas tienen contenido que no se pudo leer y no tienen nada marcado para tapar."
-      footer={
-        <div className="flex justify-end gap-2">
-          <Button variant="secondary" onClick={onCancel}>
-            Cancelar
-          </Button>
-          <Button variant="primary" className="min-w-[6rem]" onClick={onConfirm}>
-            Exportar
-          </Button>
-        </div>
-      }
-    >
-      <div className="flex flex-col gap-2 text-sm">
-        {pendingPages.map((pageIndex) => (
-          <div
-            key={pageIndex}
-            className="flex items-center gap-3 rounded-lg border border-border bg-bg-secondary px-3 py-2.5"
-          >
-            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-warning/15 text-warning-strong">
-              <FileWarningIcon className="h-4 w-4" aria-hidden />
-            </span>
-            <div className="flex min-w-0 flex-1 flex-col gap-1">
-              <span className="font-semibold text-text-primary">Página {pageIndex + 1}</span>
-              <Checkbox
-                id={`pending-page-${pageIndex}-cover`}
-                checked={!uncheckedPages.has(pageIndex)}
-                onCheckedChange={() => onToggleCoverPage(pageIndex)}
-                label="Tapar página entera"
-              />
-            </div>
-            <Button variant="ghost" size="sm" onClick={() => onGoToPage(pageIndex)}>
-              Ir a la página
-            </Button>
-          </div>
-        ))}
-      </div>
-    </Dialog>
   );
 }

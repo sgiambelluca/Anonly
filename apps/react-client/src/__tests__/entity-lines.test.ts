@@ -18,7 +18,7 @@ const match = (pageIndex: number): TextMatch => ({
   pageIndex,
   bbox: box,
   text: "Molina",
-  wordSpan: { startIndex: 0, length: 1 },
+  wordSpan: { startIndex: 0, endIndexExclusive: 1 },
 });
 
 describe("entityLines", () => {

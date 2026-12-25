@@ -25,7 +25,10 @@ import { beforeEach, describe, expect, it } from "vitest";
 import {
   buildCoveredPages,
   computePendingPages,
-  shouldConfirmPendingPages,
+  initialUncheckedPages,
+  namesNotSearchedWarning,
+  pendingPagesIntro,
+  type PendingPage,
 } from "../components/export/unreadableExportConfirmation.js";
 import { shouldShowUnreadableInkWarning } from "../components/viewer/unreadableInkWarning.js";
 import { pageHasEntity } from "../store/entities.store.js";
@@ -153,39 +156,54 @@ describe("pageHasEntity", () => {
   });
 });
 
-describe("computePendingPages / shouldConfirmPendingPages / buildCoveredPages (ADR-190 §4)", () => {
+describe("computePendingPages / buildCoveredPages (ADR-190 §4, ADR-281 §4)", () => {
+  const ink = (pageIndex: number): PendingPage => ({ pageIndex, reason: "ink", hasEntity: false });
+
   it("excluye las páginas con alguna entidad y las que no tienen unreadableInk", () => {
-    // Página 0: unreadableInk, sin entidad → pendiente.
-    // Página 1: unreadableInk, CON entidad → no pendiente.
-    // Página 2: sin unreadableInk → nunca entra al set de entrada.
-    const unreadableInkPages = new Set([0, 1]);
     const groupsByType = new Map([
       [EntityType.Person, [makeGroup({ members: [memberOnPage(1)] })]],
     ]);
-
-    expect(computePendingPages(unreadableInkPages, groupsByType)).toEqual([0]);
+    expect(computePendingPages(new Set([0, 1]), [], groupsByType)).toEqual([ink(0)]);
   });
 
   it("ordena las pendientes en orden ascendente de página", () => {
-    const unreadableInkPages = new Set([5, 1, 3]);
-    expect(computePendingPages(unreadableInkPages, new Map())).toEqual([1, 3, 5]);
+    const pages = computePendingPages(new Set([5, 1, 3]), [2], new Map());
+    expect(pages.map((page) => page.pageIndex)).toEqual([1, 2, 3, 5]);
   });
 
-  it("lista vacía cuando no hay unreadableInk en ninguna página", () => {
-    expect(computePendingPages(new Set(), new Map())).toEqual([]);
+  it("lista vacía cuando se leyó todo", () => {
+    expect(computePendingPages(new Set(), [], new Map())).toEqual([]);
   });
 
-  it("la confirmación se abre solo si la lista no está vacía", () => {
-    expect(shouldConfirmPendingPages([])).toBe(false);
-    expect(shouldConfirmPendingPages([0])).toBe(true);
+  it("una página que no se pudo leer se lista siempre; con datos marcados arranca sin tapar", () => {
+    const groupsByType = new Map([
+      [EntityType.Person, [makeGroup({ members: [memberOnPage(1)] })]],
+    ]);
+    const pages = computePendingPages(new Set([0]), [0, 1], groupsByType);
+    expect(pages).toEqual([
+      { pageIndex: 0, reason: "failed", hasEntity: false },
+      { pageIndex: 1, reason: "failed", hasEntity: true },
+    ]);
+    expect(buildCoveredPages(pages, initialUncheckedPages(pages))).toEqual([0]);
+    expect(pendingPagesIntro(pages)).toBe("Estas páginas no se pudieron leer del todo.");
+    expect(pendingPagesIntro([ink(0)])).toContain("no tienen nada marcado para tapar");
   });
 
-  it("Tapar página entera marcado por defecto: todas las pendientes viajan en coveredPages", () => {
-    expect(buildCoveredPages([0, 2, 4], new Set())).toEqual([0, 2, 4]);
+  it("«Tapar la página entera» marcado por defecto: todas las pendientes viajan en coveredPages", () => {
+    expect(buildCoveredPages([ink(0), ink(2), ink(4)], new Set())).toEqual([0, 2, 4]);
   });
 
   it("destildar una fila la saca de coveredPages, sin tocar las demás", () => {
-    expect(buildCoveredPages([0, 2, 4], new Set([2]))).toEqual([0, 4]);
+    expect(buildCoveredPages([ink(0), ink(2), ink(4)], new Set([2]))).toEqual([0, 4]);
+  });
+
+  it("avisa en qué páginas no se buscaron nombres", () => {
+    expect(namesNotSearchedWarning([])).toBeNull();
+    expect(namesNotSearchedWarning([8, 9, 10])).toEqual({
+      title: "No se buscaron nombres en 3 páginas",
+      text: "Puede haber datos sin ocultar en las páginas 9 a 11.",
+    });
+    expect(namesNotSearchedWarning([3])?.title).toBe("No se buscaron nombres en 1 página");
   });
 });
 
