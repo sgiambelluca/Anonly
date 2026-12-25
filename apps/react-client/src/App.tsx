@@ -43,6 +43,7 @@ import { useCanAddDocuments, useOpenDocuments } from "./components/documents/use
 import { EmptyEntitiesHeader } from "./components/entities/EmptyEntitiesHeader.js";
 import { EntitiesPanel } from "./components/entities/EntitiesPanel.js";
 import { hasAnyGroup } from "./components/entities/entityTree.js";
+import { BatchExportDialog } from "./components/export/BatchExportDialog.js";
 import { CoreStartError } from "./components/screens/CenteredMessage.js";
 import { EntitiesDrawer } from "./components/screens/EntitiesDrawer.js";
 import { ErrorBoundary } from "./components/screens/ErrorBoundary.js";
@@ -128,6 +129,7 @@ export function App() {
           />
         ) : null}
         <DocumentsDialogs />
+        <BatchExportDialog />
         {/* Fuera de las fases a propósito — ver la cabecera. */}
         <PasswordDialog />
       </ErrorBoundary>
