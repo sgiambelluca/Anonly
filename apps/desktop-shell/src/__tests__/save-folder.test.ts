@@ -42,4 +42,18 @@ describe("createSaveFolder", () => {
     folder.end();
     expect(folder.pathFor("blob:x", "a.pdf")).toBeNull();
   });
+
+  it("una elección que se contesta después de terminar no vale", async () => {
+    let answer = (_: string): void => undefined;
+    const folder = createSaveFolder({
+      ask: () => new Promise((resolve) => (answer = resolve)),
+      exists: () => false,
+      nameOf: () => "Salida",
+    });
+    const choosing = folder.choose();
+    folder.end();
+    answer("/casa/Salida");
+    expect(await choosing).toBeNull();
+    expect(folder.pathFor("blob:x", "a.pdf")).toBeNull();
+  });
 });
