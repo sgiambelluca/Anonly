@@ -34,7 +34,15 @@ ocurrencia `Person` con `confidence >= confidenceThreshold` y entre dos y cinco 
   `NER_PAGE_FINISHED` ya salió y no se repite.
 - El texto de la capa invisible (ADR-245) se busca aparte y su ocurrencia lleva `fromHiddenLayer`.
 
-Un apellido suelto que el modelo no vio **no** se busca: puede ser otra persona o una palabra común («Paz»).
+**Un apellido suelto se busca solo con una pista.** Lo decidió el mantenedor el 25 de diciembre. El apellido de una persona confirmada es lo
+que va antes de la coma o, sin coma, su última palabra. Se emite una duda si aparece con mayúscula inicial, sin cubrir, y además:
+
+- la palabra de antes es un tratamiento o un rol de una lista cerrada (`Sr.`, `Dra.`, `actor`, `demandada`, `testigo`, `perito`…); o
+- está en un renglón formado solo por apellidos de personas confirmadas, como en una firma.
+
+Sale con `SURNAME_CUE_CONFIDENCE` (0,5), por debajo del umbral: el agrupador la sugiere con «?» (ADR-274 §3) y nunca la tapa sola, salvo que
+ese mismo valor ya esté en un grupo confirmado. Si la palabra siguiente también empieza con mayúscula y no termina ahí el renglón ni hay
+puntuación en el medio, no se emite: «Sr. Molina Campos» puede ser otra persona. «Finca Molina» y «Barrio Molina» no tienen pista.
 
 ### 2. Partir lo que cruza un fin de oración
 
@@ -46,7 +54,7 @@ parte conserva el tipo y la confianza. Se parte antes de extender las direccione
 ### 3. Un tratamiento o un rótulo solo no es un dato
 
 Se descarta una ocurrencia si **todas** sus palabras son tratamientos o rótulos de una lista cerrada (`sr`, `sra`, `srta`, `dr`, `dra`, `don`,
-`doña`, `lic`, `ing`, `dni`, `cuit`, `cuil`, `domicilio`, `dirección`, `teléfono`), o si es una sola letra o no tiene ninguna. Vale
+`doña`, `lic`, `ing`, `dni`, `cuit`, `cuil`, `domicilio`, `dirección`, `teléfono`), o si tiene menos de dos letras o dígitos en total. Vale
 también para «D.N.I.». Las iniciales de una persona («J. P.», «M. A. G.») **se conservan**: suelen nombrar a un menor. Al sacar un
 tratamiento no se destapa nada: el dato va al lado, en su propia ocurrencia.
 
@@ -55,7 +63,7 @@ tratamiento no se destapa nada: el dato va al lado, en su propia ocurrencia.
 | Alternativa | Por qué no |
 |---|---|
 | Buscar desde el Orchestrator con `findLiteral` | Emite como agregado manual y pide un contrato nuevo |
-| Buscar también apellidos sueltos | Taparía palabras comunes y a otras personas |
+| Buscar apellidos sueltos sin una pista | Taparía palabras comunes y a otras personas |
 | Cortar los lotes en el fin de oración (D7) | Medido: encontró menos nombres que el corte fijo |
 
 ## Consecuencias

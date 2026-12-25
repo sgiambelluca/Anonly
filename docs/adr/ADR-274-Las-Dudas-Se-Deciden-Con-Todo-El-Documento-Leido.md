@@ -54,8 +54,11 @@ En este orden, y termina en el primero que se cumple:
   Etcheverry» del OCR.
 
 **Contención sin importar el orden.** ADR-117 descarta una ocurrencia contenida en otra del mismo tipo solo si llega después. En
-`finishSession`, antes de decidir las dudas, también se saca la que llegó antes: si está contenida entera en otra del mismo tipo, las dos
-son de detectores y sus dos grupos están activos, sale de su grupo como en `dropOccurrences`. Una manual no se saca nunca.
+`finishSession`, antes de decidir las dudas y otra vez después, también se saca la que llegó antes: si está contenida entera en otra del mismo tipo, las dos
+son de detectores y sus dos grupos están activos, sale de su grupo como en `dropOccurrences`. Una manual no se saca nunca,
+ni una de un grupo donde el usuario ya decidió algo: lo editó, lo prendió o apagó, lo fusionó o dividió, resolvió un conflicto suyo o le
+puso una regla propia. **La que sale vuelve** si `dropOccurrences` saca la que la contenía, por ejemplo al apagar un formato o el detector
+de nombres: el dato no puede quedar a la vista por eso.
 
 ### 3. Qué forma tiene que tener una sugerencia
 
@@ -105,5 +108,5 @@ Las listas (tratamientos y rótulos, palabras de domicilio, organismos y lo que 
 
 ## Validación
 
-Los tests de `Grouping_Engine.md` §14, casos 107 a 118, y la comparación antes y después sobre el dataset de referencia: menos «?»
+Los tests de `Grouping_Engine.md` §14, casos 107 a 119, y la comparación antes y después sobre el dataset de referencia: menos «?»
 inútiles, sin perder ninguna aparición tapada.
