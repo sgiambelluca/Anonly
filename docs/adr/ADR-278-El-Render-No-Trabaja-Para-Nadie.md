@@ -27,6 +27,9 @@ opcional y siempre ausente (ADR-156 §3). El cálculo de la imagen codificada no
 `reprimeWorkers` la usa en lugar de `broadcast`. El worker nuevo sigue recibiendo todos los documentos vigentes, con su contraseña, antes de su
 primer trabajo. Los demás no reciben nada.
 
+Si el worker nace mientras un `broadcast` ya enviado espera respuesta, también lo recibe: no estaba entre los destinatarios, y el motor no lo
+retiene hasta que termina de cargar.
+
 Lo que se conserva de `broadcast`: el envío cuenta como control en vuelo, así que ningún trabajo entra a ese worker ni el pool se libera
 mientras tanto; y un fallo se registra sin impedir que el worker trabaje.
 
