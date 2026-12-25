@@ -470,7 +470,7 @@ Para evitar reidentificación por patrones:
 | `shell-no-egress` | E2E (shell) | un pipeline completo no emite **ninguna** request a un host `http(s)`. Reemplaza a `no-third-party-connect`, que solo prohibía dominios ajenos: acá no se permite ninguno. **No cubre el actualizador**: los E2E corren la app desempaquetada, donde el `Info.plist` no tiene `SUPublicEDKey` y Sparkle no arranca, así que el único componente que habla con la red nunca está presente — hoy pasa por ausencia. Eso lo cubren `network-destinations` y `updater-payload-clean` (ADR-132 §5) |
 | `network-destinations` | unit (shell) | el código del shell no nombra ninguna URL de red fuera de la lista blanca, y el appcast sigue siendo una constante y no una plantilla. Es la contraparte estática de lo que `shell-no-egress` no puede observar |
 | `cross-origin-isolated` | E2E (shell) | `crossOriginIsolated` en el renderer **y adentro de un worker**; sin eso `onnxruntime-web` cae a un hilo (ADR-100) |
-| `webprefs-locked` | E2E (shell) | `contextIsolation`/`sandbox` on, `nodeIntegration` off, y `require`/`process` inalcanzables desde el renderer |
+| `webprefs-locked` | E2E (shell) | `contextIsolation`/`sandbox` on, `nodeIntegration` off, y `require`/`process` inalcanzables desde el renderer; el corrector de Chromium apagado, porque baja diccionarios de internet (ADR-132 §4) |
 | `no-cache-storage-writes` | E2E (shell) | ningún intento de escribir en `Cache Storage`, que rechaza `app://` (ADR-132 §7) |
 | `updater-payload-clean` | unit (shell) | el payload que el actualizador manda al renderer se arma **por lista blanca**: nunca contenido, nombre ni metadato de un documento (ADR-131 §5) |
 | `pnpm-audit` | CI | cero high/critical |
