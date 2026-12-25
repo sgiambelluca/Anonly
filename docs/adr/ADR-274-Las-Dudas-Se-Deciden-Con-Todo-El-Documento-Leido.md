@@ -36,7 +36,7 @@ En este orden, y termina en el primero que se cumple:
 2. **Ya está tapada.** Si una ocurrencia registrada de **cualquier tipo**, de un grupo con `enabled: true`, la contiene entera
    (`fragmentsContain`, que cuenta como contenidas a dos cajas iguales), se descarta con un `debug`, sin conflicto. Si el usuario apaga
    después ese grupo, no se vuelve a ofrecer: vio ese texto y decidió dejarlo a la vista. Es el criterio de ADR-117 para una detección.
-   Si lo que se va es la ocurrencia que la tapaba (`dropOccurrences`, por ejemplo al apagar un formato), la duda vuelve a la espera.
+   Si lo que se va es la ocurrencia que la tapaba (`dropOccurrences`, por ejemplo al apagar el detector de nombres), la duda vuelve a la espera.
 3. **Coincide exacto con un grupo de su tipo.** Como hoy: conflicto `low_confidence`, y entra al grupo (ADR-116).
 4. **Coincide exacto con un grupo de otro tipo** de texto libre. Entra a ese grupo, con el mismo conflicto. Primero se busca entre los
    confirmados (`enabled: true` y `needsReview: false`) y después entre los sugeridos; en cada caso gana el primero en orden de creación.
