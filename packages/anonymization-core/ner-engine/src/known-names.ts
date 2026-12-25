@@ -1,6 +1,6 @@
 /**
  * El repaso del documento con los nombres ya confirmados (NER_Engine.md §13
- * casos 41 y 44, ADR-276 §1). Funciones puras sobre texto: sin modelo, sin
+ * casos 41, 44 y 45, ADR-276 §1). Funciones puras sobre texto: sin modelo, sin
  * pool, sin estado. El mapeo a palabras lo hace el motor.
  *
  * El costo no depende de la cantidad de nombres: se indexan una vez por sus
@@ -32,6 +32,64 @@ const WORD_RE =
 const NAME_GAP_RE = /^\s*,?\s*$/;
 const LETTER_RE = /\p{L}/gu;
 const UPPERCASE_START_RE = /^[\p{Lu}\p{Lt}]/u;
+
+/*
+ * ADR-276 §1: tratamientos y roles que, delante de un apellido confirmado,
+ * indican que ahí se nombra a una persona. Normalizados.
+ */
+const SURNAME_CUES: ReadonlySet<string> = new Set([
+  ...TITLES,
+  "senor",
+  "senora",
+  "senorita",
+  "doctor",
+  "doctora",
+  "licenciado",
+  "licenciada",
+  "ingeniero",
+  "ingeniera",
+  "contador",
+  "contadora",
+  "abogado",
+  "abogada",
+  "prof",
+  "profesor",
+  "profesora",
+  "esc",
+  "escribano",
+  "escribana",
+  "actor",
+  "actora",
+  "demandado",
+  "demandada",
+  "demandante",
+  "denunciante",
+  "denunciado",
+  "denunciada",
+  "imputado",
+  "imputada",
+  "acusado",
+  "acusada",
+  "querellante",
+  "causante",
+  "testigo",
+  "perito",
+  "perita",
+  "juez",
+  "jueza",
+  "fiscal",
+  "defensor",
+  "defensora",
+  "agente",
+  "oficial",
+  "paciente",
+]);
+/** Una pista de hasta estas letras puede llevar punto («Sr.», «Prof.»). */
+const MAX_ABBREVIATED_CUE_LETTERS = 5;
+/** Entre la pista y el apellido, y entre el apellido y la palabra que sigue. */
+const CUE_GAP_RE = /^\s*:?\s*$/;
+const ABBREVIATED_CUE_GAP_RE = /^\.?\s*:?\s*$/;
+const ONLY_SPACES_RE = /^\s+$/;
 
 interface TextWord {
   readonly key: string;
@@ -106,6 +164,119 @@ export function buildNameIndex(names: ReadonlyArray<ConfirmedName>): NameIndex {
     }
   }
   return index;
+}
+
+/** Los apellidos confirmados, como claves de comparación. */
+export type SurnameIndex = ReadonlySet<string>;
+
+/**
+ * El apellido de cada nombre: lo que va antes de la coma o, sin coma, su última
+ * palabra (caso 45). Vale para los mismos nombres que indexa `buildNameIndex`.
+ */
+export function buildSurnameIndex(names: ReadonlyArray<ConfirmedName>): SurnameIndex {
+  const surnames = new Set<string>();
+  for (const { value } of names) {
+    const words = splitWords(value).filter((word) => !TITLES.has(word.key));
+    if (words.length < MIN_NAME_WORDS || words.length > MAX_NAME_WORDS) continue;
+    if (words.filter((word) => word.long).length < MIN_LONG_WORDS) continue;
+
+    const comma = value.indexOf(",");
+    const surname =
+      comma === -1 ? words.slice(-1) : words.filter((word) => word.endIndexExclusive <= comma);
+    if (surname.some((word) => word.long)) {
+      surnames.add(surname.map((word) => word.key).join(" "));
+    }
+  }
+  return surnames;
+}
+
+export interface TextRange {
+  readonly startIndex: number;
+  readonly endIndexExclusive: number;
+}
+
+/**
+ * Los apellidos confirmados que aparecen sueltos con una pista: un tratamiento
+ * o un rol adelante, o un renglón formado solo por apellidos (caso 45).
+ * `lineOf` da el renglón de una posición del texto.
+ */
+export function findCuedSurnames(
+  text: string,
+  surnames: SurnameIndex,
+  lineOf: (index: number) => number,
+): ReadonlyArray<TextRange> {
+  if (surnames.size === 0) return [];
+  const words = splitWords(text);
+  const lines = words.map((word) => lineOf(word.startIndex));
+  const gapAfter = (position: number): string =>
+    text.slice(words[position]?.endIndexExclusive, words[position + 1]?.startIndex);
+
+  // Cuántas palabras ocupa el apellido más largo que empieza en `first`; 0 si ninguno.
+  const surnameLength = (first: number): number => {
+    let key = "";
+    let longest = 0;
+    for (let count = 1; count <= MAX_NAME_WORDS; count++) {
+      const word = words[first + count - 1];
+      if (!word?.fitsName) break;
+      if (count === 1 && !UPPERCASE_START_RE.test(text.slice(word.startIndex))) break;
+      if (count > 1 && !ONLY_SPACES_RE.test(gapAfter(first + count - 2))) break;
+      key = count === 1 ? word.key : `${key} ${word.key}`;
+      if (surnames.has(key)) longest = count;
+    }
+    return longest;
+  };
+
+  const hasCueBefore = (first: number): boolean => {
+    const cue = words[first - 1];
+    // `WORD_RE` puede incluir el punto en la palabra; `key` ya no lo tiene.
+    if (!cue || !SURNAME_CUES.has(cue.key)) return false;
+    const gapRe =
+      cue.key.length <= MAX_ABBREVIATED_CUE_LETTERS ? ABBREVIATED_CUE_GAP_RE : CUE_GAP_RE;
+    return gapRe.test(gapAfter(first - 1));
+  };
+
+  // «Sr. Molina Campos» puede ser otra persona.
+  const nameGoesOn = (last: number): boolean => {
+    const next = words[last + 1];
+    return (
+      next !== undefined &&
+      lines[last + 1] === lines[last] &&
+      ONLY_SPACES_RE.test(gapAfter(last)) &&
+      UPPERCASE_START_RE.test(text.slice(next.startIndex))
+    );
+  };
+
+  const rangeOf = (first: number, count: number): ReadonlyArray<TextRange> => {
+    const start = words[first];
+    const end = words[first + count - 1];
+    if (!start || !end) return [];
+    return [{ startIndex: start.startIndex, endIndexExclusive: end.endIndexExclusive }];
+  };
+
+  const found: TextRange[] = [];
+  let lineStart = 0;
+  while (lineStart < words.length) {
+    let lineEnd = lineStart + 1;
+    while (lineEnd < words.length && lines[lineEnd] === lines[lineStart]) lineEnd++;
+
+    const inLine: TextRange[] = [];
+    let onlySurnames = true;
+    for (let first = lineStart; first < lineEnd;) {
+      const count = surnameLength(first);
+      if (count === 0 || first + count > lineEnd) onlySurnames = false;
+      else inLine.push(...rangeOf(first, count));
+      if (count > 0 && hasCueBefore(first) && !nameGoesOn(first + count - 1)) {
+        found.push(...rangeOf(first, count));
+      }
+      first += Math.max(count, 1);
+    }
+    if (onlySurnames) {
+      const known = new Set(found.map((range) => range.startIndex));
+      found.push(...inLine.filter((range) => !known.has(range.startIndex)));
+    }
+    lineStart = lineEnd;
+  }
+  return found;
 }
 
 interface Candidate {
