@@ -21,9 +21,14 @@ ocurrencia `Person` con `confidence >= confidenceThreshold` y entre dos y cinco 
 
 - **Se busca el nombre entero**, sin distinguir mayúsculas ni tildes, y también con el apellido adelante, con o sin coma: cualquier giro
   de sus palabras. «Ana María Gómez» encuentra «GÓMEZ, ANA MARÍA» y «Gómez Ana María». No encuentra «Gómez» ni «Ana Gómez».
-- **Cada palabra de tres letras o más tiene que empezar con mayúscula** en el texto, y entre palabra y palabra solo puede haber espacios y,
-  a lo sumo, una coma. Ni otra palabra ni un punto.
+- **Antes de buscar se quitan los tratamientos** del nombre («Dr. Hugo Molina» busca «Hugo Molina»). El `normalizedValue` sigue siendo el de
+  la ocurrencia original.
+- **Cada palabra de tres letras o más tiene que empezar con mayúscula** en el texto, salvo las partículas `del`, `los`, `las`, `von` y `van`.
+  Entre palabra y palabra solo puede haber espacios y, en todo el nombre, a lo sumo una coma. Ni otra palabra ni un punto, salvo el de una
+  inicial, que es parte de ella («Hugo R. Molina»).
 - **Se saltea lo que ya está cubierto** por una ocurrencia `Person` confirmada del motor en ese lugar.
+- Si dos coincidencias se pisan, gana la más larga y, a igual largo, la que está en el orden original.
+- Una página que falló (`NER_PAGE_FAILED`) no se repasa: ya se avisa como incompleta.
 - Lo encontrado se emite como `ENTITY_FOUND` de NER, con la `confidence` y el `normalizedValue` del nombre que lo originó: así entra a su
   grupo. `value` es el texto como está escrito. Suma a `occurrenceCount` de `NER_FINISHED` y a la salida de su página.
   `NER_PAGE_FINISHED` ya salió y no se repite.
