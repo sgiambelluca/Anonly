@@ -62,7 +62,8 @@ de nombres: el dato no puede quedar a la vista por eso.
 
 **Lo mismo vale para la fusión de la capa invisible** (precisa ADR-245): lo que la fusión descarta porque otra detección lo pisa queda
 guardado junto a esa, y vuelve si `dropOccurrences` la saca. Sin esto, un correo que solo se leía bien en la capa quedaba a la vista al
-apagar el detector de nombres. No se guarda lo que cae por una decisión del usuario, como eliminar un grupo: ahí decidió él.
+apagar el detector de nombres. No se guarda lo que cae por una decisión del usuario, como eliminar un grupo: ahí decidió él. Si lo elimina
+después de guardada, puede volver: tapa de más y nunca de menos.
 
 ### 3. Qué forma tiene que tener una sugerencia
 
