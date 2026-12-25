@@ -418,16 +418,17 @@ detalle está en [`Plan_1.1.md`](./Plan_1.1.md).
 
 ## 4bis. Sin versión — Veinte países y la interfaz en inglés
 
-> **En pausa y sin versión desde el 2026-11-23** (ADR-237). El mantenedor
-> pone todo el esfuerzo en los otros formatos (§5) y deja este tema para
+> **Estuvo en pausa desde el 2026-11-23** (ADR-237) **y se retoma al cerrar la
+> 1.3.2.** Todavía no tiene número de versión. En noviembre, el mantenedor
+> puso todo el esfuerzo en los otros formatos (§5) y dejó este tema para
 > después. Lo que sigue está decidido y vale igual; solo cambia que no tiene
 > versión. Al retomarlo se le asigna número, que por §1 es una versión menor.
 > El trabajo de la tanda 1 se conserva y se retoma por `Plan_1.1.1.md` §6.
 
-**Lugar en el plan (mantenedor, 2026-12-25).** Es lo último del plan, después
-de la 1.4, y va en este orden:
+**Lugar en el plan (mantenedor, 2026-12-25).** Es lo que sigue a la 1.3.2, antes
+que el trabajo con IA (§7), y va en este orden:
 
-1. **La interfaz en inglés.** Hoy no hay nada hecho: los textos están en
+1. **La interfaz en español y en inglés.** Hoy no hay nada hecho: los textos están en
    español dentro de cada pantalla. El primer trabajo es separarlos del código.
 2. **Los formatos según el país elegido.** Está investigada y medida la tanda 1
    (Chile, Uruguay, Paraguay y Bolivia), sin implementar. Empieza por el **CBU
