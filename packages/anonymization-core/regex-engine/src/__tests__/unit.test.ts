@@ -2731,6 +2731,9 @@ describe("RegexEngine — unit tests", () => {
         ["ANA MARIA GOMEZ C/", "ANA MARIA GOMEZ", "ana maria gomez"],
         ["Firmado: GOMEZ, ANA JUEZA", "GOMEZ, ANA", "ana gomez"],
         ["Autos Gómez, Ana c/", "Gómez, Ana", "ana gomez"],
+        ["En Autos Gómez, Ana c/", "Gómez, Ana", "ana gomez"],
+        ["Señor Juez Gómez, Ana c/", "Gómez, Ana", "ana gomez"],
+        ["EN AUTOS GOMEZ ANA C/", "GOMEZ ANA", "ana gomez"],
       ];
       for (const [sentence, value, normalized] of cases) {
         const occurrences = await found(sentence, EntityType.Person);
