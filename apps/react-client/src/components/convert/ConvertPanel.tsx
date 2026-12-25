@@ -49,6 +49,7 @@ import { openReview } from "../../core-adapter/wordReview.js";
 import { useCompareStore } from "../../store/compare.store.js";
 import { useConvertStore } from "../../store/convert.store.js";
 import { useFillStore } from "../../store/fill.store.js";
+import { usePdfTextStore } from "../../store/pdfText.store.js";
 import { useReviewStore } from "../../store/review.store.js";
 import { IconButton } from "../common/IconButton.js";
 import { showToast } from "../common/toast.js";
@@ -270,6 +271,7 @@ function Details({ action }: { readonly action: ConvertActionId }) {
   const files = useConvertStore((state) => state.files);
   // Lo que se completa vive en su propio estado: se vuelve a mirar cuando cambia.
   useFillStore((state) => (action === "fill-pdf" ? state : null));
+  usePdfTextStore((state) => (action === "fill-pdf" ? state.edits : null));
   // Falta escribir o marcar algo, o todavía se está calculando por dónde separar.
   const blocked = useConvertStore(
     (state) =>

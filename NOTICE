@@ -74,6 +74,7 @@ Electron y de Chromium van aparte, en `LICENSE.electron.txt` y
 - Datos de idioma de Tesseract (tessdata: spa, eng, osd) — Apache-2.0
 - Diccionario de español de Argentina (RLA-ES, dictionary-es-ar) — MPL-1.1
 - nspell — MIT
+- PDFium (EmbedPDF, @embedpdf/pdfium) — MIT / BSD-3-Clause / Apache-2.0
 - Transformers.js — Apache-2.0
 - ONNX Runtime — MIT
 - Modelo de NER bert-base-multilingual-cased-ner-hrl (Davlan), en su
