@@ -84,6 +84,12 @@ export const THIRD_PARTY_SOFTWARE: ReadonlyArray<ThirdPartySoftware> = [
     license: "MIT",
   },
   {
+    id: "embedpdf-pdfium",
+    name: "PDFium",
+    usedFor: "Corregir el texto que un PDF ya trae (el motor de PDF de Chrome, vía EmbedPDF).",
+    license: "MIT / BSD-3-Clause / Apache-2.0",
+  },
+  {
     id: "transformers-js",
     name: "Transformers.js",
     usedFor: "Ejecutar el modelo que detecta nombres y organizaciones.",

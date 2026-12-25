@@ -699,6 +699,7 @@ describe("dist/licenses/THIRD_PARTY_LICENSES.txt", () => {
     // Con el texto de la licencia elegida, que el paquete no trae (ADR-273 §5).
     "dictionary-es-ar": /^dictionary-es-ar \S+$[\s\S]*^\[MPL-1\.1\.txt\]$/m,
     nspell: /^nspell \S+$/m,
+    "embedpdf-pdfium": /^@embedpdf\/pdfium \S+$/m,
     "transformers-js": /^@huggingface\/transformers \S+$/m,
     "onnx-runtime": /^onnxruntime-web \S+$/m,
     "ner-model": /^bert-base-multilingual-cased-ner-hrl /m,

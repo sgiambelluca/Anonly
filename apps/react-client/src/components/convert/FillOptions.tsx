@@ -24,13 +24,16 @@ import {
   signFromDrawing,
   signFromPhoto,
 } from "../../core-adapter/formFill.js";
+import { setTextMode } from "../../core-adapter/pdfText.js";
 import { useFillStore } from "../../store/fill.store.js";
+import { usePdfTextStore } from "../../store/pdfText.store.js";
 import { showToast } from "../common/toast.js";
 
 import { SECONDARY } from "./buttons.js";
 import { LINE_WIDTHS } from "./drawStyle.js";
 import { isDrawTool, type FillStamp, type StampStyle, type StampTool } from "./fillTools.js";
 import { ColorRow, FontRow, Heading, Row, Segments } from "./optionControls.js";
+import { TextOptions } from "./TextOptions.js";
 
 interface Tool {
   readonly tool: StampTool;
@@ -61,7 +64,38 @@ const PAPER = "relative w-full overflow-hidden rounded-lg border border-border b
 /** El recuadro donde se dibuja, en sus propias unidades. */
 const PAD = { width: 414, height: 130 };
 
+const MODES = [
+  { value: false, label: "Agregar" },
+  { value: true, label: "Corregir el texto" },
+] as const;
+
+/** Poner cosas encima, o cambiar el texto que el PDF ya trae (ADR-285). */
 export function FillOptions() {
+  const onText = usePdfTextStore((state) => state.on);
+  const ready = useFillStore((state) => state.form !== null);
+  return (
+    <>
+      {ready ? (
+        <div className="flex shrink-0 flex-col">
+          {" "}
+          <Segments
+            label="Agregar o corregir"
+            choices={MODES}
+            value={onText}
+            onChange={(on) => {
+              const { tool } = useFillStore.getState();
+              if (tool !== null) pickTool(tool);
+              setTextMode(on);
+            }}
+          />
+        </div>
+      ) : null}
+      {onText ? <TextOptions /> : <AddOptions />}
+    </>
+  );
+}
+
+function AddOptions() {
   const form = useFillStore((state) => state.form);
   const failed = useFillStore((state) => state.failed);
   const tool = useFillStore((state) => state.tool);
