@@ -6,8 +6,10 @@
 
 **Componente**: Orchestrator + façade `@anonly/anonymization-core` (no es un motor: **no tiene `EngineId`** y no implementa `IEngine`; este spec adapta la plantilla de 15 secciones de `ai/Module_Specification_Template.md` a un componente host)
 **Ubicación**: `packages/anonymization-core/src/`
-**Versión del spec**: 1.22.0
+**Versión del spec**: 1.23.0
 **Última actualización**: 2026-12-25
+
+> **Nota (v1.23.0, ADR-279, 2026-12-25 — lo que no se pudo analizar)**: `getDocumentOverview` dice qué páginas quedaron sin leer o sin buscar nombres, y `reanalyze({ retryIncomplete: true })` reintenta solo esas. Casos 71 a 74.
 
 > **Nota (v1.22.0, ADR-277, 2026-12-25 — una exportación que falla y un análisis cortado)**: toda exportación que falla devuelve el documento a su etapa y emite un solo `EXPORT_FAILED`, también si falló la preparación. `addManualEntity` acepta `Ready` y `Done`, y rechaza `Failed`. Casos 24 y 68 a 70.
 
@@ -226,6 +228,7 @@ export interface ReanalyzeConfigPatch {
     readonly languages: ReadonlyArray<string>;
     readonly readHiddenLayer?: boolean; // ADR-245 §5; ausente ≡ la config efectiva
   };
+  readonly retryIncomplete?: true;      // ADR-279 §2; va solo
 }
 
 export interface IPipelineOrchestrator {
@@ -611,6 +614,10 @@ actual, sin rasterizar el documento entero ni emitir otro PIPELINE_READY.
 68. **Una exportación que falla no traba la revisión** (ADR-277 §1): `EXPORT_FAILED` con cualquier código, desde `Ready` y desde `Done`: el stage vuelve al que tenía, sale un solo `EXPORT_FAILED`, ningún `PIPELINE_FAILED`, y otra exportación después anda. Lo mismo si falla el dibujo de una página (`RENDER_FAILED`).
 69. **Agregar un dato después de exportar** (ADR-277 §2): `addManualEntity` con `Done` agrega el dato y deja el documento en `Ready`.
 70. **Agregar un dato con el análisis cortado** (ADR-277 §2): `addManualEntity` con `Failed` lanza `InvalidInputError`, sin retener el literal, sin tocar el stage y sin reabrir la sesión. `reanalyze` sigue funcionando desde ahí.
+71. **Qué páginas quedaron sin analizar** (ADR-279 §1): el façade cuenta por página lo mandado a OCR (páginas enteras y regiones) y a NER (`text` y `hiddenLayer` son dos envíos), y descuenta con cada `OCR_PAGE_FINISHED` y `NER_PAGE_FINISHED`. Con algo sin descontar, `getDocumentOverview` marca la página con `unread` o `namesNotSearched`. Mandar una página de nuevo reemplaza su cuenta. En el flujo de OCR de `reanalyze` con NER activo, la cuenta de nombres de las páginas afectadas empieza al descartar sus ocurrencias, no al despachar NER: una cancelación en el medio también las deja marcadas. Apagar los nombres borra esa cuenta, y una página que vuelve a la capa invisible (casos 57 y 58) borra la suya de lectura. `closeDocument` y `dispose` borran las dos.
+72. **`reanalyze({ retryIncomplete: true })`** (ADR-279 §2): con páginas `unread`, stage → `OCRing`, `dropOccurrences` de esas páginas y OCR de cada una (entera si `requiresOCR`; si no, todas sus regiones retenidas). Después `Detecting`, Regex sobre el documento completo y, si los nombres están activos, NER sobre las `namesNotSearched` más las releídas; al final, los literales manuales (ADR-061 §5) → `Ready`. Sin páginas `unread`, empieza en `Detecting` sin descartar nada, y Regex corre igual: una cancelación anterior pudo dejar páginas leídas sin detectar. La config efectiva no cambia. Los puntos de restauración se descartan, como en todo reanálisis (ADR-172 §1).
+73. **`retryIncomplete` sin nada pendiente**: no hace nada y no emite. Con `ner` u `ocr` en el mismo patch, con un valor que no sea `true`, o con stage `Failed`: `InvalidInputError` sin efectos.
+74. **Cancelar un `retryIncomplete`**: es la cancelación del caso 22. Las páginas que no terminaron siguen marcadas.
 
 ---
 
@@ -771,6 +778,15 @@ la nueva clave. Fakes remotos resuelven el sobre real, no ejecutan run().
 | `a failed export returns to the previous stage whatever the error` | `edge.test.ts` | edge | caso 68 (ADR-277 §1), desde `Ready` y desde `Done`, y con otra exportación después |
 | `addManualEntity after an export returns to Ready` | `unit.test.ts` | unit | caso 69 (ADR-277 §2) |
 | `addManualEntity rejects a document whose analysis failed` | `edge.test.ts` | edge | caso 70 (ADR-277 §2) |
+| `overview marks the pages whose OCR or NER did not finish` | `unit.test.ts` | unit | caso 71 (ADR-279 §1): página entera, región y `hiddenLayer`; un documento sano no lleva ninguno de los dos campos |
+| `a job that succeeds on retry leaves no mark` | `edge.test.ts` | edge | caso 71 |
+| `turning names off clears namesNotSearched` | `edge.test.ts` | edge | caso 71 |
+| `retryIncomplete re-reads and re-detects only the pending pages` | `unit.test.ts` | unit | caso 72 (ADR-279 §2): páginas exactas mandadas a OCR, a `dropOccurrences` y a NER; el resto conserva sus ediciones y las marcas desaparecen |
+| `retryIncomplete without unread pages does not run OCR nor drop occurrences` | `unit.test.ts` | unit | caso 72 |
+| `retryIncomplete that fails again keeps the mark` | `edge.test.ts` | edge | caso 72 |
+| `retryIncomplete with nothing pending is a no-op` | `edge.test.ts` | edge | caso 73 |
+| `retryIncomplete rejects combined patches and a failed document` | `edge.test.ts` | edge | caso 73 |
+| `cancelling retryIncomplete keeps the unfinished pages marked` | `edge.test.ts` | edge | caso 74 |
 | `EXPORT_REQUESTED handler never produces unhandled rejection` | `edge.test.ts` | edge | caso 24 (v1.2.1; seatbelt `.catch` sobre `enqueueExport`) |
 | `reanalyze accepted from Done stage` | `edge.test.ts` | edge | caso 21 (ADR-040; post-export → `Detecting`/…→ `Ready`) |
 | `reanalyze still rejected during Exporting` | `edge.test.ts` | edge | caso 21 (ADR-040; el auto-rechazo concurrente se preserva) |
@@ -878,6 +894,7 @@ Los tests de contract/unit/edge mockean los motores (interfaces de `Contracts.md
 - [x] 48. (1.2, frente 7 — **ADR-249**) `getDocumentOverview(documentId)`: copia de `Document.pageCount`, `docxUnavailable`, `figureText` y, por página, `width`, `height`, `origin` y `hiddenLayerInWords`. Síncrono, sin emitir; `documentId` desconocido → `InvalidInputError`.
 - [x] 49. (1.3 — **ADR-260**) Los Word en lote: `waitingWords`, lo preparado por `documentId` y sus topes en `@anonly/shared`. Casos 63 a 65.
 - [x] 50. (1.3.2 — **ADR-277**) Toda exportación que falla vuelve a su etapa con un solo `EXPORT_FAILED`; `addManualEntity` acepta `Ready` y `Done`. Casos 24 y 68 a 70.
+- [ ] 51. (1.3.2 — **ADR-279**) Páginas sin leer y sin buscar nombres en el resumen, y `retryIncomplete`. Casos 71 a 74.
 
 ---
 
