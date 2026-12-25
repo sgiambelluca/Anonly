@@ -1,4 +1,10 @@
-import { expect, expectDownloadFilename, openApp, test } from "./support/electronApp.js";
+import {
+  captureDownload,
+  expect,
+  expectDownloadFilename,
+  openApp,
+  test,
+} from "./support/electronApp.js";
 import { interactionOnePageFile } from "./support/fixtures.js";
 import { installSettingsOverride } from "./support/settingsOverride.js";
 
@@ -7,7 +13,7 @@ test.setTimeout(180_000);
 test("reabre la exportación vigente y pide volver a exportar tras editar un grupo", async ({
   page,
   electronApp,
-}) => {
+}, testInfo) => {
   await installSettingsOverride(page, { nerEnabled: false });
   await openApp(page, "networkidle");
 
@@ -24,12 +30,10 @@ test("reabre la exportación vigente y pide volver a exportar tras editar un gru
   await dialog.getByRole("button", { name: "Exportar", exact: true }).click();
   const download = dialog.getByRole("link", { name: "Guardar" });
   await expect(download).toBeVisible({ timeout: 60_000 });
-  expect(
-    await expectDownloadFilename(electronApp, async () => {
-      await download.click();
-    }),
-  ).toBe("inicial.pdf");
-  await expect(dialog.getByText("Se descargó inicial.pdf")).toBeVisible();
+  await expect(download).toHaveAttribute("download", "inicial.pdf");
+  // Solo cuenta como exportado con la copia guardada: se guarda de verdad.
+  await captureDownload(electronApp, () => download.click(), testInfo.outputPath("inicial.pdf"));
+  await expect(dialog.getByText("Se guardó inicial.pdf")).toBeVisible();
   await dialog.getByRole("button", { name: "Listo" }).click();
   await expect(dialog).toHaveCount(0);
 
