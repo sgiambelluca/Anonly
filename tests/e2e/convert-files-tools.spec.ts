@@ -76,14 +76,22 @@ test("revisa las palabras dudosas de un escaneo", async ({ page, electronApp }, 
   await expect(panel(page).getByText("Anonly leyó «sentenzia»")).toBeVisible();
   await page.keyboard.press("Enter");
 
-  // Un «Saltear» sin querer se arregla con «Volver atrás».
+  // Un «Saltear» sin querer se arregla con «Atrás».
   await expect(panel(page).getByText("Anonly leyó «clidnte»")).toBeVisible();
-  await button(page, "Volver atrás").click();
+  await button(page, "Atrás").click();
   await expect(panel(page).getByText("Anonly leyó «sentenzia»")).toBeVisible();
-  await expect(button(page, "Volver atrás")).toBeDisabled();
+  await expect(button(page, "Atrás")).toBeDisabled();
   await button(page, "Saltear").click();
   await expect(panel(page).getByText("Anonly leyó «clidnte»")).toBeVisible();
-  await button(page, "Volver atrás").click();
+  // Al saltear la última el panel se cierra, y el aviso lleva de vuelta.
+  await button(page, "Saltear").click();
+  await page.getByRole("button", { name: /^Volver a la última/ }).click();
+  await expect(panel(page).getByText("Anonly leyó «clidnte»")).toBeVisible();
+  await button(page, "Atrás").click();
+  // La flecha vuelve al resultado, y al entrar otra vez se sigue donde se estaba.
+  await button(page, "Volver al resultado").click();
+  await open.click();
+  await expect(panel(page).getByText("Anonly leyó «sentenzia»")).toBeVisible();
   await page.keyboard.press("Enter");
 
   // Solo la segunda, escrita a mano: la que queda empieza de cero, sin heredar esa elección.
