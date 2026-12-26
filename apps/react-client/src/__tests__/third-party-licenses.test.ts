@@ -18,6 +18,7 @@ import {
   createBundleRegistry,
   extractPackageFromModuleId,
   familyForAssetId,
+  findChosenLicense,
   isAllowedLicense,
   isLicenseFileName,
   isNoticeFileName,
@@ -369,6 +370,29 @@ describe("licenses/SOURCES.txt (ADR-196 §2bis)", () => {
   });
 });
 
+describe("licenses/pdfium/SOURCES.txt (ADR-285 §1)", () => {
+  const dir = "apps/react-client/licenses/pdfium";
+  const sources = readFileSync(fromRepo(`${dir}/SOURCES.txt`), "utf-8");
+  const listed = new Map(
+    [...sources.matchAll(/^(\S+\.txt)\n {2}origen: .*\n {2}sha256: ([0-9a-f]{64})$/gm)].map(
+      ([, file = "", sha256 = ""]) => [file, sha256],
+    ),
+  );
+
+  it("cada texto está registrado con su sha256 y llega al aviso", () => {
+    const files = readdirSync(fromRepo(dir)).filter((name) => name !== "SOURCES.txt");
+    expect(files.length).toBeGreaterThan(10);
+    expect([...listed.keys()].sort()).toEqual([...files].sort());
+    const texts = findChosenLicense("@embedpdf/pdfium")?.texts ?? [];
+    for (const name of files) {
+      const text = readFileSync(fromRepo(`${dir}/${name}`));
+      expect(createHash("sha256").update(text).digest("hex"), name).toBe(listed.get(name));
+      expect(texts, name).toContain(`${dir}/${name}`);
+    }
+    for (const path of texts) expect(existsSync(fromRepo(path)), path).toBe(true);
+  });
+});
+
 describe("licenses/lowa/SOURCES.txt (ADR-196, ADR-240 §6)", () => {
   const dir = "apps/react-client/licenses/lowa";
   const sources = readFileSync(fromRepo(`${dir}/SOURCES.txt`), "utf-8");
@@ -699,7 +723,8 @@ describe("dist/licenses/THIRD_PARTY_LICENSES.txt", () => {
     // Con el texto de la licencia elegida, que el paquete no trae (ADR-273 §5).
     "dictionary-es-ar": /^dictionary-es-ar \S+$[\s\S]*^\[MPL-1\.1\.txt\]$/m,
     nspell: /^nspell \S+$/m,
-    "embedpdf-pdfium": /^@embedpdf\/pdfium \S+$/m,
+    "embedpdf-pdfium":
+      /^@embedpdf\/pdfium \S+$[\s\S]*^\[LICENSE\.pdfium\]$[\s\S]*^\[freetype\.txt\]$/m,
     "transformers-js": /^@huggingface\/transformers \S+$/m,
     "onnx-runtime": /^onnxruntime-web \S+$/m,
     "ner-model": /^bert-base-multilingual-cased-ner-hrl /m,
