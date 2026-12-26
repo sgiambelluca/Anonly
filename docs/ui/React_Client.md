@@ -876,6 +876,9 @@ pantalla. Lo escribe `core-adapter/fileTools.ts`, que abre los archivos de a uno
 - **Numerar y marca de agua** (ADR-272 §6): `pageSizes` lleva la medida de cada página, para mostrar encima lo que va a salir.
 - **Editar y firmar** (ADR-258 §8 y ADR-272 §1) lleva `fill.store.ts`: el formulario, los valores, lo puesto o dibujado en las
   páginas, la letra y el color, y la firma. Las imágenes elegidas están en memoria (`core-adapter/pickedImages.ts`). Lo escribe `core-adapter/formFill.ts`. La firma se olvida al salir de la pantalla.
+- **El texto que el PDF ya trae** (ADR-285) lleva `pdfText.store.ts`: los textos de cada página, los cambios y cómo quedó dibujada. Lo
+  escribe `core-adapter/pdfText.ts`, que habla con PDFium en su Web Worker (`src/pdf-text/`). `core-adapter/fillHistory.ts` guarda, en un
+  solo orden, cómo deshacer lo agregado y lo corregido. Al guardar, primero cambia el texto y después va lo agregado.
 - **Comparar** lleva `compare.store.ts`: el resultado y la diferencia elegida.
 - **Las palabras dudosas** (ADR-273) lleva `review.store.ts`: las palabras, lo decidido en cada una y cuál se mira. Lo escribe
   `core-adapter/wordReview.ts`, que al terminar una conversión pide `scannedPages` y las busca en un Web Worker con el diccionario.

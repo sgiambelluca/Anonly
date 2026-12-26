@@ -507,7 +507,7 @@ empieza el siguiente sin esperar la revisión, la exportación ni el cierre.
 
 **La 1.3.1** suma una sola función a «Convertir archivos»: revisar las palabras que un escaneo no dejó leer bien, con
 sugerencias. Anonly no corrige nada por su cuenta. El mantenedor la pidió el 24 de diciembre de 2026 y pasó a la 1.3.2 los
-pasos 2 y 3, que eran la 1.3.1. Cambiar el texto que un PDF ya trae queda para más adelante, sin versión.
+pasos 2 y 3, que eran la 1.3.1. Cambiar el texto que un PDF ya trae pasó a la 1.3.2 (ADR-285).
 
 El [plan de detección](./Plan_Deteccion.md) detalla los pasos 2 a 4.
 La prioridad transversal es el determinismo. Para el mismo documento y
@@ -602,6 +602,7 @@ Decidido por el mantenedor el 25 de diciembre de 2026, además de la detección 
    revelar a la persona **no se hace**.
 3. **Velocidad y memoria:** se miden y se hacen las que den una mejora: no enviar los píxeles crudos al exportar, no recargar el PDF en todos
    los procesos de dibujo, índices en el agrupador, y el panel de entidades con miles de grupos.
+4. **Corregir el texto de un PDF** (ADR-285), sumado el 26 de diciembre: en «Editar y firmar», un clic en un texto lo corrige.
 
 Todo lo que cambia la interfaz pasa antes por un prototipo.
 

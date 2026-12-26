@@ -1,8 +1,8 @@
-<!-- CONTEXT: scope=adr | dependencias=adr/ADR-258-Convertir-Archivos-Suma-Comparar-Limpiar-Y-El-Clic-Derecho.md,adr/ADR-272-Editar-Un-PDF-Y-Mas-Opciones-De-Pagina.md,adr/ADR-196-Las-Licencias-Del-Software-De-Terceros-Viajan-Con-El-Instalador.md,ui/Components.md | audiencia=humanos+IA | fase=sin versión -->
+<!-- CONTEXT: scope=adr | dependencias=adr/ADR-258-Convertir-Archivos-Suma-Comparar-Limpiar-Y-El-Clic-Derecho.md,adr/ADR-272-Editar-Un-PDF-Y-Mas-Opciones-De-Pagina.md,adr/ADR-196-Las-Licencias-Del-Software-De-Terceros-Viajan-Con-El-Instalador.md,ui/Components.md | audiencia=humanos+IA | fase=1.3.2 -->
 
 # ADR-285 — Corregir el texto que un PDF ya trae
 
-- **Estado**: Propuesto. El mantenedor pidió una versión de prueba el 2026-12-25 para ver cómo queda.
+- **Estado**: Aceptado por el mantenedor el 2026-12-26, después de recorrer la versión de prueba. Entra en la 1.3.2.
 - **Fecha**: 2026-12-25.
 - **Alcance**: «Editar y firmar», en la pantalla «Convertir archivos». Suma una dependencia. No cambia `Contracts.md` ni toca la
   anonimización.
@@ -19,6 +19,9 @@ hace ese trabajo, no sabe leer ni reescribir el texto de una página.
 Se suma `@embedpdf/pdfium` 2.15.1 exacta: PDFium, el motor de PDF de Chrome, compilado a WebAssembly (4,6 MB). El envoltorio es MIT
 y PDFium trae BSD-3-Clause y Apache-2.0. Corre en un worker propio, sin red, y se carga al
 entrar a «Editar y firmar».
+
+El paquete no nombra las bibliotecas que lleva compiladas. Van los textos de todas las que distribuye PDFium
+(`apps/react-client/licenses/pdfium/SOURCES.txt`), y la versión queda fijada: cambiarla exige repetir la auditoría (ADR-196 §2quater).
 
 ### 2. Una sola pantalla, sin modos
 
@@ -62,6 +65,8 @@ Cuando la letra se incluye, el PDF crece unos 200 a 300 KB.
 No se ofrecen, y se avisa: los textos de una página en la que escribir cambia algo que nadie tocó, los que están dentro de un
 bloque reutilizado del PDF y los que se leen de derecha a izquierda. Un escaneo no tiene texto que corregir.
 
+Un PDF con contraseña se puede corregir, y el nuevo conserva la contraseña y los permisos, como al hacer otros cambios en un PDF.
+
 ### 5. Lo borrado no queda en la página
 
 El archivo se escribe entero de nuevo, sin el texto anterior; una prueba lo busca en todo el archivo. **No es una anonimización**:
@@ -76,12 +81,10 @@ contrato o un artículo, el texto se reacomoda bien. Los casos que no:
 - el texto vertical, y el que trae letras con códigos propios, puede cambiar de letra o leerse mal después;
 - un renglón con superíndices no conserva bien la altura de cada parte.
 
-## Antes de publicarlo
+## Límites conocidos
 
-- Confirmar qué bibliotecas lleva compiladas PDFium y sumar sus licencias (ADR-196).
-- Resolver los PDF con letras Type 3, o no ofrecer esos renglones.
-- Probar un PDF con contraseña.
-- Pasar por `ui/Components.md` y por el revisor.
+- Los de §3 y §4: no pasa de página, no sube lo de abajo, y no corrige escaneos ni textos de derecha a izquierda.
+- Un PDF con letras hechas a mano (Type 3) cambia de letra en lo que se reescribe.
 
 ## Alternativas
 

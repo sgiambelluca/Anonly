@@ -55,7 +55,7 @@ Desde Inicio, **Convertir archivos** cambia un documento de formato sin subirlo 
 
 | Con | Podés |
 |---|---|
-| Un PDF | Pasarlo a Word, Excel, PowerPoint, imágenes, texto o Markdown. Ordenar, separar, recortar o numerar sus páginas. Completarlo y firmarlo con una imagen de tu firma. Compararlo con otro PDF. Comprimirlo, pasarlo a PDF/A, repararlo, limpiar sus datos ocultos o ponerle contraseña. |
+| Un PDF | Pasarlo a Word, Excel, PowerPoint, imágenes, texto o Markdown. Ordenar, separar, recortar o numerar sus páginas. Corregir su texto, completarlo y firmarlo con una imagen de tu firma. Compararlo con otro PDF. Comprimirlo, pasarlo a PDF/A, repararlo, limpiar sus datos ocultos o ponerle contraseña. |
 | Un escaneo | Lo mismo, y agregarle texto para poder buscar en él. |
 | Word, Excel, PowerPoint y OpenDocument | Pasarlos a PDF, y los formatos viejos, al actual. |
 | Imágenes | Pasarlas a PDF o cambiar su formato. |
@@ -194,7 +194,7 @@ The [export dialog](./docs/assets/screenshots/04-exportar.png) offers these opti
 
 | With | You can |
 |---|---|
-| A PDF | Convert it to Word, Excel, PowerPoint, images, text or Markdown. Reorder, split, crop or number its pages. Fill it in and sign it with an image of your signature. Compare it with another PDF. Compress it, convert it to PDF/A, repair it, remove hidden data or set a password. |
+| A PDF | Convert it to Word, Excel, PowerPoint, images, text or Markdown. Reorder, split, crop or number its pages. Correct its text, fill it in and sign it with an image of your signature. Compare it with another PDF. Compress it, convert it to PDF/A, repair it, remove hidden data or set a password. |
 | A scan | Do all of the above and add searchable text. |
 | Word, Excel, PowerPoint and OpenDocument files | Convert them to PDF and update older formats. |
 | Images | Convert them to PDF or change their format. |
