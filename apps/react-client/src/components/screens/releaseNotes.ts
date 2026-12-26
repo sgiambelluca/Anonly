@@ -75,7 +75,7 @@ export const RELEASE_NOTES: ReadonlyArray<ReleaseNotesEntry> = [
       },
       {
         kind: "improvement",
-        text: "Al revisar las palabras dudosas de un escaneo, «Volver atrás» te devuelve a la anterior si salteaste una sin querer.",
+        text: "Al revisar las palabras dudosas de un escaneo, «Atrás» te devuelve a la anterior si salteaste una sin querer.",
       },
     ],
   },

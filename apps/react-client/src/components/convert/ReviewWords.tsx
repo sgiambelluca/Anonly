@@ -13,6 +13,7 @@ import { useReviewStore } from "../../store/review.store.js";
 import { Button } from "../common/Button.js";
 import { Checkbox } from "../common/Checkbox.js";
 import { ChoiceGroup, ChoiceOption } from "../common/ChoiceGroup.js";
+import { IconButton } from "../common/IconButton.js";
 import { showToast } from "../common/toast.js";
 import { shortcutHint } from "../toolbar/shortcutHint.js";
 
@@ -39,6 +40,12 @@ async function finish(undoable: boolean): Promise<void> {
       tone: "success",
       ...(undoable ? { actions: [undoAction()] } : {}),
     });
+  } else if (undoable && useConvertStore.getState().phase === "done") {
+    // Se salteó la última: el panel ya se cerró, y también se puede volver a ella.
+    showToast({
+      title: "No quedan más palabras para revisar",
+      actions: [{ ...undoAction(), label: "Volver a la última" }],
+    });
   }
 }
 
@@ -59,13 +66,19 @@ export function ReviewWords() {
   const shown = shownItems(items, hidden);
   const index = shown.findIndex(({ key }) => key === current);
   const item = shown[index];
-  const canGoBack = useReviewStore((state) => state.canGoBack);
   useUndoKey(true, undo);
   useToastAboveButtons();
   if (item === undefined) return null;
   return (
     <>
-      <div className="flex min-h-8 items-center gap-2">
+      <div className="flex min-h-8 items-center gap-1.5">
+        <IconButton
+          label="Volver al resultado"
+          className="-ml-1.5"
+          onClick={() => void finish(false)}
+        >
+          <ChevronLeftIcon className="h-4 w-4" aria-hidden />
+        </IconButton>
         <h2 className="text-base font-semibold text-text-primary">Revisar palabras</h2>
         <span
           aria-label={`Palabra ${index + 1} de ${shown.length}`}
@@ -73,17 +86,6 @@ export function ReviewWords() {
         >
           {index + 1}/{shown.length}
         </span>
-        <Button
-          variant="ghost"
-          size="sm"
-          className="ml-auto"
-          disabled={!canGoBack}
-          title="Vuelve a la palabra que acabás de aplicar o saltear"
-          onClick={undo}
-        >
-          <ChevronLeftIcon className="h-4 w-4" aria-hidden />
-          Volver atrás
-        </Button>
       </div>
       {/* Al partirla o deshacer, la palabra puede conservar su clave: igual empieza de cero. */}
       <Word key={`${item.key}|${item.places.length}|${item.text ?? ""}`} item={item} />
@@ -94,6 +96,7 @@ export function ReviewWords() {
 function Word({ item }: { readonly item: ReviewItem }) {
   // Todas, también las de una hoja que en este archivo quedó como imagen.
   const times = item.places.length;
+  const canGoBack = useReviewStore((state) => state.canGoBack);
   const place = useReviewStore((state) => item.places[state.place] ?? item.places[0]);
   const options = [...new Set([...item.suggestions, item.read])];
   const now = item.text ?? item.read;
@@ -179,8 +182,14 @@ function Word({ item }: { readonly item: ReviewItem }) {
         />
       ) : null}
       <div className="mt-auto flex justify-end gap-2">
-        <Button variant="secondary" className="min-h-9" onClick={() => void finish(false)}>
-          Cerrar
+        <Button
+          variant="secondary"
+          className="min-h-9"
+          disabled={!canGoBack}
+          title="Vuelve a la palabra que acabás de aplicar o saltear"
+          onClick={undo}
+        >
+          Atrás
         </Button>
         <Button
           variant="secondary"

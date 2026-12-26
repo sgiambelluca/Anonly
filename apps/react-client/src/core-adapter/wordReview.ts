@@ -66,7 +66,11 @@ export async function findDoubtfulWords(
       asImage ? (imagePages ?? []).map((page) => pageKey(id, page)) : [],
     ),
   );
-  useReviewStore.setState({ hidden });
+  // Un paso de una palabra que en este archivo no se ve no tiene a dónde volver.
+  before = before.filter(({ items, current }) =>
+    shownItems(items, hidden).some(({ key }) => key === current),
+  );
+  useReviewStore.setState({ hidden, canGoBack: before.length > 0 });
   if (!usesScannedWords(action)) return;
   try {
     const known = useReviewStore.getState().pages;
