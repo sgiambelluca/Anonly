@@ -88,6 +88,7 @@ contrato o un artículo, el texto se reacomoda bien. Los casos que no:
 - Una negrita falsa o una sombra se pierde en el texto que se corrige: lo nuevo se dibuja una sola vez.
 - Un signo que no tiene ninguna letra, como un emoji, no se escribe, y la pantalla lo avisa.
 - En un PDF dañado que Anonly pudo recuperar no se ofrece corregir el texto.
+- En una hoja girada no se ofrece el texto que se ve de costado o cabeza abajo.
 - Un PDF con letras hechas a mano (Type 3) cambia de letra en lo que se reescribe.
 
 ## Alternativas
