@@ -5,7 +5,8 @@
  * - **Combinación**: dentro de un mismo conjunto alcanza con cumplir una
  *   opción; entre conjuntos hay que cumplir todos. Con el buscador de la lista
  *   se combinan igual (el buscador se aplica aparte, en `entityTree.ts`).
- * - **«Para revisar»**: «disabled» = el grupo está desactivado; «conflict» = el
+ * - **«Estado»**: «suggested» = una sugerencia «?» sin decidir (ADR-281 §1);
+ *   «disabled» = el grupo está desactivado (las sugeridas también: quedan a la vista); «conflict» = el
  *   grupo tuvo algún conflicto, **resuelto o no** (los de detección nacen
  *   resueltos, ADR-222 §3); «manual» = un miembro es de un agregado a mano o el
  *   reemplazo lo escribió el usuario.
@@ -66,6 +67,7 @@ function matchesReview(
 ): boolean {
   if (review.size === 0) return true;
   return (
+    (review.has("suggested") && group.needsReview) ||
     (review.has("disabled") && !group.enabled) ||
     (review.has("conflict") && withConflict.has(group.id)) ||
     (review.has("manual") && isManualGroup(group))
@@ -196,12 +198,17 @@ export function modeCounts(
 
 export const MODE_FILTER_ORDER: ReadonlyArray<ReplacementMode> = REPLACEMENT_MODE_ORDER;
 
-/** Las tres opciones de «Para revisar», cada una con la línea que dice qué es. */
+/** Las opciones de «Estado», cada una con la línea que dice qué es. */
 export const REVIEW_FILTER_OPTIONS: ReadonlyArray<{
   readonly value: ReviewFilter;
   readonly label: string;
   readonly description: string;
 }> = [
+  {
+    value: "suggested",
+    label: "Sugeridas",
+    description: "El detector dudó: decidí si se ocultan.",
+  },
   {
     value: "disabled",
     label: "Desactivadas",

@@ -187,6 +187,25 @@ describe("revisar las palabras dudosas (ADR-273)", () => {
     expect(review().open).toBe(false);
   });
 
+  it("volver atrás recorre también lo salteado, hasta la última", async () => {
+    await runAction("pdf-to-word");
+    openReview();
+    expect(review().canGoBack).toBe(false);
+    const [first, second, third] = review().items.map(({ key }) => key);
+    skipWord();
+    applyWord("barrio", true);
+    expect(skipWord()).toBe(false);
+    expect(review().open).toBe(false);
+    // Saltear la última cierra la revisión: también se vuelve de ahí.
+    undoWord();
+    expect(review()).toMatchObject({ open: true, current: third });
+    undoWord();
+    expect(review().current).toBe(second);
+    expect(reads()[1]).toEqual(["barro", null]);
+    undoWord();
+    expect(review()).toMatchObject({ current: first, canGoBack: false });
+  });
+
   it("una por una, en cualquier orden, cada decisión queda en su lugar", async () => {
     await runAction("pdf-to-word");
     openReview();

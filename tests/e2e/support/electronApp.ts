@@ -96,6 +96,8 @@ export const test = base.extend<ElectronFixtures>({
       executablePath: ELECTRON_BIN,
     });
     await use(app);
+    // Cerrar con trabajo sin exportar pregunta (ADR-280), y acá no hay quien conteste.
+    await app.evaluate(({ app: main }) => main.exit(0)).catch(() => undefined);
     await app.close();
   },
 

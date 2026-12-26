@@ -15,7 +15,7 @@
  * termina legible, sin aviso de "no se pudo leer", y con el DNI tapado.
  *
  * Cuatro combinaciones en un único test (una instancia de Electron, ciclo de
- * abrir → exportar → "Abrir otro documento", mismo patrón que
+ * abrir → exportar → "Listo" → cerrar la pestaña, mismo patrón que
  * `scenario-7-open-close-cycle.spec.ts`) en vez de cuatro specs: cada una abre
  * su propio Electron + carga el modelo de OCR real, y el costo dominante es
  * ese arranque, no el OCR de una sola página escasa.
@@ -57,6 +57,7 @@ import { resolve } from "node:path";
 
 import { degrees, PDFDocument, StandardFonts, rgb } from "pdf-lib";
 
+import { closeVisibleDocument } from "./support/closeDocument.js";
 import { captureDownload, expect, openApp, test } from "./support/electronApp.js";
 import {
   convertPdfRectsToRegions,
@@ -155,7 +156,7 @@ test("ADR-190: página escasa (nombre y DNI) a 150/300 dpi, derecha y girada —
   const importButton = page.getByRole("button", { name: "Elegir archivo" });
   const exportButton = page.getByRole("button", { name: "Exportar" });
   const unreadableWarning = page.getByText(/no se pudo leer/i);
-  const pendingPagesDialog = page.getByRole("dialog", { name: "Páginas que no se pudieron leer" });
+  const pendingPagesDialog = page.getByRole("dialog", { name: "Revisá esto antes de exportar" });
 
   for (const combo of COMBOS) {
     const label = `dpi=${combo.dpi} rotated=${combo.rotated}`;
@@ -228,7 +229,7 @@ test("ADR-190: página escasa (nombre y DNI) a 150/300 dpi, derecha y girada —
       `${label}: no debería abrirse la confirmación de páginas no leídas`,
     ).toHaveCount(0);
 
-    const downloadLink = exportDialog.getByRole("link", { name: "Descargar" });
+    const downloadLink = exportDialog.getByRole("link", { name: "Guardar" });
     await expect(downloadLink, `${label}: link de descarga`).toBeVisible({ timeout: 180_000 });
 
     const outputDir = resolve(".measure", "adr190-e2e");
@@ -246,7 +247,8 @@ test("ADR-190: página escasa (nombre y DNI) a 150/300 dpi, derecha y girada —
       `${label}: la entidad no quedó tapada de negro en el export`,
     ).toBeGreaterThanOrEqual(0.6);
 
-    await exportDialog.getByRole("button", { name: "Abrir otro documento" }).click();
+    await exportDialog.getByRole("button", { name: "Listo" }).click();
+    await closeVisibleDocument(page);
     await expect(importButton, `${label}: vuelve a la pantalla de carga`).toBeVisible();
   }
 });

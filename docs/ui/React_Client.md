@@ -448,6 +448,7 @@ interface PipelineSlice {
   readonly exportResult: { blobUrl: string; sizeBytes: number } | null;
   readonly currentVersion: number;                    // ADR-205: inicialmente 0
   readonly exportedVersion: number | null;            // último éxito, inicialmente null
+  readonly savedVersion: number | null;               // la versión cuyo archivo se guardó (ADR-281 §5)
   readonly exportingVersion: number | null;           // capturada antes del pedido, inicialmente null
   readonly error: SerializedEngineError | null;
   /**
@@ -726,7 +727,6 @@ interface DetectionSlice {
 - **Qué nunca entra a este store**: valores detectados, apariciones, texto del documento, el texto
   de prueba del generador ni un tipo del documento que el usuario no guardó (`08_Security_Model.md`
   §10.2).
-- **«Borrar datos locales» no lo toca** (ADR-223 §3).
 
 **Mapeo `detection.saved` → `EngineConfig.detection`** (`detectionToEngineConfig`, función pura,
 junto a `settingsToEngineConfig`):
@@ -806,7 +806,7 @@ interface EntityFilters {
   readonly types: ReadonlySet<EntityTypeId>;                          // «Tipos» (ADR-229 §5, 2026-11-21)
   readonly formatIds: ReadonlySet<string>;                            // «Tus formatos»
   readonly modes: ReadonlySet<ReplacementMode>;                       // «Modo de reemplazo»
-  readonly review: ReadonlySet<"disabled" | "conflict" | "manual">;   // «Para revisar»
+  readonly review: ReadonlySet<"suggested" | "disabled" | "conflict" | "manual">;   // «Estado» (ADR-281 §1)
 }
 readonly filters: EntityFilters;
 setFilters(filters: EntityFilters): void;
@@ -876,16 +876,28 @@ pantalla. Lo escribe `core-adapter/fileTools.ts`, que abre los archivos de a uno
 - **Numerar y marca de agua** (ADR-272 §6): `pageSizes` lleva la medida de cada página, para mostrar encima lo que va a salir.
 - **Editar y firmar** (ADR-258 §8 y ADR-272 §1) lleva `fill.store.ts`: el formulario, los valores, lo puesto o dibujado en las
   páginas, la letra y el color, y la firma. Las imágenes elegidas están en memoria (`core-adapter/pickedImages.ts`). Lo escribe `core-adapter/formFill.ts`. La firma se olvida al salir de la pantalla.
+- **El texto que el PDF ya trae** (ADR-285) lleva `pdfText.store.ts`: los textos de cada página, los cambios y cómo quedó dibujada. Lo
+  escribe `core-adapter/pdfText.ts`, que habla con PDFium en su Web Worker (`src/pdf-text/`). `core-adapter/fillHistory.ts` guarda, en un
+  solo orden, cómo deshacer lo agregado y lo corregido. Al guardar, primero cambia el texto y después va lo agregado.
 - **Comparar** lleva `compare.store.ts`: el resultado y la diferencia elegida.
 - **Las palabras dudosas** (ADR-273) lleva `review.store.ts`: las palabras, lo decidido en cada una y cuál se mira. Lo escribe
   `core-adapter/wordReview.ts`, que al terminar una conversión pide `scannedPages` y las busca en un Web Worker con el diccionario.
   El resultado se muestra cuando la lista está, para que nada se corra; el worker se cierra ahí. Lo decidido se conserva al hacer otra
   cosa con el mismo archivo, y se olvida al quitarlo.
-- **«Convertir con Anonly»** (ADR-258 §12): `core-adapter/convertRequests.ts` es el único que usa `window.anonlyShell`. Pide el
+- **«Convertir con Anonly»** (ADR-258 §12): `core-adapter/convertRequests.ts` usa de `window.anonlyShell` lo de los archivos. Pide el
   contenido de a un archivo, y con un documento abierto o una conversión en curso deja los tokens esperando.
 - **Salir o vaciar** cancela lo que corre y suelta los archivos. Lo que termine después se descarta.
 - **Ajustes**: con archivos cargados, guardar la configuración no recrea el Core, porque los soltaría. El
   cambio se aplica al quedar la lista vacía (`applyDeferredSettings`).
+
+### 3.14 Guardado y cierre (1.3.2, ADR-280, ADR-281)
+
+- `core-adapter/shellBridge.ts` usa lo demás de `window.anonlyShell`: el resultado de cada descarga, si hay trabajo sin exportar y la
+  pregunta de cierre. En un navegador no está: el clic cuenta como guardado y no hay pregunta.
+- Un documento tiene trabajo sin exportar si llegó a revisarse (`document.overview`) y `savedVersion !== currentVersion`.
+- Exportar varios (`core-adapter/batchExport.ts`) emite `EXPORT_REQUESTED` por documento, de a uno. Cada copia se guarda al terminar en la
+  carpeta que pidió el contenedor (`chooseSaveFolder`), y después se suelta de la memoria.
+- `document.overview` también se lee con el `PIPELINE_CANCELLED` de un reanálisis (ADR-279 §1).
 
 ## 4. API pública del Core (consumida por el adapter)
 

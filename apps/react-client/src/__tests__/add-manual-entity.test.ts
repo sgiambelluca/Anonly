@@ -35,7 +35,8 @@ vi.mock("../core-adapter/index.js", () => ({
   }),
 }));
 
-const { addManualEntityWithFeedback } = await import("../components/entities/addManualEntity.js");
+const { addManualEntities, addManualEntityWithFeedback } =
+  await import("../components/entities/addManualEntity.js");
 const { useHistoryStore } = await import("../core-adapter/history.js");
 const { subscribeToToasts } = await import("../components/common/toast.js");
 const { subscribeToManualOverlapDialog } =
@@ -242,4 +243,91 @@ describe("addManualEntityWithFeedback (ADR-174 §4, ADR-175 §3-§4, N-3)", () =
     toasts.unsubscribe();
     consoleError.mockRestore();
   });
+});
+
+describe("addManualEntities (ADR-281 §2)", () => {
+  const found = (id: string): ManualEntityResult => ({
+    occurrenceCount: 1,
+    heldConflictIds: [],
+    groupIds: [id],
+  });
+  const missing: ManualEntityResult = { occurrenceCount: 0, heldConflictIds: [], groupIds: [] };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    useDocumentStore.setState({ id: "doc-1" });
+    createEditCheckpoint.mockReturnValue("cp-lista");
+    useHistoryStore.getState().clear();
+  });
+
+  it("es una sola edición para deshacer y nombra lo que no se encontró", async () => {
+    addManualEntity
+      .mockResolvedValueOnce(found("g1"))
+      .mockResolvedValueOnce(missing)
+      .mockResolvedValueOnce(found("g2"));
+    const toast = captureLastToast();
+    expect(await addManualEntities(["Ana", "Zzz", "Hugo"], EntityType.Person)).toEqual(["Zzz"]);
+    expect(createEditCheckpoint).toHaveBeenCalledOnce();
+    expect(toast.get()?.title).toBe("Agregaste 2 datos");
+    expect(toast.get()?.description).toBe("«Zzz» no aparece en el documento");
+    toast.unsubscribe();
+  });
+
+  it("junta los choques de todos los datos en un solo diálogo", async () => {
+    addManualEntity
+      .mockResolvedValueOnce({ occurrenceCount: 1, heldConflictIds: ["c1"], groupIds: [] })
+      .mockResolvedValueOnce({ occurrenceCount: 2, heldConflictIds: ["c2", "c3"], groupIds: [] });
+    const overlap = captureLastOpenedOverlap();
+    await addManualEntities(["Ana", "Hugo"], EntityType.Person);
+    expect(overlap.get()).toEqual(["c1", "c2", "c3"]);
+    overlap.unsubscribe();
+  });
+
+  it("si solo hay choques, igual avisa lo que no se encontró", async () => {
+    addManualEntity
+      .mockResolvedValueOnce({ occurrenceCount: 1, heldConflictIds: ["c1"], groupIds: [] })
+      .mockResolvedValueOnce(missing);
+    const toast = captureLastToast();
+    await addManualEntities(["Ana", "Zzz"], EntityType.Person);
+    expect(toast.get()?.title).toBe("«Zzz» no aparece en el documento");
+    toast.unsubscribe();
+  });
+
+  it("si ninguno entra devuelve null y no deja nada para deshacer", async () => {
+    addManualEntity.mockResolvedValue(missing);
+    expect(await addManualEntities(["Zzz", "Yyy"], EntityType.Person)).toBeNull();
+    expect(useHistoryStore.getState().past).toHaveLength(0);
+  });
+
+  it("si uno falla, dice que el resto no entró y conserva los anteriores", async () => {
+    const error = captureConsoleError();
+    addManualEntity.mockReset();
+    addManualEntity.mockResolvedValueOnce(found("g1")).mockRejectedValueOnce(new Error("corte"));
+    const toast = captureLastToast();
+    await addManualEntities(["Ana", "Hugo", "Luz"], EntityType.Person);
+    expect(addManualEntity).toHaveBeenCalledTimes(2);
+    expect(toast.get()?.title).toBe("Agregaste 1 dato");
+    expect(toast.get()?.description).toBe("El resto no se pudo agregar.");
+    toast.unsubscribe();
+    error.mockRestore();
+  });
+});
+
+it("un agregado que el Core rechaza avisa, y no deja el globo trabado ni nada para deshacer", async () => {
+  const error = captureConsoleError();
+  useDocumentStore.setState({ id: "doc-1" });
+  useHistoryStore.getState().clear();
+  createEditCheckpoint.mockReturnValue("cp-x");
+  addManualEntity.mockReset();
+  addManualEntity.mockRejectedValueOnce(new Error("Failed"));
+  const toast = captureLastToast();
+  const feedback = await addManualEntityWithFeedback({
+    value: "Ana",
+    entityType: EntityType.Person,
+  });
+  expect(feedback).toBe("error");
+  expect(toast.get()?.title).toBe("No se pudo agregar «Ana».");
+  expect(useHistoryStore.getState().past).toHaveLength(0);
+  toast.unsubscribe();
+  error.mockRestore();
 });

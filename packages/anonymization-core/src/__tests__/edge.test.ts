@@ -7,8 +7,10 @@ import {
   OfficeConvertFailedError,
   OfficePasswordRequiredError,
 } from "@anonly/convert-engine";
-import { ExportFailedError } from "@anonly/export-engine";
+import { ExportFailedError, type ExportEngineOutput } from "@anonly/export-engine";
+import { NerTimeoutError } from "@anonly/ner-engine";
 import { PdfInvalidError, PdfPasswordRequiredError } from "@anonly/pdf-engine";
+import { RenderFailedError } from "@anonly/render-engine";
 import {
   CancelledError,
   ConflictReason,
@@ -36,7 +38,7 @@ vi.mock("@huggingface/transformers", () => ({
 import { AbortRegistry } from "../abort-registry.js";
 import { exportBlobKey, previewBlobKey } from "../blob-tracker.js";
 import { LruCache } from "../cache.js";
-import { createCore, validateFormatsFile } from "../index.js";
+import { createCore, validateFormatsFile, type ReanalyzeConfigPatch } from "../index.js";
 import { selectLineWords } from "../line-words.js";
 import { PipelineOrchestrator } from "../orchestrator.js";
 import { detectSourceFormat } from "../source-format.js";
@@ -57,6 +59,9 @@ import {
 import {
   createHiddenLayerHarness,
   createHiddenLayerPage,
+  createIncompleteHarness,
+  createMockEnginesWithNerPool,
+  incompletePages,
   createLayerWord,
   createOcrWordFor,
   createConvertWorkerHarness,
@@ -1177,28 +1182,24 @@ describe("Orchestrator — edge cases", () => {
     expect(buffer.byteLength).toBeGreaterThan(0);
   });
 
-  it("export preparation failure emits PIPELINE_FAILED, no hang (caso 24)", async () => {
+  it("export preparation failure emits EXPORT_FAILED and keeps the stage", async () => {
     const { bus, engines, orchestrator } = makeOrchestrator();
     await orchestrator.importDocument(createImportInput());
 
-    // v1.4.1 (caso 25): `render.loadDocument` ya se invocó y tuvo éxito
-    // durante la propia importación (antes de Ready) — `renderLoadedDocuments`
-    // ya tiene la entrada, así que `ensureRenderDocumentLoaded` en runExport
-    // ya no vuelve a invocar `loadDocument` (guard de "una sola vez por
-    // documento", §2; ver también el test anterior). El fallo de
-    // "preparación del export" del caso 24 se fuerza acá con el siguiente
-    // paso de esa preparación (`getSnapshot`) en lugar de `loadDocument`,
-    // preservando exactamente lo que el caso 24 verifica: cualquier fallo
-    // dentro del try de runExport enruta a failPipeline -> PIPELINE_FAILED,
-    // sin colgar el pipeline y sin invocar export.export().
+    // v1.4.1 (caso 25): `render.loadDocument` ya corrió en la importación, así
+    // que la preparación se hace fallar con su paso siguiente, `getSnapshot`.
     vi.mocked(engines.grouping.getSnapshot).mockImplementationOnce(() => {
       throw new InvalidInputError("fallo simulado en preparación de export.", {
         documentId: "doc-1",
       });
     });
 
-    const failedSpy = vi.fn();
-    bus.on(EventChannel.Pipeline, EngineEvents.PIPELINE_FAILED, failedSpy);
+    const exportFailedSpy = vi.fn();
+    bus.on(EventChannel.Export, EngineEvents.EXPORT_FAILED, exportFailedSpy);
+    const pipelineFailedSpy = vi.fn();
+    bus.on(EventChannel.Pipeline, EngineEvents.PIPELINE_FAILED, pipelineFailedSpy);
+    const stageSpy = vi.fn();
+    bus.on(EventChannel.Pipeline, EngineEvents.PIPELINE_STAGE_CHANGED, stageSpy);
 
     const options = {
       imageFormat: "jpeg" as const,
@@ -1212,10 +1213,136 @@ describe("Orchestrator — edge cases", () => {
     };
     bus.emit(EventChannel.UI, EngineEvents.EXPORT_REQUESTED, { documentId: "doc-1", options });
 
-    await vi.waitFor(() => expect(failedSpy).toHaveBeenCalled());
+    await vi.waitFor(() => expect(exportFailedSpy).toHaveBeenCalled());
+    await new Promise((resolve) => setTimeout(resolve, 0));
 
-    expect(orchestrator.getState("doc-1").stage).toBe(PipelineStage.Failed);
+    expect(exportFailedSpy).toHaveBeenCalledTimes(1);
+    expect(exportFailedSpy).toHaveBeenCalledWith(
+      expect.objectContaining({
+        documentId: "doc-1",
+        error: expect.objectContaining({ code: EngineErrorCode.INVALID_INPUT }),
+      }),
+    );
+    expect(orchestrator.getState("doc-1").stage).toBe(PipelineStage.Ready);
+    expect(orchestrator.getState("doc-1").errors).toEqual([]);
+    expect(stageSpy).not.toHaveBeenCalled();
+    expect(pipelineFailedSpy).not.toHaveBeenCalled();
     expect(engines.export.export).not.toHaveBeenCalled();
+  });
+
+  it("a failed export returns to the previous stage whatever the error", async () => {
+    const { bus, engines, orchestrator } = makeOrchestrator();
+    await orchestrator.importDocument(createImportInput());
+
+    const exportFailedSpy = vi.fn();
+    bus.on(EventChannel.Export, EngineEvents.EXPORT_FAILED, exportFailedSpy);
+    const pipelineFailedSpy = vi.fn();
+    bus.on(EventChannel.Pipeline, EngineEvents.PIPELINE_FAILED, pipelineFailedSpy);
+
+    const options = {
+      imageFormat: "jpeg" as const,
+      jpegQuality: 0.85,
+      dpi: 150,
+      includeOriginalMetadata: false as const,
+      includeMarkerLegend: false,
+      filename: "out.pdf",
+      output: "pdf-image" as const,
+      pdfA: false,
+    };
+    const request = (): void => {
+      bus.emit(EventChannel.UI, EngineEvents.EXPORT_REQUESTED, { documentId: "doc-1", options });
+    };
+    const succeed = async (): Promise<ExportEngineOutput> => {
+      bus.emit(EventChannel.Export, EngineEvents.EXPORT_FINISHED, {
+        documentId: "doc-1",
+        blobUrl: "blob:bueno",
+        sizeBytes: 1,
+        durationMs: 1,
+        output: "pdf-image",
+        pdfA: false,
+      });
+      return { documentId: "doc-1", buffer: new ArrayBuffer(1), sizeBytes: 1, durationMs: 1 };
+    };
+    // Los tres caminos: el motor emite y lanza, el motor lanza antes de emitir
+    // (su validateInput) y falla el dibujo de una página.
+    const failures = [
+      async (): Promise<ExportEngineOutput> => {
+        const error = new ExportFailedError("doc-1", "no salió");
+        bus.emit(EventChannel.Export, EngineEvents.EXPORT_FAILED, {
+          documentId: "doc-1",
+          error: error.serialize(),
+        });
+        throw error;
+      },
+      async (): Promise<ExportEngineOutput> => {
+        throw new InvalidInputError("options.dpi fuera de rango.");
+      },
+      async (): Promise<ExportEngineOutput> => {
+        throw new RenderFailedError("doc-1", "no se dibujó la página");
+      },
+    ];
+
+    const expectRecovery = async (previous: PipelineStage): Promise<void> => {
+      for (const failure of failures) {
+        exportFailedSpy.mockClear();
+        vi.mocked(engines.export.export).mockImplementationOnce(failure);
+        request();
+        await vi.waitFor(() => expect(exportFailedSpy).toHaveBeenCalled());
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        expect(exportFailedSpy).toHaveBeenCalledTimes(1);
+        expect(orchestrator.getState("doc-1").stage).toBe(previous);
+        expect(orchestrator.getState("doc-1").errors).toEqual([]);
+      }
+    };
+
+    await expectRecovery(PipelineStage.Ready);
+
+    // Otra exportación después anda.
+    vi.mocked(engines.export.export).mockImplementationOnce(succeed);
+    request();
+    await vi.waitFor(() => expect(orchestrator.getState("doc-1").stage).toBe(PipelineStage.Done));
+
+    await expectRecovery(PipelineStage.Done);
+
+    // El que esperaba detrás de uno fallido sigue su curso.
+    exportFailedSpy.mockClear();
+    const calls = vi.mocked(engines.export.export).mock.calls.length;
+    vi.mocked(engines.export.export)
+      .mockImplementationOnce(async () => {
+        throw new InvalidInputError("options.dpi fuera de rango.");
+      })
+      .mockImplementationOnce(succeed);
+    request();
+    request();
+    await vi.waitFor(() => expect(engines.export.export).toHaveBeenCalledTimes(calls + 2));
+    await vi.waitFor(() => expect(orchestrator.getState("doc-1").stage).toBe(PipelineStage.Done));
+    expect(exportFailedSpy).toHaveBeenCalledTimes(1);
+    expect(pipelineFailedSpy).not.toHaveBeenCalled();
+  });
+
+  it("addManualEntity rejects a document whose analysis failed", async () => {
+    const { bus, engines, orchestrator } = makeOrchestrator();
+    vi.mocked(engines.regex.process).mockImplementationOnce(async () => {
+      throw new InvalidInputError("el análisis se cortó");
+    });
+    await orchestrator.importDocument(createImportInput());
+    expect(orchestrator.getState("doc-1").stage).toBe(PipelineStage.Failed);
+
+    const stageSpy = vi.fn();
+    bus.on(EventChannel.Pipeline, EngineEvents.PIPELINE_STAGE_CHANGED, stageSpy);
+
+    await expect(
+      orchestrator.addManualEntity("doc-1", { value: "Jose Perez", entityType: EntityType.Person }),
+    ).rejects.toBeInstanceOf(InvalidInputError);
+    expect(orchestrator.getState("doc-1").stage).toBe(PipelineStage.Failed);
+    expect(stageSpy).not.toHaveBeenCalled();
+    expect(engines.grouping.liftRemoval).not.toHaveBeenCalled();
+    expect(engines.grouping.reopenSession).not.toHaveBeenCalled();
+    expect(engines.regex.findLiteral).not.toHaveBeenCalled();
+
+    // Desde ahí se sale volviendo a analizar, y el literal rechazado no quedó retenido.
+    await orchestrator.reanalyze("doc-1", { ocr: { languages: ["eng"] } });
+    expect(engines.regex.findLiteral).not.toHaveBeenCalled();
   });
 
   // Caso 46 (§13, ADR-176 §1): un conflicto sin resolver bloquea el export
@@ -1325,7 +1452,7 @@ describe("Orchestrator — edge cases", () => {
     });
 
     // Fuerza un SEGUNDO fallo, esta vez DENTRO del propio catch de runExport:
-    // failPipeline emite PIPELINE_FAILED como su último paso — si ese emit
+    // ese catch emite EXPORT_FAILED como su último paso — si ese emit
     // lanza, la excepción escapa del catch que la originó (no se puede
     // atrapar la excepción del propio catch), sube por
     // runExportChain/enqueueExport, y solo el `.catch` terminal de
@@ -1341,8 +1468,8 @@ describe("Orchestrator — edge cases", () => {
       event: EngineEvents,
       payload: unknown,
     ) => {
-      if (channel === EventChannel.Pipeline && event === EngineEvents.PIPELINE_FAILED) {
-        throw new Error("fallo inesperado al emitir PIPELINE_FAILED");
+      if (channel === EventChannel.Export && event === EngineEvents.EXPORT_FAILED) {
+        throw new Error("fallo inesperado al emitir EXPORT_FAILED");
       }
       return originalEmit(channel, event, payload as never);
     }) as typeof bus.emit);
@@ -1362,8 +1489,8 @@ describe("Orchestrator — edge cases", () => {
     };
     bus.emit(EventChannel.UI, EngineEvents.EXPORT_REQUESTED, { documentId: "doc-1", options });
 
-    // Deja correr toda la cadena async (loadDocument rechaza -> failPipeline
-    // -> bus.emit(PIPELINE_FAILED) lanza -> escapa hasta el .catch de
+    // Deja correr toda la cadena async (getSnapshot lanza -> catch de
+    // runExport -> bus.emit(EXPORT_FAILED) lanza -> escapa hasta el .catch de
     // handleExportRequested) antes de verificar.
     await new Promise((resolve) => setTimeout(resolve, 0));
     await new Promise((resolve) => setTimeout(resolve, 0));
@@ -1950,7 +2077,7 @@ describe("Orchestrator — edge cases", () => {
 
       deferred.reject(new Error("cleanup"));
       await vi.waitFor(() =>
-        expect(orchestrator.getState("doc-1").stage).toBe(PipelineStage.Failed),
+        expect(orchestrator.getState("doc-1").stage).toBe(PipelineStage.Ready),
       );
     });
 
@@ -2458,7 +2585,7 @@ describe("Orchestrator — edge cases", () => {
     });
 
     deferred.reject(new Error("cleanup"));
-    await vi.waitFor(() => expect(orchestrator.getState("doc-1").stage).toBe(PipelineStage.Failed));
+    await vi.waitFor(() => expect(orchestrator.getState("doc-1").stage).toBe(PipelineStage.Ready));
   });
 
   it("seed render failure warns without PIPELINE_FAILED", async () => {
@@ -3362,6 +3489,8 @@ describe("Orchestrator — la opción de la capa invisible, casos límite (ADR-2
     expect(cancelled).toEqual(["user_requested"]);
     // No se descartó ninguna ocurrencia.
     expect(engines.grouping.dropOccurrences).not.toHaveBeenCalled();
+    // Ni quedó ninguna página como sin leer (ADR-279).
+    expect(incompletePages(orchestrator).unread).toEqual([]);
     // La config efectiva volvió a la opción apagada: pedirla de nuevo corre el OCR otra vez.
     harness.ocrGate = undefined;
     harness.ocrCalls.length = 0;
@@ -3490,5 +3619,276 @@ describe("Orchestrator — un PDF con texto que no se verifica (ADR-244 §7)", (
     await vi.waitFor(() => expect(engines.export.export).toHaveBeenCalledTimes(1));
     expect(failedSpy).not.toHaveBeenCalled();
     await orchestrator.dispose();
+  });
+});
+
+describe("Orchestrator — lo que no se pudo analizar, casos límite (ADR-279)", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  const textless = (index: number) => createPage({ index, requiresOCR: true });
+  const native = (index: number) => createPage({ index, text: "hola" });
+
+  it("a job that succeeds on retry leaves no mark", async () => {
+    const bus = createRealBus();
+    const worker = createFakeWorker();
+    const nerPool = new WorkerPool({
+      poolKey: "ner",
+      jobType: "ner-page",
+      size: 1,
+      maxQueue: 10,
+      maxRetries: 0,
+      baseRetryDelayMs: 1,
+      maxRetryDelayMs: 1,
+      bus,
+      logger: createMockLogger(),
+      workerFactory: () => worker,
+    });
+    const engines = createMockEnginesWithNerPool(nerPool);
+    wireHappyPathSpies(engines, bus, {
+      pdfOutput: createPdfEngineOutput({
+        document: createDocument({
+          pageCount: 1,
+          pages: [createPage({ index: 0, text: "Juan", words: [createWord({ text: "Juan" })] })],
+        }),
+      }),
+    });
+    // El motor de NER real, con su reintento de timeout.
+    vi.spyOn(engines.ner, "processPages").mockRestore();
+    await engines.ner.init({
+      bus,
+      logger: createMockLogger(),
+      cache: new LruCache(),
+      abortSignal: new AbortController().signal,
+      config: createEngineConfig(),
+    });
+    // Grouping está mockeado: su auto-finish al recibir NER_FINISHED, a mano.
+    bus.on(EventChannel.Ner, EngineEvents.NER_FINISHED, (p) => {
+      void engines.grouping.finishSession(p.documentId);
+    });
+    const orchestrator = new PipelineOrchestrator({
+      bus,
+      logger: createMockLogger(),
+      cache: new LruCache(),
+      config: createEngineConfig(),
+      engines,
+    });
+    const jobIds = () => runMessagesOf(worker).map((message) => message.jobId);
+
+    const importing = orchestrator.importDocument(createImportInput());
+    await vi.waitFor(() => expect(jobIds()).toHaveLength(1));
+    worker.emitMessage({
+      type: "FAILED",
+      jobId: jobIds()[0] ?? "",
+      error: new NerTimeoutError("doc-1", 0, 1).serialize(),
+    });
+    await vi.waitFor(() => expect(jobIds()).toHaveLength(2));
+    worker.emitMessage({ type: "COMPLETED", jobId: jobIds()[1] ?? "", result: { spans: [] } });
+    await importing;
+
+    expect(orchestrator.getState("doc-1").stage).toBe(PipelineStage.Ready);
+    expect(incompletePages(orchestrator)).toEqual({ unread: [], namesNotSearched: [] });
+  });
+
+  it("turning names off clears namesNotSearched", async () => {
+    const harness = await createIncompleteHarness({ pages: [native(0)], failNer: [0] });
+    const { orchestrator } = harness;
+    expect(incompletePages(orchestrator).namesNotSearched).toEqual([0]);
+
+    await orchestrator.reanalyze("doc-1", { ner: { enabled: false } });
+    expect(incompletePages(orchestrator).namesNotSearched).toEqual([]);
+    await orchestrator.reanalyze("doc-1", { retryIncomplete: true });
+    expect(harness.nerCalls).toEqual([]);
+  });
+
+  it("retryIncomplete that fails again keeps the mark", async () => {
+    const harness = await createIncompleteHarness({
+      pages: [textless(0), native(1)],
+      textlessPages: [0],
+      failOcr: [0],
+      failNer: [1],
+    });
+    const { orchestrator } = harness;
+
+    await orchestrator.reanalyze("doc-1", { retryIncomplete: true });
+
+    expect(harness.ocrCalls).toEqual([["0"]]);
+    expect(incompletePages(orchestrator)).toEqual({ unread: [0], namesNotSearched: [1] });
+    expect(orchestrator.getState("doc-1").stage).toBe(PipelineStage.Ready);
+  });
+
+  it("retryIncomplete with nothing pending is a no-op", async () => {
+    const harness = await createIncompleteHarness({ pages: [textless(0)], textlessPages: [0] });
+    const { orchestrator, engines, bus } = harness;
+    const events: string[] = [];
+    bus.on(EventChannel.Pipeline, EngineEvents.PIPELINE_STAGE_CHANGED, (p) => events.push(p.stage));
+    bus.on(EventChannel.Pipeline, EngineEvents.PIPELINE_READY, () => events.push("ready"));
+    const reopen = vi.spyOn(engines.grouping, "reopenSession");
+    const discard = vi.spyOn(engines.grouping, "discardCheckpoints");
+
+    await orchestrator.reanalyze("doc-1", { retryIncomplete: true });
+
+    expect(events).toEqual([]);
+    expect(reopen).not.toHaveBeenCalled();
+    expect(discard).not.toHaveBeenCalled();
+    expect(harness.ocrCalls).toEqual([]);
+  });
+
+  it("retryIncomplete rejects combined patches and a failed document", async () => {
+    const harness = await createIncompleteHarness({ pages: [native(0)], failNer: [0] });
+    const { orchestrator, engines, bus } = harness;
+    const events: string[] = [];
+    bus.on(EventChannel.Pipeline, EngineEvents.PIPELINE_STAGE_CHANGED, (p) => events.push(p.stage));
+    const reopen = vi.spyOn(engines.grouping, "reopenSession");
+
+    for (const patch of [
+      { retryIncomplete: true as const, ner: { enabled: false } },
+      { retryIncomplete: true as const, ocr: { languages: ["eng"] } },
+    ]) {
+      await expect(orchestrator.reanalyze("doc-1", patch)).rejects.toThrow(InvalidInputError);
+    }
+    await expect(
+      // @ts-expect-error un cliente sin tipos manda cualquier cosa: la forma se valida en runtime
+      orchestrator.reanalyze("doc-1", { retryIncomplete: false }),
+    ).rejects.toThrow(InvalidInputError);
+    expect(events).toEqual([]);
+    expect(reopen).not.toHaveBeenCalled();
+    expect(incompletePages(orchestrator).namesNotSearched).toEqual([0]);
+
+    // Un análisis que se corta deja el documento en Failed.
+    vi.spyOn(engines.ner, "processPages").mockRejectedValue(new Error("sin modelo"));
+    await orchestrator.reanalyze("doc-1", { retryIncomplete: true });
+    expect(orchestrator.getState("doc-1").stage).toBe(PipelineStage.Failed);
+    reopen.mockClear();
+    await expect(orchestrator.reanalyze("doc-1", { retryIncomplete: true })).rejects.toThrow(
+      InvalidInputError,
+    );
+    expect(reopen).not.toHaveBeenCalled();
+    expect(orchestrator.getState("doc-1").stage).toBe(PipelineStage.Failed);
+  });
+
+  it("cancelling retryIncomplete keeps the unfinished pages marked", async () => {
+    const harness = await createIncompleteHarness({
+      pages: [textless(0), textless(1), native(2), native(3)],
+      textlessPages: [0, 1],
+      failOcr: [0, 1],
+      failNer: [2, 3],
+    });
+    const { orchestrator, bus } = harness;
+    const cancelled: string[] = [];
+    bus.on(EventChannel.Pipeline, EngineEvents.PIPELINE_CANCELLED, (p) => cancelled.push(p.reason));
+    harness.failOcr.clear();
+    harness.failNer.clear();
+
+    // En OCRing: la 0 ya se leyó, la 1 no.
+    const ocrGate = createDeferred<void>();
+    harness.ocrGate = { pageIndex: 1, gate: ocrGate };
+    const reading = orchestrator.reanalyze("doc-1", { retryIncomplete: true });
+    await vi.waitFor(() => expect(incompletePages(orchestrator).unread).toEqual([1]));
+    const cancelling = orchestrator.cancel("doc-1");
+    ocrGate.reject(new CancelledError("doc-1"));
+    await cancelling;
+    await reading;
+    // La 0 se releyó y la 1 se descartó: a ninguna se le buscaron nombres todavía.
+    expect(incompletePages(orchestrator)).toEqual({ unread: [1], namesNotSearched: [0, 1, 2, 3] });
+    expect(harness.nerCalls).toEqual([]);
+    expect(orchestrator.getState("doc-1").stage).toBe(PipelineStage.Ready);
+
+    // Buscando nombres: la 2 ya terminó, la 3 no.
+    harness.ocrGate = undefined;
+    const nerGate = createDeferred<void>();
+    harness.nerGate = { pageIndex: 3, gate: nerGate };
+    const searching = orchestrator.reanalyze("doc-1", { retryIncomplete: true });
+    await vi.waitFor(() => expect(incompletePages(orchestrator).namesNotSearched).toEqual([3]));
+    const cancellingNames = orchestrator.cancel("doc-1");
+    nerGate.reject(new CancelledError("doc-1"));
+    await cancellingNames;
+    await searching;
+    // El reintento siguiente les buscó nombres, también a la 0, que ya estaba leída.
+    expect(harness.nerCalls).toEqual([[0, 1, 2, 3]]);
+    expect(incompletePages(orchestrator)).toEqual({ unread: [], namesNotSearched: [3] });
+    expect(orchestrator.getState("doc-1").stage).toBe(PipelineStage.Ready);
+    expect(cancelled).toEqual(["user_requested", "user_requested"]);
+  });
+
+  it("a finished re-read is unmarked by the time Ready is announced", async () => {
+    for (const { names, manual } of [
+      { names: false, manual: false },
+      { names: false, manual: true },
+      { names: true, manual: false },
+      { names: true, manual: true },
+    ]) {
+      const harness = await createIncompleteHarness({
+        pages: [textless(0), textless(1)],
+        textlessPages: [0, 1],
+        failOcr: [1],
+      });
+      const { orchestrator, bus } = harness;
+      if (!names) await orchestrator.reanalyze("doc-1", { ner: { enabled: false } });
+      if (manual) {
+        await orchestrator.addManualEntity("doc-1", {
+          value: "leido0@ejemplo.com",
+          entityType: EntityType.Email,
+        });
+      }
+      harness.failOcr.clear();
+      const seen: ReturnType<typeof incompletePages>[] = [];
+      bus.on(EventChannel.Pipeline, EngineEvents.PIPELINE_READY, () => {
+        seen.push(incompletePages(orchestrator));
+      });
+
+      for (const patch of [
+        { retryIncomplete: true } as const,
+        { ocr: { languages: ["eng"] } } as const,
+      ]) {
+        seen.length = 0;
+        await orchestrator.reanalyze("doc-1", patch);
+        // El último `Ready` es con el que se queda la interfaz.
+        expect(seen.at(-1)).toEqual({ unread: [], namesNotSearched: [] });
+      }
+    }
+  });
+
+  it("cancelling before Regex with names off keeps the re-read pages marked", async () => {
+    const harness = await createIncompleteHarness({
+      pages: [textless(0), textless(1)],
+      textlessPages: [0, 1],
+      failOcr: [1],
+    });
+    const { orchestrator, engines } = harness;
+    await orchestrator.reanalyze("doc-1", { ner: { enabled: false } });
+    harness.failOcr.clear();
+    const values = () =>
+      engines.grouping.getSnapshot("doc-1").groups.map((group) => group.canonicalValue);
+    const cancelBeforeRegex = async (patch: ReanalyzeConfigPatch) => {
+      const gate = createDeferred<void>();
+      const regex = vi.spyOn(engines.regex, "process").mockImplementationOnce(async () => {
+        await gate.promise;
+        return { documentId: "doc-1", occurrenceCount: 0, durationMs: 0 };
+      });
+      regex.mockClear();
+      const running = orchestrator.reanalyze("doc-1", patch);
+      await vi.waitFor(() => expect(regex).toHaveBeenCalled());
+      const cancelling = orchestrator.cancel("doc-1");
+      gate.reject(new CancelledError("doc-1"));
+      await cancelling;
+      await running;
+      regex.mockRestore();
+    };
+
+    // La 1 se leyó, pero nadie buscó datos en ella.
+    await cancelBeforeRegex({ retryIncomplete: true });
+    expect(values()).not.toContain("leido1@ejemplo.com");
+    expect(incompletePages(orchestrator)).toEqual({ unread: [1], namesNotSearched: [] });
+
+    // Cambiar los idiomas descarta las dos.
+    await cancelBeforeRegex({ ocr: { languages: ["eng"] } });
+    expect(values()).toEqual([]);
+    expect(incompletePages(orchestrator)).toEqual({ unread: [0, 1], namesNotSearched: [] });
+
+    await orchestrator.reanalyze("doc-1", { retryIncomplete: true });
+    expect(values().sort()).toEqual(["leido0@ejemplo.com", "leido1@ejemplo.com"]);
+    expect(incompletePages(orchestrator)).toEqual({ unread: [], namesNotSearched: [] });
   });
 });

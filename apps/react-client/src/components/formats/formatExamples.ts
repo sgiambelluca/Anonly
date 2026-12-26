@@ -16,9 +16,11 @@ import type { FormatCharClass, FormatDefinition, FormatPiece } from "@anonly/ano
 /** Un ejemplo por cada id de `getCatalog("AR")`. Un test verifica que no falte ninguno. */
 export const BASE_FORMAT_EXAMPLES: Readonly<Record<string, string>> = {
   "dni-ar": "12.345.678",
+  "dni-label-ar": "DNI 12 345 678",
   "cuit-ar": "20-12345678-9",
   "phone-mobile-ar": "+54 9 11 2345-6789",
   "phone-landline-ar": "0221 456-7890",
+  "phone-paren-ar": "(0221) 456-7890",
   email: "nombre@ejemplo.com",
   iban: "ES91 2100 0418 4502 0005 1332",
   "credit-card": "4111 1111 1111 1111",
@@ -29,6 +31,7 @@ export const BASE_FORMAT_EXAMPLES: Readonly<Record<string, string>> = {
   "plate-mercosur-ar": "AB 123 CD",
   "plate-mercosur-moto-ar": "A 123 BCD",
   "caratula-ar": "Pérez, Juan",
+  "caratula-mayusculas-ar": "PEREZ JUAN C/",
   "address-keyword-ar": "Calle San Martín 1234",
 };
 

@@ -17,7 +17,7 @@ consulta, salvo que su fila diga otra cosa.
 | [`Plan_1.2.md`](./Plan_1.2.md) | La 1.2 incorpora Office, imágenes, PDF/A e Iniciales. Implementación completa y [pruebas de cierre en Windows](./formatos/Cierre_1.2_2026-12-19.md). Sigue pendiente repetir el PNG de 50 MP en un equipo de 8 GB |
 | [`Plan_1.3.md`](./Plan_1.3.md) | Implementada. Varios documentos en pestañas y «Convertir archivos»: alcance, verificación y límites conocidos |
 | [`Plan_Deteccion.md`](./Plan_Deteccion.md) | Después de multidocumentos. Selección CPU/GPU, mejoras compartidas de detección y evaluación de modelos |
-| [`Plan_1.1.1.md`](./Plan_1.1.1.md) | Los veinte países y la interfaz en inglés (ADR-236). **En pausa y sin versión** desde el 2026-11-23 (ADR-237); conserva el número viejo en el nombre |
+| [`Plan_1.1.1.md`](./Plan_1.1.1.md) | Los veinte países y la interfaz en inglés (ADR-236). **Se retoma al cerrar la 1.3.2**, todavía sin versión (ADR-237); conserva el número viejo en el nombre |
 | [`Version_2.0.md`](./Version_2.0.md) | Lo que queda para una versión mayor |
 | [`Future_Ideas.md`](./Future_Ideas.md) | Ideas sin versión asignada |
 | [`MVP.md`](./MVP.md) | Cómo se llegó a la 1.0, hito por hito. Registro histórico: no se sigue actualizando |

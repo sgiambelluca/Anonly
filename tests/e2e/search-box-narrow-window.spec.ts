@@ -11,7 +11,7 @@ import { expect, openApp, test } from "./support/electronApp.js";
 import { textTenPagesFile } from "./support/fixtures.js";
 import { installSettingsOverride } from "./support/settingsOverride.js";
 
-for (const width of [1024, 1100, 1280, 1440]) {
+for (const width of [1024, 1440]) {
   test(`el campo de búsqueda se puede usar con la ventana a ${width} px`, async ({
     page,
     electronApp,

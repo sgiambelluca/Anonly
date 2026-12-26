@@ -142,9 +142,9 @@ test("un reanalyze preserva las ediciones previas del usuario", async ({ page })
   await settingsDialog.getByRole("checkbox", { name: "Inglés" }).click();
   await settingsDialog.getByRole("button", { name: "Guardar" }).click();
 
-  const confirmReanalyze = page.getByRole("dialog", { name: "Reanalizar documento" });
+  const confirmReanalyze = page.getByRole("dialog", { name: "Volver a analizar el documento" });
   await expect(confirmReanalyze).toBeVisible();
-  await confirmReanalyze.getByRole("button", { name: "Reanalizar" }).click();
+  await confirmReanalyze.getByRole("button", { name: "Volver a analizar" }).click();
 
   // El reanálisis pasa por Detecting y vuelve a Ready: el diálogo
   // de confirmación se cierra solo al terminar (`SettingsDialog.tsx`,

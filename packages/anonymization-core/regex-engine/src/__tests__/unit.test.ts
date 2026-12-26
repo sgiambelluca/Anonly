@@ -122,22 +122,25 @@ describe("RegexEngine — unit tests", () => {
   });
 
   describe("DEFAULT_PATTERNS_AR — contrato de datos", () => {
-    it("contiene exactamente los 15 patrones default de Regex_Engine.md (ADR-096, ADR-217)", () => {
+    it("contiene exactamente los 18 patrones default de Regex_Engine.md (ADR-096, ADR-217, ADR-275)", () => {
       const ids = DEFAULT_PATTERNS_AR.map((p) => p.id).sort();
       expect(ids).toEqual(
         [
           "address-keyword-ar",
           "caratula-ar",
+          "caratula-mayusculas-ar",
           "credit-card",
           "cuit-ar",
           "date-ar",
           "date-textual-ar",
           "dni-ar",
+          "dni-label-ar",
           "email",
           "iban",
           "license-ar",
           "phone-landline-ar",
           "phone-mobile-ar",
+          "phone-paren-ar",
           "plate-mercosur-ar",
           "plate-mercosur-moto-ar",
           "plate-vieja-ar",
@@ -2587,6 +2590,163 @@ describe("RegexEngine — unit tests", () => {
       const fromLayerOnly = await processPage(engine, ctx, ocrFailed);
       expect(fromLayerOnly).toHaveLength(1);
       expect(fromLayerOnly[0]?.fromHiddenLayer).toBe(true);
+    });
+  });
+
+  describe("Montos, citas y más formas de escribir un dato (ADR-275)", () => {
+    const occurrencesOf = (sentence: string) =>
+      processPage(engine, ctx, makePage(0, sentence.split(" ")));
+
+    async function found(sentence: string, entityType: EntityType) {
+      const occurrences = await occurrencesOf(sentence);
+      return occurrences.filter((o) => o.entityType === entityType);
+    }
+
+    // Caso 58.
+    it("an amount of money is not a DNI", async () => {
+      for (const amount of [
+        "$ 12.345.678,50",
+        "$12.345.678",
+        "US$ 12.345.678",
+        "U$S 12.345.678",
+        "€ 12.345.678",
+        "ARS 12.345.678",
+        "USD 12.345.678",
+        "12.345.678 pesos",
+        "12.345.678 DÓLARES",
+        "12.345.678 dolares",
+        "12.345.678 DOLARES",
+        "12.345.678 euros",
+        "12.345.678,50",
+        "12.345.678,5",
+      ]) {
+        await expect(found(amount, EntityType.DNI), amount).resolves.toEqual([]);
+      }
+      for (const dni of [
+        "DNI 12.345.678, 30 años",
+        "12.345.678, de",
+        "DNI 12.345.678",
+        "D.N.I. 12.345.678 pesos",
+        "documento Nro: 12.345.678,50",
+        "L.E. 12.345.678,5",
+        "12.345.678 pesoscortos",
+      ]) {
+        const occurrences = await found(dni, EntityType.DNI);
+        expect(
+          occurrences.map((o) => [o.value, o.formatId]),
+          dni,
+        ).toEqual([["12.345.678", "dni-ar"]]);
+      }
+    });
+
+    // Caso 58: la guarda no alcanza a la copia del usuario.
+    it("a user copy of dni-ar skips the context guard", async () => {
+      const definition = BASE_CATALOG.find(({ info }) => info.id === "dni-ar")?.info.definition;
+      if (definition === undefined) throw new Error("dni-ar sin definición");
+      const copy = { ...definition, id: formatIdOf(1), basedOn: "dni-ar" };
+      const copyCtx = createDetectionContext({ userFormats: [copy] });
+      await engine.init(copyCtx);
+      const occurrences = await processPage(engine, copyCtx, makePage(0, ["$", "12.345.678"]));
+      expect(occurrences.map((o) => [o.value, o.formatId, o.formatOrigin])).toEqual([
+        ["12.345.678", copy.id, "user"],
+      ]);
+    });
+
+    // Caso 59.
+    it("a law or article citation is not a plate", async () => {
+      for (const citation of ["LEY 123", "ART 245", "LCT 245", "ART-245", "condominio ART 245"]) {
+        await expect(found(citation, EntityType.Plate), citation).resolves.toEqual([]);
+      }
+      for (const [sentence, value] of [
+        ["dominio ART 245", "ART 245"],
+        ["Patente: LEY 123", "LEY 123"],
+        ["la chapa INT 123", "INT 123"],
+        ["ABC 123", "ABC 123"],
+      ] as const) {
+        const occurrences = await found(sentence, EntityType.Plate);
+        expect(
+          occurrences.map((o) => o.value),
+          sentence,
+        ).toEqual([value]);
+      }
+    });
+
+    // Caso 60.
+    it("alternative spellings give the canonical normalized value", async () => {
+      const cases: ReadonlyArray<readonly [string, EntityType, string]> = [
+        ["CUIT 20-12.345.678-6", EntityType.CUIT, "20123456786"],
+        ["CUIT 20 12345678 6", EntityType.CUIT, "20123456786"],
+        ["DNI 12 345 678", EntityType.DNI, "12345678"],
+        ["D.N.I. 12.345. 678", EntityType.DNI, "12345678"],
+        ["Tel. (011) 4567-8901", EntityType.Phone, "01145678901"],
+        ["(0351) 15 422 7788", EntityType.Phone, "0351154227788"],
+        ["05.03.2021", EntityType.Date, "05/03/2021"],
+        ["1ro de marzo de 2021", EntityType.Date, "01/03/2021"],
+        ["14 días del mes de julio de 2022", EntityType.Date, "14/07/2022"],
+        ["14 de julio del año 2022", EntityType.Date, "14/07/2022"],
+        ["Matrícula N° 12345", EntityType.License, "12345"],
+        ["Mat. 12345", EntityType.License, "MAT.12345"],
+        ["MP N° 12345", EntityType.License, "MPN°12345"],
+        // La guarda de corrida mira solo hacia la derecha (ADR-275 §5).
+        ["Tel.(011) 4567-8901", EntityType.Phone, "01145678901"],
+        ["D.N.I.12 345 678", EntityType.DNI, "12345678"],
+        ["DNI Nº12 345 678", EntityType.DNI, "12345678"],
+        ["Matrícula Nº12345", EntityType.License, "12345"],
+        ["T° 45 F° 123", EntityType.License, "T°45F°123"],
+        ["Tomo 45, Folio 123", EntityType.License, "TOMO45,FOLIO123"],
+      ];
+      for (const [sentence, entityType, normalized] of cases) {
+        const occurrences = await occurrencesOf(sentence);
+        expect(
+          occurrences.map((o) => [o.entityType, o.normalizedValue]),
+          sentence,
+        ).toEqual([[entityType, normalized]]);
+      }
+    });
+
+    // Caso 60.
+    it("alternative spellings do not match without their cue", async () => {
+      for (const sentence of [
+        "son 12 345 678",
+        "art. (12) 2020",
+        "1.2.2020.4",
+        "12.345.2021",
+        "Nro.05.03.2021",
+        // Hacia la derecha la guarda sigue mirando.
+        "DNI 12 345 678/ab",
+      ]) {
+        await expect(occurrencesOf(sentence), sentence).resolves.toEqual([]);
+      }
+    });
+
+    // Caso 61.
+    it("captions carry the whole name and nothing else", async () => {
+      const cases: ReadonlyArray<readonly [string, string, string]> = [
+        ["Gómez Paz, Ana c/", "Gómez Paz, Ana", "ana gomez paz"],
+        ["Gómez, Ana Y OTRO C/", "Gómez, Ana", "ana gomez"],
+        ["Firmado: GOMEZ, ANA", "GOMEZ, ANA", "ana gomez"],
+        ["causa Gómez, Ana María", "Gómez, Ana", "ana gomez"],
+        ["DE LA CRUZ, JUAN C/", "DE LA CRUZ, JUAN", "juan de la cruz"],
+        ["GOMEZ ANA MARIA C/", "GOMEZ ANA MARIA", "ana maria gomez"],
+        ["ANA MARIA GOMEZ C/", "ANA MARIA GOMEZ", "ana maria gomez"],
+        ["Firmado: GOMEZ, ANA JUEZA", "GOMEZ, ANA", "ana gomez"],
+        ["Autos Gómez, Ana c/", "Gómez, Ana", "ana gomez"],
+        ["En Autos Gómez, Ana c/", "Gómez, Ana", "ana gomez"],
+        ["Señor Juez Gómez, Ana c/", "Gómez, Ana", "ana gomez"],
+        ["DE LOS SANTOS, JUAN C/", "DE LOS SANTOS, JUAN", "juan de los santos"],
+        ["EN AUTOS GOMEZ ANA C/", "GOMEZ ANA", "ana gomez"],
+      ];
+      for (const [sentence, value, normalized] of cases) {
+        const occurrences = await found(sentence, EntityType.Person);
+        expect(
+          occurrences.map((o) => [o.value, o.normalizedValue]),
+          sentence,
+        ).toEqual([[value, normalized]]);
+      }
+      // «Cruz» también es un nombre del léxico: emite entero, y la inversión corta ahí.
+      const compound = await found("DE LA CRUZ JUAN C/", EntityType.Person);
+      expect(compound.map((o) => o.value)).toEqual(["DE LA CRUZ JUAN"]);
+      await expect(found("BANCO SANTA FE C/", EntityType.Person)).resolves.toEqual([]);
     });
   });
 });

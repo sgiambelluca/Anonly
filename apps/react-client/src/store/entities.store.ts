@@ -26,7 +26,7 @@ import { reconcileDocumentTypes, type DocumentTypesPort } from "./documentTypes.
  * Los filtros del panel (`React_Client.md` §3.10, ADR-224 §3). Dentro de un
  * conjunto alcanza con una opción; entre conjuntos hay que cumplir todos.
  */
-export type ReviewFilter = "disabled" | "conflict" | "manual";
+export type ReviewFilter = "suggested" | "disabled" | "conflict" | "manual";
 
 export interface EntityFilters {
   /** «Tipos»: de base o propios (ADR-229 §5, precisión del 2026-11-21). */
@@ -35,7 +35,7 @@ export interface EntityFilters {
   readonly formatIds: ReadonlySet<string>;
   /** «Modo de reemplazo». */
   readonly modes: ReadonlySet<ReplacementMode>;
-  /** «Para revisar». */
+  /** «Estado». */
   readonly review: ReadonlySet<ReviewFilter>;
 }
 

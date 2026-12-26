@@ -10,9 +10,9 @@
  * ausente en la práctica — verificado sobre todo el repo, ningún consumidor
  * lo lee en ninguno de los dos `mode`. `InternalCacheEntry` deja de
  * retenerlo (`estimateEntryBytes` cuenta solo `encoded`), y el kernel deja
- * de incluirlo en el resultado que cruza el `postMessage` cuando
- * `mode: "preview"` (`KernelRenderResult.imageData`, `worker/kernel.ts`) —
- * en `mode: "full"` no cambia nada. Ver §6, §10, §12, §13 caso 37.
+ * de incluirlo en el resultado que cruza el `postMessage` (desde ADR-278 §1,
+ * en ningún `mode`: `KernelRenderResult`, `worker/kernel.ts`, ya no tiene
+ * `imageData`). Ver §6, §10, §12, §13 caso 37.
  * ADR-055 NO está en esa lista: es un PR preventivo de endurecimiento (D2 de
  * la serie D1..D4 de `roadmap/MVP.md`, ADR-055 §9 fila "3-5") que no cambia
  * ningún contrato público ni comportamiento
@@ -104,12 +104,12 @@
  * puede haber cruzado un `postMessage` real. Con `unknown`, el compilador
  * obliga a pasar por uno de los tres decoders definidos junto a
  * `IMMEDIATE_POOL` (`decodeKernelRenderResult`, `decodeRasterizeResult`,
- * `decodeLoadDocumentResult`) antes de tocar `imageData`/`encoded`/
+ * `decodeLoadDocumentResult`) antes de tocar `encoded`/
  * `pageCount`: no hay otra forma de escribir el consumidor. Este motor NUNCA
  * tuvo el bug de ADR-055 Contexto §1 (exclusivo de `ner-engine`): las cuatro
  * operaciones que cruzan el puerto (`renderPageInternal`/`rasterizePage` vía
- * `dispatch`; `loadDocument`/`unloadDocument`/`reprimeWorkers` vía
- * `broadcast`) tienen cada una UNA sola forma legítima de resultado,
+ * `dispatch`; `loadDocument`/`unloadDocument` vía `broadcast`;
+ * `reprimeWorkers` vía el emisor que le pasa el pool, ADR-278 §2) tienen cada una UNA sola forma legítima de resultado,
  * idéntica en el camino remoto (`worker/entry.ts` postea el `result` pelado
  * de la función de kernel correspondiente, sin sobre adicional) y en el
  * in-process (`IMMEDIATE_POOL` invoca la misma función de kernel) — ver el
@@ -123,7 +123,7 @@
  * cruzó — `broadcast` pasa por el mismo `postMessage`/mismo cast a ciegas
  * (`result as TResult` en `WorkerPool#sendBroadcastToWorker`,
  * `../../src/worker-pool.ts`, que ADR-055 §8 deja intacto por ser
- * transporte) que `dispatch`. De las tres operaciones que usan `broadcast`,
+ * transporte) que `dispatch`. De las operaciones de control,
  * solo `loadDocument` CONSUME un campo del resultado (`pageCount`) — tiene
  * decoder real. `unloadDocument`/`reprimeWorkers` nunca leen ningún campo
  * del valor resuelto (ver sus comentarios puntuales, más abajo en este
@@ -236,9 +236,9 @@
  * 3. La clave de cache es `documentId:pageIndex:kind:mode:scale:
  *    hash(replacements ++ annotations)` (ADR-031 §2, extendida con `scale`
  *    por ADR-037 §3).
- * 4. `PREVIEW_UPDATED.canvasBlobUrl` (§7): el host arma el blob a partir del
- *    `ImageData` que devuelve el kernel (`encodeImageData` → `convertToBlob`,
- *    ADR-034 §3). El Orchestrator no crea el blob: solo lo rastrea y revoca
+ * 4. `PREVIEW_UPDATED.canvasBlobUrl` (§7): el host arma el blob a partir de
+ *    los bytes codificados que devuelve el kernel (`encodeImageData` →
+ *    `convertToBlob`, ADR-034 §3). El Orchestrator no crea el blob: solo lo rastrea y revoca
  *    (ADR-034 §5).
  * 5. El cast `as unknown as CanvasRenderingContext2D` (ADR-031 §4, único de
  *    este paquete) vive ahora en `./worker/kernel.ts#renderPageOntoContext`
@@ -374,8 +374,8 @@ interface RenderDispatchParams {
 interface RenderJobPool {
   dispatch(params: RenderDispatchParams): Promise<unknown>;
   /**
-   * Broadcast (ADR-043 §4): usado por `loadDocument`/`unloadDocument`/
-   * `reprimeWorkers` — a diferencia de `dispatch` (un job a UN worker), un
+   * Broadcast (ADR-043 §4): usado por `loadDocument`/`unloadDocument` — a
+   * diferencia de `dispatch` (un job a UN worker), un
    * control debe llegar a TODOS los workers vivos del pool. `run` es el
    * fallback in-process (in-process: `broadcast` degenera en una sola
    * invocación de `run()`, ADR-043 §4).
@@ -429,15 +429,6 @@ function describeDispatchResultShape(value: unknown): string {
 // ante cualquier otra forma LANZA (ADR-055 §3): devolver un default en
 // silencio es exactamente el modo de falla que este mecanismo cierra. ───
 
-function isImageData(value: unknown): value is ImageData {
-  return (
-    isRecord(value) &&
-    value.data instanceof Uint8ClampedArray &&
-    typeof value.width === "number" &&
-    typeof value.height === "number"
-  );
-}
-
 const ENCODED_IMAGE_FORMATS: ReadonlySet<string> = new Set(["png", "jpeg"]);
 
 function isEncodedPageImage(value: unknown): value is EncodedPageImage {
@@ -466,10 +457,6 @@ function isKernelRenderResult(value: unknown): value is KernelRenderResult {
     isRecord(value) &&
     // ADR-244 §3: opcional; si viene, tiene que tener una de las dos formas.
     (value.textVisibility === undefined || isTextVisibility(value.textVisibility)) &&
-    // ADR-156 §2: `imageData` es opcional — presente en `mode: "full"`,
-    // ausente en `mode: "preview"`. Las dos formas son legítimas; ausente no
-    // es "forma no reconocida".
-    (value.imageData === undefined || isImageData(value.imageData)) &&
     isEncodedPageImage(value.encoded) &&
     // ADR-062 §1: `degraded` es obligatorio en el resultado del kernel (array
     // vacío cuando no hay ninguna). Se valida acá y no se tolera ausente:
@@ -517,7 +504,7 @@ function isPreviewInteractionGeometry(value: unknown): value is PreviewInteracti
 /**
  * Decodifica el resultado de `pool.dispatch` en `renderPageInternal`
  * (operación 1/4): única forma legítima, `KernelRenderResult`
- * (`{ imageData: ImageData, encoded: EncodedPageImage }`,
+ * (`{ encoded: EncodedPageImage, degraded: Annotation[] }`,
  * `worker/kernel.ts#kernelRenderPage`) — ver `worker/entry.ts`, que postea
  * el `result` de esa función pelado, sin sobre ("ADR-042: COMPLETED.result
  * es unknown a nivel de transporte — compila directo, sin cast").
@@ -552,8 +539,8 @@ function decodeKernelRenderResult(
     documentId,
     pageIndex,
     "RenderJobPool.dispatch() resolvió con una forma no reconocida: se esperaba " +
-      "{ imageData?: ImageData, encoded: EncodedPageImage, degraded: Annotation[] } (KernelRenderResult, " +
-      "imageData presente solo en mode: 'full' desde ADR-156) (worker/kernel.ts#kernelRenderPage) " +
+      "{ encoded: EncodedPageImage, degraded: Annotation[] } (KernelRenderResult) " +
+      "(worker/kernel.ts#kernelRenderPage) " +
       "— misma forma en el camino remoto y en el in-process (ADR-055 §2). Devolver un default en silencio está prohibido " +
       `(ADR-055 §3). Forma recibida: ${describeDispatchResultShape(dispatchResult)}.`,
   );
@@ -791,10 +778,8 @@ function previewSchedulerKey(
  * ADR-156: **no lleva `imageData`**, en ningún `mode`. Nadie fuera de este
  * motor lo leía (verificado sobre todo el repo) — dentro, solo lo leían el
  * contador de bytes de abajo y `toPublicOutput`, que lo copiaba a un campo
- * público que tampoco consumía nadie. En `mode: "full"` el kernel sigue
- * devolviendo `imageData` (sin cambios ahí), pero esta entrada ya no lo
- * retiene: se descarta una vez decodificado, junto con el resto del
- * `KernelRenderResult` que no hace falta cachear.
+ * público que tampoco consumía nadie. Desde ADR-278 §1 el kernel tampoco lo
+ * devuelve.
  */
 interface InternalCacheEntry {
   readonly documentId: string;
@@ -1037,24 +1022,23 @@ export class RenderEngine implements IEngine {
   }
 
   /**
-   * Re-priming (ADR-043 §5): re-envía `load-document` (vía `broadcast`, que
-   * llega a TODOS los workers vivos, incluido el recién creado) para cada
-   * documento actualmente retenido. Invocado por el façade (`create-core.ts`)
-   * como `onWorkerCreated` de la `RenderPool` real — `WorkerPool#workerForSlot`
-   * lo espera (`await`) antes de que ese worker acepte cualquier job
-   * `render-page`. No forma parte de la interfaz pública documentada
-   * (Render_Engine.md §6): wiring interno entre este motor y su pool, mismo
-   * criterio que `PipelineOrchestratorOptions` en `orchestrator.ts`. Reenviar
-   * a workers que YA tienen el documento cargado es redundante pero
-   * inofensivo (recarga determinística, ADR-030 §1) — se prioriza la
-   * simplicidad de reusar `broadcast` tal cual sobre evitar ese resend.
+   * Re-priming (ADR-043 §5): envía `load-document` de cada documento retenido
+   * **solo al worker nuevo**, a través de `send` (ADR-278 §2): los demás ya
+   * los tienen. El façade (`create-core.ts`) lo invoca como `onWorkerCreated`
+   * de la `RenderPool` real, y `WorkerPool#workerForSlot` lo espera (`await`)
+   * antes de que ese worker acepte cualquier job `render-page`. Todos los
+   * envíos salen de forma síncrona: un `loadDocument`/`unloadDocument`
+   * posterior queda detrás de ellos en la cola del worker. No forma parte de
+   * la interfaz pública documentada (Render_Engine.md §6): wiring interno
+   * entre este motor y su pool, mismo criterio que
+   * `PipelineOrchestratorOptions` en `orchestrator.ts`.
    *
    * ADR-050 §2: si el documento retenido tiene `password` (PDF protegido), se
    * reenvía también en el `LoadDocumentPayload` — sin esto, un worker
    * reemplazado tras crash no podría recargar un documento protegido y el
    * preview quedaría muerto en silencio (alternativa C descartada del ADR).
    */
-  async reprimeWorkers(): Promise<void> {
+  async reprimeWorkers(send: (payload: unknown) => Promise<unknown>): Promise<void> {
     if (this.ctx === null) return;
     const ctx = this.ctx;
     await Promise.all(
@@ -1065,21 +1049,19 @@ export class RenderEngine implements IEngine {
           ...(doc.password !== undefined ? { password: doc.password } : {}),
         };
         // ADR-055 (operación 4/4 — ver nota de cabecera): el resultado que
-        // resuelve `broadcast` tampoco se lee acá, mismo motivo que
+        // resuelve `send` tampoco se lee acá, mismo motivo que
         // `unloadDocument`. A diferencia de `loadDocument`, re-primear no
         // necesita revalidar `pageCount` (el host ya lo tiene, retenido de
         // la carga original en `RetainedDocument`) — solo le interesa si el
-        // broadcast RECHAZÓ (capturado por `.catch` abajo), nunca la forma
+        // envío RECHAZÓ (capturado por `.catch` abajo), nunca la forma
         // de lo que resolvió. Sin decoder por el mismo motivo que
         // `unloadDocument`: no hay consumo que proteger.
-        return this.pool
-          .broadcast(payload, () => kernelLoadDocument(payload))
-          .catch((err: unknown) => {
-            ctx.logger.warn("Fallo al re-primear un RenderWorker nuevo con un documento vigente.", {
-              documentId,
-              reason: err instanceof Error ? err.message : String(err),
-            });
+        return send(payload).catch((err: unknown) => {
+          ctx.logger.warn("Fallo al re-primear un RenderWorker nuevo con un documento vigente.", {
+            documentId,
+            reason: err instanceof Error ? err.message : String(err),
           });
+        });
       }),
     );
   }
@@ -1433,7 +1415,7 @@ export class RenderEngine implements IEngine {
       maxRetriesOverride: 0,
     });
     // ADR-055 §2: dispatchResult es unknown — decodeKernelRenderResult es el
-    // único paso permitido antes de tocar imageData/encoded (nunca un cast a
+    // único paso permitido antes de tocar encoded (nunca un cast a
     // ciegas). Ver su comentario más arriba (junto a IMMEDIATE_POOL).
     const kernelResult = decodeKernelRenderResult(dispatchResult, documentId, pageIndex);
     if (
@@ -1473,8 +1455,6 @@ export class RenderEngine implements IEngine {
     checkpoint();
 
     const durationMs = Date.now() - startedAt;
-    // ADR-156: `kernelResult.imageData` (presente solo en mode: "full") se
-    // descarta acá — la entrada interna no lo retiene en ningún `mode`.
     const entry: InternalCacheEntry = {
       documentId,
       pageIndex,

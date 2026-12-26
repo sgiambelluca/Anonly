@@ -640,7 +640,7 @@ export function buildReport(): Report {
   push("## 5. Choques");
   push("### 5.1 El catálogo argentino vigente (AR activo) sobre cada corpus");
   push(
-    "Se corren los quince patrones de `DEFAULT_PATTERNS_AR` (`BASE_CATALOG` del motor) tal como están, con su checksum, la guarda de corrida y el match más largo. Lo que importa: qué tapa AR de los datos del país (y si lo tapa entero), y qué tapa de más.",
+    "Se corren los dieciocho patrones de `DEFAULT_PATTERNS_AR` (`BASE_CATALOG` del motor) tal como están, con su checksum, la guarda de corrida y el match más largo. Lo que importa: qué tapa AR de los datos del país (y si lo tapa entero), y qué tapa de más.",
   );
   const arChoqueJson: unknown[] = [];
   const sampleLimit = 14;

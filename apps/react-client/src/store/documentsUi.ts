@@ -22,10 +22,16 @@ interface DocumentsUiState {
     readonly kind: TabKind;
     readonly confirmation: CloseConfirmation;
   } | null;
+  /** «Exportar varios» (ADR-281 §3). */
+  readonly batchOpen: boolean;
+  /** Se pidió cerrar la aplicación, o reiniciarla para actualizar, con trabajo sin exportar. */
+  readonly leaving: "close" | "update" | null;
 }
 
 export const useDocumentsUi = create<DocumentsUiState>(() => ({
   listOpen: false,
   passwordOpen: false,
   closing: null,
+  batchOpen: false,
+  leaving: null,
 }));

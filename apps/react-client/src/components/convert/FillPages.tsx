@@ -8,6 +8,7 @@ import type { PdfFormField } from "@anonly/anonymization-core";
 import { XIcon } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, type CSSProperties, type PointerEvent } from "react";
 
+import { undoFill } from "../../core-adapter/fillHistory.js";
 import {
   clickPage,
   dragStampTo,
@@ -21,11 +22,11 @@ import {
   setField,
   startStampChange,
   stretchStamp,
-  undoStamps,
   writeStamp,
 } from "../../core-adapter/formFill.js";
 import { useConvertStore, type ConvertFile } from "../../store/convert.store.js";
 import { useFillStore } from "../../store/fill.store.js";
+import { usePdfTextStore } from "../../store/pdfText.store.js";
 import { showToast } from "../common/toast.js";
 import { formatFileSize } from "../export/exportProgressFormat.js";
 import { shortcutHint } from "../toolbar/shortcutHint.js";
@@ -41,6 +42,7 @@ import {
   type Point,
 } from "./fillTools.js";
 import { PdfHeader } from "./PdfHeader.js";
+import { TextBlocks } from "./TextBlocks.js";
 import { usePageImage } from "./usePageImage.js";
 import { useUndoKey } from "./useUndoKey.js";
 
@@ -53,7 +55,7 @@ const FIELD =
 export function FillPages({ file }: { readonly file: ConvertFile }) {
   const editable = useConvertStore((state) => state.phase === "choose");
   const form = useFillStore((state) => state.form);
-  useUndoKey(editable, undoStamps);
+  useUndoKey(editable, undoFill);
   // Escape suelta la herramienta: si no, no se puede tocar lo que ya está puesto.
   useEffect(() => {
     if (!editable) return;
@@ -93,6 +95,7 @@ function FillPage({
   readonly page: PageSize;
   readonly editable: boolean;
 }) {
+  const changed = usePdfTextStore((state) => state.drawn.get(index)?.url);
   const wide = Math.max(1, page.height / page.width);
   const { ref, image } = usePageImage<HTMLDivElement>(
     fileId,
@@ -147,12 +150,13 @@ function FillPage({
     >
       {image === null ? null : (
         <img
-          src={image.url}
+          src={changed ?? image.url}
           alt=""
           draggable={false}
           className="absolute inset-0 h-full w-full select-none"
         />
       )}
+      <TextBlocks pageIndex={index} page={page} visible={image !== null} editable={editable} />
       {(fields ?? []).flatMap((field) =>
         field.readOnly
           ? []
@@ -339,7 +343,7 @@ function erase(stamp: FillStamp): void {
   removeStamp(stamp.id);
   showToast({
     title: `${STAMP_NAME[stamp.kind]}: fuera de la página`,
-    actions: [{ label: "Deshacer", shortcut: shortcutHint("undo"), run: undoStamps }],
+    actions: [{ label: "Deshacer", shortcut: shortcutHint("undo"), run: undoFill }],
   });
 }
 

@@ -48,6 +48,10 @@ export interface PageOverview {
   readonly height: number;
   readonly origin?: "unseen-text";
   readonly hiddenLayerInWords?: true;
+  /** ADR-279 §1: su lectura con OCR, entera o por regiones, no terminó bien. */
+  readonly unread?: true;
+  /** ADR-279 §1: la búsqueda de nombres no terminó en ella. Ausente con los nombres apagados. */
+  readonly namesNotSearched?: true;
 }
 
 export interface AnonymizationCoreEngines {
@@ -123,7 +127,10 @@ export interface IPipelineOrchestrator {
    * Re-análisis parcial preservando ediciones (ADR-038 §1, Orchestrator.md
    * §6/§13.18-§13.22): re-corre Regex/NER y/o re-OCR sobre un documento ya
    * cargado sin perder grupos/reglas/conflictos editados por el usuario.
-   * Precondición: `stage ∈ {Ready, Failed}` (si no, `InvalidInputError`).
+   * Precondición: `stage ∈ {Ready, Done, Failed}` (si no, `InvalidInputError`; ADR-040).
+   * ADR-279 §2: `{ retryIncomplete: true }` reintenta solo las páginas con `unread`
+   * o `namesNotSearched`; va solo en el patch, no vale con stage `Failed` y sin
+   * nada pendiente no hace nada.
    */
   reanalyze(documentId: string, patch: ReanalyzeConfigPatch): Promise<void>;
   /**
@@ -133,7 +140,8 @@ export interface IPipelineOrchestrator {
    * Valor ausente del documento -> no crea grupo, sin error: devuelve
    * occurrenceCount 0. Es el único modo en que el caller lo distingue de un
    * agregado exitoso (ADR-061 §6 errata) -- 0 NO lanza.
-   * Precondición: stage in {Ready, Failed} (si no, InvalidInputError).
+   * Precondición: stage in {Ready, Done} (si no, InvalidInputError; ADR-277 §2).
+   * Desde Done el documento vuelve a Ready.
    * ADR-219 §1: `request.entityType` es un `EntityType` o un tipo propio guardado
    * (`EngineConfig.detection.userTypes`) o de este documento
    * (`getDocumentEntityTypes`). Si no -> InvalidInputError, sin tocar la sesión.

@@ -6,6 +6,35 @@ El versionado sigue [Semantic Versioning](https://semver.org/lang/es/).
 
 Acá se resumen los cambios para quienes usan Anonly. Al correr `pnpm run version`, [Changesets](./.changeset/README.md) genera el historial técnico en el `CHANGELOG.md` de cada paquete.
 
+## 1.3.2
+
+### Corregir el texto de un PDF
+
+- En **Editar y firmar**, hacé clic en un texto para corregirlo. El párrafo se reacomoda, y lo que está abajo se corre si hace falta.
+- También podés moverlo, sacarlo y cambiarle el color o el tamaño. Un solo **Deshacer** sirve para lo corregido y lo agregado.
+- Si al PDF le faltan letras para lo que escribiste, Anonly usa una parecida y te avisa.
+- **Corregir no es anonimizar**: el mismo dato puede seguir en otra parte del archivo.
+
+### Exportar y cuidar el trabajo
+
+- Exportá varios documentos juntos, en una carpeta que elegís una sola vez.
+- Anonly pregunta antes de cerrar si hay trabajo sin exportar, y cuenta como exportado solo lo que se guardó.
+- Si alguna página quedó sin analizar, te dice cuál y la podés reintentar. También lo avisa antes de exportar.
+- Repasá de a una las sugerencias marcadas con «?», y agregá varios datos de una vez, uno por renglón.
+- Al revisar las palabras dudosas de un escaneo, **Atrás** te devuelve a la que aplicaste o salteaste sin querer.
+
+### Cambios en la detección
+
+- Los montos y las leyes ya no se toman por un dato, y se reconocen más formas de escribir uno.
+- Un nombre confirmado se busca en todo el documento, y las dudas se deciden con el documento entero leído.
+- El mismo documento puede dar un resultado distinto que en la versión anterior.
+
+### Limitaciones conocidas
+
+- Al corregir un PDF, el texto no pasa a la página siguiente: si no hay lugar, Anonly avisa.
+- No se corrigen los escaneos ni los textos en árabe o hebreo. Los renglones con números elevados y algunas letras poco comunes pueden cambiar de aspecto.
+- Siguen las de la 1.3.1, menos la de **Editar y firmar** sobre el texto del PDF.
+
 ## 1.3.1
 
 ### Revisar las palabras dudosas de un escaneo

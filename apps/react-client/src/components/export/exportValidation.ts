@@ -83,7 +83,7 @@ export interface ExportFormState {
   readonly includeMarkerLegend: boolean;
   /**
    * ADR-190 §4: páginas a tapar enteras porque tienen contenido que el OCR no
-   * pudo leer y el usuario no marcó nada a mano — "Tapar página entera" de la
+   * pudo leer y el usuario no marcó nada a mano — "Tapar la página entera" de la
    * confirmación de `ExportDialog`. Ausente/vacío dejan el export sin cambios
    * (`ExportOptions.coveredPages` es opcional, `Contracts.md`).
    */

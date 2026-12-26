@@ -257,7 +257,7 @@ Render/Orchestrator, sin una nueva etapa del pipeline.
 **Sale**: `ArrayBuffer` del PDF nuevo (transferido de vuelta al host) + `blobUrl` para descarga.
 **Eventos emitidos**: `EXPORT_STARTED`, `EXPORT_PROGRESS`, `EXPORT_FINISHED`, `EXPORT_FAILED`.
 **Errores**:
-- `EXPORT_FAILED` → reintento (1) → `PIPELINE_FAILED`.
+- `EXPORT_FAILED` → reintento (1) → el documento vuelve a la etapa que tenía (`Ready` o `Done`), sin `PIPELINE_FAILED` (ADR-277 §1).
 - `EXPORT_NO_ENABLED_GROUPS` → warning al usuario: "no hay grupos habilitados, el export será idéntico al original". No bloqueante (puede ser legítimo si el usuario desactivó todo).
 **Cancelación**: entre páginas, SLA < 200 ms.
 **Métricas**: `pagesExported`, `sizeBytes`, `durationMs`.

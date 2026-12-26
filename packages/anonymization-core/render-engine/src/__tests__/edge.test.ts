@@ -1500,10 +1500,10 @@ describe("RenderEngine — edge cases", () => {
     // una forma parcialmente válida no siempre explota con una excepción.
     // Acá: un `ImageData` sin `width` — `isImageData` lo rechaza por el
     // guard de tipo explícito, no porque leer `.width` lance.
-    it("renderPage throws even when the malformed shape would NOT crash a blind destructure (ImageData without width, ADR-055 §3)", async () => {
+    it("renderPage throws even when the malformed shape would NOT crash a blind destructure (encoded without widthPx, ADR-055 §3)", async () => {
       const pool = createResolvedRenderDispatchPool({
-        imageData: { data: new Uint8ClampedArray(4), height: 1, colorSpace: "srgb" },
-        encoded: { bytes: new ArrayBuffer(1), format: "png", widthPx: 1, heightPx: 1 },
+        encoded: { bytes: new ArrayBuffer(1), format: "png", heightPx: 1 },
+        degraded: [],
       });
       const pooledEngine = new RenderEngine(pool);
       await pooledEngine.init(ctx);

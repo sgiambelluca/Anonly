@@ -24,13 +24,18 @@ import {
   signFromDrawing,
   signFromPhoto,
 } from "../../core-adapter/formFill.js";
+import { blockById, changeText } from "../../core-adapter/pdfText.js";
+import { useConvertStore } from "../../store/convert.store.js";
 import { useFillStore } from "../../store/fill.store.js";
+import { usePdfTextStore } from "../../store/pdfText.store.js";
+import { Select } from "../common/Select.js";
 import { showToast } from "../common/toast.js";
 
 import { SECONDARY } from "./buttons.js";
-import { LINE_WIDTHS } from "./drawStyle.js";
+import { FONT_SIZES, LINE_WIDTHS } from "./drawStyle.js";
 import { isDrawTool, type FillStamp, type StampStyle, type StampTool } from "./fillTools.js";
 import { ColorRow, FontRow, Heading, Row, Segments } from "./optionControls.js";
+import { textNotes } from "./textNotes.js";
 
 interface Tool {
   readonly tool: StampTool;
@@ -90,6 +95,7 @@ export function FillOptions() {
       {tool === "signature" ? <SignatureSection /> : null}
       <ToolGroup title="Dibujar y marcar" tools={DRAWN} />
       <StyleSection />
+      <TextNotes />
     </>
   );
 }
@@ -100,8 +106,8 @@ function hint(tool: StampTool | null, fillable: boolean, unsigned: boolean): str
   if (isDrawTool(tool)) return "Arrastrá sobre la página para dibujar.";
   if (tool !== null) return "Hacé clic en la página donde va.";
   return fillable
-    ? "Hacé clic en los casilleros celestes para llenarlos, o elegí qué agregar."
-    : "Elegí qué agregar. Lo que pongas queda fijo en el PDF nuevo.";
+    ? "Hacé clic en un texto para corregirlo o en un casillero celeste para llenarlo, o elegí qué agregar."
+    : "Hacé clic en un texto para corregirlo, o elegí qué agregar.";
 }
 
 function ToolGroup({ title, tools }: { readonly title: string; readonly tools: readonly Tool[] }) {
@@ -163,11 +169,57 @@ const STYLE_OF: Partial<Record<StampTool | FillStamp["kind"], "text" | "highligh
   ellipse: "line",
 };
 
+/** Lo que no se pudo dejar igual, y por qué. */
+function TextNotes() {
+  const pages = usePdfTextStore((state) => state.pages);
+  const drawn = usePdfTextStore((state) => state.drawn);
+  const failed = usePdfTextStore((state) => state.failed);
+  const pageCount = useConvertStore((state) => state.files[0]?.opened?.pageCount ?? 0);
+  const notes = failed
+    ? ["No se pudo leer el texto de este PDF para corregirlo. Podés agregar cosas encima."]
+    : textNotes(pages, drawn, pageCount);
+  return (
+    <div role="status" className="flex flex-col gap-2 text-sm text-text-secondary empty:hidden">
+      {notes.map((note) => (
+        <p key={note}>{note}</p>
+      ))}
+    </div>
+  );
+}
+
+/** De un texto que el PDF ya trae: la letra es la suya. */
+function TextStyle({ id }: { readonly id: string }) {
+  const edit = usePdfTextStore((state) => state.edits[id]);
+  const block = blockById(id);
+  if (block === undefined) return null;
+  const size = Math.round(edit?.fontSize ?? block.fontSize);
+  const sizes = [...new Set([...FONT_SIZES, size])].sort((a, b) => a - b);
+  return (
+    <section className="flex flex-col gap-3 text-sm">
+      <Heading>Cómo sale</Heading>
+      <ColorRow
+        value={edit?.color ?? block.color}
+        onChange={(color) => changeText(id, { color })}
+      />
+      <Row label="Tamaño">
+        <Select
+          aria-label="Tamaño de la letra"
+          value={String(size)}
+          options={sizes.map((option) => ({ value: String(option), label: String(option) }))}
+          onChange={(value) => changeText(id, { fontSize: Number(value) })}
+        />
+      </Row>
+    </section>
+  );
+}
+
 /** De lo que está marcado o, si no, de lo próximo que se ponga. */
 function StyleSection() {
   const tool = useFillStore((state) => state.tool);
   const next = useFillStore((state) => state.style);
   const stamp = useFillStore((state) => state.stamps.find(({ id }) => id === state.selected));
+  const text = usePdfTextStore((state) => state.selected);
+  if (text !== null) return <TextStyle id={text} />;
   const kind = STYLE_OF[stamp?.kind ?? tool ?? "image"];
   if (kind === undefined) return null;
   const style: StampStyle = {

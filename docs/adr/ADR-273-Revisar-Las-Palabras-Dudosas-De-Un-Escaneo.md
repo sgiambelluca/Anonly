@@ -32,7 +32,8 @@ Con el archivo ya convertido, un botón ofrece revisar las palabras dudosas. Es 
 ven de a una, con el recorte de la hoja. **Ninguna palabra cambia sin que el usuario lo confirme.**
 
 La forma es la del recorrido de «Revisar entidad» (ADR-083): contador «3/8», opciones en la caja gris, «Actual» en la vigente, y
-«Cerrar», «Saltear» y «Aplicar».
+«Atrás», «Saltear» y «Aplicar». «Atrás» vuelve a la palabra anterior, también si se salteó; la flecha del título, al resultado
+(pedido del mantenedor, 2026-12-26: antes había un «Cerrar»).
 
 ### 2. Qué es una palabra dudosa
 

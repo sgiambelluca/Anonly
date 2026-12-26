@@ -86,6 +86,17 @@ async function prepare(page: Page): Promise<void> {
 
 async function openLines(page: Page): Promise<void> {
   await prepare(page);
+  await importLines(page);
+}
+
+/** Vuelve a empezar en la misma ventana, sin instalar otra vez las sondas de `prepare`. */
+async function reopenLines(page: Page): Promise<void> {
+  await openApp(page, "networkidle");
+  await startRenderTap(page);
+  await importLines(page);
+}
+
+async function importLines(page: Page): Promise<void> {
   const { file } = await lineDocumentFile("kind-switch-hold.pdf", LINES);
   await page.locator('input[type="file"]').setInputFiles(file);
   await expect(page.getByRole("button", { name: "Exportar" })).toBeVisible({ timeout: 45_000 });
@@ -161,6 +172,23 @@ function describeDraws(draws: ReadonlyArray<DrawRecord>, from: number): string {
   return `[${draws.map((draw) => `${draw.width}px @+${Math.round(draw.at - from)}ms`).join(", ")}]`;
 }
 
+/**
+ * Los dibujos de `pageLabel` que son de su propio lado. Mirando Original, la página sostiene la
+ * anonimizada hasta que llega la nítida (ADR-213 §3), y esa puede cambiar de escala mientras tanto:
+ * el canvas ya se rotula «original», pero no es una original a escala vieja. Se descarta solo lo que
+ * consta como anonimizado; una imagen de origen desconocido cuenta.
+ */
+async function ownDrawsSince(
+  page: Page,
+  mark: number,
+  pageLabel: string,
+): Promise<ReadonlyArray<DrawRecord>> {
+  const draws = await drawsSince(page, mark, pageLabel);
+  if (!pageLabel.endsWith("original")) return draws;
+  const held = await previewBlobsOf(page, "anonymized");
+  return draws.filter((draw) => !held.has(draw.src));
+}
+
 /** Espera al menos un dibujo de `pageLabel` posterior a `mark` y devuelve los que haya. */
 async function firstDrawsSince(
   page: Page,
@@ -168,12 +196,12 @@ async function firstDrawsSince(
   pageLabel: string,
 ): Promise<ReadonlyArray<DrawRecord>> {
   await expect
-    .poll(async () => (await drawsSince(page, mark, pageLabel)).length, {
+    .poll(async () => (await ownDrawsSince(page, mark, pageLabel)).length, {
       message: `algún dibujo de «${pageLabel}» después del cambio`,
       timeout: 20_000,
     })
     .toBeGreaterThan(0);
-  return drawsSince(page, mark, pageLabel);
+  return ownDrawsSince(page, mark, pageLabel);
 }
 
 /** El primer dibujo, y todos los que hubo, están a la escala del zoom: ninguno a la vieja. */
@@ -191,7 +219,7 @@ async function expectNeverOldScale(
   await expect
     .poll(
       async () => {
-        const all = await drawsSince(page, mark, pageLabel);
+        const all = await ownDrawsSince(page, mark, pageLabel);
         return all.every((draw) => near(draw.width, ZOOM));
       },
       { message: detail, timeout: 5_000 },
@@ -302,9 +330,9 @@ async function reanalyze(page: Page): Promise<void> {
   // «Idiomas del documento» es el ajuste que dispara `reanalyze` (ADR-038 §7).
   await settings.getByRole("checkbox", { name: "Inglés" }).click();
   await settings.getByRole("button", { name: "Guardar" }).click();
-  const confirm = page.getByRole("dialog", { name: "Reanalizar documento" });
+  const confirm = page.getByRole("dialog", { name: "Volver a analizar el documento" });
   await expect(confirm).toBeVisible();
-  await confirm.getByRole("button", { name: "Reanalizar" }).click();
+  await confirm.getByRole("button", { name: "Volver a analizar" }).click();
   await expect(confirm).toHaveCount(0, { timeout: 120_000 });
 }
 
@@ -391,16 +419,30 @@ for (const edit of EDITS) {
 test("conmutar a Original de inmediato tras un zoom mantiene la anonimizada y después aparece la nítida, sin dibujo a escala vieja", async ({
   page,
 }) => {
-  await openLines(page);
-  await visitBothAt100(page, "anonimizado");
-  // Los renders llegan 60 ms más tarde: el lado nuevo no está al conmutar, pero llega antes del tope.
-  await setWorkerMessageDelay(page, 60);
-  await zoomInThrice(page);
-
-  const mark = await drawLogLength(page);
-  const clickAt = await pageNow(page);
-  await showView(page, "original");
-  const draws = await firstDrawsSince(page, mark, label(1, "original"));
+  const attempt = async (open: (page: Page) => Promise<void>) => {
+    await open(page);
+    await visitBothAt100(page, "anonimizado");
+    // Los renders llegan 60 ms más tarde: el lado nuevo no está al conmutar, pero llega antes del tope.
+    await setWorkerMessageDelay(page, 60);
+    await zoomInThrice(page);
+    const mark = await drawLogLength(page);
+    const clickAt = await pageNow(page);
+    await showView(page, "original");
+    return { mark, clickAt, draws: await firstDrawsSince(page, mark, label(1, "original")) };
+  };
+  let result = await attempt(openLines);
+  // En una máquina lenta el render puede tardar más que el tope, y ahí lo decidido es mostrar la
+  // que haya (ADR-213): ese intento no dice nada. Una imagen vieja antes del tope sí es una falla.
+  for (let left = 2; left > 0; left -= 1) {
+    if ((result.draws[0]?.at ?? 0) - result.clickAt < HOLD_LIMIT_MS) break;
+    // Queda en el reporte: si aparece seguido, la imagen nítida está tardando de más.
+    test.info().annotations.push({
+      type: "reintento por render lento",
+      description: describeDraws(result.draws, result.clickAt),
+    });
+    result = await attempt(reopenLines);
+  }
+  const { mark, clickAt, draws } = result;
   const detail = `dibujos de «Página 1, original»: ${describeDraws(draws, clickAt)}`;
   test.info().annotations.push({ type: "dibujos", description: detail });
 

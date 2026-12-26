@@ -36,7 +36,7 @@ import {
 import { dismissToast } from "../components/common/toast.js";
 import { useDetectionStore } from "../store/detection.store.js";
 import { useDocumentStore } from "../store/document.store.js";
-import { useDocumentTabs } from "../store/documentTabs.js";
+import { useDocumentTabs, visibleTab } from "../store/documentTabs.js";
 import { useEntitiesStore } from "../store/entities.store.js";
 import { usePipelineStore } from "../store/pipeline.store.js";
 import { useRulesStore } from "../store/rules.store.js";
@@ -52,6 +52,7 @@ import {
 } from "./documentQueue.js";
 import { registerDocumentTypesPort } from "./documentTypesPort.js";
 import { useHistoryStore } from "./history.js";
+import { startExport } from "./startExport.js";
 
 import { getCore, getCoreWhenReady } from "./index.js";
 
@@ -458,18 +459,10 @@ export const actions = {
   },
 
   requestExport(options: ExportOptions): boolean {
-    const documentId = activeDocumentId();
-    if (documentId === null) return false;
-    const pipeline = usePipelineStore.getState();
-    if (pipeline.exportingVersion !== null) return false;
-    pipeline.setState({
-      exportingVersion: pipeline.currentVersion,
-      exportResult: null,
-      exportProgress: null,
-      error: null,
-    });
-    getCore().bus.emit(EventChannel.UI, EngineEvents.EXPORT_REQUESTED, { documentId, options });
-    return true;
+    const id = activeDocumentId();
+    if (id === null) return false;
+    const tab = visibleTab(useDocumentTabs.getState()) ?? { id, name: "", scope: null };
+    return startExport(tab, options);
   },
 
   // CANCEL_REQUESTED viaja por el canal `pipeline` (excepción documentada de

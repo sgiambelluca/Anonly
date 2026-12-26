@@ -29,6 +29,7 @@ import { removedGroupOverlapReveal } from "../conflicts/conflictResolution.js";
 import { editToast, recordEdit } from "./editHistory.js";
 import { typeChangeToastText } from "./editPreviews.js";
 import { typeSingular } from "./entityTypeLabels.js";
+import { SUGGESTIONS_DONE_TEXT, suggestionDecisionText } from "./suggestionWalk.js";
 import {
   discardedTextToastText,
   enabledToastText,
@@ -62,6 +63,24 @@ export function applyEnabled(params: {
     actions.updateGroup(entry.groupId, { enabled: params.next });
   }
   showToast(editToast({ title }, recorded));
+}
+
+/**
+ * Decidir una sugerencia (ADR-281 §1). «No es un dato» se emite aunque el grupo
+ * ya esté apagado: es la decisión lo que limpia `needsReview` (ADR-094 §4).
+ */
+export function applySuggestion(params: {
+  readonly group: EntityGroup;
+  readonly hide: boolean;
+  /** Era la última: el aviso dice que ya están todas. */
+  readonly last: boolean;
+}): void {
+  const title = suggestionDecisionText(params.group.canonicalValue, params.hide);
+  const recorded = recordEdit(title);
+  actions.updateGroup(params.group.id, { enabled: params.hide });
+  showToast(
+    editToast({ title, ...(params.last ? { description: SUGGESTIONS_DONE_TEXT } : {}) }, recorded),
+  );
 }
 
 /** Editar a mano el valor de reemplazo (`EditReplacementDialog`). */
@@ -262,12 +281,14 @@ export function applyManualOverlapResolution(params: {
   readonly conflictIds: ReadonlyArray<string>;
   readonly winner: "manual" | "detected";
   readonly value: string;
+  /** Cuántos datos distintos entran en la decisión: más de uno al agregar una lista. */
+  readonly valueCount?: number;
 }): void {
   const count = params.conflictIds.length;
+  const many = params.valueCount !== undefined && params.valueCount > 1;
+  const what = many ? `${params.valueCount} datos` : `«${params.value}»`;
   const recorded = recordEdit(
-    count === 1
-      ? `Resolviste el choque de «${params.value}»`
-      : `Resolviste ${count} choques de «${params.value}»`,
+    count === 1 ? `Resolviste el choque de ${what}` : `Resolviste ${count} choques de ${what}`,
   );
   for (const conflictId of params.conflictIds) {
     actions.resolveConflict(conflictId, { winner: params.winner });
@@ -280,7 +301,7 @@ export function applyManualOverlapResolution(params: {
       {
         title:
           params.winner === "manual"
-            ? `Ocultaste «${params.value}»${suffix}`
+            ? `Ocultaste ${what}${suffix}`
             : `Dejaste lo que ya estaba detectado${suffix}`,
         tone: "success",
       },

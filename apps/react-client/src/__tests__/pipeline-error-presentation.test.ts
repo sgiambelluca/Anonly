@@ -42,7 +42,7 @@ describe("getPipelineErrorPresentation", () => {
     expect(presentation?.message).not.toMatch(/WorkerPool|slot|transporte/);
     expect(presentation).toEqual({
       message:
-        "Se interrumpió uno de los procesos que analizan el documento. Recargá la página y probá de nuevo.",
+        "Se interrumpió uno de los procesos que analizan el documento. Cerralo y volvé a abrirlo.",
     });
   });
 

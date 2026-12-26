@@ -6,14 +6,14 @@
  *
  * Cada opción lleva su título y una línea que dice qué es. El menú es flotante
  * (UX-10): no mueve nada al abrirse. Es un disclosure con botones, mismo patrón
- * y mismas razones que `GroupContextMenu` (sin `role="menu"`: ese rol promete
- * navegación por flechas que no está implementada).
+ * que `GroupContextMenu`; las flechas y el foco son de `useMenuFocus`.
  */
 
 import { ChevronDownIcon, PlusIcon, type LucideIcon } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { useEscapeClosesMenu } from "./useEscapeClosesMenu.js";
+import { useMenuFocus } from "./useMenuFocus.js";
 
 export interface AddMenuOption {
   readonly key: string;
@@ -53,6 +53,8 @@ export function AddMenu({ options, menuLabel, size = "md", wide = false }: AddMe
   // `Esc` cierra el menú y no el diálogo que lo contiene («Formatos de detección»).
   const close = useCallback(() => setOpen(false), []);
   useEscapeClosesMenu(open, close);
+  const menuRef = useRef<HTMLDivElement>(null);
+  useMenuFocus(open, menuRef);
 
   return (
     <div ref={containerRef} className="relative shrink-0">
@@ -68,6 +70,7 @@ export function AddMenu({ options, menuLabel, size = "md", wide = false }: AddMe
       </button>
       {open ? (
         <div
+          ref={menuRef}
           role="group"
           aria-label={menuLabel}
           className={`absolute right-0 top-full z-50 mt-1.5 ${wide ? "w-[340px]" : "w-[280px]"} rounded-xl border border-border bg-bg-primary p-1 shadow-md`}

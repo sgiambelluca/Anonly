@@ -19,18 +19,17 @@ import {
   type StampTool,
 } from "../components/convert/fillTools.js";
 import { EMPTY_FILL_STATE, useFillStore } from "../store/fill.store.js";
+import { usePdfTextStore } from "../store/pdfText.store.js";
 
+import { forgetFillHistory, remember } from "./fillHistory.js";
 import { forgetImages, keepCanvas, readImage } from "./pickedImages.js";
 
 import { getCoreWhenReady } from "./index.js";
 
-/** Para deshacer lo que se puso en la página. */
-let before: (readonly FillStamp[])[] = [];
-
 /** Empieza de cero, con la misma firma. */
 export function resetFill(fileId: string | null = null): void {
   if (useFillStore.getState().fileId === fileId && fileId !== null) return;
-  before = [];
+  forgetFillHistory();
   const { signature, style } = useFillStore.getState();
   useFillStore.setState({ ...EMPTY_FILL_STATE, fileId, signature, style });
 }
@@ -38,7 +37,7 @@ export function resetFill(fileId: string | null = null): void {
 /** Al salir de la pantalla se va también la firma. */
 export function forgetSignature(): void {
   forgetImages();
-  before = [];
+  forgetFillHistory();
   useFillStore.setState(EMPTY_FILL_STATE);
 }
 
@@ -67,7 +66,14 @@ export function setField(name: string, values: readonly string[]): void {
 
 // ─── Lo que se pone encima ───
 
+/** De a una cosa marcada por vez: lo agregado o lo que el PDF ya trae. */
+function leaveText(): void {
+  if (usePdfTextStore.getState().selected !== null)
+    usePdfTextStore.setState({ selected: null, writing: false });
+}
+
 export function pickTool(tool: StampTool): void {
+  leaveText();
   useFillStore.setState((state) => ({
     tool: state.tool === tool ? null : tool,
     selected: null,
@@ -77,6 +83,7 @@ export function pickTool(tool: StampTool): void {
 }
 
 export function selectStamp(id: string | null): void {
+  leaveText();
   const { stamps, selected } = useFillStore.getState();
   if (selected === id) return;
   // Un texto que quedó vacío no se ve y no se puede volver a tocar.
@@ -99,7 +106,7 @@ export async function pickPicture(file: File): Promise<boolean> {
 /** Cambia cómo sale lo próximo y, si hay algo marcado, también eso. */
 export function setStampStyle(patch: Partial<StampStyle>): void {
   const { selected, stamps } = useFillStore.getState();
-  if (selected !== null) before.push(stamps);
+  if (selected !== null) rememberStamps(stamps);
   useFillStore.setState((state) => ({
     style: { ...state.style, ...patch },
     stamps: state.stamps.map((stamp) =>
@@ -122,7 +129,7 @@ export function clickPage(pageIndex: number, x: number, y: number): void {
     style,
   });
   if (stamp === null) return;
-  before.push(stamps);
+  rememberStamps(stamps);
   useFillStore.setState({ stamps: [...stamps, stamp], tool: null, selected: id });
 }
 
@@ -141,7 +148,7 @@ export function drawOnPage(pageIndex: number, trail: readonly Point[]): void {
 export function finishDrawing(keep: boolean): void {
   const { draft, stamps } = useFillStore.getState();
   if (draft === null || !keep) return useFillStore.setState({ draft: null });
-  before.push(stamps);
+  rememberStamps(stamps);
   useFillStore.setState({ stamps: [...stamps, draft], draft: null, selected: draft.id });
 }
 
@@ -156,7 +163,7 @@ const pageOf = (stamp: FillStamp) =>
 
 /** Un arrastre pasa por muchos lugares y se deshace de una vez: se guarda al empezar. */
 export function startStampChange(): void {
-  before.push(useFillStore.getState().stamps);
+  rememberStamps(useFillStore.getState().stamps);
 }
 
 export function dragStampTo(id: string, x: number, y: number): void {
@@ -189,13 +196,15 @@ export function measureStamp(id: string, width: number, height: number): void {
 
 export function removeStamp(id: string): void {
   const { stamps } = useFillStore.getState();
-  before.push(stamps);
+  rememberStamps(stamps);
   useFillStore.setState({ stamps: stamps.filter((stamp) => stamp.id !== id), selected: null });
 }
 
-export function undoStamps(): void {
-  const stamps = before.pop();
-  if (stamps === undefined) return;
+function rememberStamps(stamps: readonly FillStamp[]): void {
+  remember(() => restoreStamps(stamps));
+}
+
+function restoreStamps(stamps: readonly FillStamp[]): void {
   // Escribir no es un paso: lo escrito después se conserva.
   const written = new Map(
     useFillStore

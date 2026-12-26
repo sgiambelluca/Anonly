@@ -734,7 +734,7 @@ export async function runClosureExportCase(
   await page.getByRole("button", { name: "Exportar", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "Exportar documento anonimizado" });
   await dialog.getByRole("button", { name: "Exportar", exact: true }).click();
-  const download = dialog.getByRole("link", { name: "Descargar" });
+  const download = dialog.getByRole("link", { name: "Guardar" });
   await expect(download).toBeVisible({ timeout: 240_000 });
   const produced = await captureDownload(
     app,

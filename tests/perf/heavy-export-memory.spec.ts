@@ -347,7 +347,7 @@ async function exportAndCapture(
     const afterCancel = await readProbe(page);
     const finished = afterCancel.events.some((event) => event.type === "EXPORT_FINISHED");
     const linkVisible = await dialog
-      .getByRole("link", { name: "Descargar" })
+      .getByRole("link", { name: "Guardar" })
       .isVisible()
       .catch(() => false);
     expect(finished).toBe(false);
@@ -377,14 +377,14 @@ async function exportAndCapture(
   // reabrimos el diálogo si hace falta para llegar al blobUrl vigente.
   await waitForEvent(page, "EXPORT_FINISHED", 240_000);
   let resultDialog = page.getByRole("dialog", { name: "Exportar documento anonimizado" });
-  let link = resultDialog.getByRole("link", { name: "Descargar" });
+  let link = resultDialog.getByRole("link", { name: "Guardar" });
   const linkVisible = await link.isVisible().catch(() => false);
   if (!linkVisible) {
     const toolbarExport = page.getByRole("button", { name: "Exportar" });
     await expect(toolbarExport).toBeVisible({ timeout: 10_000 });
     await toolbarExport.click();
     resultDialog = page.getByRole("dialog", { name: "Exportar documento anonimizado" });
-    link = resultDialog.getByRole("link", { name: "Descargar" });
+    link = resultDialog.getByRole("link", { name: "Guardar" });
   }
   await expect(link).toBeVisible({ timeout: 10_000 });
   const downloadName = await link.getAttribute("download");

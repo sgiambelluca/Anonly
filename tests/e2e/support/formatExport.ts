@@ -46,7 +46,7 @@ export async function exportRedacted(
     await expect(dialog.getByText(/salen solo como imagen/)).toBeVisible();
   }
   await dialog.getByRole("button", { name: "Exportar", exact: true }).click();
-  const link = dialog.getByRole("link", { name: "Descargar" });
+  const link = dialog.getByRole("link", { name: "Guardar" });
   await expect(link).toBeVisible({ timeout: 90_000 });
   await expect(link).toHaveAttribute("download", output === "Word limpio" ? /\.docx$/ : /\.pdf$/);
   const bytes = await captureDownload(app, () => link.click(), path);

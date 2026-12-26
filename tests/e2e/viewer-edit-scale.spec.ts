@@ -281,9 +281,9 @@ test("130 % en Anonimizado: un reanalyze desde Configuración no baja la escala"
     // «Idiomas del documento» es el ajuste que dispara `reanalyze` (ADR-038 §7).
     await settingsDialog.getByRole("checkbox", { name: "Inglés" }).click();
     await settingsDialog.getByRole("button", { name: "Guardar" }).click();
-    const confirm = page.getByRole("dialog", { name: "Reanalizar documento" });
+    const confirm = page.getByRole("dialog", { name: "Volver a analizar el documento" });
     await expect(confirm).toBeVisible();
-    await confirm.getByRole("button", { name: "Reanalizar" }).click();
+    await confirm.getByRole("button", { name: "Volver a analizar" }).click();
     await expect(confirm).toHaveCount(0, { timeout: 120_000 });
   });
 });

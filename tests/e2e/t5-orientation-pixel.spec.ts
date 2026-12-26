@@ -276,9 +276,9 @@ test("T-5 reconoce giros de píxeles intercalados y exporta la censura", async (
   await expect(settingsDialog).toBeVisible();
   await settingsDialog.getByRole("checkbox", { name: "Inglés" }).click();
   await settingsDialog.getByRole("button", { name: "Guardar" }).click();
-  const reanalyzeDialog = page.getByRole("dialog", { name: "Reanalizar documento" });
+  const reanalyzeDialog = page.getByRole("dialog", { name: "Volver a analizar el documento" });
   await expect(reanalyzeDialog).toBeVisible();
-  await reanalyzeDialog.getByRole("button", { name: "Reanalizar" }).click();
+  await reanalyzeDialog.getByRole("button", { name: "Volver a analizar" }).click();
   await expect(reanalyzeDialog).toHaveCount(0, { timeout: 300_000 });
   await expect
     .poll(
@@ -395,7 +395,7 @@ test("T-5 reconoce giros de píxeles intercalados y exporta la censura", async (
   await page.getByRole("button", { name: "Exportar" }).click();
   const dialog = page.getByRole("dialog", { name: "Exportar documento anonimizado" });
   await dialog.getByRole("button", { name: "Exportar" }).click();
-  const downloadLink = dialog.getByRole("link", { name: "Descargar" });
+  const downloadLink = dialog.getByRole("link", { name: "Guardar" });
   await expect(downloadLink).toBeVisible({ timeout: 300_000 });
   const outputDir = resolve(".measure", "t5-e2e", `orientation-${Date.now()}`);
   await mkdir(outputDir, { recursive: true });
