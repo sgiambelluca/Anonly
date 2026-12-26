@@ -5,7 +5,7 @@ import { createRequire } from "node:module";
 import { inflateSync } from "node:zlib";
 
 import { init, type WrappedPdfiumModule } from "@embedpdf/pdfium";
-import { PDFDocument, PDFRawStream, rgb, StandardFonts, TextRenderingMode } from "pdf-lib";
+import { degrees, PDFDocument, PDFRawStream, rgb, StandardFonts, TextRenderingMode } from "pdf-lib";
 import { beforeAll, describe, expect, it } from "vitest";
 
 import { textNotes } from "../components/convert/textNotes.js";
@@ -426,6 +426,55 @@ describe("texto dibujado más de una vez", () => {
     const empty = moved.drawPage(0, { [again]: { text: "" } }, 300);
     expect(empty.rgba.every((value) => value === 255)).toBe(true);
     moved.close();
+  });
+
+  it.each(["Allende y Guillermo, calle 11", "Total..........500"])(
+    "letra por letra, las que se repiten no son copias: %s",
+    async (line) => {
+      const source = await PDFDocument.create();
+      const font = await source.embedFont(StandardFonts.Helvetica);
+      const sheet = source.addPage([595, 842]);
+      let x = 60;
+      for (const char of line) {
+        if (char !== " ") sheet.drawText(char, { x, y: 700, size: 12, font });
+        x += font.widthOfTextAtSize(char, 12);
+      }
+      const pdf = open(await source.save());
+      const [block] = pdf.readPage(0).blocks;
+      expect(block?.text).toBe(line);
+      const saved = pdf.save({ [block?.id ?? ""]: { text: `${line} y más` } });
+      pdf.close();
+      expect(texts(saved)).toEqual([`${line} y más`]);
+    },
+  );
+
+  it("letra por letra y con sombra, se va todo", async () => {
+    const bytes = await made((draw) => {
+      for (const shift of [1, 0])
+        Array.from("Guillermo").forEach((char, i) => {
+          draw(char, 60 + i * 7 + shift, 700 - shift);
+        });
+    });
+    const pdf = open(bytes);
+    const { blocks } = pdf.readPage(0);
+    expect(blocks.map(({ text }) => text.replaceAll(" ", ""))).toEqual(["Guillermo"]);
+    const empty = pdf.drawPage(0, { [blocks[0]?.id ?? ""]: { text: "" } }, 300);
+    expect(empty.rgba.every((value) => value === 255)).toBe(true);
+    pdf.close();
+  });
+
+  it("en una hoja girada no ofrece lo que se ve de costado", async () => {
+    const source = await PDFDocument.create();
+    const font = await source.embedFont(StandardFonts.Helvetica);
+    const sheet = source.addPage([595, 842]);
+    sheet.setRotation(degrees(90));
+    sheet.drawText("De costado", { x: 60, y: 700, size: 12, font });
+    sheet.drawText("Derecho", { x: 300, y: 300, size: 12, font, rotate: degrees(90) });
+    const pdf = open(await source.save());
+    const { blocks, locked } = pdf.readPage(0);
+    pdf.close();
+    expect(blocks.map(({ text }) => text)).toEqual(["Derecho"]);
+    expect(locked).toBeGreaterThan(0);
   });
 
   it("dos textos iguales en lugares distintos son dos", async () => {
