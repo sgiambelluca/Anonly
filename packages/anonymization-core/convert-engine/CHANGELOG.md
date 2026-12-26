@@ -1,5 +1,13 @@
 # @anonly/convert-engine
 
+## 1.3.2
+
+### Patch Changes
+
+- @anonly/ooxml@1.3.2
+- @anonly/pdf-text@1.3.2
+- @anonly/shared@1.3.2
+
 ## 1.3.1
 
 ### Patch Changes
