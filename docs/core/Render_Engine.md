@@ -5,7 +5,9 @@
 > Renderiza páginas del PDF (original o anonimado) a imágenes usando OffscreenCanvas en Web Workers. Produce highlight de grupos habilitados y aplica reemplazos visualmente según `ReplacementMode`. Soporta preview incremental y render full para export.
 
 **EngineId**: `render`
-**Versión del spec**: 1.23.1
+**Versión del spec**: 1.23.2
+
+> **Nota (v1.23.2, ADR-278, 2026-12-25 — sin trabajo de más)**: el kernel no devuelve píxeles crudos tampoco en `mode: "full"`: `KernelRenderResult` pierde `imageData`. El re-priming (ADR-043 §5) va solo al worker nuevo, no a todos. Sin cambios en la interfaz pública ni en la imagen.
 
 > **Nota (v1.23.1, ADR-261, 2026-12-23 — los lienzos se sueltan)**: el kernel pone en 0 el ancho y el alto de cada `OffscreenCanvas` apenas saca sus píxeles o lo codifica, también si el dibujo o la codificación fallan o se cancelan. Ningún píxel cambia. Ver §12.
 
@@ -646,6 +648,8 @@ RenderPageOutput {
 | `cancelled waiter leaves the queue without leaking a slot` | `preview-scheduler.test.ts` | unit | ADR-144: cancelar una espera no bloquea a las que siguen ni pierde cupo |
 | `visible RENDER_REQUESTED preempts queued mediated previews` | `unit.test.ts` | unit | ADR-144 §7 de punta a punta: el pedido del visor pasa delante de los renders mediados encolados |
 | `two callers coalesced on the same key both end up with the final render, not the obsolete one` | `unit.test.ts` | unit | caso 38, ADR-189 §2: cada invocación que sigue la escala vigente revalida después del `await` |
+| `full render does not carry raw pixels from the kernel` | `unit.test.ts` | unit | ADR-278 §1 |
+| `reprimeWorkers sends every open document only through the given sender` | `unit.test.ts` | unit | ADR-278 §2: con contraseña si la tiene, y sin `broadcast` |
 
 Fixtures: `tests/fixtures/text-10p.pdf`, `scanned-10p.pdf`, una página con rotación.
 
@@ -714,6 +718,7 @@ Fixtures: `tests/fixtures/text-10p.pdf`, `scanned-10p.pdf`, una página con rota
 - [x] 36. (1.2, frente 6 — **ADR-244 §3**) `visibilityWords` en `RenderPageInput` y en `RenderPagePayload` (`@anonly/shared`, `03_Data_Model.md` §18), y `textVisibility` en `RenderPageOutput` y en el resultado del job. En `kernelRenderPage`: copia del dibujo A antes de tapar, segundo dibujo con la lista filtrada y el testigo, las cuatro comprobaciones, la prueba por palabra con el alto, el área propia y los tramos, y el `cleanup()` de ADR-232 al final. Las constantes `TEXT_VISIBILITY_*` de `Contracts.md` §6 van en `@anonly/shared`. Las páginas trampa de las rondas 1 a 4 del spike (`roadmap/formatos/`) se rearman como fixtures sintéticos, más las cuatro que el spike no midió (ADR-244 §3). Casos 42-49 de §13 y ocho filas de §14.
 
 - [x] 37. (1.2, frente 4 — **ADR-243 §9, punto 4**) `coverImagePart` (su semántica, junto a la de `renderLegendPages`), con `CoverImagePartPayload` en `@anonly/shared` como sexto caso de la discriminación por forma del entry-point (ADR-043 §4). Las filas de §14 de `coverImagePart` y la del sexto caso del entry-point.
+- [x] 38. (1.3.2 — **ADR-278**) El kernel no devuelve `imageData` en ningún modo, y `reprimeWorkers` envía solo al worker nuevo.
 
 ---
 

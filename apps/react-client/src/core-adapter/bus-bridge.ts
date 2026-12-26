@@ -123,7 +123,10 @@ export function subscribe(
         currentVersion: 0,
         exportedVersion: null,
         exportingVersion: null,
+        savedVersion: null,
+        saveOutcome: null,
         exportResult: null,
+        exportOptions: null,
       });
       // Documento nuevo, cuenta nueva: si no, el aviso de un análisis viejo
       // sobrevive al siguiente y acusa a un documento que no tuvo el problema.
@@ -305,6 +308,8 @@ export function subscribe(
         exportingVersion: null,
         exportProgress: null,
       });
+      // ADR-279: un reanálisis cortado deja páginas a medias; el aviso sale de acá.
+      if (reanalyzeInFlight) readDocumentOverview(stores, payload.documentId);
     }),
   );
 

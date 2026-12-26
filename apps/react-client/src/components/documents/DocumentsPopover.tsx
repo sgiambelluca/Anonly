@@ -4,6 +4,7 @@ import { ArrowUpToLineIcon, GripVerticalIcon, XIcon } from "lucide-react";
 import { useRef, useState, type HTMLAttributes, type KeyboardEvent } from "react";
 
 import { movePendingDocument } from "../../core-adapter/documentQueue.js";
+import { useDocumentsUi } from "../../store/documentsUi.js";
 import { useDocumentTabs, type DocumentTab } from "../../store/documentTabs.js";
 import { Button } from "../common/Button.js";
 
@@ -34,6 +35,7 @@ export function DocumentsPopover({
     tabs.map((item, index) => ({ item, kind: kinds[index] ?? "waiting" })),
     paused,
   );
+  const canExportSeveral = kinds.filter((kind) => kind === "ready").length > 1;
   const working = kinds.some((kind) => kind === "analysing" || kind === "waiting");
 
   /** Mueve y cuenta dónde quedó: con el teclado no hay arrastre que mirar. */
@@ -52,7 +54,18 @@ export function DocumentsPopover({
     >
       <div className="flex h-[60px] shrink-0 items-center justify-between pl-4 pr-3">
         <h2 className="text-base font-semibold text-text-primary">Documentos</h2>
-        {working ? <PauseButton /> : null}
+        <div className="flex items-center gap-2">
+          {canExportSeveral ? (
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={() => useDocumentsUi.setState({ listOpen: false, batchOpen: true })}
+            >
+              Exportar varios
+            </Button>
+          ) : null}
+          {working ? <PauseButton /> : null}
+        </div>
       </div>
       <div className="flex min-h-0 flex-col gap-3.5 overflow-y-auto px-3 pb-3">
         {sections.map((section) => (

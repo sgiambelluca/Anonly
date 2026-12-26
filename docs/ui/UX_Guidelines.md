@@ -941,17 +941,13 @@ dato existe de verdad.
 ### 8.3 Progreso de export
 
 - Tras "Exportar": `EXPORT_STARTED` → barra de progreso con `EXPORT_PROGRESS`.
-- Al finalizar: `EXPORT_FINISHED` → "Descargar" + "Exportar otro".
-- **Tras apretar "Descargar"**, el panel confirma —"Se descargó *nombre*"— y ofrece las salidas:
-  "Descargar de nuevo", "Abrir otro documento" (cierra el documento y vuelve a ①) y "Listo".
-
-  > **No afirma que la descarga terminó bien**, y es deliberado: el navegador no da ninguna señal de
-  > éxito ni de fallo para un `<a download>`. El panel dice lo que sí es cierto —el archivo se
-  > generó y se mandó a descargar— y deja el reintento a la vista en vez de esconderlo detrás de un
-  > fallo que no se puede detectar. En una herramienta cuyo resultado **es** el archivo, afirmar un
-  > éxito que no se verificó es la mentira más cara posible.
+- Al finalizar: `EXPORT_FINISHED` → "Cambiar opciones" + "Guardar".
+- **Tras apretar "Guardar"**, el contenedor avisa cómo terminó: guardado, cancelado o cortado
+  (ADR-280 §2). Solo con la copia guardada aparece "Listo" y el documento cuenta como exportado.
+  Si se canceló o se cortó, el panel lo dice y "Guardar" queda a la vista. Para abrir otro
+  documento se usan las pestañas.
 - **Cerrar el diálogo no pierde el resultado**: mientras haya un `exportResult` vigente, reabrirlo
-  muestra el resultado (con su "Descargar" y el nombre que se usó), no un formulario en blanco.
+  muestra el resultado (con su "Guardar" y el nombre que se usó), no un formulario en blanco.
   Antes el `blobUrl` seguía existiendo en `pipeline.store` y la UI no tenía **ningún** camino de
   vuelta a él: la única salida era volver a exportar.
 

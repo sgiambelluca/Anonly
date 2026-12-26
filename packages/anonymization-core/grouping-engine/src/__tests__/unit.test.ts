@@ -3790,3 +3790,85 @@ describe("GroupingEngine — Iniciales (ADR-251)", () => {
     expect(groupOf(dni).replacementPreviews.initials).toBe("");
   });
 });
+
+// ADR-274 §3: la forma que se le pide a una duda para sugerirla, por tipo.
+describe("forma de una sugerencia (ADR-274)", () => {
+  let engine: GroupingEngine;
+  let ctx: EngineContext;
+
+  beforeEach(async () => {
+    engine = new GroupingEngine();
+    ctx = createEngineContext();
+    await engine.init(ctx);
+  });
+
+  afterEach(async () => {
+    await engine.dispose();
+  });
+
+  /** ¿Una duda con este valor, sola en el documento, termina sugerida? */
+  async function seSugiere(
+    entityType: EntityType,
+    value: string,
+    contextBefore?: string,
+  ): Promise<boolean> {
+    const documentId = `doc-${value}-${contextBefore ?? ""}`;
+    engine.startSession(documentId);
+    ctx.bus.emit(EventChannel.Ner, EngineEvents.ENTITY_FOUND, {
+      documentId,
+      occurrence: makeOccurrence({
+        entityType,
+        value,
+        normalizedValue: value.toLowerCase(),
+        source: DetectionSource.NER,
+        confidence: 0.6,
+        ...(contextBefore !== undefined ? { context: { before: contextBefore, after: "" } } : {}),
+      }),
+    });
+    await engine.finishSession(documentId);
+    return engine.getSnapshot(documentId).groups.length === 1;
+  }
+
+  it("a surname-first doubt needs a comma or a name cue before it", async () => {
+    await expect(seSugiere(EntityType.Person, "Gomez, Ana")).resolves.toBe(true);
+    await expect(seSugiere(EntityType.Person, "Gomez Ana")).resolves.toBe(false);
+    for (const antes of ["el Dr.", "la Sra. ", "Firmado:", "Apellido y nombre: ", "la actora"]) {
+      await expect(seSugiere(EntityType.Person, "Gomez Ana", antes), antes).resolves.toBe(true);
+    }
+    // El rótulo tiene que terminar el texto de antes, y como palabra entera.
+    for (const antes of ["Dr. Paz declara sobre", "el redactor", "cuadra"]) {
+      await expect(seSugiere(EntityType.Person, "Gomez Ana", antes), antes).resolves.toBe(false);
+    }
+    // Sin un nombre del léxico después de la primera palabra, la coma no alcanza.
+    await expect(seSugiere(EntityType.Person, "Gomez, Ledesma")).resolves.toBe(false);
+  });
+
+  it("a doubtful address needs a number or an address word", async () => {
+    await expect(seSugiere(EntityType.Address, "Rosario")).resolves.toBe(false);
+    for (const value of ["calle Belgrano", "Belgrano 123", "Av. Belgrano", "Barrio Norte"]) {
+      await expect(seSugiere(EntityType.Address, value), value).resolves.toBe(true);
+    }
+  });
+
+  it("a generic public body is not suggested unless it names a person", async () => {
+    for (const value of [
+      "Juzgado Civil N° 3",
+      "Juzgado de Segunda Instancia",
+      "Ministerio de Salud",
+      "Excma. Cámara de Apelaciones",
+      // Ninguna palabra de tres letras o más con mayúscula inicial.
+      "ferretería del centro",
+      "La SA",
+    ]) {
+      await expect(seSugiere(EntityType.Organization, value), value).resolves.toBe(false);
+    }
+    for (const value of [
+      "Juzgado del Dr. Juan Paz",
+      "Ferretería Paz",
+      "Fiscalía de la Dra. Ledesma",
+      "Municipalidad de San Juan",
+    ]) {
+      await expect(seSugiere(EntityType.Organization, value), value).resolves.toBe(true);
+    }
+  });
+});

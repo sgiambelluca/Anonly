@@ -21,7 +21,7 @@ test("gate `webprefs-locked`: el renderer no tiene llaves del sistema", async ({
 }) => {
   await openApp(page);
 
-  const prefs = await electronApp.evaluate(({ BrowserWindow }) => {
+  const prefs = await electronApp.evaluate(({ BrowserWindow, session }) => {
     const [win] = BrowserWindow.getAllWindows();
     /*
      * `getLastWebPreferences()` existe en runtime pero no está en los tipos
@@ -37,6 +37,8 @@ test("gate `webprefs-locked`: el renderer no tiene llaves del sistema", async ({
       sandbox: p["sandbox"],
       nodeIntegration: p["nodeIntegration"],
       webSecurity: p["webSecurity"],
+      // ADR-132 §4: el corrector de Chromium baja diccionarios de internet.
+      spellCheckerEnabled: session.defaultSession.isSpellCheckerEnabled(),
     };
   });
   expect(prefs).toEqual({
@@ -44,6 +46,7 @@ test("gate `webprefs-locked`: el renderer no tiene llaves del sistema", async ({
     sandbox: true,
     nodeIntegration: false,
     webSecurity: true,
+    spellCheckerEnabled: false,
   });
 
   // Y comprobado desde adentro: el renderer procesa documentos de terceros,

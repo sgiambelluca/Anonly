@@ -30,7 +30,7 @@ export const LIGHT_PREVIEW: ThemePreviewPalette = {
   surface: "#ffffff",
   border: "#e5e7eb",
   text: "#111827",
-  textSecondary: "#6b7280",
+  textSecondary: "#646c7a",
   accent: "#2563eb",
 };
 
@@ -39,7 +39,7 @@ export const DARK_PREVIEW: ThemePreviewPalette = {
   surface: "#1f2937",
   border: "#6b7280",
   text: "#f9fafb",
-  textSecondary: "#9ca3af",
+  textSecondary: "#aab1bc",
   accent: "#60a5fa",
 };
 

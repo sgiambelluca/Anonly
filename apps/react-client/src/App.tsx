@@ -29,11 +29,13 @@ import { useEffect, useState } from "react";
 
 import { bootstrapAutomaticChecksPreference } from "./appStartup.js";
 import { Button } from "./components/common/Button.js";
+import { showToast } from "./components/common/toast.js";
 import { ToastHost } from "./components/common/ToastHost.js";
 import { UpdateNotice } from "./components/common/UpdateNotice.js";
 import { ManualOverlapDialogHost } from "./components/conflicts/ManualOverlapDialogHost.js";
 import { ConvertScreen } from "./components/convert/ConvertScreen.js";
 import { AppHeader } from "./components/documents/AppHeader.js";
+import { CloseAppDialog } from "./components/documents/CloseAppDialog.js";
 import { DocumentsDialogs } from "./components/documents/DocumentsDialogs.js";
 import { DropOverlay } from "./components/documents/DropOverlay.js";
 import { FailedDocument } from "./components/documents/FailedDocument.js";
@@ -41,7 +43,10 @@ import { useCanAddDocuments, useOpenDocuments } from "./components/documents/use
 import { EmptyEntitiesHeader } from "./components/entities/EmptyEntitiesHeader.js";
 import { EntitiesPanel } from "./components/entities/EntitiesPanel.js";
 import { hasAnyGroup } from "./components/entities/entityTree.js";
+import { BatchExportDialog } from "./components/export/BatchExportDialog.js";
+import { CoreStartError } from "./components/screens/CenteredMessage.js";
 import { EntitiesDrawer } from "./components/screens/EntitiesDrawer.js";
+import { ErrorBoundary } from "./components/screens/ErrorBoundary.js";
 import { LoadScreen } from "./components/screens/LoadScreen.js";
 import { ScanScreen } from "./components/screens/ScanScreen.js";
 import { TooNarrowScreen } from "./components/screens/TooNarrowScreen.js";
@@ -54,9 +59,9 @@ import { PdfViewer } from "./components/viewer/PdfViewer.js";
 import { PreviewPlaceholder } from "./components/viewer/PreviewPlaceholder.js";
 import { SelectionHintCard } from "./components/viewer/SelectionHintCard.js";
 import { listenConvertRequests } from "./core-adapter/convertRequests.js";
+import { startCore, useCoreStart } from "./core-adapter/coreStart.js";
 import { enqueueDocuments, pauseWork, selectDocument } from "./core-adapter/documentQueue.js";
-import { initCore } from "./core-adapter/index.js";
-import { deriveCoreOverrides } from "./core-adapter/settingsToEngineConfig.js";
+import { listenShell } from "./core-adapter/shellBridge.js";
 import { useConvertStore } from "./store/convert.store.js";
 import { useDetectionStore } from "./store/detection.store.js";
 import { useDocumentStore } from "./store/document.store.js";
@@ -99,18 +104,9 @@ export function App() {
     applyTheme(useSettingsStore.getState().theme);
     // ADR-223 §2: lo guardado en «Formatos de detección» entra al primer Core.
     useDetectionStore.getState().load();
-    const overrides = deriveCoreOverrides(
-      useSettingsStore.getState(),
-      useDetectionStore.getState().saved,
-    );
-    initCore(overrides).catch((error: unknown) => {
-      // console.error es la única salida disponible acá sin ocultar el fallo
-      // (no-console permite warn/error en apps/, Code_Standards.md §12). No
-      // hay UI dedicada para un fallo de initCore en sí (distinto de
-      // PIPELINE_FAILED, que sí cubre PipelineStatus): initCore falla solo si
-      // createCore() en sí lanza, un caso fuera del alcance de este PR.
-      console.error("No se pudo inicializar el Core.", error);
-    });
+    void startCore();
+    listenShell();
+    announceRecovery();
     listenConvertRequests();
   }, []);
 
@@ -120,20 +116,24 @@ export function App() {
 
   return (
     <>
-      <div className="flex h-screen flex-col overflow-hidden">
-        {hasDocuments ? <AppHeader /> : null}
-        <div className="min-h-0 flex-1">{queued ? <QueuedDocuments /> : <SingleDocument />}</div>
-      </div>
-      {hasDocuments ? (
-        <DropOverlay
-          canAdd={canAdd}
-          onFiles={enqueueDocuments}
-          note="Se analizan después de los que ya están en espera."
-        />
-      ) : null}
-      <DocumentsDialogs />
-      {/* Fuera de las fases a propósito — ver la cabecera. */}
-      <PasswordDialog />
+      <ErrorBoundary hasDocuments={hasDocuments}>
+        <div className="flex h-screen flex-col overflow-hidden">
+          {hasDocuments ? <AppHeader /> : null}
+          <div className="min-h-0 flex-1">{queued ? <QueuedDocuments /> : <SingleDocument />}</div>
+        </div>
+        {hasDocuments ? (
+          <DropOverlay
+            canAdd={canAdd}
+            onFiles={enqueueDocuments}
+            note="Se analizan después de los que ya están en espera."
+          />
+        ) : null}
+        <DocumentsDialogs />
+        <BatchExportDialog />
+        {/* Fuera de las fases a propósito — ver la cabecera. */}
+        <PasswordDialog />
+      </ErrorBoundary>
+      <CloseAppDialog />
       {/*
         De la ventana y no de una pantalla: «Deshacer» de quitar un documento o
         «Ir a ese documento» tienen que sobrevivir al cambio de pantalla. Un
@@ -150,10 +150,26 @@ export function App() {
   );
 }
 
+/** El contenedor volvió a cargar la aplicación después de una caída (ADR-280 §4). */
+function announceRecovery(): void {
+  if (!new URLSearchParams(window.location.search).has("recovered")) return;
+  window.history.replaceState(null, "", window.location.pathname);
+  showToast({
+    title: "Anonly tuvo que volver a empezar",
+    description: "Los documentos que tenías abiertos se cerraron.",
+    tone: "warning",
+    persistent: true,
+  });
+}
+
 function SingleDocument() {
   const converting = useConvertStore((state) => state.open);
+  const { status } = useCoreStart();
   switch (useAppPhase()) {
     case "load":
+      if (status === "failed" || status === "retrying") {
+        return <CoreStartError retrying={status === "retrying"} onRetry={() => void startCore()} />;
+      }
       return converting ? <ConvertScreen /> : <LoadScreen />;
     case "scan":
       return <ScanScreen />;

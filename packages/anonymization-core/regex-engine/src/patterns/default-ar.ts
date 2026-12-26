@@ -4,7 +4,8 @@
  * Fuente de verdad (contrato público, literal): docs/core/Regex_Engine.md,
  * sección "Patrones default (especificación exacta)". Los regex, checksums y
  * normalizers de esta tabla se implementan tal cual — cualquier cambio
- * requiere un ADR nuevo (ver spec, última línea de esa sección).
+ * requiere un ADR nuevo (ver spec, última línea de esa sección). Los formatos
+ * de ADR-275 están en «Patrones de ADR-275».
  *
  * maskFormat por tipo: docs/adr/ADR-012-Replacement-Modes.md, tabla "Formato
  * por tipo para mask". Para Plate, esa fila quedó superada por
@@ -48,6 +49,11 @@ export function normalizeUppercaseNoDashes(value: string): string {
   return value.toUpperCase().replace(/-/g, "");
 }
 
+/** ADR-275: la matrícula suma quitar los espacios («T° 45 F° 123», «MP N° 12345»). */
+function normalizeLicense(value: string): string {
+  return normalizeUppercaseNoDashes(value).replace(/\s+/g, "");
+}
+
 /**
  * Normaliza a "DD/MM/YYYY". Año de 2 dígitos: pivote 00-49 → 20XX, 50-99 →
  * 19XX (heurística estándar de parseo de fechas de 2 dígitos; Regex_Engine.md
@@ -55,7 +61,7 @@ export function normalizeUppercaseNoDashes(value: string): string {
  * el reporte de PR).
  */
 function normalizeDate(value: string): string {
-  const parts = value.split(/[/-]/);
+  const parts = value.split(/[./-]/);
   const [rawDay, rawMonth, rawYear] = parts;
   if (rawDay === undefined || rawMonth === undefined || rawYear === undefined) {
     return value;
@@ -160,6 +166,16 @@ const TEXTUAL_MONTH_NUMBERS: Readonly<Record<string, string>> = {
   diciembre: "12",
 };
 
+/*
+ * ADR-075 §1 y ADR-275 §2: la fecha en texto. Una sola fuente para el patrón y
+ * para el normalizador; los grupos de captura son día, mes y año. Admite el
+ * ordinal («1º», «1ro», «1er»), «días del mes de» y «del año». Todos los
+ * espacios tienen tope.
+ */
+const TEXTUAL_DATE_SOURCE = String.raw`\b(\d{1,2})\s{0,3}(?:[°º]|[Ee]?[Rr][Oo]|[Ee][Rr])?\s{1,3}(?:d[ií]as?\s{1,3}del\s{1,3}mes\s{1,3})?de\s{1,3}(${Object.keys(TEXTUAL_MONTH_NUMBERS).join("|")})\s{1,3}(?:del?\s{1,3}(?:a[ñn]o\s{1,3})?)(\d{4})\b`;
+
+const TEXTUAL_DATE_PARTS = new RegExp(TEXTUAL_DATE_SOURCE, "i");
+
 /**
  * Re-extrae día/mes/año del valor crudo (el normalizer recibe `rawValue`, sin
  * los grupos de captura del match original) y produce "DD/MM/YYYY" —
@@ -168,10 +184,7 @@ const TEXTUAL_MONTH_NUMBERS: Readonly<Record<string, string>> = {
  * por el pase exacto, sin depender del pase difuso.
  */
 function normalizeTextualDate(value: string): string {
-  const match =
-    /(\d{1,2})\s*[°º]?\s+de\s+(enero|febrero|marzo|abril|mayo|junio|julio|agosto|septiembre|setiembre|octubre|noviembre|diciembre)\s+del?\s+(\d{4})/i.exec(
-      value,
-    );
+  const match = TEXTUAL_DATE_PARTS.exec(value);
   const rawDay = match?.[1];
   const monthName = match?.[2]?.toLowerCase();
   const year = match?.[3];
@@ -182,6 +195,62 @@ function normalizeTextualDate(value: string): string {
 }
 
 // ─── Patrones default AR (Regex_Engine.md, tabla "Patrones default") ───
+
+// ─── Piezas compartidas ───
+
+/*
+ * Una palabra en cualquier escritura, armada letra por letra (`calle` →
+ * `[Cc][Aa][Ll][Ll][Ee]`). No se usa el flag `i` a propósito: con `iu`, la
+ * clase `\p{Lu}` pasa a aceptar también minúsculas, y la regla de este patrón
+ * —cada palabra del nombre empieza con mayúscula— depende de que `\p{Lu}`
+ * siga distinguiendo la caja. Las palabras clave valen en las dos cajas; el
+ * nombre, no.
+ */
+function anyCase(word: string): string {
+  return Array.from(word, (ch) => {
+    const upper = ch.toUpperCase();
+    return upper === ch ? ch : `[${ch}${upper}]`;
+  }).join("");
+}
+
+function anyCaseAlternation(words: ReadonlyArray<string>): string {
+  return words.map(anyCase).join("|");
+}
+
+/* El carácter anterior no es letra ni dígito: la palabra clave empieza palabra. */
+const WORD_START = String.raw`(?<![\p{L}\p{N}])`;
+
+// ─── DNI con rótulo (ADR-275 §3) ───
+
+/*
+ * El rótulo y sus conectores («D.N.I. Nro.:»). Lo usan el lookbehind de
+ * `dni-label-ar` y la guarda de contexto de `dni-ar`.
+ */
+export const DNI_LABEL_SOURCE = String.raw`${WORD_START}(?:[Dd]\.?\s?[Nn]\.?\s?[Ii]\.?|${anyCase("documento")}|[Ll]\.?[EeCc]\.?)\s{0,3}(?:[Nn][°ºRr][Oo]?\.?)?\s{0,3}:?\s{0,3}`;
+
+/* Acepta espacios entre los grupos, solo detrás del rótulo. No toma un importe con decimales. */
+const DNI_LABEL_PATTERN = new RegExp(
+  String.raw`(?<=${DNI_LABEL_SOURCE})\d{1,2}[. ]{1,2}\d{3}[. ]{1,2}\d{3}(?![\d]|[.,]\d)`,
+  "gu",
+);
+
+// ─── Matrícula (ADR-096 §1, ADR-275 §2) ───
+
+const LICENSE_LABEL = String.raw`(?<=${WORD_START}[Mm]atr[íi]cula(?:\s{1,3}[Pp]rofesional)?\s{0,3}(?:[Nn][°º]|[Nn]ro\.?)?\s{0,3}:?\s{0,3})`;
+
+const LICENSE_PATTERN = new RegExp(
+  [
+    // Detrás del rótulo, con separador de miles y sin él: el match es solo el número.
+    String.raw`${LICENSE_LABEL}\d{1,3}(?:\.\d{3})+\b`,
+    String.raw`${LICENSE_LABEL}\d{3,8}\b`,
+    String.raw`${WORD_START}Mat\.\s{0,3}(?:[Nn][°º]\s{0,3})?\d{3,8}\b`,
+    // MN, MP, M.N., M.P.
+    String.raw`\bM\.?[NP]\.?[\s-]{0,5}(?:[Nn][°º]\.?\s{0,3})?(?:\d{1,3}(?:\.\d{3})+|\d{3,8}(?:-\d)?)\b`,
+    // Tomo y folio.
+    String.raw`${WORD_START}(?:T[°º]|[Tt]omo|TOMO)\s{0,3}\d{1,4}\s{0,3}[,-]?\s{0,3}(?:F[°º]|[Ff]olio|FOLIO)\s{0,3}\d{1,4}\b`,
+  ].join("|"),
+  "gu",
+);
 
 // ─── Carátula judicial (ADR-092) ───
 
@@ -222,29 +291,79 @@ function firstNameIsInLexicon(normalizedValue: string): boolean {
   return firstToken !== undefined && GENDER_LEXICON.has(firstToken);
 }
 
-// ─── Dirección con palabra clave (ADR-217, caso 36) ───
+// ─── Carátulas: más formas (ADR-275 §2 y §3) ───
+
+/* El tope por palabra evita que un texto como «'A'A'A…» cueste cuadrático. */
+const CAPTION_WORD = String.raw`\p{Lu}[\p{L}'’]{1,30}`;
+
+/* Palabras que introducen o rodean una carátula: nunca son parte del apellido. */
+const NOT_A_SURNAME = String.raw`(?!(?:${anyCaseAlternation(["autos", "causa", "expediente", "caratulado", "caratulada", "caratulados", "caratuladas", "firmado", "firmada", "firma", "perito", "suscribe", "suscriben", "que", "contra", "juicio", "demanda", "en", "por", "se", "visto", "vistos", "señor", "señora", "sr", "sra", "dr", "dra", "doctor", "doctora", "juez", "jueza"])})(?!\p{L}))`;
+
+/* «los» y «el» solo se excluyen al principio: «DE LOS SANTOS» es un apellido. */
+const NOT_A_SURNAME_LEAD = String.raw`${NOT_A_SURNAME}(?!(?:${anyCaseAlternation(["los", "el"])})(?!\p{L}))`;
+
+/* Cargos y rótulos que siguen a un nombre: no son un nombre de pila. */
+const NOT_A_ROLE = String.raw`(?!(?:${anyCaseAlternation(["abogado", "abogada", "juez", "jueza", "fiscal", "perito", "secretario", "secretaria", "defensor", "defensora", "escribano", "escribana", "doctor", "doctora", "dni", "cuit", "cuil", "argentino", "argentina", "contra", "sobre"])})(?!\p{L}))`;
+
+const GIVEN_NAME = `${NOT_A_ROLE}${CAPTION_WORD}`;
+const SURNAME = String.raw`${NOT_A_SURNAME_LEAD}${CAPTION_WORD}(?:[ \t]{1,3}${NOT_A_SURNAME}${CAPTION_WORD}){0,2}`;
+const AND_OTHERS = String.raw`(?:\s{1,3}[Yy]\s{1,3}[Oo][Tt][Rr][OoAa][Ss]?)?`;
+const CAPTION_MARK = String.raw`(?<=(?:[Cc]aratulad[oa]s?|[Aa]utos|[Cc]ausa|[Ee]xpediente|[Ff]irmad[oa]|[Ff]irma|[Pp]erito|[Ss]uscriben?)\s{0,3}[:,]?\s{0,3}(?:a\s{1,3})?)`;
 
 /*
- * Una palabra en cualquier escritura, armada letra por letra (`calle` →
- * `[Cc][Aa][Ll][Ll][Ee]`). No se usa el flag `i` a propósito: con `iu`, la
- * clase `\p{Lu}` pasa a aceptar también minúsculas, y la regla de este patrón
- * —cada palabra del nombre empieza con mayúscula— depende de que `\p{Lu}`
- * siga distinguiendo la caja. Las palabras clave valen en las dos cajas; el
- * nombre, no.
+ * La rama con cierre (`c/`, `s/`) va primero (ADR-122 §2). Sin cierre se toma
+ * un solo nombre de pila (ADR-275 §4).
  */
-function anyCase(word: string): string {
-  return Array.from(word, (ch) => {
-    const upper = ch.toUpperCase();
-    return upper === ch ? ch : `[${ch}${upper}]`;
-  }).join("");
+const CAPTION_PATTERN = new RegExp(
+  String.raw`${WORD_START}${SURNAME},(?:\s{1,3}${GIVEN_NAME}){1,3}(?=${AND_OTHERS}\s{1,3}(?:[cs]\/|[CS8$]\/))` +
+    String.raw`|${CAPTION_MARK}${SURNAME},\s{1,3}${GIVEN_NAME}(?!\p{L})`,
+  "gu",
+);
+
+/* Apellido y nombres sin coma, en mayúsculas, justo antes de `c/` o `s/`. */
+const UPPERCASE_CAPTION_PATTERN = new RegExp(
+  String.raw`${WORD_START}${NOT_A_SURNAME_LEAD}\p{Lu}{2,}(?:[ \t]{1,3}${NOT_A_SURNAME}\p{Lu}{2,}){1,3}(?=${AND_OTHERS}\s{1,3}(?:[cs]\/|[CS]\/))`,
+  "gu",
+);
+
+const ORGANIZATION_WORDS: ReadonlySet<string> = new Set([
+  "banco",
+  "provincia",
+  "municipalidad",
+  "estado",
+  "nacion",
+  "empresa",
+  "sociedad",
+  "asociacion",
+  "cooperativa",
+  "sindicato",
+  "obra",
+  "clinica",
+  "sanatorio",
+  "hospital",
+  "consorcio",
+  "sa",
+  "srl",
+  "sas",
+]);
+
+/*
+ * Sin coma no se sabe dónde termina el apellido: las palabras anteriores a la
+ * primera que es un nombre de pila pasan al final, en su orden.
+ */
+function flipUppercaseCaption(value: string): string {
+  const words = normalizeForComparison(value).split(" ");
+  const firstGiven = words.findIndex((word) => GENDER_LEXICON.has(word));
+  if (firstGiven <= 0) return words.join(" ");
+  return [...words.slice(firstGiven), ...words.slice(0, firstGiven)].join(" ");
 }
 
-function anyCaseAlternation(words: ReadonlyArray<string>): string {
-  return words.map(anyCase).join("|");
+function isPersonCaption(normalizedValue: string): boolean {
+  if (normalizedValue.split(" ").some((word) => ORGANIZATION_WORDS.has(word))) return false;
+  return firstNameIsInLexicon(normalizedValue);
 }
 
-/* El carácter anterior no es letra ni dígito: la palabra clave empieza palabra. */
-const WORD_START = String.raw`(?<![\p{L}\p{N}])`;
+// ─── Dirección con palabra clave (ADR-217, caso 36) ───
 
 /*
  * Palabra de vía: forma parte del match. Las abreviaturas llevan el punto
@@ -299,11 +418,20 @@ export const DEFAULT_PATTERNS_AR: ReadonlyArray<RegexPattern> = [
     maskFormat: "XX.XXX.XXX",
   },
   {
+    // ADR-275 §3. Va detrás de `dni-ar`: sobre «DNI 12.345.678» gana el primero.
+    id: "dni-label-ar",
+    entityType: EntityType.DNI,
+    pattern: DNI_LABEL_PATTERN,
+    normalizer: stripNonDigits,
+    maskFormat: "XX.XXX.XXX",
+  },
+  {
     id: "cuit-ar",
     entityType: EntityType.CUIT,
-    pattern: /\b\d{2}-?\d{8}-?\d\b/g,
+    // ADR-275 §2: también con puntos en el medio y espacios en lugar de guiones.
+    pattern: /\b\d{2}[- ]?(?:\d{8}|\d{2}\.\d{3}\.\d{3})[- ]?\d\b/g,
     checksum: computeCuitChecksum,
-    normalizer: stripDashes,
+    normalizer: stripNonDigits,
     maskFormat: "XX-XXXXXXXX-X",
   },
   {
@@ -352,6 +480,14 @@ export const DEFAULT_PATTERNS_AR: ReadonlyArray<RegexPattern> = [
     maskFormat: "+XX XXX XXX-XXXX",
   },
   {
+    // ADR-275 §3: la característica entre paréntesis.
+    id: "phone-paren-ar",
+    entityType: EntityType.Phone,
+    pattern: /\(0?\d{2,4}\)[ -]?(?:15[ -]?)?\d{2,4}[ -]?\d{4}\b/g,
+    normalizer: stripNonDigits,
+    maskFormat: "+XX XXX XXX-XXXX",
+  },
+  {
     id: "email",
     entityType: EntityType.Email,
     pattern: /\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b/g,
@@ -388,7 +524,9 @@ export const DEFAULT_PATTERNS_AR: ReadonlyArray<RegexPattern> = [
   {
     id: "date-ar",
     entityType: EntityType.Date,
-    pattern: /\b\d{1,2}[/-]\d{1,2}[/-]\d{2,4}\b/g,
+    // ADR-275 §2: con puntos, solo con año de cuatro dígitos que empieza en 19 o 20.
+    pattern:
+      /\b(?:\d{1,2}[/-]\d{1,2}[/-]\d{2,4}|(?<![\d.])\d{1,2}\.\d{1,2}\.(?:19|20)\d{2}(?!\.?\d))\b/g,
     checksum: validateDateRange,
     normalizer: normalizeDate,
     maskFormat: "XX/XX/XXXX",
@@ -396,8 +534,7 @@ export const DEFAULT_PATTERNS_AR: ReadonlyArray<RegexPattern> = [
   {
     id: "date-textual-ar",
     entityType: EntityType.Date,
-    pattern:
-      /\b(\d{1,2})\s*[°º]?\s+de\s+(enero|febrero|marzo|abril|mayo|junio|julio|agosto|septiembre|setiembre|octubre|noviembre|diciembre)\s+del?\s+(\d{4})\b/gi,
+    pattern: new RegExp(TEXTUAL_DATE_SOURCE, "gi"),
     checksum: validateDateRange,
     normalizer: normalizeTextualDate,
     maskFormat: "XX/XX/XXXX",
@@ -440,9 +577,8 @@ export const DEFAULT_PATTERNS_AR: ReadonlyArray<RegexPattern> = [
      */
     id: "license-ar",
     entityType: EntityType.License,
-    pattern:
-      /(?<=[Mm]atr[íi]cula\s+[Pp]rofesional\s*:?\s*)\d{3,8}\b|\bM\.?[NP]\.?[\s-]*\d{1,3}(?:\.\d{3})+\b|\bM\.?[NP]\.?[\s-]*\d{3,8}(?:-\d)?\b/gu,
-    normalizer: normalizeUppercaseNoDashes,
+    pattern: LICENSE_PATTERN,
+    normalizer: normalizeLicense,
     maskFormat: "XX-XXXX-XX",
   },
   {
@@ -560,10 +696,18 @@ export const DEFAULT_PATTERNS_AR: ReadonlyArray<RegexPattern> = [
      * vale cuando hay uno de cada lado; un FP que se ve y se apaga cuesta un
      * clic, uno que fusiona dos personas cuesta una fuga silenciosa.
      */
-    pattern:
-      /\b\p{Lu}\p{L}+,(?:\s+\p{Lu}\p{L}+){1,3}\b(?=\s+(?:[cs]\/|[CS8$]\/))|(?<=(?:[Cc]aratulad[oa]s?|[Aa]utos|[Cc]ausa|[Ee]xpediente|[Ff]irmad[oa]|[Ff]irma|[Pp]erito|[Ss]uscriben?)\s*[:,]?\s{0,3}(?:a\s{1,3})?)\b\p{Lu}\p{Ll}+,\s+\p{Lu}\p{Ll}+\b/gu,
+    pattern: CAPTION_PATTERN,
     checksum: firstNameIsInLexicon,
     normalizer: flipCaption,
+    maskFormat: "XXXXX XXXXX",
+  },
+  {
+    // ADR-275 §3. Va detrás de `caratula-ar`.
+    id: "caratula-mayusculas-ar",
+    entityType: EntityType.Person,
+    pattern: UPPERCASE_CAPTION_PATTERN,
+    checksum: isPersonCaption,
+    normalizer: flipUppercaseCaption,
     maskFormat: "XXXXX XXXXX",
   },
   {

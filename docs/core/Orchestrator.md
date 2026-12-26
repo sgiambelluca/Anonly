@@ -6,8 +6,12 @@
 
 **Componente**: Orchestrator + façade `@anonly/anonymization-core` (no es un motor: **no tiene `EngineId`** y no implementa `IEngine`; este spec adapta la plantilla de 15 secciones de `ai/Module_Specification_Template.md` a un componente host)
 **Ubicación**: `packages/anonymization-core/src/`
-**Versión del spec**: 1.21.3
-**Última actualización**: 2026-12-24
+**Versión del spec**: 1.23.0
+**Última actualización**: 2026-12-25
+
+> **Nota (v1.23.0, ADR-279, 2026-12-25 — lo que no se pudo analizar)**: `getDocumentOverview` dice qué páginas quedaron sin leer o sin buscar nombres, y `reanalyze({ retryIncomplete: true })` reintenta solo esas. Casos 71 a 74.
+
+> **Nota (v1.22.0, ADR-277, 2026-12-25 — una exportación que falla y un análisis cortado)**: toda exportación que falla devuelve el documento a su etapa y emite un solo `EXPORT_FAILED`, también si falló la preparación. `addManualEntity` acepta `Ready` y `Done`, y rechaza `Failed`. Casos 24 y 68 a 70.
 
 > **Nota (v1.21.3, 2026-12-24 — revisión de la 1.3)**: un export cancelado nunca deja resultado (caso 9), y se escriben la pausa (caso 66, ADR-255) y la vista que se suspende mientras se restaura (caso 67, ADR-253).
 
@@ -224,6 +228,7 @@ export interface ReanalyzeConfigPatch {
     readonly languages: ReadonlyArray<string>;
     readonly readHiddenLayer?: boolean; // ADR-245 §5; ausente ≡ la config efectiva
   };
+  readonly retryIncomplete?: true;      // ADR-279 §2; va solo
 }
 
 export interface IPipelineOrchestrator {
@@ -439,9 +444,9 @@ Canal: `EventChannel.Pipeline`.
 | `ENTITY_GROUP_CREATED`, `ENTITY_GROUP_UPDATED`, `ENTITY_GROUP_REMOVED` (`grouping`) | actualizar el mapa `groupId → Set<pageIndex>` del documento y marcar sucias las páginas afectadas (actuales ∪ previamente conocidas del grupo); flush coalescido por microtask salvo en etapas pre-`Ready` (ahí cubre el seed de `GROUPING_FINISHED`) — ADR-044, §13 casos 26–27 |
 | `GROUPING_FINISHED` (`grouping`) | emitir `PIPELINE_READY`, stage → `Ready`; **seed del preview anonimizado** (ADR-044): `renderPage({ kind: "anonymized", mode: "preview" })` por cada página con ≥ 1 reemplazo habilitado según `grouping.getSnapshot` — también en la vía suprimida por cancelación de `reanalyze` (§13.22, ADR-038 §6) |
 | `PREVIEW_UPDATED` (`render`) | registrar `canvasBlobUrl` por clave `(documentId, pageIndex, kind)` y revocar el URL anterior de esa clave (ADR-034 §5) |
-| `PREVIEW_PAGE_FAILED`, `RENDER_FINISHED`, `RENDER_FAILED` (`render`) | según `06_Pipeline.md` §10/§12: preview fallido → placeholder en UI; `RENDER_FAILED` agotado el reintento → `EXPORT_FAILED` (la cadena a `PIPELINE_FAILED` pasa por `06` §13) |
+| `PREVIEW_PAGE_FAILED`, `RENDER_FINISHED`, `RENDER_FAILED` (`render`) | según `06_Pipeline.md` §10/§12: preview fallido → placeholder en UI; `RENDER_FAILED` agotado el reintento → `EXPORT_FAILED` (que devuelve el documento a su etapa, ADR-277 §1) |
 | `EXPORT_REQUESTED` (`ui`) | armar `ExportEngineInput` + `RenderPageProvider` preconfigurado con las `options` e invocar `ExportEngine.export()` directamente; si hay un export en curso, encolar (ADR-032 §2) |
-| `EXPORT_FINISHED`, `EXPORT_FAILED` (`export`) | stage → `Done`, registrar/revocar `blobUrl` por `documentId` / reintento agotado → `PIPELINE_FAILED` (`06_Pipeline.md` §13). **Salvo** un `EXPORT_FAILED` con `EXPORT_DOCX_UNLOCATED`, `EXPORT_DOCX_VERIFY_FAILED` o `EXPORT_PDF_TEXT_VERIFY_FAILED` (reconocido por `code`, ADR-243 §5 y ADR-244 §7): el stage vuelve al que tenía antes de `Exporting` (`Ready` o `Done`), sin `PIPELINE_FAILED`, para que el usuario pueda exportar en PDF, o en PDF imagen. La UI lee el error del payload. |
+| `EXPORT_FINISHED`, `EXPORT_FAILED` (`export`) | stage → `Done`, registrar/revocar `blobUrl` por `documentId` / el stage vuelve al que tenía antes de `Exporting` (`Ready` o `Done`), sin `PIPELINE_FAILED` (ADR-277 §1). La UI lee el error del payload. |
 | `CANCEL_REQUESTED` (`pipeline`) | abortar `AbortRegistry` + `CANCEL` a pools + `PIPELINE_CANCELLED` |
 | `DOCUMENT_CLOSED` (`ui`) | `closeDocument`: `RenderEngine.unloadDocument(documentId)` + soltar buffer retenido, liberar caches y revocar todos los blobUrls (ADR-021 §7, ADR-030, ADR-034 §5; `PdfEngine` sin liberación por documento desde ADR-041); Grouping se limpia solo (suscripción propia) |
 | `WORKER_JOB_TIMEOUT`, `WORKER_POOL_SATURATED` (`workers`) | reintento/cancelación según config; backpressure (pausar ingest hasta que la cola baje del 50%) |
@@ -542,7 +547,7 @@ actual, sin rasterizar el documento entero ni emitir otro PIPELINE_READY.
 21. **`reanalyze` con `stage` fuera de `{Ready, Done, Failed}`** (un `reanalyze`/`importDocument` ya en curso): `InvalidInputError`, sin efectos — esto además hace que un segundo `reanalyze` concurrente se rechace solo (durante una corrida el stage está en `Detecting`/`OCRing`/`Exporting`/etc.). Se rechaza igual si hay un export en espera, como el que se pide mientras se cierra uno cancelado (caso 9): arrancaría a mitad del reanálisis, con los grupos a medias. `Done` aceptado desde ADR-040 (equivalente operativo de `Ready`; habilita `SettingsDialog` post-export). Patch vacío o con campos no soportados por `ReanalyzeConfigPatch`: `InvalidInputError`. Patch idéntico a la config efectiva vigente: no-op, resuelve sin emitir eventos (ADR-038 §1).
 22. **`CANCEL_REQUESTED` durante un `reanalyze`**: se abortan los jobs OCR/NER en vuelo; las ocurrencias ya mergeadas se conservan; el Orchestrator invoca `grouping.finishSession` (renumeración determinista) **antes** de emitir `PIPELINE_CANCELLED`, suprimiendo el `PIPELINE_READY` derivado de ese `GROUPING_FINISHED`; el stage final es `Ready`, no `Cancelled` — a diferencia de cancelar un `importDocument` (caso 8), acá sí hay un estado editable previo al que volver (ADR-038 §6).
 23. **Un motor deja detached el buffer que recibió** (pdfjs-dist transfiere a su worker interno, v1.2.1): sin efecto sobre el resto del pipeline — cada motor recibió su propia copia (`slice(0)`); el buffer retenido del Orchestrator sigue íntegro (`byteLength > 0`) para `retryWithPassword`, `runOcrStage` y `runExport`.
-24. **Fallo en la preparación del export** (`loadDocument` rechaza, o no hay buffer retenido con el documento aún presente): `failPipeline` → `PIPELINE_FAILED` (stage `Failed`) visible en la UI; **nunca** un unhandled rejection ni un pipeline congelado en `Ready`/`Exporting` (v1.2.1). `EXPORT_FAILED` **no** se emite en este camino — es un evento del Export Engine y `export.export()` nunca llegó a invocarse (errata de v1.2.1 corregida en v1.3.1; `EXPORT_FAILED` solo aparece cuando el fallo ocurre dentro de `export.export()`, y ahí `handleExportFailed` → `failPipeline` igual). El guard "documento no disponible" (race con `DOCUMENT_CLOSED`) sigue siendo warn + return silencioso — ahí no hay pipeline que fallar.
+24. **Fallo en la preparación del export** (`ensureRenderDocumentLoaded` o `getSnapshot` lanzan, o no hay buffer retenido con el documento aún presente): el Export Engine no llegó a correr, así que el Orchestrator emite `EXPORT_FAILED` con el error serializado y el documento queda en la etapa que tenía, sin `PIPELINE_FAILED` (ADR-277 §1, reemplaza lo decidido en v1.2.1). **Nunca** un unhandled rejection ni un pipeline congelado en `Ready`/`Exporting`. El guard «documento no disponible» (carrera con `DOCUMENT_CLOSED`) sigue siendo warn + return: ahí no hay a quién avisarle.
 25. **Documento con texto nativo, sin páginas `textless`**: `RenderEngine.loadDocument` se invoca al cerrar la etapa de extracción (antes de `Detecting`), simétrico al caso 2 (OCR) — ya no queda diferido hasta el export (v1.4.1). Evita que el primer `RENDER_REQUESTED` (la UI lo emite en cuanto el pipeline llega a `Ready`) se descarte en silencio por documento no cargado (`Render_Engine.md` §8).
 26. **Seed del preview anonimizado (ADR-044)**: los `ENTITY_GROUP_*` que llegan durante las etapas pre-`Ready` (`Importing`/`Extracting`/`OCRing`/`Detecting`/`Grouping`) solo actualizan el mapa y acumulan; ningún render se dispara hasta el seed de `GROUPING_FINISHED`. Como esa cascada es síncrona hasta `Ready` y `renderPage` registra su input síncrono (`rememberInput` antes de cualquier `await`), el primer `RENDER_REQUESTED` de la UI reconstruye con reemplazos reales. Los seeds son invocaciones directas: inmunes al supersede de `RENDER_REQUESTED` (`Render_Engine.md` §13 caso 21). Páginas sin ningún reemplazo habilitado no se siembran (anonymized = original; la reconstrucción default con `[]` ya es correcta).
 27. **Flush incremental (ADR-044)**: fuera de las etapas pre-`Ready` — incluye `Ready`, `Done` y `Exporting` (caso 15: la edición fluye a Grouping sin pasar por el pipeline) — las páginas sucias se procesan en un flush por microtask: una ráfaga de `ENTITY_GROUP_UPDATED` (regla `type`, merge, renumeración) produce **un** render por página afectada. `ENTITY_GROUP_REMOVED` (payload sin `members`) toma las páginas del mapa retenido. Un toggle off→on queda correcto por construcción: el flush recomputa del snapshot, no de un estado filtrado previo. Fallo de un render del flush: `warn` + continuar.
@@ -606,6 +611,13 @@ actual, sin rasterizar el documento entero ni emitir otro PIPELINE_READY.
 65. **Un Word del lote que falla** no queda preparado y no afecta a los demás: se convierte en su turno. Si falla el del turno, su `PIPELINE_FAILED` es el de siempre y no se prepara ninguno. `WORKER_CRASHED` y `CONVERT_TIMEOUT` cortan el lote; los ya preparados quedan. Con cualquier otro error, el lote sigue: el siguiente abre LibreOffice de nuevo si hace falta.
 66. **Pausar el análisis** (ADR-255): `setAnalysisPaused(documentId, true)` se acepta solo para la importación activa, y devuelve si se aceptó. La espera es entre trabajos: antes de extraer, al terminar la extracción, antes de OCR y de la detección, y dentro de los motores por `EngineContext.waitForResume`. Lo ya despachado termina. Cancelar, cerrar, fallar, pedir contraseña o destruir el Core la liberan.
 67. **`suspendPreview` y `resumePreview` cruzados** (ADR-253): si se suspende o se cierra el documento mientras se está restaurando, al terminar no queda cargado en Render. Se vuelve a mirar el estado después de cada espera.
+68. **Una exportación que falla no traba la revisión** (ADR-277 §1): `EXPORT_FAILED` con cualquier código, desde `Ready` y desde `Done`: el stage vuelve al que tenía, sale un solo `EXPORT_FAILED`, ningún `PIPELINE_FAILED`, y otra exportación después anda. Lo mismo si falla el dibujo de una página (`RENDER_FAILED`).
+69. **Agregar un dato después de exportar** (ADR-277 §2): `addManualEntity` con `Done` agrega el dato y deja el documento en `Ready`.
+70. **Agregar un dato con el análisis cortado** (ADR-277 §2): `addManualEntity` con `Failed` lanza `InvalidInputError`, sin retener el literal, sin tocar el stage y sin reabrir la sesión. `reanalyze` sigue funcionando desde ahí.
+71. **Qué páginas quedaron sin analizar** (ADR-279 §1): el façade cuenta por página lo mandado a OCR (páginas enteras y regiones) y a NER (una vez por página: el envío de `hiddenLayer` no avisa cuando termina, `NER_Engine.md` §13 caso 38), y descuenta con cada `OCR_PAGE_FINISHED` y `NER_PAGE_FINISHED`. Con algo sin descontar, `getDocumentOverview` marca la página con `unread` o `namesNotSearched`. Mandar una página de nuevo reemplaza su cuenta. En el flujo de OCR de `reanalyze` con NER activo, la cuenta de nombres de las páginas afectadas empieza al descartar sus ocurrencias, no al despachar NER: una cancelación en el medio también las deja marcadas. Apagar los nombres borra esa cuenta. Una página cuyas ocurrencias descartó un reanálisis también es `unread` hasta que terminan Regex y, si hay, los literales manuales, salvo que ya esté en `namesNotSearched`: si no, cancelar en el medio con los nombres apagados perdería sus datos sin avisar. La marca se quita **antes** del último `Ready` del reanálisis, que es cuando la interfaz lee el resumen. Y una página que vuelve a la capa invisible (casos 57 y 58) borra la suya de lectura. `closeDocument` y `dispose` borran las dos.
+72. **`reanalyze({ retryIncomplete: true })`** (ADR-279 §2): con páginas `unread`, stage → `OCRing`, `dropOccurrences` de esas páginas y OCR de cada una (entera si `requiresOCR`; si no, todas sus regiones retenidas). Después `Detecting`, Regex sobre el documento completo y, si los nombres están activos, NER sobre las `namesNotSearched` más las releídas; al final, los literales manuales (ADR-061 §5) → `Ready`. Sin páginas `unread`, empieza en `Detecting` sin descartar nada, y Regex corre igual: una cancelación anterior pudo dejar páginas leídas sin detectar. La config efectiva no cambia. Los puntos de restauración se descartan, como en todo reanálisis (ADR-172 §1).
+73. **`retryIncomplete` sin nada pendiente**: no hace nada y no emite. Con `ner` u `ocr` en el mismo patch, con un valor que no sea `true`, o con stage `Failed`: `InvalidInputError` sin efectos.
+74. **Cancelar un `retryIncomplete`**: es la cancelación del caso 22. Las páginas que no terminaron siguen marcadas, también las que ya se leyeron y no llegaron a detectarse.
 
 ---
 
@@ -762,7 +774,21 @@ la nueva clave. Fakes remotos resuelven el sobre real, no ejecutan run().
 | `engines receive a copy: retained buffer stays intact if engine detaches its input` | `edge.test.ts` | edge | caso 23 (v1.2.1; el mock de PdfEngine debe simular el detach — `structuredClone(buf, {transfer:[buf]})`) |
 | `no-OCR document loads Render right after extraction, before Ready` | `edge.test.ts` | edge | caso 25 (v1.4.1; corrige la premisa de v1.2.1 abajo — `loadDocument` ya no queda diferido al export) |
 | `export after import reuses the already-loaded Render document (no reload)` | `edge.test.ts` | edge | caso 23 (v1.4.1; antes "primera llamada real a `loadDocument` en el flujo con texto" — dejó de serlo al resolverse el caso 25) |
-| `export preparation failure emits PIPELINE_FAILED, no hang` | `edge.test.ts` | edge | caso 24 (v1.2.1; errata corregida en v1.3.1 — decía `EXPORT_FAILED`, imposible en este camino. **Relabelado 2026-08-18**: el nombre anterior era `loadDocument failure during export…`, pero desde el fix de v1.4.1 —`loadDocument` corre antes de `Ready`— ese ya no puede ser el disparador y el test fuerza el fallo con `getSnapshot`. El mecanismo verificado no cambia: cualquier fallo dentro del `try` de `runExport` enruta a `failPipeline`) |
+| `export preparation failure emits EXPORT_FAILED and keeps the stage` | `edge.test.ts` | edge | caso 24 (ADR-277 §1; antes, `export preparation failure emits PIPELINE_FAILED, no hang`) |
+| `a failed export returns to the previous stage whatever the error` | `edge.test.ts` | edge | caso 68 (ADR-277 §1), desde `Ready` y desde `Done`, y con otra exportación después |
+| `addManualEntity after an export returns to Ready` | `unit.test.ts` | unit | caso 69 (ADR-277 §2) |
+| `addManualEntity rejects a document whose analysis failed` | `edge.test.ts` | edge | caso 70 (ADR-277 §2) |
+| `overview marks the pages whose OCR or NER did not finish` | `unit.test.ts` | unit | caso 71 (ADR-279 §1): página entera, región y `hiddenLayer`; un documento sano no lleva ninguno de los dos campos |
+| `a job that succeeds on retry leaves no mark` | `edge.test.ts` | edge | caso 71 |
+| `turning names off clears namesNotSearched` | `edge.test.ts` | edge | caso 71 |
+| `retryIncomplete re-reads and re-detects only the pending pages` | `unit.test.ts` | unit | caso 72 (ADR-279 §2): páginas exactas mandadas a OCR, a `dropOccurrences` y a NER; el resto conserva sus ediciones y las marcas desaparecen |
+| `retryIncomplete without unread pages does not run OCR nor drop occurrences` | `unit.test.ts` | unit | caso 72 |
+| `retryIncomplete that fails again keeps the mark` | `edge.test.ts` | edge | caso 72 |
+| `retryIncomplete with nothing pending is a no-op` | `edge.test.ts` | edge | caso 73 |
+| `retryIncomplete rejects combined patches and a failed document` | `edge.test.ts` | edge | caso 73 |
+| `cancelling retryIncomplete keeps the unfinished pages marked` | `edge.test.ts` | edge | caso 74 |
+| `cancelling before Regex with names off keeps the re-read pages marked` | `edge.test.ts` | edge | casos 71 y 74: también al cambiar los idiomas |
+| `a finished re-read is unmarked by the time Ready is announced` | `edge.test.ts` | edge | caso 71: con nombres activos y apagados, con y sin datos manuales |
 | `EXPORT_REQUESTED handler never produces unhandled rejection` | `edge.test.ts` | edge | caso 24 (v1.2.1; seatbelt `.catch` sobre `enqueueExport`) |
 | `reanalyze accepted from Done stage` | `edge.test.ts` | edge | caso 21 (ADR-040; post-export → `Detecting`/…→ `Ready`) |
 | `reanalyze still rejected during Exporting` | `edge.test.ts` | edge | caso 21 (ADR-040; el auto-rechazo concurrente se preserva) |
@@ -869,6 +895,8 @@ Los tests de contract/unit/edge mockean los motores (interfaces de `Contracts.md
 - [x] 47. (1.2, frente 4 — **ADR-243 §7 y §9**) El Word: `align-docx` con el techo `docxMaxChars`, las páginas extra con `pageIndexOffset` y `pageOrigin`, `docxUnavailable`, y `coverImagePart` en el `RenderPageProvider` del export. Caso 4sexies y sus filas de §14.
 - [x] 48. (1.2, frente 7 — **ADR-249**) `getDocumentOverview(documentId)`: copia de `Document.pageCount`, `docxUnavailable`, `figureText` y, por página, `width`, `height`, `origin` y `hiddenLayerInWords`. Síncrono, sin emitir; `documentId` desconocido → `InvalidInputError`.
 - [x] 49. (1.3 — **ADR-260**) Los Word en lote: `waitingWords`, lo preparado por `documentId` y sus topes en `@anonly/shared`. Casos 63 a 65.
+- [x] 50. (1.3.2 — **ADR-277**) Toda exportación que falla vuelve a su etapa con un solo `EXPORT_FAILED`; `addManualEntity` acepta `Ready` y `Done`. Casos 24 y 68 a 70.
+- [x] 51. (1.3.2 — **ADR-279**) Páginas sin leer y sin buscar nombres en el resumen, y `retryIncomplete`. Casos 71 a 74.
 
 ---
 

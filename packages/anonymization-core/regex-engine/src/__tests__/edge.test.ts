@@ -16,6 +16,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { compileFormat, scanFormat } from "../formats/format-automaton.js";
 import type * as formatDetect from "../formats/format-detect.js";
 import { testFormat } from "../formats/format-validation.js";
+import { DEFAULT_PATTERNS_AR } from "../patterns/default-ar.js";
 import { RegexEngine } from "../regex.engine.js";
 import { RegexInvalidPatternError } from "../regex.errors.js";
 
@@ -1090,5 +1091,45 @@ describe("RegexEngine — edge case tests", () => {
       ),
     );
     expect(split.filter((o) => o.entityType === EntityType.Address)).toEqual([]);
+  });
+
+  // ADR-275: un costo cuadrático sobre 100 000 caracteres tarda segundos; el tope es holgado.
+  it("the ADR-275 patterns stay fast on hostile text", () => {
+    const ids = [
+      "dni-label-ar",
+      "cuit-ar",
+      "phone-paren-ar",
+      "date-ar",
+      "date-textual-ar",
+      "license-ar",
+      "caratula-ar",
+      "caratula-mayusculas-ar",
+    ];
+    const patterns = DEFAULT_PATTERNS_AR.filter((pattern) => ids.includes(pattern.id));
+    expect(patterns).toHaveLength(ids.length);
+
+    const fill = (unit: string): string => unit.repeat(Math.ceil(100_000 / unit.length));
+    const pages = [
+      " ",
+      "1",
+      "1 ",
+      "A",
+      "AB ",
+      "Ab, ",
+      "DNI ",
+      "(011) ",
+      "T° 1 ",
+      "'A",
+      "MP - ",
+    ].map(fill);
+    for (const pattern of patterns) {
+      for (const page of pages) {
+        const startedAt = performance.now();
+        Array.from(page.matchAll(pattern.pattern));
+        expect(performance.now() - startedAt, `${pattern.id}: ${page.slice(0, 8)}`).toBeLessThan(
+          1000,
+        );
+      }
+    }
   });
 });

@@ -1,5 +1,11 @@
 # @anonly/desktop-shell
 
+## 1.3.2
+
+### Patch Changes
+
+- Se puede corregir el texto que un PDF ya trae, exportar varios documentos juntos y repasar las sugerencias de a una. Mejora la detección y se cuida más el trabajo sin guardar.
+
 ## 1.3.1
 
 ### Patch Changes

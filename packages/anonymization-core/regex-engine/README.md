@@ -17,9 +17,10 @@ Corre en el **main thread**, sin Worker y sin pool. Es deliberado y no una deuda
 
 - `regex.types.ts` — `RegexPattern`, `CatalogFormat`, `RegexEngineInput`, `RegexEngineOutput`.
 - `regex.errors.ts` — `RegexInvalidPatternError`.
-- `patterns/default-ar.ts` — `DEFAULT_PATTERNS_AR` (11 patrones AR con checksum/normalizer/maskFormat).
+- `patterns/default-ar.ts` — `DEFAULT_PATTERNS_AR` (18 patrones AR y universales con checksum/normalizer/maskFormat).
 - `patterns/catalog.ts` — `BASE_CATALOG` y `getCatalog` (ADR-221 §2): los patrones base con su `CatalogFormatInfo`.
 - `formats/` — el generador de formatos (ADR-220): autómata de Thompson y recorrido lineal (`format-automaton.ts`), `validateFormat` y `testFormat` (`format-validation.ts`), `compareFormat` (`format-compare.ts`).
+- `run-guard.ts` y `context-guard.ts` — las dos guardas sobre el texto alrededor de un match (ADR-075 §2, ADR-275 §1).
 - `regex.engine.ts` — clase `RegexEngine` (implementa `IEngine`): `init`, `process`, `findLiteral`, `searchText`, `dispose`.
 
 ## Reglas

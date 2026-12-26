@@ -1,5 +1,17 @@
 # @anonly/react-client
 
+## 1.3.2
+
+### Patch Changes
+
+- @anonly/anonymization-core@1.3.2
+- @anonly/convert-engine@1.3.2
+- @anonly/export-engine@1.3.2
+- @anonly/ner-engine@1.3.2
+- @anonly/ocr-engine@1.3.2
+- @anonly/pdf-engine@1.3.2
+- @anonly/render-engine@1.3.2
+
 ## 1.3.1
 
 ### Patch Changes

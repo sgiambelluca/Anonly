@@ -15,7 +15,7 @@ spec y código.
 - **Detección.** Hay fallas que se corrigen sin cambiar de modelo ni gastar más memoria (§5). Conviene empezar por el
   agrupador, que hoy decide cada detección dudosa apenas llega.
 - **El punto de partida del conversor ya está medido** en la Mac de 8 GB con los documentos de la campaña (§2).
-- **Faltan cuatro decisiones de producto** para la detección (§8).
+- **Las cuatro decisiones de producto** de la detección ya están tomadas (§8).
 
 ### Cuánto vale cada afirmación
 
@@ -250,6 +250,25 @@ D1, D2 y D3 comparten código: conviene un solo ADR. Ninguna de D1 a D5 ni de D8
 5. D8 a D11, con las decisiones de §8 tomadas.
 6. Otro modelo, solo si quedan errores que las reglas no resuelven.
 
+### Estado al 25 de diciembre
+
+- **D1, D2, D3, D9 y D10**: hechas en el agrupador ([ADR-274](../../adr/ADR-274-Las-Dudas-Se-Deciden-Con-Todo-El-Documento-Leido.md)).
+- **D4 y D5**: hechas en los patrones ([ADR-275](../../adr/ADR-275-Montos-Y-Leyes-No-Son-Datos-Y-Mas-Formas-De-Escribir-Uno.md)).
+- **D6: no se hace.** Con el modelo real sobre escritos inventados, convertir el apellido suelto pasó de 49 a 50 nombres sobre 62, con los
+  mismos falsos positivos. Dejar los conectores en minúscula dio 50, con tres falsos positivos más.
+- **D7: no se hace.** Cortar en el fin de oración encontró 307 nombres sobre 408, contra 312 del corte fijo, con las mismas llamadas.
+- **D8 y D11**: hechas en el motor de nombres ([ADR-276](../../adr/ADR-276-El-Motor-De-Nombres-Repasa-El-Documento-Con-Lo-Que-Ya-Confirmo.md)).
+  De D11 se hizo el corte en el punto; partir por celda o columna queda pendiente. Se sumaron los apellidos sueltos con una pista.
+
+Sobre el corpus de 12 escritos inventados, con 105 datos:
+
+| | Tapados antes | Tapados ahora | Perdidos antes | Perdidos ahora |
+| --- | --- | --- | --- | --- |
+| Con texto | 89 | 95 | 15 | 9 |
+| Escaneado | 88 | 93 | 17 | 11 |
+
+Los falsos positivos bajaron de 64 a 60 con texto y de 64 a 58 escaneado.
+
 ### Cambios que esto le haría al plan de detección
 
 Sobre [`Plan_Deteccion.md`](../Plan_Deteccion.md):
@@ -294,13 +313,16 @@ etapa se perdió cada una, y falsos positivos tapados. Por tipo, y separando tex
 Casos sintéticos para sumar: firmas con cargo, carátulas con «y otros», sellos, tablas, dos columnas, nombres sobre el
 corte de 256, guion de fin de renglón, montos y citas de leyes. Reservar plantillas enteras para la evaluación final.
 
-## 8. Decisiones pendientes del mantenedor
+## 8. Decisiones del mantenedor
 
-1. **Un apellido suelto de alguien ya confirmado:** ¿se tapa solo o se sugiere? Recomendación: sugerirlo, porque puede ser otra
-   persona.
-2. **Una ciudad sola, como «Rosario»:** ¿es un dato o ruido?
-3. **Juzgados y ministerios, y también jueces, peritos y abogados:** ¿se tapan?
-4. **¿Sirve que los «?» aparezcan recién al terminar el análisis?** D1 lo necesita.
+Contestadas el 25 de diciembre. Las aplica [ADR-274](../../adr/ADR-274-Las-Dudas-Se-Deciden-Con-Todo-El-Documento-Leido.md), solo sobre lo
+que el detector marca con dudas:
+
+1. **Un apellido suelto de alguien ya confirmado** se sugiere, no se tapa solo.
+2. **Una ciudad sola**, como «Rosario», es ruido: no se sugiere.
+3. **Un organismo público genérico**, como un juzgado o un ministerio, no se sugiere. Jueces, peritos y abogados se detectan como
+   cualquier persona.
+4. **Los «?» aparecen al terminar el análisis.** No cambia lo que se ve, porque la pantalla de análisis dura hasta ese momento.
 
 ## 9. Qué queda de la 1.3 aparte de esto
 

@@ -170,16 +170,18 @@ test("ADR-190: página con tinta y sin texto legible — aviso, confirmación, '
   await noGroupsConfirm.getByRole("button", { name: "Continuar" }).click();
 
   // La confirmación de ADR-190 §4: lista la página pendiente.
-  const pendingPagesDialog = page.getByRole("dialog", { name: "Páginas que no se pudieron leer" });
+  const pendingPagesDialog = page.getByRole("dialog", { name: "Revisá esto antes de exportar" });
   await expect(pendingPagesDialog).toBeVisible();
   await expect(pendingPagesDialog.getByText("Página 1")).toBeVisible();
 
-  const coverCheckbox = pendingPagesDialog.getByRole("checkbox", { name: "Tapar página entera" });
+  const coverCheckbox = pendingPagesDialog.getByRole("checkbox", {
+    name: "Tapar la página entera",
+  });
   await expect(coverCheckbox, "marcado por defecto (ui/Components.md §7.1)").toBeChecked();
 
   await pendingPagesDialog.getByRole("button", { name: "Exportar" }).click();
 
-  const downloadLink = exportDialog.getByRole("link", { name: "Descargar" });
+  const downloadLink = exportDialog.getByRole("link", { name: "Guardar" });
   await expect(downloadLink).toBeVisible({ timeout: 180_000 });
 
   const outputDir = resolve(".measure", "adr190-e2e");

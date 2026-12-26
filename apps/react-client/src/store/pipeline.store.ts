@@ -8,12 +8,22 @@
  * `bus-bridge.ts`, PR5 `core-adapter`).
  */
 
-import { PipelineStage, type SerializedEngineError } from "@anonly/anonymization-core";
+import {
+  PipelineStage,
+  type ExportOptions,
+  type SerializedEngineError,
+} from "@anonly/anonymization-core";
 
 import type { FailedJobs } from "../components/toolbar/incompleteAnalysisNotice.js";
 import type { SkippedFormat } from "../components/toolbar/skippedFormatsText.js";
 
 import { createTabStore } from "./documentTabs.js";
+
+export interface SaveOutcome {
+  /** `cancelled`: se cerró la ventana de guardar. `failed`: no se pudo escribir. */
+  readonly status: "saved" | "cancelled" | "failed";
+  readonly name: string;
+}
 
 export interface PipelineSlice {
   readonly stage: PipelineStage;
@@ -33,9 +43,15 @@ export interface PipelineSlice {
   readonly lastOcrPageIndex: number | null;
   readonly exportProgress: { current: number; total: number } | null;
   readonly exportResult: { blobUrl: string; sizeBytes: number } | null;
+  /** Con qué se pidió `exportResult`: de acá salen su nombre y su formato al reabrirlo. */
+  readonly exportOptions: ExportOptions | null;
   readonly currentVersion: number;
   readonly exportedVersion: number | null;
   readonly exportingVersion: number | null;
+  /** La versión cuyo archivo se guardó (ADR-281 §5). De acá sale «Exportado». */
+  readonly savedVersion: number | null;
+  /** Cómo terminó el último intento de guardar `exportResult`. */
+  readonly saveOutcome: SaveOutcome | null;
   readonly error: SerializedEngineError | null;
   /**
    * Jobs que fallaron sin tumbar el pipeline, por tipo. Un worker caído
@@ -91,9 +107,12 @@ const initialState: PipelineData = {
   lastOcrPageIndex: null,
   exportProgress: null,
   exportResult: null,
+  exportOptions: null,
   currentVersion: 0,
   exportedVersion: null,
   exportingVersion: null,
+  savedVersion: null,
+  saveOutcome: null,
   error: null,
   failedJobs: {},
   skippedFormats: [],

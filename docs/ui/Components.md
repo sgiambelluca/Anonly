@@ -1222,7 +1222,7 @@ sale sólido y nada avisa.
 --color-bg-tertiary: #f3f4f6;
 --color-border: #e5e7eb;
 --color-text-primary: #111827;
---color-text-secondary: #6b7280;
+--color-text-secondary: #646c7a;   /* 4.81:1 sobre --color-bg-tertiary */
 --color-accent: #2563eb;       /* azul primario — 5.17:1 con blanco */
 --color-success: #10b981;
 --color-warning: #f59e0b;        /* solo relleno decorativo — ver nota */
@@ -1256,7 +1256,7 @@ dark` cuando el usuario no eligió explícitamente. La preferencia vive en
 --color-bg-tertiary: #374151;       /* hover */
 --color-border: #6b7280;            /* 3.04:1 sobre la superficie */
 --color-text-primary: #f9fafb;      /* 14.05:1 */
---color-text-secondary: #9ca3af;    /* 5.78:1 */
+--color-text-secondary: #aab1bc;    /* 4.77:1 sobre --color-bg-tertiary */
 --color-accent: #60a5fa;            /* 5.77:1 como texto/link */
 --color-accent-foreground: #111827; /* 6.98:1 sobre el relleno accent */
 --color-success: #34d399;           /* 7.64:1 */
@@ -2161,6 +2161,7 @@ apps/react-client/src/components/
     ├── InsertPagesButton.tsx   // «Agregar páginas de otro PDF»
     ├── drawStyle.ts · partColor.ts · pickedImage.ts   // colores, letras, grosores e imágenes
     ├── FillPages.tsx · FillOptions.tsx       // editar y firmar: las páginas y su panel
+    ├── TextBlocks.tsx · textNotes.ts         // los textos que el PDF ya trae, y sus avisos (ADR-285)
     ├── fillTools.ts            // lo que se pone en la página (puro)
     ├── ComparePages.tsx · CompareOptions.tsx // comparar: los dos PDF y la lista
     ├── ReviewPages.tsx · ReviewWords.tsx     // las palabras dudosas: las hojas y su panel
@@ -2221,7 +2222,11 @@ apps/react-client/src/components/
   ofrece «Intentar repararlo» y sigue hasta el resultado; con otros, el botón va en la fila. Mientras el archivo reparado
   siga abierto, «Guardar reparado» está en el menú.
 - **Actualizar el formato** se ofrece si toda la lista es de formatos viejos. El detalle nombra los que van a salir.
-- **Editar y firmar** (ADR-272 §1): en lugar de la grilla, las páginas a tamaño de lectura con los casilleros encima.
+- **Editar y firmar** (ADR-272 §1 y ADR-285): en lugar de la grilla, las páginas a tamaño de lectura con los casilleros encima.
+  - Sin herramienta elegida, un clic en un texto del PDF lo corrige ahí mismo (`TextBlocks.tsx`), por párrafo entero. Un clic afuera o
+    Ctrl+Enter confirma y Escape cancela. Se mueve, se saca y cambia de color y tamaño igual que lo agregado, con un solo «Deshacer».
+  - Debajo de «Cómo sale» se avisa lo que no salió igual (`textNotes.ts`): letras que faltaban, texto sin lugar o fuera de la hoja,
+    páginas que no se pueden corregir y escaneos.
   - «Agregar» (texto, imagen, firma, fecha, tilde y cruz) se pone con un clic. «Dibujar y marcar» (resaltar, lápiz, línea, flecha,
     recuadro y círculo) se arrastra, y la herramienta sigue elegida hasta tocarla de nuevo o apretar Escape.
   - «Cómo sale» aparece solo si sirve: color, letra, tamaño, negrita o grosor. Cambia lo que está marcado y lo próximo.
@@ -2235,10 +2240,12 @@ apps/react-client/src/components/
   - A la izquierda, las hojas leídas con las dudosas subrayadas: naranja la que falta y verde la revisada. Tocar una lleva a ella.
   - A la derecha, de a una y con la forma de `ConflictDialog` (§6.2): el contador, el recorte de la hoja, lo que leyó Anonly, y las
     opciones en la misma caja (`common/ChoiceGroup.tsx`). «Escribir otra» es una opción más, con su campo.
-  - «Aplicar» y «Saltear» pasan a la siguiente. Cada cambio avisa con «Deshacer», que también vuelve a esa palabra. Ctrl+Z hace lo mismo.
+  - «Aplicar» y «Saltear» pasan a la siguiente. Cada cambio avisa con «Deshacer», que también vuelve a esa palabra.
+  - «Atrás», junto a «Saltear», va al paso anterior: la palabra que se aplicó o se salteó, como estaba. Ctrl+Z hace lo mismo.
+    Sin pasos, está apagado (pedido del mantenedor, 2026-12-26). Al saltear la última, el aviso ofrece volver a ella.
     El aviso va por encima de los botones, con `--anonly-toast-bottom`, como con la tarjeta de actualización.
   - Las que se leyeron igual van juntas, con «Cambiar las 3 veces que aparece así» marcada. Sin marcar, las demás quedan para después.
-  - Al terminar o con «Cerrar», el archivo se vuelve a armar con lo aplicado y el resultado dice cuántas correcciones lleva. Sin
+  - Al terminar o con la flecha del título, que vuelve al resultado, el archivo se vuelve a armar con lo aplicado y el resultado dice cuántas correcciones lleva. Sin
     cambios, no se rearma.
 - **«Convertir con Anonly»**, el clic derecho de Windows, abre la pantalla con los archivos elegidos, o los suma a los que haya.
   Con un documento abierto no abre nada: un aviso cuenta cuántos esperan y dice «Se abren cuando vuelvas a Inicio.». El que no se
@@ -2259,6 +2266,47 @@ apps/react-client/src/components/
 | Qué es dudoso y qué se sugiere | `spelling/doubtfulWords.ts` (puro), en `spelling/spelling.worker.ts` |
 | Archivos del clic derecho | `window.anonlyShell`, por `core-adapter/convertRequests.ts` |
 | Motivo de una falla | `EngineError.code` y `details`, con los textos de §13c.1 y los de `failureMessage` |
+
+---
+
+## 13f. Revisar, exportar y recuperarse (1.3.2, ADR-280, ADR-281)
+
+- **`SuggestionsCard`** (panel de entidades, entre los filtros y `DocumentModeCard`): 40 px, fondo neutro y el «?» ámbar de las filas.
+  - En reposo: «4 sugerencias por revisar» y «Revisar». No aparece sin sugerencias.
+  - En recorrido: «2/4», el dato, anterior y siguiente, «No es un dato» y «Ocultar». La fila se resalta y el documento va al lugar.
+  - Cada decisión avisa con «Deshacer»: «“X” queda oculto» o «“X” queda a la vista». Al terminar, «Sugerencias revisadas».
+  - Esc sale del recorrido. Sigue el orden de la lista en pantalla.
+- **`EntityFiltersPopover`**: la sección «Estado» va arriba de Tipos y Modo y suma «Sugeridas», con su contador.
+- **`AddEntityDialog`**: el campo «¿Qué querés ocultar?» es un área de texto; «Escribilo como aparece en el documento. Para agregar varios,
+  uno por renglón.»
+  - Con un renglón se comporta como siempre. Con varios, cada uno dice «3 apariciones», «Ya está oculto» o «No aparece».
+  - El botón dice cuántos se agregan: «Agregar 3 datos». Los repetidos cuentan una vez.
+- **`DocumentsPopover`**: «Exportar varios» en el encabezado, con dos documentos o más listos para revisar.
+- **`BatchExportDialog`**: casillas con el estado de cada documento, formato (PDF de imagen o PDF con texto), página de referencia, y
+  «Cada archivo se guarda con el nombre original y “-anonimizado”.»
+  - No se pueden elegir los que tienen conflictos («Tiene 1 conflicto sin resolver», con «Resolver») ni los que se analizan.
+  - Las advertencias no bloquean: «2 sugerencias sin revisar», «3 páginas sin analizar».
+  - «Elegir carpeta y exportar 3» → «Exportando 1 de 3», con «Cancelar» → «Se guardaron 3 documentos», con la carpeta y la lista.
+  - Lo que ya se guardó queda guardado aunque se cancele el resto.
+- **`ExportDialog`, antes de exportar**: «Revisá esto antes de exportar».
+  - «No se buscaron nombres en 3 páginas», con cuáles, y «Volver a analizar».
+  - «Estas páginas no se pudieron leer y no tienen nada marcado para tapar.», con «Tapar la página entera» e «Ir a la página».
+- **`ExportProgress`**: progreso con «Cancelar»; «La copia está lista» con «Guardar»; «El archivo no se guardó»; «Se guardó X» con
+  «Guardar de nuevo»; «No se pudo exportar» con «Reintentar».
+- **`CloseAppDialog`**: «Hay 2 documentos sin exportar. Si cerrás, se pierden los cambios que hiciste.», con la lista, «Cerrar Anonly» y
+  «Seguir editando».
+- **`CoreStartError`** (inicio): «Anonly no pudo prepararse para leer documentos», con «Reintentar».
+- **`ErrorScreen`**: «Algo falló al mostrar esta pantalla. Tus documentos y tus cambios siguen abiertos.», con «Volver al documento».
+- **`HeaderNotices`**: el análisis incompleto dice en qué páginas y ofrece «Volver a analizar». Se va cuando se resuelve.
+- **`SettingsDialog`**: volver a leer los escaneos avisa que se pierde lo que se cambió en esas páginas, y que lo agregado a mano se
+  conserva.
+
+| Pieza | Dato |
+|---|---|
+| Sugerencias | `EntityGroup.needsReview`; se resuelven con `actions.updateGroup({ enabled })` |
+| Páginas sin analizar | `PageOverview.unread` y `namesNotSearched`; `reanalyze({ retryIncomplete: true })` |
+| Guardado | `pipeline.savedVersion`, por `core-adapter/shellBridge.ts` (`anonlyShell.onDownloadDone`) |
+| Trabajo sin exportar | `anonlyShell.setUnsavedWork`, `onCloseRequest` y `answerClose` |
 
 ---
 

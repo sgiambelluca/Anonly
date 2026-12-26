@@ -31,7 +31,9 @@ import { RenderEngine } from "@anonly/render-engine";
 import type { RenderPageOutput } from "@anonly/render-engine";
 import {
   DEFAULT_DETECTION_CONFIG,
+  EngineErrorCode,
   EngineEvents,
+  EngineId,
   EntityType,
   EventChannel,
   ReplacementMode,
@@ -478,9 +480,13 @@ export function wireHappyPathSpies(
  */
 export async function makeOrchestratorWithRealDetection(
   pdfOutput?: PdfEngineOutput,
-  options?: { readonly userTypes?: ReadonlyArray<UserEntityTypeDefinition> },
+  options?: {
+    readonly userTypes?: ReadonlyArray<UserEntityTypeDefinition>;
+    readonly nerEnabled?: boolean;
+  },
 ): Promise<{
   readonly bus: EventBus;
+  readonly cache: LruCache;
   readonly engines: AnonymizationCoreEngines;
   readonly orchestrator: PipelineOrchestrator;
 }> {
@@ -493,7 +499,7 @@ export async function makeOrchestratorWithRealDetection(
       quantization: "q8",
       confidenceThreshold: 0.7,
       batchSize: 1,
-      enabled: false,
+      enabled: options?.nerEnabled === true,
     },
     // ADR-223 §2: tipos propios guardados (F4); el resto de `detection` es el default.
     ...(options?.userTypes !== undefined
@@ -536,7 +542,144 @@ export async function makeOrchestratorWithRealDetection(
   await engines.grouping.init(ctx);
 
   const orchestrator = new PipelineOrchestrator({ bus, logger, cache, config, engines });
-  return { bus, engines, orchestrator };
+  return { bus, cache, engines, orchestrator };
+}
+
+// ─── Lo que no se pudo analizar (ADR-279) ───
+
+export interface IncompleteHarness {
+  readonly bus: EventBus;
+  readonly engines: AnonymizationCoreEngines;
+  readonly orchestrator: PipelineOrchestrator;
+  /** Las páginas cuyo OCR o NER no termina; el test las cambia entre pasadas. */
+  readonly failOcr: Set<number>;
+  readonly failNer: Set<number>;
+  /** Las páginas cuyo OCR termina sin dejar sus palabras en el cache. */
+  readonly loseWords: Set<number>;
+  /** Cada `ocr.processSession`: `"3"` página entera, `"3:region"` una región. */
+  readonly ocrCalls: string[][];
+  /** Las páginas de cada `ner.processPages`, sin repetir. */
+  readonly nerCalls: number[][];
+  /** Frena antes de leer o de buscar nombres en esa página, para cancelar. */
+  ocrGate: { readonly pageIndex: number; readonly gate: Deferred<void> } | undefined;
+  nerGate: { readonly pageIndex: number; readonly gate: Deferred<void> } | undefined;
+}
+
+/** Una palabra con un email, que la Regex real encuentra. */
+export function createEmailWord(name: string, pageIndex: number, y = 10): Word {
+  return createWord({
+    text: `${name}@ejemplo.com`,
+    pageIndex,
+    bbox: { x: 10, y, width: 100, height: 12 },
+  });
+}
+
+/**
+ * Regex y Grouping reales, con un OCR y un NER falsos que emiten como los
+ * motores: un `*_PAGE_FINISHED` por envío que sale bien, ninguno de la capa
+ * invisible (NER §13 caso 33) y `OCR_PAGE_FAILED` o nada cuando falla. El OCR
+ * lee `leido<pagina>@ejemplo.com`.
+ */
+export async function createIncompleteHarness(options: {
+  readonly pages: ReadonlyArray<Page>;
+  readonly textlessPages?: ReadonlyArray<number>;
+  readonly ocrRegions?: PdfEngineOutput["ocrRegions"];
+  readonly failOcr?: ReadonlyArray<number>;
+  readonly failNer?: ReadonlyArray<number>;
+  readonly loseWords?: ReadonlyArray<number>;
+}): Promise<IncompleteHarness> {
+  const pdfOutput = createPdfEngineOutput({
+    document: createDocument({ pageCount: options.pages.length, pages: [...options.pages] }),
+    textlessPages: [...(options.textlessPages ?? [])],
+    ocrRegions: [...(options.ocrRegions ?? [])],
+  });
+  const { bus, cache, engines, orchestrator } = await makeOrchestratorWithRealDetection(pdfOutput, {
+    nerEnabled: true,
+  });
+  const harness: IncompleteHarness = {
+    bus,
+    engines,
+    orchestrator,
+    failOcr: new Set(options.failOcr),
+    failNer: new Set(options.failNer),
+    loseWords: new Set(options.loseWords),
+    ocrCalls: [],
+    nerCalls: [],
+    ocrGate: undefined,
+    nerGate: undefined,
+  };
+
+  vi.spyOn(engines.ocr, "processSession").mockImplementation(async (requests) => {
+    harness.ocrCalls.push(
+      requests.map((r) => `${r.pageIndex}${r.region === undefined ? "" : ":region"}`),
+    );
+    for (const { documentId, pageIndex } of requests) {
+      if (harness.ocrGate?.pageIndex === pageIndex) await harness.ocrGate.gate.promise;
+      if (harness.failOcr.has(pageIndex)) {
+        bus.emit(EventChannel.Ocr, EngineEvents.OCR_PAGE_FAILED, {
+          documentId,
+          pageIndex,
+          error: {
+            code: EngineErrorCode.OCR_PAGE_FAILED,
+            engineId: EngineId.Ocr,
+            message: "x",
+            retryable: true,
+            details: {},
+          },
+        });
+        continue;
+      }
+      const words = [createEmailWord(`leido${pageIndex}`, pageIndex, 40)];
+      if (!harness.loseWords.has(pageIndex)) {
+        cache.set(`ocr-words:${documentId}:${pageIndex}`, words);
+      }
+      bus.emit(EventChannel.Ocr, EngineEvents.OCR_PAGE_FINISHED, {
+        documentId,
+        pageIndex,
+        wordCount: words.length,
+        confidence: 0.9,
+      });
+    }
+    return [];
+  });
+  vi.spyOn(engines.ner, "processPages").mockImplementation(async (inputs) => {
+    harness.nerCalls.push([...new Set(inputs.map((input) => input.pageIndex))]);
+    const documentId = inputs[0]?.documentId ?? "";
+    for (const { pageIndex, fromHiddenLayer } of inputs) {
+      if (harness.nerGate?.pageIndex === pageIndex) await harness.nerGate.gate.promise;
+      if (fromHiddenLayer === true || harness.failNer.has(pageIndex)) continue;
+      bus.emit(EventChannel.Ner, EngineEvents.NER_PAGE_FINISHED, {
+        documentId,
+        pageIndex,
+        occurrenceCount: 0,
+      });
+    }
+    bus.emit(EventChannel.Ner, EngineEvents.NER_FINISHED, {
+      documentId,
+      occurrenceCount: 0,
+      durationMs: 1,
+    });
+    return [];
+  });
+
+  await orchestrator.importDocument(createImportInput());
+  harness.ocrCalls.length = 0;
+  harness.nerCalls.length = 0;
+  return harness;
+}
+
+/** Las páginas con cada marca de `getDocumentOverview` (ADR-279 §1). */
+export function incompletePages(
+  orchestrator: PipelineOrchestrator,
+  documentId = "doc-1",
+): { readonly unread: number[]; readonly namesNotSearched: number[] } {
+  const { pages } = orchestrator.getDocumentOverview(documentId);
+  return {
+    unread: pages.flatMap((page, index) => (page.unread === true ? [index] : [])),
+    namesNotSearched: pages.flatMap((page, index) =>
+      page.namesNotSearched === true ? [index] : [],
+    ),
+  };
 }
 
 // ─── El escaneo con capa invisible (ADR-245) ───
@@ -804,6 +947,7 @@ export function createOcrWorkerHarness(anglesByPage: ReadonlyMap<number, OcrAngl
 /** Mensajes `RUN` que recibió un worker falso, en orden. */
 export function runMessagesOf(worker: FakeWorker): ReadonlyArray<{
   readonly type: string;
+  readonly jobId: string;
   readonly jobType: string;
   readonly payload: { readonly pageIndex: number; readonly orientation?: number };
 }> {
@@ -811,6 +955,7 @@ export function runMessagesOf(worker: FakeWorker): ReadonlyArray<{
     ([message]) =>
       message as {
         readonly type: string;
+        readonly jobId: string;
         readonly jobType: string;
         readonly payload: { readonly pageIndex: number; readonly orientation?: number };
       },

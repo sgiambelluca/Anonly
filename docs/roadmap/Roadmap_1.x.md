@@ -418,11 +418,21 @@ detalle está en [`Plan_1.1.md`](./Plan_1.1.md).
 
 ## 4bis. Sin versión — Veinte países y la interfaz en inglés
 
-> **En pausa y sin versión desde el 2026-11-23** (ADR-237). El mantenedor
-> pone todo el esfuerzo en los otros formatos (§5) y deja este tema para
+> **Estuvo en pausa desde el 2026-11-23** (ADR-237) **y se retoma al cerrar la
+> 1.3.2.** Todavía no tiene número de versión. En noviembre, el mantenedor
+> puso todo el esfuerzo en los otros formatos (§5) y dejó este tema para
 > después. Lo que sigue está decidido y vale igual; solo cambia que no tiene
 > versión. Al retomarlo se le asigna número, que por §1 es una versión menor.
 > El trabajo de la tanda 1 se conserva y se retoma por `Plan_1.1.1.md` §6.
+
+**Lugar en el plan (mantenedor, 2026-12-25).** Es lo que sigue a la 1.3.2, antes
+que el trabajo con IA (§7), y va en este orden:
+
+1. **La interfaz en español y en inglés.** Hoy no hay nada hecho: los textos están en
+   español dentro de cada pantalla. El primer trabajo es separarlos del código.
+2. **Los formatos según el país elegido.** Está investigada y medida la tanda 1
+   (Chile, Uruguay, Paraguay y Bolivia), sin implementar. Empieza por el **CBU
+   y el CVU de Argentina**, que ya tienen su forma decidida (ADR-236 §3).
 
 **Decidido por el mantenedor el 2026-10-19 y ampliado el 2026-11-22**
 (ADR-236). La 1.1 salió con Argentina sola. Este tema suma diecinueve
@@ -491,13 +501,13 @@ empieza el siguiente sin esperar la revisión, la exportación ni el cierre.
 **Orden acordado el 22 de diciembre de 2026**
 
 1. Cerrar el [análisis multidocumento](./Plan_1.3.md#cierre-de-multidocumentos) y sumar la conversión de archivos. **Son la 1.3.**
-2. Terminar la selección automática entre CPU Q8 y GPU FP16, con retorno a CPU.
-3. Mejorar el procesamiento común a los dos modelos. Priorizar la reducción de sugerencias «?» inútiles sin perder datos sensibles. **Con el paso 2, es la 1.3.2.**
+2. Terminar la selección automática entre CPU Q8 y GPU FP16, con retorno a CPU. **Desde el 25 de diciembre, sin versión:** va después de la 1.3.2.
+3. Mejorar el procesamiento común a los dos modelos. Priorizar la reducción de sugerencias «?» inútiles sin perder datos sensibles. **Es la 1.3.2.**
 4. Con los errores que queden, evaluar otros modelos y el ajuste fino de un modelo propio.
 
 **La 1.3.1** suma una sola función a «Convertir archivos»: revisar las palabras que un escaneo no dejó leer bien, con
 sugerencias. Anonly no corrige nada por su cuenta. El mantenedor la pidió el 24 de diciembre de 2026 y pasó a la 1.3.2 los
-pasos 2 y 3, que eran la 1.3.1. Cambiar el texto que un PDF ya trae queda para más adelante, sin versión.
+pasos 2 y 3, que eran la 1.3.1. Cambiar el texto que un PDF ya trae pasó a la 1.3.2 (ADR-285).
 
 El [plan de detección](./Plan_Deteccion.md) detalla los pasos 2 a 4.
 La prioridad transversal es el determinismo. Para el mismo documento y
@@ -505,8 +515,9 @@ los mismos ajustes, repetir el análisis o cambiar de equipo debería conservar
 las entidades, su categoría y las palabras protegidas. Antes de habilitar
 un motor se compararán su estabilidad, su concordancia con el otro y los
 errores de ambos frente a una referencia independiente.
-El mantenedor repartió así los pasos 1 a 3 el 22 de diciembre de 2026. El
-paso 4 sigue sin versión. Los ensayos de GPU ya realizados sirven de
+El mantenedor repartió así los pasos 1 a 3 el 22 de diciembre de 2026, y el
+25 sacó el paso 2 de la 1.3.2: falta probarlo en equipos con distintas placas
+de video. Los pasos 2 y 4 no tienen versión. Los ensayos de GPU ya realizados sirven de
 referencia y la aplicación sigue usando CPU por defecto.
 
 > **Pasó de la 1.2 a la 1.3 el 2026-11-23**, por decisión del mantenedor:
@@ -572,6 +583,29 @@ referencia y la aplicación sigue usando CPU por defecto.
     de corridas, el pico mediano de RSS sumado pasó de 2.270 a 2.359 MiB
     al adelantar la liberación. Se mantiene la liberación al entrar en OCR.
 
+### 6.1 Qué suma la 1.3.2
+
+Decidido por el mantenedor el 25 de diciembre de 2026, además de la detección y de lo que ya estaba:
+
+1. **Fallas a corregir:**
+   - un análisis fallido no pasa a «Listo» por agregar una entidad a mano;
+   - el diálogo de exportar avisa si el análisis quedó incompleto;
+   - se puede agregar una entidad después de exportar;
+   - cerrar o recargar la ventana pregunta si hay trabajo sin exportar;
+   - el corrector ortográfico no baja diccionarios de internet.
+   - de la auditoría general, sumadas el mismo día: una exportación que falla no traba la revisión (ADR-277); el reanálisis de un escaneo
+     avisa que se pierden ediciones, y conservarlas queda para otra versión; «Exportado» solo si el archivo se guardó; si el motor no
+     arranca, se ve el error y se puede reintentar; «Análisis incompleto» se va cuando se resuelve; y arreglos chicos de textos, teclado,
+     contraste y cancelar desde el progreso de la exportación.
+   - si la pantalla se cae, un aviso que deja volver al documento en lugar de una ventana en blanco.
+2. **Uso:** un filtro para recorrer las sugerencias «?», y exportar varios documentos juntos. El aviso de que el nombre del archivo puede
+   revelar a la persona **no se hace**.
+3. **Velocidad y memoria:** se miden y se hacen las que den una mejora: no enviar los píxeles crudos al exportar, no recargar el PDF en todos
+   los procesos de dibujo, índices en el agrupador, y el panel de entidades con miles de grupos.
+4. **Corregir el texto de un PDF** (ADR-285), sumado el 26 de diciembre: en «Editar y firmar», un clic en un texto lo corrige.
+
+Todo lo que cambia la interfaz pasa antes por un prototipo.
+
 ## 7. 1.4 — Trabajo con IA
 
 Pensado para quien usa el documento anonimizado con un asistente de IA y
@@ -619,6 +653,9 @@ ante la justicia…».
 - Si el usuario olvida la contraseña, puede restablecerla, pero **solo
   borrando todos los glosarios guardados**: no hay forma de comprobar que es
   el usuario real.
+
+**Varios documentos (mantenedor, 2026-12-25).** Los datos y los marcadores son **de cada documento**. Relacionar los de dos documentos, para
+que la misma persona lleve el mismo marcador, es una acción que **dispara el usuario**, nunca automática. Falta pensar cómo se hace.
 
 **Para decidir al llegar**
 

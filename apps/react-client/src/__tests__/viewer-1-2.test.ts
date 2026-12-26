@@ -161,7 +161,7 @@ describe("la ranura de avisos del encabezado (headerNoticeList)", () => {
   const legacy: HeaderNotice = {
     id: "incomplete",
     message: "El análisis quedó incompleto.",
-    action: { kind: "reload" },
+    action: { kind: "retry" },
   };
 
   it("sin avisos, la lista queda vacía", () => {

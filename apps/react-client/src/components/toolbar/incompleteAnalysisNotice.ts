@@ -1,5 +1,5 @@
 /**
- * `degradationNotice.ts` — el aviso de "terminó, pero incompleto".
+ * `incompleteAnalysisNotice.ts` — el aviso de "terminó, pero incompleto".
  *
  * **Por qué existe.** Cuando un worker de un motor se cae, el pool rechaza
  * ese job pero el pipeline sigue: `NER_FINISHED` se emite igual, con
@@ -18,11 +18,20 @@
  * suscrito a ningún store (gap conocido y anotado desde el PR5 del Hito 10),
  * así que un escaneo cuyo OCR falla entero llegaba igual a "Listo" sin texto.
  *
+ * Desde ADR-279 qué quedó sin analizar sale del resumen del documento, por
+ * página, y no de contar jobs caídos: así dice dónde y se va al resolverse.
+ *
  * Módulo puro, sin React: los tests de `apps/react-client` corren en Node sin
  * jsdom (mismo criterio que `pipelineStageLabel.ts` y `layoutMode.ts`).
  */
 
 import { PipelineStage, type WorkerJobType } from "@anonly/anonymization-core";
+
+import {
+  describePages,
+  hasIncompletePages,
+  type IncompletePages,
+} from "../viewer/incompletePages.js";
 
 /** Cuántos jobs fallaron, por tipo. Ausente = ninguno falló. */
 export type FailedJobs = Readonly<Partial<Record<WorkerJobType, number>>>;
@@ -38,20 +47,6 @@ export interface IncompleteAnalysisNotice {
 }
 
 /**
- * Qué perdió el usuario, en su idioma. No nombra motores ni códigos
- * (`ADR-087` §4): "nombres", no "NER"; "texto de las imágenes", no "OCR".
- */
-const CONSEQUENCE_BY_JOB: Readonly<Partial<Record<WorkerJobType, string>>> = {
-  "ner-page": "los nombres de personas y organizaciones",
-  "ocr-page": "el texto de las páginas escaneadas",
-};
-
-/** Los que no comprometen la detección: molestan, pero no esconden datos. */
-const COSMETIC_BY_JOB: Readonly<Partial<Record<WorkerJobType, string>>> = {
-  "render-page": "la vista previa de algunas páginas",
-};
-
-/**
  * Solo en stages terminales: mientras el pipeline corre, un job caído todavía
  * puede recuperarse por reintento (`WorkerCrashedError` es `retryable`,
  * ADR-077), y avisar de algo que se va a arreglar solo es ruido.
@@ -61,43 +56,37 @@ const TERMINAL_STAGES: ReadonlySet<PipelineStage> = new Set([
   PipelineStage.Done,
 ]);
 
-function listar(partes: ReadonlyArray<string>): string {
-  if (partes.length <= 1) return partes[0] ?? "";
-  return `${partes.slice(0, -1).join(", ")} ni ${partes[partes.length - 1]}`;
-}
-
 /** `null` si no hay nada que avisar. */
 export function getIncompleteAnalysisNotice(
   stage: PipelineStage,
   failedJobs: FailedJobs,
+  pages: IncompletePages,
 ): IncompleteAnalysisNotice | null {
   if (!TERMINAL_STAGES.has(stage)) return null;
 
-  const fallado = (job: WorkerJobType): boolean => (failedJobs[job] ?? 0) > 0;
-
-  const deteccion = (Object.keys(CONSEQUENCE_BY_JOB) as WorkerJobType[])
-    .filter(fallado)
-    .map((job) => CONSEQUENCE_BY_JOB[job] as string);
-
-  if (deteccion.length > 0) {
+  if (hasIncompletePages(pages)) {
+    // Dice qué pasó, dónde y qué significa; la salida es «Volver a analizar».
+    const facts = [
+      ...(pages.unread.length > 0
+        ? [
+            `No se ${pages.unread.length === 1 ? "pudo" : "pudieron"} leer ${describePages(pages.unread)}.`,
+          ]
+        : []),
+      ...(pages.namesNotSearched.length > 0
+        ? [`No se buscaron nombres en ${describePages(pages.namesNotSearched)}.`]
+        : []),
+    ];
     return {
-      // Dice qué pasó, qué significa y qué hacer — un cartel sin salida no es
-      // una ayuda (`UX_Guidelines.md` §9 "error-recovery").
-      message:
-        `El análisis terminó incompleto: no se pudo revisar ${listar(deteccion)}. ` +
-        `Puede haber datos sensibles sin detectar. Recargá la página y probá de nuevo ` +
-        `antes de exportar.`,
+      message: `${facts.join(" ")} Puede haber datos sin ocultar.`,
       affectsDetection: true,
     };
   }
 
-  const cosmetico = (Object.keys(COSMETIC_BY_JOB) as WorkerJobType[])
-    .filter(fallado)
-    .map((job) => COSMETIC_BY_JOB[job] as string);
-
-  if (cosmetico.length > 0) {
+  // Molesta, pero no esconde datos.
+  if ((failedJobs["render-page"] ?? 0) > 0) {
     return {
-      message: `No se pudo generar ${listar(cosmetico)}. La detección no se vio afectada.`,
+      message:
+        "No se pudo generar la vista previa de algunas páginas. La detección no se vio afectada.",
       affectsDetection: false,
     };
   }

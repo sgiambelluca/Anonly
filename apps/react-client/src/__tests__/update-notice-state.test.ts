@@ -284,7 +284,10 @@ describe("UpdateNotice.tsx (ADR-197 §4)", () => {
     const llamadas = fuente.match(/updater\.install\(\)/g) ?? [];
     expect(llamadas).toHaveLength(2);
     expect(fuente).toContain("if (transition.installNow) updater.install()");
-    expect(fuente).toContain("onClick={() => updater.install()}");
+    // ADR-280 §1: con trabajo sin exportar, el botón pregunta antes de reiniciar.
+    expect(fuente).toMatch(
+      /onClick=\{\(\) => \{[^}]*if \(unsavedDocuments\(\)\.length === 0\) updater\.install\(\);\s*else useDocumentsUi\.setState\(\{ leaving: "update" \}\);/,
+    );
   });
 });
 

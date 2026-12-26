@@ -39,7 +39,7 @@ import { createCore, validateFormatsFile } from "../index.js";
 import { selectLineWords } from "../line-words.js";
 import { PipelineOrchestrator } from "../orchestrator.js";
 import { detectSourceFormat } from "../source-format.js";
-import { WorkerPool, WorkerPoolManager } from "../worker-pool.js";
+import { WorkerPool, WorkerPoolManager, type ControlSender } from "../worker-pool.js";
 
 import {
   bmpBytes,
@@ -75,7 +75,10 @@ import {
   createEngineConfig,
   createEntityGroup,
   createFakeWorker,
+  createEmailWord,
   createImportInput,
+  createIncompleteHarness,
+  incompletePages,
   createIntermediatePdf,
   createMockEngines,
   createMockEnginesWithNerPool,
@@ -2035,6 +2038,96 @@ describe("Orchestrator — unit tests", () => {
       await expect(dispatchPromise).resolves.toBe("ok");
     });
 
+    it("a new worker is primed alone, the others receive nothing (ADR-278 §2)", async () => {
+      const workerA = createFakeWorker();
+      const workerB = createFakeWorker();
+      const factory = vi.fn().mockReturnValueOnce(workerA).mockReturnValueOnce(workerB);
+      const pool = new WorkerPool({
+        poolKey: "render",
+        jobType: "render-page",
+        size: 2,
+        maxQueue: 10,
+        maxRetries: 0,
+        baseRetryDelayMs: 1,
+        maxRetryDelayMs: 1,
+        bus,
+        logger: createMockLogger(),
+        workerFactory: factory,
+        onWorkerCreated: async (send) => {
+          await send({ documentId: "doc-1" });
+        },
+      });
+      const jobIdOf = (worker: typeof workerA, call: number): string =>
+        (worker.postMessage.mock.calls[call]?.[0] as { readonly jobId: string }).jobId;
+      const signal = new AbortController().signal;
+
+      // Primer worker: recibe su re-priming y recién después su job.
+      const first = pool.dispatch({ run: vi.fn(), payload: { job: 1 }, signal });
+      await vi.waitFor(() => expect(workerA.postMessage).toHaveBeenCalledTimes(1));
+      workerA.emitMessage({ type: "COMPLETED", jobId: jobIdOf(workerA, 0), result: null });
+      await vi.waitFor(() => expect(workerA.postMessage).toHaveBeenCalledTimes(2));
+
+      // Segundo worker, con el primero ocupado: solo él recibe el control.
+      const second = pool.dispatch({ run: vi.fn(), payload: { job: 2 }, signal });
+      await vi.waitFor(() => expect(workerB.postMessage).toHaveBeenCalledTimes(1));
+      expect(workerB.postMessage.mock.calls[0]?.[0]).toEqual(
+        expect.objectContaining({ type: "RUN", payload: { documentId: "doc-1" } }),
+      );
+      // El control está en vuelo: ni entra el job ni se libera el pool.
+      expect(pool.releaseIdleWorkers()).toBe(false);
+      expect(workerB.postMessage).toHaveBeenCalledTimes(1);
+      expect(workerA.postMessage).toHaveBeenCalledTimes(2);
+
+      workerB.emitMessage({ type: "COMPLETED", jobId: jobIdOf(workerB, 0), result: null });
+      await vi.waitFor(() => expect(workerB.postMessage).toHaveBeenCalledTimes(2));
+      workerA.emitMessage({ type: "COMPLETED", jobId: jobIdOf(workerA, 1), result: "a" });
+      workerB.emitMessage({ type: "COMPLETED", jobId: jobIdOf(workerB, 1), result: "b" });
+      await expect(Promise.all([first, second])).resolves.toEqual(["a", "b"]);
+      expect(workerA.postMessage).toHaveBeenCalledTimes(2);
+    });
+
+    it("a worker born during an unanswered broadcast receives it too (ADR-278 §2)", async () => {
+      const workerA = createFakeWorker();
+      const workerB = createFakeWorker();
+      const factory = vi.fn().mockReturnValueOnce(workerA).mockReturnValueOnce(workerB);
+      const pool = new WorkerPool({
+        poolKey: "render",
+        jobType: "render-page",
+        size: 2,
+        maxQueue: 10,
+        maxRetries: 0,
+        baseRetryDelayMs: 1,
+        maxRetryDelayMs: 1,
+        bus,
+        logger: createMockLogger(),
+        workerFactory: factory,
+        onWorkerCreated: () => Promise.resolve(),
+      });
+      const jobIdOf = (worker: typeof workerA, call: number): string =>
+        (worker.postMessage.mock.calls[call]?.[0] as { readonly jobId: string }).jobId;
+      const signal = new AbortController().signal;
+
+      // El primero queda ocupado y se manda un control que nadie contestó todavía.
+      const busy = pool.dispatch({ run: vi.fn(), payload: { job: 1 }, signal });
+      await vi.waitFor(() => expect(workerA.postMessage).toHaveBeenCalledTimes(1));
+      const load = pool.broadcast({ documentId: "doc-2" }, vi.fn());
+      await vi.waitFor(() => expect(workerA.postMessage).toHaveBeenCalledTimes(2));
+
+      const next = pool.dispatch({ run: vi.fn(), payload: { job: 2 }, signal });
+      workerA.emitMessage({ type: "COMPLETED", jobId: jobIdOf(workerA, 1), result: null });
+      await load;
+      await vi.waitFor(() => expect(workerB.postMessage).toHaveBeenCalledTimes(1));
+      expect(workerB.postMessage.mock.calls[0]?.[0]).toEqual(
+        expect.objectContaining({ type: "RUN", payload: { documentId: "doc-2" } }),
+      );
+
+      workerB.emitMessage({ type: "COMPLETED", jobId: jobIdOf(workerB, 0), result: null });
+      await vi.waitFor(() => expect(workerB.postMessage).toHaveBeenCalledTimes(2));
+      workerA.emitMessage({ type: "COMPLETED", jobId: jobIdOf(workerA, 0), result: "a" });
+      workerB.emitMessage({ type: "COMPLETED", jobId: jobIdOf(workerB, 1), result: "b" });
+      await expect(Promise.all([busy, next])).resolves.toEqual(["a", "b"]);
+    });
+
     // ─── Regresión: broadcast en vuelo vs. dispatch concurrente ───
     // Los controles de `broadcast()` van "directo a cada worker, sin cola"
     // (`05_Worker_Architecture.md` §7.4): no pasan por el gate `active < size`
@@ -2328,7 +2421,9 @@ describe("Orchestrator — unit tests", () => {
       // necesita `engine`, que a su vez necesita `pool` ya construida —
       // referencia circular de inicializadores, resuelta con un box en vez
       // de una variable directa (evita el ts(7022)/(7023) de tipo implícito).
-      const engineRef: { current?: RenderEngine } = {};
+      const engineRef: {
+        current?: { reprimeWorkers(send: ControlSender): Promise<void> };
+      } = {};
       const pool = new WorkerPool({
         poolKey: "render",
         jobType: "render-page",
@@ -2343,7 +2438,7 @@ describe("Orchestrator — unit tests", () => {
         // El wiring real (create-core.ts) cablea esto a
         // `renderEngine.reprimeWorkers()`; se reproduce igual acá para
         // ejercitar la ruta completa façade↔motor, no un mock del hook.
-        onWorkerCreated: () => engineRef.current?.reprimeWorkers() ?? Promise.resolve(),
+        onWorkerCreated: (send) => engineRef.current?.reprimeWorkers(send) ?? Promise.resolve(),
       });
       const engine = new RenderEngine(pool);
       engineRef.current = engine;
@@ -2944,6 +3039,61 @@ describe("Orchestrator — unit tests", () => {
       entityType: EntityType.Phone,
     });
     expect(again.heldConflictIds).toEqual(result.heldConflictIds);
+  });
+
+  // Caso 69 (§13, ADR-277 §2).
+  it("addManualEntity after an export returns to Ready", async () => {
+    const document = createDocument({
+      pageCount: 1,
+      pages: [
+        createPage({
+          index: 0,
+          text: "Jose Perez",
+          words: [
+            createWord({ text: "Jose", bbox: { x: 0, y: 0, width: 30, height: 12 } }),
+            createWord({ text: "Perez", bbox: { x: 35, y: 0, width: 35, height: 12 } }),
+          ],
+        }),
+      ],
+    });
+    const { orchestrator, engines, bus } = await makeOrchestratorWithRealDetection(
+      createPdfEngineOutput({ document }),
+    );
+    await orchestrator.importDocument(createImportInput());
+    vi.spyOn(engines.export, "export").mockImplementationOnce(async () => {
+      bus.emit(EventChannel.Export, EngineEvents.EXPORT_FINISHED, {
+        documentId: "doc-1",
+        blobUrl: "blob:exportado",
+        sizeBytes: 1,
+        durationMs: 1,
+        output: "pdf-image",
+        pdfA: false,
+      });
+      return { documentId: "doc-1", buffer: new ArrayBuffer(1), sizeBytes: 1, durationMs: 1 };
+    });
+    bus.emit(EventChannel.UI, EngineEvents.EXPORT_REQUESTED, {
+      documentId: "doc-1",
+      options: {
+        imageFormat: "jpeg",
+        jpegQuality: 0.85,
+        dpi: 150,
+        includeOriginalMetadata: false,
+        includeMarkerLegend: false,
+        filename: "out.pdf",
+        output: "pdf-image",
+        pdfA: false,
+      },
+    });
+    await vi.waitFor(() => expect(orchestrator.getState("doc-1").stage).toBe(PipelineStage.Done));
+
+    const added = await orchestrator.addManualEntity("doc-1", {
+      value: "Jose Perez",
+      entityType: EntityType.Person,
+    });
+
+    expect(added.occurrenceCount).toBeGreaterThan(0);
+    expect(added.groupIds.length).toBeGreaterThan(0);
+    expect(orchestrator.getState("doc-1").stage).toBe(PipelineStage.Ready);
   });
 
   // Caso 44 (§13, ADR-175 §3): groupIds en los tres desenlaces posibles de
@@ -4063,7 +4213,7 @@ describe("Precalentado de la página 1 al llegar a Ready (ADR-151)", () => {
 });
 
 describe("Orchestrator — export failure propagation", () => {
-  it("EXPORT_FAILED (already-serialized error) propagates to PIPELINE_FAILED", async () => {
+  it("EXPORT_FAILED from the engine is not repeated and does not fail the pipeline", async () => {
     const bus = createRealBus();
     const engines = createMockEngines();
     wireHappyPathSpies(engines, bus);
@@ -4093,6 +4243,8 @@ describe("Orchestrator — export failure propagation", () => {
 
     const failedSpy = vi.fn();
     bus.on(EventChannel.Pipeline, EngineEvents.PIPELINE_FAILED, failedSpy);
+    const exportFailedSpy = vi.fn();
+    bus.on(EventChannel.Export, EngineEvents.EXPORT_FAILED, exportFailedSpy);
 
     const options = {
       imageFormat: "jpeg" as const,
@@ -4106,14 +4258,11 @@ describe("Orchestrator — export failure propagation", () => {
     };
     bus.emit(EventChannel.UI, EngineEvents.EXPORT_REQUESTED, { documentId: "doc-1", options });
 
-    await vi.waitFor(() => expect(failedSpy).toHaveBeenCalled());
-    expect(orchestrator.getState("doc-1").stage).toBe(PipelineStage.Failed);
-    expect(failedSpy).toHaveBeenCalledWith(
-      expect.objectContaining({
-        documentId: "doc-1",
-        error: expect.objectContaining({ code: "EXPORT_FAILED" }),
-      }),
-    );
+    await vi.waitFor(() => expect(exportFailedSpy).toHaveBeenCalled());
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(exportFailedSpy).toHaveBeenCalledTimes(1);
+    expect(orchestrator.getState("doc-1").stage).toBe(PipelineStage.Ready);
+    expect(failedSpy).not.toHaveBeenCalled();
   });
 });
 
@@ -5336,5 +5485,166 @@ describe("Orchestrator — la opción de la capa invisible en reanalyze (ADR-245
     expect(ocrCalls).toEqual([]);
     expect(engines.grouping.dropOccurrences).not.toHaveBeenCalled();
     expect(orchestrator.getPageWords("doc-1", 0)).toEqual([createOcrWordFor(0)]);
+  });
+});
+
+describe("Orchestrator — lo que no se pudo analizar (ADR-279)", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  /** Página con texto nativo y un email propio. */
+  const nativePage = (index: number) =>
+    createPage({
+      index,
+      words: [createEmailWord(`nativo${index}`, index)],
+      text: `nativo${index}@ejemplo.com`,
+    });
+  const region = (pageIndex: number) => ({
+    pageIndex,
+    bbox: { x: 0, y: 100, width: 200, height: 100 },
+  });
+
+  it("overview marks the pages whose OCR or NER did not finish", async () => {
+    const harness = await createIncompleteHarness({
+      pages: [
+        createPage({ index: 0, requiresOCR: true }),
+        nativePage(1),
+        nativePage(2),
+        nativePage(3),
+        createHiddenLayerPage(4, "aside"),
+        createHiddenLayerPage(5, "aside"),
+      ],
+      textlessPages: [0, 4, 5],
+      ocrRegions: [region(1)],
+      failOcr: [0, 1, 4],
+      failNer: [2, 5],
+    });
+
+    expect(incompletePages(harness.orchestrator)).toEqual({
+      unread: [0, 1, 4],
+      namesNotSearched: [2, 5],
+    });
+
+    // Un OCR que termina pero no se puede fusionar deja la página sin texto: la 0
+    // llega sin palabras en el cache, y la 1 no admite fusión de página entera.
+    const unfused = await createIncompleteHarness({
+      pages: [createPage({ index: 0, requiresOCR: true }), nativePage(1)],
+      textlessPages: [0, 1],
+      loseWords: [0],
+    });
+    expect(incompletePages(unfused.orchestrator).unread).toEqual([0, 1]);
+
+    // Un documento sano no lleva ninguno de los dos campos.
+    const sane = await createIncompleteHarness({
+      pages: [
+        createPage({ index: 0, requiresOCR: true }),
+        nativePage(1),
+        createHiddenLayerPage(2, "aside"),
+      ],
+      textlessPages: [0, 2],
+      ocrRegions: [region(1)],
+    });
+    for (const page of sane.orchestrator.getDocumentOverview("doc-1").pages) {
+      expect(page).not.toHaveProperty("unread");
+      expect(page).not.toHaveProperty("namesNotSearched");
+    }
+
+    // La página que vuelve a su capa (ADR-245) ya no tiene lectura pendiente.
+    await harness.orchestrator.reanalyze("doc-1", {
+      ocr: { languages: createEngineConfig().ocr.languages, readHiddenLayer: true },
+    });
+    await harness.orchestrator.reanalyze("doc-1", {
+      ocr: { languages: createEngineConfig().ocr.languages, readHiddenLayer: false },
+    });
+    expect(incompletePages(harness.orchestrator).unread).toEqual([0, 1]);
+  });
+
+  it("retryIncomplete re-reads and re-detects only the pending pages", async () => {
+    const harness = await createIncompleteHarness({
+      pages: [
+        createPage({
+          index: 0,
+          words: [createEmailWord("apagado", 0), createEmailWord("borrado", 0, 30)],
+          text: "apagado@ejemplo.com borrado@ejemplo.com",
+        }),
+        createPage({ index: 1, requiresOCR: true }),
+        nativePage(2),
+        nativePage(3),
+      ],
+      textlessPages: [1],
+      ocrRegions: [region(2)],
+      failOcr: [1, 2],
+      failNer: [3],
+    });
+    const { orchestrator, engines, bus } = harness;
+    const groups = () => engines.grouping.getSnapshot("doc-1").groups;
+    const groupOf = (value: string) => groups().find((g) => g.canonicalValue === value);
+    bus.emit(EventChannel.UI, EngineEvents.GROUP_UPDATE_REQUESTED, {
+      documentId: "doc-1",
+      groupId: groupOf("apagado@ejemplo.com")?.id ?? "",
+      patch: { enabled: false },
+    });
+    bus.emit(EventChannel.UI, EngineEvents.GROUP_REMOVE_REQUESTED, {
+      documentId: "doc-1",
+      groupId: groupOf("borrado@ejemplo.com")?.id ?? "",
+    });
+    await orchestrator.addManualEntity("doc-1", {
+      value: "nativo3@ejemplo.com",
+      entityType: EntityType.Email,
+    });
+    await vi.waitFor(() => expect(groupOf("borrado@ejemplo.com")).toBeUndefined());
+    const disabledBefore = groupOf("apagado@ejemplo.com");
+    const drop = vi.spyOn(engines.grouping, "dropOccurrences");
+    harness.failOcr.clear();
+    harness.failNer.clear();
+
+    await orchestrator.reanalyze("doc-1", { retryIncomplete: true });
+
+    expect(harness.ocrCalls).toEqual([["1", "2:region"]]);
+    expect(drop.mock.calls).toEqual([["doc-1", { pageIndices: [1, 2] }]]);
+    expect(harness.nerCalls).toEqual([[1, 2, 3]]);
+    expect(orchestrator.getState("doc-1").stage).toBe(PipelineStage.Ready);
+    expect(incompletePages(orchestrator)).toEqual({ unread: [], namesNotSearched: [] });
+    // Lo editado sigue igual; nada se duplica y lo leído aparece.
+    expect(groupOf("apagado@ejemplo.com")).toEqual(disabledBefore);
+    expect(groupOf("borrado@ejemplo.com")).toBeUndefined();
+    expect(
+      groups()
+        .map((g) => `${g.canonicalValue} x${g.members.length}`)
+        .sort(),
+    ).toEqual(
+      [
+        "apagado@ejemplo.com x1",
+        "leido1@ejemplo.com x1",
+        "leido2@ejemplo.com x1",
+        "nativo2@ejemplo.com x1",
+        "nativo3@ejemplo.com x1",
+      ].sort(),
+    );
+    expect(engines.grouping.getSnapshot("doc-1").conflicts).toEqual([]);
+  });
+
+  it("retryIncomplete without unread pages does not run OCR nor drop occurrences", async () => {
+    const harness = await createIncompleteHarness({
+      pages: [nativePage(0), nativePage(1)],
+      failNer: [1],
+    });
+    const { orchestrator, engines, bus } = harness;
+    const drop = vi.spyOn(engines.grouping, "dropOccurrences");
+    const regex = vi.spyOn(engines.regex, "process");
+    const stages: PipelineStage[] = [];
+    bus.on(EventChannel.Pipeline, EngineEvents.PIPELINE_STAGE_CHANGED, (p) => stages.push(p.stage));
+    harness.failNer.clear();
+
+    await orchestrator.reanalyze("doc-1", { retryIncomplete: true });
+
+    expect(harness.ocrCalls).toEqual([]);
+    expect(drop).not.toHaveBeenCalled();
+    expect(stages).toEqual([PipelineStage.Detecting]);
+    expect(regex.mock.calls[0]?.[0].document.pages).toHaveLength(2);
+    expect(harness.nerCalls).toEqual([[1]]);
+    expect(orchestrator.getState("doc-1").stage).toBe(PipelineStage.Ready);
+    expect(incompletePages(orchestrator).namesNotSearched).toEqual([]);
   });
 });

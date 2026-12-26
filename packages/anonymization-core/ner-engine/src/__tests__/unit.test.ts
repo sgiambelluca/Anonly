@@ -28,6 +28,7 @@ import { NerEngine } from "../ner.engine.js";
 import { NerModelMissingError, NerPageFailedError, NerTimeoutError } from "../ner.errors.js";
 
 import { extendedAddressText } from "./fixtures/address-helpers.js";
+import { createMarkingPool, pageOf } from "./fixtures/rescan-helpers.js";
 import {
   asPipelineMock,
   createEngineContext,
@@ -1520,5 +1521,269 @@ describe("NerEngine — unit tests", () => {
     expect(busEmitSpy.mock.calls.map(([, event]) => event)).not.toContain(
       EngineEvents.NER_PAGE_FINISHED,
     );
+  });
+
+  describe("repaso con lo confirmado y limpieza de spans (ADR-276)", () => {
+    const confirmedText = "Declara Hugo Molina ante el juez";
+
+    it("a confirmed full name is found everywhere, also surname first", async () => {
+      const cover = "MOLINA, HUGO s/ amparo. Actor Molina Hugo";
+      const split = "Se presenta Hugo Molina hoy";
+      const marked = new NerEngine(
+        createMarkingPool({ [confirmedText]: [{ phrase: "Hugo Molina", confidence: 0.9 }] }),
+      );
+      await marked.init(ctx);
+      const busEmitSpy = vi.spyOn(ctx.bus, "emit");
+      const splitInput = pageOf(2, split);
+      // «Hugo» cierra un renglón y «Molina» abre el siguiente.
+      const words = splitInput.words.map((word, i) =>
+        i >= 3 ? { ...word, bbox: { ...word.bbox, x: 10 + i, y: 130 } } : word,
+      );
+
+      const outputs = await marked.processPages(
+        [pageOf(0, cover), pageOf(1, confirmedText), { ...splitInput, words }],
+        ctx,
+      );
+
+      expect(outputs[0]?.occurrences.map((o) => o.value)).toEqual(["MOLINA, HUGO", "Molina Hugo"]);
+      for (const occurrence of [
+        ...(outputs[0]?.occurrences ?? []),
+        ...(outputs[2]?.occurrences ?? []),
+      ]) {
+        expect(occurrence.entityType).toBe(EntityType.Person);
+        expect(occurrence.normalizedValue).toBe("hugo molina");
+        expect(occurrence.confidence).toBe(0.9);
+      }
+      expect(outputs[0]?.occurrences[0]?.wordSpan).toEqual({ startIndex: 0, endIndexExclusive: 2 });
+      expect(outputs[0]?.occurrences[0]?.context?.after).toContain("s/ amparo");
+      expect(outputs[2]?.occurrences[0]?.fragments).toHaveLength(2);
+      const calls = busEmitSpy.mock.calls;
+      expect(calls.filter(([, event]) => event === EngineEvents.ENTITY_FOUND)).toHaveLength(4);
+      expect(calls.filter(([, event]) => event === EngineEvents.NER_PAGE_FINISHED)).toHaveLength(3);
+      const finished = calls[calls.length - 1];
+      expect(finished?.[1]).toBe(EngineEvents.NER_FINISHED);
+      expect((finished?.[2] as NerFinished).occurrenceCount).toBe(4);
+
+      // Cada confirmado se busca como está escrito: sin el tratamiento, con las
+      // partículas en minúscula y con el punto de la inicial.
+      const sources = [
+        { text: "Firma Dr. Ana Sosa hoy", phrase: "Dr. Ana Sosa" },
+        { text: "Firma Juan del Valle hoy", phrase: "Juan del Valle" },
+        { text: "Firma Hugo R. Paz hoy", phrase: "Hugo R. Paz" },
+      ];
+      const variants = new NerEngine(
+        createMarkingPool(
+          Object.fromEntries(sources.map(({ text, phrase }) => [text, [{ phrase }]])),
+        ),
+      );
+      await variants.init(ctx);
+      const searched = "Ana Sosa, VALLE JUAN del y Paz, Hugo R. ante Hugo R. Paz";
+
+      const found = await variants.processPages(
+        [...sources.map(({ text }, i) => pageOf(i, text)), pageOf(3, searched)],
+        ctx,
+      );
+
+      expect(found[3]?.occurrences.map((o) => [o.value, o.normalizedValue])).toEqual([
+        ["Ana Sosa", "dr. ana sosa"],
+        ["VALLE JUAN del", "juan del valle"],
+        ["Paz, Hugo R.", "hugo r. paz"],
+        ["Hugo R. Paz", "hugo r. paz"],
+      ]);
+    });
+
+    it("a partial, lowercase or interrupted name is not found by the final pass", async () => {
+      const others = [
+        "Molina declara solo",
+        "Hugo R. Molina",
+        "Molina. Hugo",
+        "hugo molina",
+        "Hugo de Molina",
+        "Hugo, , Molina",
+        "Hugo Molinari",
+      ];
+      const marked = new NerEngine(
+        createMarkingPool({ [confirmedText]: [{ phrase: "Hugo Molina" }] }),
+      );
+      await marked.init(ctx);
+
+      const outputs = await marked.processPages(
+        [pageOf(0, confirmedText), ...others.map((text, i) => pageOf(i + 1, text))],
+        ctx,
+      );
+
+      expect(outputs.slice(1).flatMap((o) => o.occurrences)).toEqual([]);
+
+      // Tampoco se busca lo que no llega a confirmado: confianza baja o un solo nombre largo.
+      const weakText = "Declara Ana Sosa y Li Paz";
+      const weak = new NerEngine(
+        createMarkingPool({
+          [weakText]: [{ phrase: "Ana Sosa", confidence: 0.5 }, { phrase: "Li Paz" }],
+        }),
+      );
+      await weak.init(ctx);
+      const weakOutputs = await weak.processPages(
+        [pageOf(0, weakText), pageOf(1, "Sosa Ana y Paz Li")],
+        ctx,
+      );
+      expect(weakOutputs[1]?.occurrences).toEqual([]);
+
+      // Una sola coma en todo el nombre; y sin el tratamiento tiene que seguir
+      // habiendo dos palabras.
+      const longText = "Declara Molina Hugo Raúl y Dr. Ferreyra";
+      const long = new NerEngine(
+        createMarkingPool({
+          [longText]: [{ phrase: "Molina Hugo Raúl" }, { phrase: "Dr. Ferreyra" }],
+        }),
+      );
+      await long.init(ctx);
+      const longOutputs = await long.processPages(
+        [pageOf(0, longText), pageOf(1, "Molina, Hugo, Raúl y Ferreyra Dr")],
+        ctx,
+      );
+      expect(longOutputs[1]?.occurrences).toEqual([]);
+    });
+
+    it("the final pass does not repeat what the model already covered", async () => {
+      const titled = "El Sr. Hugo Molina firma";
+      const twice = "Hugo Molina, Hugo Molina";
+      const partial = "Luego Hugo Molina declara";
+      const marked = new NerEngine(
+        createMarkingPool({
+          [confirmedText]: [{ phrase: "Hugo Molina" }],
+          [titled]: [{ phrase: "Sr. Hugo Molina" }],
+          [twice]: [{ phrase: "Hugo Molina" }],
+          [partial]: [{ phrase: "Molina" }],
+        }),
+      );
+      await marked.init(ctx);
+
+      const outputs = await marked.processPages(
+        [pageOf(0, confirmedText), pageOf(1, titled), pageOf(2, twice), pageOf(3, partial)],
+        ctx,
+      );
+
+      expect(outputs[0]?.occurrences).toHaveLength(1);
+      expect(outputs[1]?.occurrences.map((o) => o.value)).toEqual(["Sr. Hugo Molina"]);
+      // La segunda aparición se suma; el giro «Molina, Hugo» que las cruza, no.
+      expect(outputs[2]?.occurrences.map((o) => o.wordSpan?.startIndex)).toEqual([0, 2]);
+      // Cubierto solo en parte: sale el nombre entero.
+      expect(outputs[3]?.occurrences.map((o) => o.value)).toEqual(["Molina", "Hugo Molina"]);
+    });
+
+    it("a span that crosses a sentence end is split", async () => {
+      const text = "Vive en Córdoba. Dirección Avda. Mitre 10 Dr. Paz Sur S.A. Rosario";
+      const marked = new NerEngine(
+        createMarkingPool({
+          [text]: [
+            { phrase: "Córdoba. Dirección", entityType: EntityType.Address, confidence: 0.8 },
+            { phrase: "Avda. Mitre", entityType: EntityType.Address },
+            { phrase: "Dr. Paz" },
+            { phrase: "Sur S.A. Rosario", entityType: EntityType.Organization },
+          ],
+        }),
+      );
+      await marked.init(ctx);
+
+      const output = await marked.processPage(pageOf(0, text), ctx);
+
+      expect(output.occurrences.map((o) => o.value)).toEqual([
+        "Córdoba",
+        "Avda. Mitre 10",
+        "Dr. Paz",
+        "Sur S.A. Rosario",
+      ]);
+      expect(output.occurrences[0]?.entityType).toBe(EntityType.Address);
+      expect(output.occurrences[0]?.confidence).toBe(0.8);
+      expect(output.occurrences[0]?.normalizedValue).toBe("cordoba");
+
+      const both = "Juicio de Hugo Molina. Rosario";
+      const splitting = new NerEngine(
+        createMarkingPool({ [both]: [{ phrase: "Molina. Rosario" }] }),
+      );
+      await splitting.init(ctx);
+      const parts = await splitting.processPage(pageOf(0, both), ctx);
+      expect(parts.occurrences.map((o) => [o.value, o.wordSpan?.startIndex])).toEqual([
+        ["Molina", 3],
+        ["Rosario", 4],
+      ]);
+    });
+
+    it("a lone surname is doubted only with a cue", async () => {
+      /** Cada texto de `lines` va en su propio renglón. */
+      const inLines = (pageIndex: number, lines: ReadonlyArray<string>) => {
+        const page = pageOf(pageIndex, lines.join(" "));
+        const lineOfWord = lines.flatMap((line, i) => line.split(" ").map(() => i));
+        const words = page.words.map((word, i) => ({
+          ...word,
+          bbox: { ...word.bbox, y: 100 + (lineOfWord[i] ?? 0) * 30 },
+        }));
+        return { ...page, words };
+      };
+      const source = "Declararon Hugo Molina y también BUSTOS, ELENA y Rosa Ledesma";
+      const suggested = async (lines: ReadonlyArray<string>): Promise<ReadonlyArray<string>> => {
+        const marked = new NerEngine(
+          createMarkingPool({
+            [source]: [
+              { phrase: "Hugo Molina" },
+              { phrase: "BUSTOS, ELENA" },
+              { phrase: "Rosa Ledesma" },
+            ],
+          }),
+        );
+        await marked.init(ctx);
+        const outputs = await marked.processPages([pageOf(0, source), inLines(1, lines)], ctx);
+        const occurrences = outputs[1]?.occurrences ?? [];
+        for (const occurrence of occurrences) {
+          expect(occurrence.entityType).toBe(EntityType.Person);
+          expect(occurrence.confidence).toBe(0.5);
+          expect(occurrence.normalizedValue).toBe(occurrence.value.toLowerCase());
+        }
+        return occurrences.map((o) => o.value);
+      };
+
+      for (const [lines, expected] of [
+        [["El Sr. Molina no contestó"], ["Molina"]],
+        [["La testigo Molina declaró"], ["Molina"]],
+        [["Actora: Bustos."], ["Bustos"]],
+        [["Es todo cuanto declara", "MOLINA", "Ante mí"], ["MOLINA"]],
+        [
+          ["Firman", "LEDESMA BUSTOS", "Ante mí"],
+          ["LEDESMA", "BUSTOS"],
+        ],
+        [["Consta la Dra. Ledesma", "Matrícula vigente"], ["Ledesma"]],
+        [["Finca Molina"], []],
+        [["Vive en Barrio Molina hoy"], []],
+        [["El Sr. Molina Campos no vino"], []],
+        [["Declaró Elena Molina hoy"], []],
+        [["El sr. molina no contestó"], []],
+        [["Declaró el testigo. Molina queda lejos"], []],
+      ] as const) {
+        expect(await suggested(lines), lines.join(" / ")).toEqual(expected);
+      }
+    });
+
+    it("a lone title or label is not an entity", async () => {
+      const lone = ["Sr", "Dra.", "D.N.I.", "D", ".", "Doña", "Teléfono:", "Sr. Dr.", "Cdor."];
+      for (const phrase of lone) {
+        const text = `Consta ${phrase} aquí`;
+        const marked = new NerEngine(createMarkingPool({ [text]: [{ phrase }] }));
+        await marked.init(ctx);
+        const output = await marked.processPage(pageOf(0, text), ctx);
+        expect(output.occurrences, phrase).toEqual([]);
+      }
+
+      // Las iniciales de una persona no son un rótulo; las abreviaturas no cortan (caso 42).
+      for (const phrase of ["Sr. Paz", "J. P.", "M. A. G.", "Cdor. Juan Paz", "Hosp. Italiano"]) {
+        const text = `Consta ${phrase} aquí`;
+        const marked = new NerEngine(createMarkingPool({ [text]: [{ phrase }] }));
+        await marked.init(ctx);
+        const output = await marked.processPage(pageOf(0, text), ctx);
+        expect(
+          output.occurrences.map((o) => o.value),
+          phrase,
+        ).toEqual([phrase]);
+      }
+    });
   });
 });

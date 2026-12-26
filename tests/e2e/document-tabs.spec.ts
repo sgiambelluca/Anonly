@@ -7,13 +7,7 @@ import { officeMime, wordFile } from "../fixtures/office.js";
 
 import { installBlobUrlTracker, liveBlobUrlCount } from "./support/blobUrlTracker.js";
 import { closeVisibleDocument } from "./support/closeDocument.js";
-import {
-  captureDownload,
-  expect,
-  expectDownloadFilename,
-  openApp,
-  test,
-} from "./support/electronApp.js";
+import { captureDownload, expect, openApp, test } from "./support/electronApp.js";
 import {
   corruptFile,
   protectedFile,
@@ -93,7 +87,7 @@ test("exporta el PDF seleccionado mientras otro documento está en detección", 
   await page.getByRole("button", { name: "Exportar", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "Exportar documento anonimizado" });
   await dialog.getByRole("button", { name: "Exportar", exact: true }).click();
-  const download = dialog.getByRole("link", { name: "Descargar" });
+  const download = dialog.getByRole("link", { name: "Guardar" });
   await expect(download).toBeVisible({ timeout: 60000 });
   await expect(download).toHaveAttribute("download", "informe-anonimizado.pdf");
   const bytes = await captureDownload(
@@ -306,7 +300,7 @@ test("la lista reordena con el teclado, adelanta y repone lo que se quitó", asy
 test("una cola de PDF y Word conserva las salidas de cada archivo y libera las vistas al cerrar", async ({
   page,
   electronApp,
-}) => {
+}, testInfo) => {
   await installSettingsOverride(page, { nerEnabled: false });
   await installBlobUrlTracker(page);
   await openApp(page, "networkidle");
@@ -322,10 +316,14 @@ test("una cola de PDF y Word conserva las salidas de cada archivo y libera las v
   const dialog = page.getByRole("dialog", { name: "Exportar documento anonimizado" });
   await expect(dialog.getByRole("combobox", { name: "Salida" })).toContainText("Word limpio");
   await dialog.getByRole("button", { name: "Exportar", exact: true }).click();
-  const download = dialog.getByRole("link", { name: "Descargar" });
+  const download = dialog.getByRole("link", { name: "Guardar" });
   await expect(download).toBeVisible({ timeout: 30000 });
-  expect(await expectDownloadFilename(electronApp, () => download.click())).toBe(
-    "anexo-anonimizado.docx",
+  await expect(download).toHaveAttribute("download", "anexo-anonimizado.docx");
+  // «Listo» aparece solo con la copia guardada, así que se guarda de verdad.
+  await captureDownload(
+    electronApp,
+    () => download.click(),
+    testInfo.outputPath("anexo-anonimizado.docx"),
   );
   await dialog.getByRole("button", { name: "Listo" }).click();
   // El aviso nombra el que falta exportar y lleva ahí.

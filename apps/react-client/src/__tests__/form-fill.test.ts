@@ -10,9 +10,9 @@ const {
   removeStamp,
   selectStamp,
   setStampStyle,
-  undoStamps,
   writeStamp,
 } = await import("../core-adapter/formFill.js");
+const { undoFill } = await import("../core-adapter/fillHistory.js");
 const { EMPTY_FILL_STATE, useFillStore } = await import("../store/fill.store.js");
 
 const state = () => useFillStore.getState();
@@ -33,10 +33,10 @@ describe("deshacer y soltar al editar un PDF (ADR-272 §1)", () => {
     setStampStyle({ bold: true });
     writeStamp(id, "Revisado");
     selectStamp(null);
-    undoStamps();
+    undoFill();
     expect(state().stamps).toMatchObject([{ id, text: "Revisado", bold: false }]);
     removeStamp(id);
-    undoStamps();
+    undoFill();
     expect(state().stamps).toMatchObject([{ id, text: "Revisado" }]);
   });
 

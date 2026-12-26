@@ -267,8 +267,8 @@ export function renderDeclaredOnlyText(meta: DeclaredMeta, standardText: string)
 }
 
 /**
- * Un paquete con varias licencias a elección: bajo cuál se distribuye, y los
- * textos que él no trae (ADR-273 §5).
+ * Un paquete que no trae todo lo que hay que decir: bajo qué licencia se
+ * distribuye, si da a elegir (ADR-273 §5), y los textos que le faltan (ADR-285 §1).
  */
 export interface ChosenLicense {
   readonly name: string;
@@ -277,7 +277,39 @@ export interface ChosenLicense {
   readonly texts: ReadonlyArray<string>;
 }
 
+/** Lo que PDFium puede llevar compilado; el criterio está en `licenses/pdfium/SOURCES.txt`. */
+const PDFIUM_TEXTS = [
+  "abseil.txt",
+  "agg23.txt",
+  "brotli.txt",
+  "dragonbox-Apache2-LLVM.txt",
+  "dragonbox-Boost.txt",
+  "fast_float.txt",
+  "freetype.txt",
+  "harfbuzz.txt",
+  "highway.txt",
+  "icu.txt",
+  "lcms.txt",
+  "libjpeg_turbo-ijg.txt",
+  "libjpeg_turbo.txt",
+  "libopenjpeg.txt",
+  "pdfium.txt",
+  "simdutf.txt",
+  "zlib.txt",
+];
+
 export const CHOSEN_LICENSES: ReadonlyArray<ChosenLicense> = [
+  {
+    name: "@embedpdf/pdfium",
+    license: "MIT",
+    note:
+      "El envoltorio es MIT y PDFium, BSD-3-Clause y Apache-2.0. El WebAssembly lleva compiladas además bibliotecas de " +
+      "terceros que el paquete no nombra: va el texto de todas las que distribuye PDFium, aunque alguna no esté.",
+    texts: [
+      ...PDFIUM_TEXTS.map((file) => `apps/react-client/licenses/pdfium/${file}`),
+      "apps/react-client/licenses/lowa/libpng-LICENSE.txt",
+    ],
+  },
   {
     name: "dictionary-es-ar",
     license: "MPL-1.1",
@@ -934,6 +966,14 @@ export interface EmbeddingHost {
  * Qué se miró y qué se encontró en cada uno: `licenses/AUDITORIA-EMBEBIDOS.txt`.
  */
 export const EMBEDDING_HOSTS: ReadonlyArray<EmbeddingHost> = [
+  {
+    // pdfium.wasm: lo que lleva adentro va en `CHOSEN_LICENSES`. Acá se fija la versión auditada.
+    name: "@embedpdf/pdfium",
+    version: "2.15.1",
+    from: "apps/react-client",
+    artifactNotices: [],
+    embedded: [],
+  },
   {
     // transformers.web.js: el único dist de transformers que entra al bundle.
     name: "@huggingface/transformers",

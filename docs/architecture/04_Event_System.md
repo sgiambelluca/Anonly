@@ -138,7 +138,7 @@ las reglas de propiedad de blob URLs permanecen en el Orchestrator.
 | `EXPORT_STARTED` | Export Engine | UI | `{ documentId }` | async | sí | none | |
 | `EXPORT_PROGRESS` | Export Engine | UI | `{ documentId, current, total }` | async | sí | por-página | |
 | `EXPORT_FINISHED` | Export Engine | UI, Orchestrator | `{ documentId, blobUrl, sizeBytes, durationMs, output, pdfA }` | async | sí | none | `blobUrl` es `URL.createObjectURL` creado por el motor (lado host). El Orchestrator lo escucha para transicionar `stage → Done` y registrar/revocar el URL (ADR-034 §5). |
-| `EXPORT_FAILED` | Export Engine | UI, Orchestrator | `{ documentId, error: SerializedEngineError }` | async | sí | none | El Orchestrator lo escucha para emitir `PIPELINE_FAILED` tras agotar reintentos (ver `06_Pipeline.md` §13). (Errata ADR-036 §9: decía `EngineError`.) |
+| `EXPORT_FAILED` | Export Engine; el Orchestrator si falla la preparación (ADR-277 §1) | UI, Orchestrator | `{ documentId, error: SerializedEngineError }` | async | sí | none | El Orchestrator lo escucha para devolver el documento a su etapa (ver `06_Pipeline.md` §13). (Errata ADR-036 §9: decía `EngineError`.) |
 
 > `EXPORT_REQUESTED` es un evento emitido por la UI y viaja por el canal `ui` (ver §10 y ADR-015).
 

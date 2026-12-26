@@ -43,44 +43,15 @@ env:
   # empaquetada—.
   ONNXRUNTIME_NODE_INSTALL: skip
 
+# Todos los jobs llevan un tope de tiempo, holgado sobre lo que tardan: uno colgado
+# se corta solo. Sin él, GitHub espera seis horas.
 jobs:
-  install:
-    name: Install dependencies
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - name: Setup pnpm
-        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-
-      - name: Setup Node.js
-        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: ${{ env.NODE_VERSION }}
-          cache: pnpm
-
-      - name: Install
-        run: pnpm install --frozen-lockfile
-
-      - name: Upload pnpm store
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            ~/.local/share/pnpm/store
-            node_modules
-            apps/*/node_modules
-            packages/*/node_modules
-            packages/anonymization-core/*/node_modules
-          key: pnpm-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
-
   lint:
     name: Lint
-    needs: install
     # El disparador `schedule` solo corre el audit (avisos nuevos sobre develop).
     if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -100,10 +71,10 @@ jobs:
 
   typecheck:
     name: Typecheck
-    needs: install
     # El disparador `schedule` solo corre el audit (avisos nuevos sobre develop).
     if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -118,10 +89,10 @@ jobs:
 
   test:
     name: Unit + Contract + Snapshot
-    needs: install
     # El disparador `schedule` solo corre el audit (avisos nuevos sobre develop).
     if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -139,10 +110,10 @@ jobs:
 
   build:
     name: Build
-    needs: install
     # El disparador `schedule` solo corre el audit (avisos nuevos sobre develop).
     if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -164,7 +135,6 @@ jobs:
 
   audit:
     name: Security audit
-    needs: install
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -234,7 +204,6 @@ jobs:
   # mergear es "E2E (Playwright)", el job de más abajo, que las junta.
   test-e2e-shard:
     name: E2E parte ${{ matrix.shard }}/3
-    needs: install
     # El disparador `schedule` solo corre el audit (avisos nuevos sobre develop).
     if: github.event_name != 'schedule'
     # ADR-208: corre en todo PR y push a main y develop, y a mano. Un PR a
@@ -250,6 +219,7 @@ jobs:
     # plataforma que el proyecto no publica. macOS es uno de los dos targets
     # reales, y en repos públicos el runner es gratis.
     runs-on: macos-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -305,6 +275,7 @@ jobs:
     needs: [test-e2e-shard, export-verification]
     if: always() && github.event_name != 'schedule'
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
       - name: Todas las partes de E2E pasaron
         env:
@@ -322,7 +293,6 @@ jobs:
 
   export-verification:
     name: Export verification
-    needs: install
     # El disparador `schedule` solo corre el audit (avisos nuevos sobre develop).
     if: github.event_name != 'schedule'
     # Mismos eventos que E2E (ADR-208): PR y push a main y develop, y dispatch.
@@ -369,7 +339,6 @@ jobs:
 
   test-perf:
     name: Performance
-    needs: install
     # El disparador `schedule` solo corre el audit (avisos nuevos sobre develop).
     if: github.event_name != 'schedule'
     # Mismos eventos que E2E (ADR-208).
@@ -431,10 +400,10 @@ jobs:
 
   test-cancel:
     name: Cancellation SLA
-    needs: install
     # El disparador `schedule` solo corre el audit (avisos nuevos sobre develop).
     if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -461,7 +430,6 @@ jobs:
 
   test-stress:
     name: Stress
-    needs: install
     # No corre en cada push de un PR (tarda entre 15 y 30 minutos): corre al
     # mergear a `main` y cuando se lo lanza a mano (ADR-185, enmienda del
     # 2026-10-01).
@@ -516,10 +484,10 @@ jobs:
 
   test-security:
     name: Security gates
-    needs: install
     # El disparador `schedule` solo corre el audit (avisos nuevos sobre develop).
     if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -574,6 +542,7 @@ jobs:
     name: PR summary
     needs: [lint, typecheck, test, build, audit]
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     if: always() && github.event_name == 'pull_request'
     steps:
       - name: Summary

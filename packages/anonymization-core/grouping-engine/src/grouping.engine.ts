@@ -52,14 +52,15 @@
  *    perdedor (ya emitido previamente) no se corrige retroactivamente — el
  *    spec no describe un mecanismo de "desagrupar" un miembro ya emitido, y
  *    ningún test de §14 lo ejercita.
- * 7. Conflicto `low_confidence`: la ocurrencia NER descartada solo genera
+ * 7. Conflicto `low_confidence`: una duda de NER (que desde ADR-274 se decide
+ *    en `finishSession`, `resolvePendingDoubts`) solo genera
  *    `CONFLICT_DETECTED` cuando existe un grupo candidato (mismo
  *    `entityType`, match exacto/fuzzy) al que asociar `Conflict.groupId`
  *    (campo obligatorio, `03_Data_Model.md` §15) y del que derivar un segundo
  *    `ConflictCandidate` (invariante `candidates.length >= 2`). Si no hay
  *    grupo candidato, no existe forma de construir un `Conflict` válido sin
- *    violar esos invariantes; se registra por `ctx.logger.warn` en su lugar
- *    (ver reporte final del PR).
+ *    violar esos invariantes: se sugiere (ADR-094) o se registra por
+ *    `ctx.logger.warn`.
  * 8. `applyConflictResolve` con `conflictId` desconocido, y
  *    `applyGroupUpdate`/`applyGroupMerge`/`applyGroupSplit` con `groupId`
  *    desconocido, lanzan `GroupingGroupNotFoundError` (único error de
@@ -168,7 +169,6 @@ import {
   isUserEntityType,
   maskByCharacters,
   normalizeEntityValue,
-  normalizeForComparison,
   EngineDisposedError,
   EngineEvents,
   type EntityTypeId,
@@ -230,6 +230,7 @@ import {
   type PlaceholderValueInput,
 } from "./labels.js";
 import { levenshteinNormalizedAtLeast } from "./levenshtein.js";
+import { comparisonWords, hasSuggestionShape } from "./suggestions.js";
 import { validateUserEntityType } from "./user-types.js";
 
 const DEFAULT_SIMILARITY_THRESHOLD = 0.88;
@@ -245,6 +246,14 @@ const DEFAULT_SIMILARITY_THRESHOLD = 0.88;
  * constante nombrada justamente para que se pueda encontrar y mover.
  */
 const MIN_SUGGESTION_CONFIDENCE = 0.5;
+
+/**
+ * ADR-274 §2: parte del área de una duda del OCR que una detección segura de la
+ * capa invisible tiene que cubrir para reemplazarla. Con menos, la duda sigue
+ * su camino: «Juan» en la capa no borra «Juan Pérez Etcheverry». Con el mismo
+ * valor no se mide: es el mismo dato aunque las cajas estén corridas.
+ */
+const HIDDEN_LAYER_DOUBT_MIN_COVERAGE = 0.9;
 
 /**
  * ADR-171 §3: sentinel de `SessionOccurrenceRecord.groupId` para una
@@ -312,7 +321,7 @@ interface InternalGroup {
   replacementValue: string;
   indexInType: number;
   enabled: boolean;
-  /** ADR-094 §4: el detector lo sugirió sin estar seguro. Ver `handleLowConfidence`. */
+  /** ADR-094 §4: el detector lo sugirió sin estar seguro. Ver `resolveDoubt`. */
   needsReview: boolean;
   aliases: string[];
   /** Solo relevante para type === Person; ausente = sin determinar (ADR-060 §2). */
@@ -351,6 +360,12 @@ interface InternalGroup {
    * este motor.
    */
   replacementValueUserSet: boolean;
+  /**
+   * ADR-274 §2: el usuario decidió algo sobre este grupo (lo editó, lo fusionó,
+   * lo dividió o le resolvió un conflicto), así que la contención que mira al
+   * final no le saca ocurrencias. Nunca sale de este motor.
+   */
+  userDecided: boolean;
   /**
    * ADR-224 §2: el `formatId` del primer miembro, en orden documental, que salió
    * de un formato del tipo del detector igual al tipo actual del grupo. Lo
@@ -391,6 +406,8 @@ interface InitialsCache {
   readonly ids: ReadonlyArray<string>;
   readonly canonicalValues: ReadonlyArray<string>;
   readonly indexes: ReadonlyArray<number>;
+  /** `buildInitials` de cada `canonicalValue` actual: el recálculo no lo repite. */
+  readonly byCanonicalValue: ReadonlyMap<string, string>;
   readonly values: ReadonlyMap<string, string>;
 }
 
@@ -428,6 +445,11 @@ interface SessionOccurrenceRecord {
    * `OccurrenceRef`.
    */
   readonly fromHiddenLayer?: true;
+  /**
+   * ADR-274 §2: la ocurrencia tal como llegó. Si sale por contenida, es lo que
+   * vuelve a entrar cuando se va la que la contenía.
+   */
+  readonly occurrence: Occurrence;
   groupId: string;
 }
 
@@ -470,6 +492,12 @@ interface Session {
   rules: Rule[];
   readonly conflicts: Map<string, Conflict>;
   readonly recordedOccurrences: SessionOccurrenceRecord[];
+  /**
+   * Índice derivado de `recordedOccurrences`, como `candidateIndex`: no sale en
+   * el snapshot ni viaja en una copia. `recordOccurrence` lo actualiza; todo lo
+   * que saca un registro o le cambia el `groupId` lo invalida.
+   */
+  recordIndex: RecordIndex | undefined;
   /**
    * ADR-085 §1(b): `normalizedValue` → tipo con el que el usuario corrigió ese
    * valor. Se consulta **solo en `createGroup`** (único call site, alcanzable
@@ -552,6 +580,28 @@ interface Session {
    * sesión; no sale en el snapshot.
    */
   pendingHiddenLayer: Occurrence[];
+  /**
+   * ADR-274 §1: las dudas de NER (bajo `confidenceThreshold`) que esperan a
+   * `finishSession`, indexadas por identidad (`identityKey`) para no guardar
+   * una repetida. Viaja en los puntos de restauración, `dropOccurrences` se
+   * lleva las que alcanza su filtro, sobrevive a `reopenSession` (se vacía al
+   * finalizar) y muere con la sesión; no sale en el snapshot.
+   */
+  pendingDoubts: Map<string, Occurrence>;
+  /**
+   * ADR-274 §2.2: las dudas descartadas por estar tapadas, indexadas por el
+   * `occurrenceId` de lo que las tapaba: si ese registro se va, vuelven a
+   * `pendingDoubts`. Mismo tratamiento de vida que ellas. Los arrays nunca se
+   * mutan en el lugar, así que una copia superficial del Map basta.
+   */
+  readonly coveredDoubts: Map<string, ReadonlyArray<Occurrence>>;
+  /**
+   * ADR-274 §2: las que salieron de su grupo por contenidas y las que descartó
+   * la fusión de la capa, indexadas por el `occurrenceId` de la que quedó: si
+   * `dropOccurrences` saca esa, vuelven a entrar. Mismo tratamiento de vida que
+   * `coveredDoubts`.
+   */
+  readonly released: Map<string, ReadonlyArray<Occurrence>>;
   readonly seed: string;
   /**
    * ADR-219 §5 / ADR-225 §6: los tipos propios del documento, en orden de
@@ -570,6 +620,43 @@ interface Session {
   regexFinished: boolean;
   nerFinished: boolean;
   finished: boolean;
+}
+
+/** Los registros por grupo y por página, cada lista en el orden de `recordedOccurrences`. */
+interface RecordIndex {
+  readonly byGroup: Map<string, SessionOccurrenceRecord[]>;
+  readonly byPage: Map<number, SessionOccurrenceRecord[]>;
+}
+
+const NO_RECORDS: ReadonlyArray<SessionOccurrenceRecord> = [];
+
+function addToRecordIndex(index: RecordIndex, rec: SessionOccurrenceRecord): void {
+  const group = index.byGroup.get(rec.groupId);
+  if (group) group.push(rec);
+  else index.byGroup.set(rec.groupId, [rec]);
+  const page = index.byPage.get(rec.pageIndex);
+  if (page) page.push(rec);
+  else index.byPage.set(rec.pageIndex, [rec]);
+}
+
+function getRecordIndex(session: Session): RecordIndex {
+  if (session.recordIndex === undefined) {
+    const index: RecordIndex = { byGroup: new Map(), byPage: new Map() };
+    for (const rec of session.recordedOccurrences) addToRecordIndex(index, rec);
+    session.recordIndex = index;
+  }
+  return session.recordIndex;
+}
+
+function recordsOfGroup(session: Session, groupId: string): ReadonlyArray<SessionOccurrenceRecord> {
+  return getRecordIndex(session).byGroup.get(groupId) ?? NO_RECORDS;
+}
+
+function recordsOnPage(
+  session: Session,
+  pageIndex: number,
+): ReadonlyArray<SessionOccurrenceRecord> {
+  return getRecordIndex(session).byPage.get(pageIndex) ?? NO_RECORDS;
 }
 
 interface IndexedAlias {
@@ -815,6 +902,7 @@ function cloneSession(session: Session): Session {
     // SessionOccurrenceRecord.groupId se muta en el lugar (fusión, división):
     // cada registro necesita su propia copia, no solo el array contenedor.
     recordedOccurrences: session.recordedOccurrences.map((rec) => ({ ...rec })),
+    recordIndex: undefined,
     typeCorrections: new Map(session.typeCorrections),
     removedValues: new Set(session.removedValues),
     // ADR-174 §1/ADR-172 §1 (caso 58): las ocurrencias en sí son inmutables
@@ -835,6 +923,10 @@ function cloneSession(session: Session): Session {
     // ADR-245 §4: las ocurrencias de la capa guardadas viajan en la copia;
     // las `Occurrence` son inmutables, así que alcanza copiar el array.
     pendingHiddenLayer: [...session.pendingHiddenLayer],
+    // ADR-274 §1: igual que las de la capa; `Occurrence` es inmutable.
+    pendingDoubts: new Map(session.pendingDoubts),
+    coveredDoubts: new Map(session.coveredDoubts),
+    released: new Map(session.released),
     seed: session.seed,
     // ADR-225 §6: las definiciones de los tipos de la sesión viajan en la
     // copia; el array nunca se muta en el lugar, así que se comparte.
@@ -1122,6 +1214,12 @@ function fragmentsContain(
   return inner.every((piece) => outer.some((container) => bboxContains(container, piece)));
 }
 
+function intersectionArea(a: BoundingBox, b: BoundingBox): number {
+  const width = Math.min(a.x + a.width, b.x + b.width) - Math.max(a.x, b.x);
+  const height = Math.min(a.y + a.height, b.y + b.height) - Math.max(a.y, b.y);
+  return Math.max(0, width) * Math.max(0, height);
+}
+
 /**
  * Ratio de intersección de bbox relativo al área del rectángulo MÁS CHICO de
  * los dos (spec: "intersección > 50%" no especifica el denominador; se elige
@@ -1129,13 +1227,7 @@ function fragmentsContain(
  * cuente como overlap — ver reporte del PR).
  */
 function bboxIntersectionRatio(a: BoundingBox, b: BoundingBox): number {
-  const x1 = Math.max(a.x, b.x);
-  const y1 = Math.max(a.y, b.y);
-  const x2 = Math.min(a.x + a.width, b.x + b.width);
-  const y2 = Math.min(a.y + a.height, b.y + b.height);
-  const interW = Math.max(0, x2 - x1);
-  const interH = Math.max(0, y2 - y1);
-  const interArea = interW * interH;
+  const interArea = intersectionArea(a, b);
   if (interArea === 0) return 0;
   const areaA = a.width * a.height;
   const areaB = b.width * b.height;
@@ -1156,6 +1248,103 @@ function bboxEquals(a: BoundingBox, b: BoundingBox): boolean {
  * contenedor se fue.
  */
 const NO_STORED_OCCURRENCE_FILTER: DropOccurrencesFilter = { pageIndices: [] };
+
+/** Lo que la fusión de ADR-245 §4 compara de cada lado. */
+type LayerFusionCandidate = Pick<
+  Occurrence,
+  "normalizedValue" | "pageIndex" | "entityType" | "bbox" | "fragments" | "source" | "confidence"
+>;
+
+/** ADR-245 §4: la regla de superposición de una de la capa con una del OCR. */
+function overlapsOcr(
+  layer: LayerFusionCandidate,
+  ocr: LayerFusionCandidate & { readonly fromHiddenLayer?: true },
+): boolean {
+  return (
+    ocr.fromHiddenLayer !== true &&
+    ocr.pageIndex === layer.pageIndex &&
+    ocr.entityType === layer.entityType &&
+    bboxIntersectionRatio(ocr.bbox, layer.bbox) >= HIDDEN_LAYER_FUSION_MIN_OVERLAP &&
+    layer.bbox.width * layer.bbox.height <=
+      ocr.bbox.width * ocr.bbox.height * HIDDEN_LAYER_FUSION_MAX_AREA_RATIO
+  );
+}
+
+/** ADR-274 §2: ¿una segura de la capa que pisa a esta duda del OCR la reemplaza? */
+function replacesDoubt(
+  layer: Pick<Occurrence, "bbox" | "fragments" | "normalizedValue">,
+  doubt: Pick<Occurrence, "bbox" | "fragments" | "normalizedValue">,
+): boolean {
+  return (
+    layer.normalizedValue === doubt.normalizedValue ||
+    coveredAreaRatio(layer, doubt) >= HIDDEN_LAYER_DOUBT_MIN_COVERAGE
+  );
+}
+
+/** Parte del área de `target` que cae dentro de `cover`, sumada por fragmento. */
+function coveredAreaRatio(
+  cover: Pick<Occurrence, "bbox" | "fragments">,
+  target: Pick<Occurrence, "bbox" | "fragments">,
+): number {
+  let covered = 0;
+  let total = 0;
+  for (const piece of target.fragments ?? [target.bbox]) {
+    const area = piece.width * piece.height;
+    const inside = (cover.fragments ?? [cover.bbox]).reduce(
+      (sum, box) => sum + intersectionArea(piece, box),
+      0,
+    );
+    covered += Math.min(area, inside);
+    total += area;
+  }
+  return total > 0 ? covered / total : 0;
+}
+
+/** La identidad de una ocurrencia (ADR-038 §3) como clave. */
+function identityKey(occurrence: Occurrence): string {
+  const { x, y, width, height } = occurrence.bbox;
+  return JSON.stringify([
+    occurrence.entityType,
+    occurrence.pageIndex,
+    occurrence.normalizedValue,
+    x,
+    y,
+    width,
+    height,
+  ]);
+}
+
+/**
+ * Agrega a la lista guardada bajo `holderId`, sin repetir identidades
+ * (ADR-038 §3). Reemplaza el array: así `cloneSession` copia solo el Map.
+ */
+function holdUnder(
+  held: Map<string, ReadonlyArray<Occurrence>>,
+  holderId: string,
+  occurrences: ReadonlyArray<Occurrence>,
+): void {
+  if (occurrences.length === 0) return;
+  const byIdentity = new Map(
+    [...(held.get(holderId) ?? []), ...occurrences].map((o) => [identityKey(o), o]),
+  );
+  held.set(holderId, [...byIdentity.values()]);
+}
+
+/** Palabra → personas confirmadas del documento que la tienen (ADR-274 §3). */
+function confirmedPersonWords(session: Session): ReadonlyMap<string, ReadonlySet<string>> {
+  const index = new Map<string, Set<string>>();
+  for (const group of session.groups.values()) {
+    if (group.type !== EntityType.Person || !group.enabled || group.needsReview) continue;
+    for (const value of [group.canonicalValue, ...group.normalizedValues]) {
+      for (const word of comparisonWords(value)) {
+        const owners = index.get(word);
+        if (owners) owners.add(group.id);
+        else index.set(word, new Set([group.id]));
+      }
+    }
+  }
+  return index;
+}
 
 /** `DropOccurrencesFilter`: al menos un campo presente, AND si ambos (ADR-038 §2). */
 function matchesDropFilter(
@@ -1186,6 +1375,18 @@ function compareDocumentPosition(a: DocumentPosition, b: DocumentPosition): numb
   if (a.x !== b.x) return a.x - b.x;
   if (a.normalizedValue < b.normalizedValue) return -1;
   if (a.normalizedValue > b.normalizedValue) return 1;
+  return 0;
+}
+
+/** ADR-274 §1: orden documental de las dudas; empates por tipo y después por valor. */
+function compareDoubts(a: Occurrence, b: Occurrence): number {
+  const byPosition = compareDocumentPosition(
+    { pageIndex: a.pageIndex, y: a.bbox.y, x: a.bbox.x, normalizedValue: "" },
+    { pageIndex: b.pageIndex, y: b.bbox.y, x: b.bbox.x, normalizedValue: "" },
+  );
+  if (byPosition !== 0) return byPosition;
+  if (a.entityType !== b.entityType) return a.entityType < b.entityType ? -1 : 1;
+  if (a.value !== b.value) return a.value < b.value ? -1 : 1;
   return 0;
 }
 
@@ -1513,12 +1714,16 @@ export class GroupingEngine implements IEngine {
       rules: [],
       conflicts: new Map(),
       recordedOccurrences: [],
+      recordIndex: undefined,
       typeCorrections: new Map(),
       removedValues: new Set(),
       heldManualOccurrences: new Map(),
       containedManualOccurrences: new Map(),
       manualOutcomes: new Map(),
       pendingHiddenLayer: [],
+      pendingDoubts: new Map(),
+      coveredDoubts: new Map(),
+      released: new Map(),
       seed: crypto.randomUUID(),
       sessionTypes: [],
       reservedSplitGroupId: crypto.randomUUID(),
@@ -1561,6 +1766,15 @@ export class GroupingEngine implements IEngine {
     // antes de renumerar, así los índices y los placeholders ya salen con lo
     // que queda.
     this.fuseHiddenLayerOccurrences(session);
+
+    // ADR-274 §2: la contención no depende de qué llegó primero.
+    this.dropContainedRecords(session);
+
+    // ADR-274 §1: las dudas se deciden con todo el documento leído, también las
+    // que la fusión acaba de dejar guardadas.
+    this.resolvePendingDoubts(session);
+    // Una duda que entró a un grupo activo puede contener a una anterior.
+    this.dropContainedRecords(session);
 
     // ADR-069 §6(b): red de convergencia — corre ANTES de la renumeración
     // canónica para que un género recién resuelto entre en la misma pasada
@@ -1659,7 +1873,25 @@ export class GroupingEngine implements IEngine {
     session.pendingHiddenLayer = session.pendingHiddenLayer.filter(
       (occurrence) => !matchesDropFilter(occurrence, filter),
     );
+    // ADR-274 §1: lo mismo con las dudas guardadas.
+    const droppedDoubtIds = new Set<string>();
+    for (const [key, occurrence] of session.pendingDoubts) {
+      if (!matchesDropFilter(occurrence, filter)) continue;
+      session.pendingDoubts.delete(key);
+      droppedDoubtIds.add(occurrence.id);
+    }
+    // Y con las tapadas y las contenidas: una alcanzada no vuelve aunque se
+    // vaya lo que la tapaba o contenía.
+    for (const held of [session.coveredDoubts, session.released]) {
+      for (const [holderId, occurrences] of held) {
+        held.set(
+          holderId,
+          occurrences.filter((occurrence) => !matchesDropFilter(occurrence, filter)),
+        );
+      }
+    }
     this.doDropOccurrences(session, filter);
+    this.restoreReleased(session, droppedDoubtIds);
   }
 
   /**
@@ -1700,6 +1932,8 @@ export class GroupingEngine implements IEngine {
       (rec) => !droppedIds.has(rec.occurrenceId),
     );
     session.recordedOccurrences.splice(0, session.recordedOccurrences.length, ...keptRecords);
+    session.recordIndex = undefined;
+    this.restoreCoveredDoubts(session, droppedIds);
 
     const affectedGroupIds = new Set(toDrop.map((rec) => rec.groupId));
     // Tipo del grupo antes de eliminarlo: capturado ANTES de mutar/eliminar,
@@ -1715,7 +1949,7 @@ export class GroupingEngine implements IEngine {
     // Grupos efectivamente eliminados EN ESTA llamada (no re-derivado de
     // "groupId ausente" en general: los conflictos overlap/disagree/
     // low_confidence nacen con resolved=true desde su creación —
-    // emitOverlapOrDisagreeConflict/handleLowConfidence pasan resolved=true—,
+    // emitOverlapOrDisagreeConflict/joinDoubtToGroup pasan resolved=true—,
     // así que "ya resuelto" no sirve como marca de "ya procesado por
     // dropOccurrences"; solo el conjunto preciso de grupos borrados AHORA
     // dispara CONFLICT_RESOLVED, evitando reprocesar el mismo conflicto en
@@ -1737,7 +1971,7 @@ export class GroupingEngine implements IEngine {
         continue;
       }
 
-      const remainingRecords = session.recordedOccurrences.filter((rec) => rec.groupId === groupId);
+      const remainingRecords = recordsOfGroup(session, groupId);
       // Caso 18 (§13): canonicalValue editado manualmente (ya no está entre
       // los aliases derivables) se conserva, igual que en doApplyGroupSplit.
       const preserveCanonical = !group.aliases.includes(group.canonicalValue);
@@ -1821,8 +2055,106 @@ export class GroupingEngine implements IEngine {
     // ADR-178 §2: al final, para que el re-proceso vea la sesión ya
     // consistente (registros recortados, grupos y conflictos resueltos).
     this.reconcileContainedOccurrencesForDrop(session, filter, droppedIds);
+    this.restoreReleased(session, droppedIds);
     // ADR-251 §3: grupos eliminados o con otro `canonicalValue`.
     this.syncInitials(session);
+  }
+
+  /** ADR-274 §2.2: las dudas que tapaba algo que se fue vuelven a la espera. */
+  private restoreCoveredDoubts(session: Session, droppedIds: ReadonlySet<string>): void {
+    for (const covererId of droppedIds) {
+      for (const occurrence of session.coveredDoubts.get(covererId) ?? []) {
+        session.pendingDoubts.set(identityKey(occurrence), occurrence);
+      }
+      session.coveredDoubts.delete(covererId);
+    }
+  }
+
+  /**
+   * ADR-274 §2: lo que estaba guardado junto a algo que se fue vuelve a entrar
+   * por el camino normal (una duda vuelve a `pendingDoubts`): primero las del
+   * OCR y, dentro de cada fuente, de la caja más grande a la más chica. Lo que
+   * otra detección que sigue pisa queda guardado junto a esa.
+   */
+  private restoreReleased(session: Session, droppedIds: ReadonlySet<string>): void {
+    const returning: Occurrence[] = [];
+    for (const holderId of droppedIds) {
+      returning.push(...(session.released.get(holderId) ?? []));
+      session.released.delete(holderId);
+    }
+    const fromLayer = (o: Occurrence): number => (o.fromHiddenLayer === true ? 1 : 0);
+    const area = (o: Occurrence): number => o.bbox.width * o.bbox.height;
+    returning.sort((a, b) => fromLayer(a) - fromLayer(b) || area(b) - area(a));
+    for (const occurrence of returning) {
+      const keeperId = this.findKeeperId(session, occurrence);
+      if (keeperId !== undefined) holdUnder(session.released, keeperId, [occurrence]);
+      else this.processOccurrenceNow(session, occurrence);
+    }
+  }
+
+  /**
+   * ADR-274 §2: ADR-117 solo descarta la contenida que llega después. Acá sale
+   * de su grupo la que llegó antes, por el mismo camino que `dropOccurrences`:
+   * contenida entera en otra del mismo tipo, ninguna manual, los dos grupos
+   * activos, y sin decisiones del usuario sobre el grupo que la pierde. Queda
+   * guardada junto a la que la contiene.
+   */
+  private dropContainedRecords(session: Session): void {
+    const ruledGroupIds = new Set(
+      session.rules.filter((r) => r.scope === "group").map((r) => r.target.groupId),
+    );
+    const byPageAndType = new Map<string, SessionOccurrenceRecord[]>();
+    for (const rec of session.recordedOccurrences) {
+      if (rec.source === DetectionSource.Manual) continue;
+      if (session.groups.get(rec.groupId)?.enabled !== true) continue;
+      const key = JSON.stringify([rec.pageIndex, rec.entityType]);
+      const bucket = byPageAndType.get(key);
+      if (bucket) bucket.push(rec);
+      else byPageAndType.set(key, [rec]);
+    }
+
+    const contains = (outer: SessionOccurrenceRecord, inner: SessionOccurrenceRecord): boolean =>
+      fragmentsContain(outer.bbox, outer.fragments, inner.bbox, inner.fragments);
+    // Contención estricta: dos que se contienen entre sí se quedan.
+    const strictlyContains = (
+      outer: SessionOccurrenceRecord,
+      inner: SessionOccurrenceRecord,
+    ): boolean =>
+      !bboxEquals(outer.bbox, inner.bbox) && contains(outer, inner) && !contains(inner, outer);
+
+    const contained = new Set<string>();
+    for (const bucket of byPageAndType.values()) {
+      const removable = bucket.filter(
+        (inner) =>
+          session.groups.get(inner.groupId)?.userDecided !== true &&
+          !ruledGroupIds.has(inner.groupId) &&
+          bucket.some((outer) => strictlyContains(outer, inner)),
+      );
+      const leaving = new Set(removable);
+      for (const inner of removable) {
+        // Se guarda junto a una que se queda: en una cadena, la de más afuera.
+        const holder = bucket.find(
+          (outer) => !leaving.has(outer) && strictlyContains(outer, inner),
+        );
+        if (!holder) continue;
+        contained.add(inner.occurrenceId);
+        // Lo que dependía de la que sale pasa a depender de la que se queda.
+        holdUnder(session.released, holder.occurrenceId, [
+          inner.occurrence,
+          ...(session.released.get(inner.occurrenceId) ?? []),
+        ]);
+        holdUnder(
+          session.coveredDoubts,
+          holder.occurrenceId,
+          session.coveredDoubts.get(inner.occurrenceId) ?? [],
+        );
+        session.released.delete(inner.occurrenceId);
+        session.coveredDoubts.delete(inner.occurrenceId);
+      }
+    }
+    if (contained.size > 0) {
+      this.doDropOccurrences(session, NO_STORED_OCCURRENCE_FILTER, contained);
+    }
   }
 
   /**
@@ -2045,8 +2377,7 @@ export class GroupingEngine implements IEngine {
    */
   private firstDocumentPosition(session: Session, group: InternalGroup): DocumentPosition {
     let best: DocumentPosition | null = null;
-    for (const rec of session.recordedOccurrences) {
-      if (rec.groupId !== group.id) continue;
+    for (const rec of recordsOfGroup(session, group.id)) {
       const candidate = recordPosition(rec);
       if (!best || compareDocumentPosition(candidate, best) < 0) best = candidate;
     }
@@ -2108,11 +2439,22 @@ export class GroupingEngine implements IEngine {
     const persons = [...session.groups.values()].filter(
       (group) => group.type === EntityType.Person,
     );
+    const byCanonicalValue = new Map<string, string>();
+    for (const { canonicalValue } of persons) {
+      byCanonicalValue.set(
+        canonicalValue,
+        cache?.byCanonicalValue.get(canonicalValue) ?? buildInitials(canonicalValue),
+      );
+    }
     const next: InitialsCache = {
       ids: persons.map((group) => group.id),
       canonicalValues: persons.map((group) => group.canonicalValue),
       indexes: persons.map((group) => group.indexInType),
-      values: assignInitialsValues(persons),
+      byCanonicalValue,
+      values: assignInitialsValues(
+        persons,
+        (value) => byCanonicalValue.get(value) ?? buildInitials(value),
+      ),
     };
     session.initialsCache = next;
     session.initialsDirty = true;
@@ -2197,8 +2539,8 @@ export class GroupingEngine implements IEngine {
    */
   private refreshFormatId(session: Session, group: InternalGroup): boolean {
     let best: SessionOccurrenceRecord | undefined;
-    for (const rec of session.recordedOccurrences) {
-      if (rec.groupId !== group.id || rec.formatId === undefined) continue;
+    for (const rec of recordsOfGroup(session, group.id)) {
+      if (rec.formatId === undefined) continue;
       if (rec.entityType !== group.type) continue;
       if (
         best === undefined ||
@@ -2215,8 +2557,7 @@ export class GroupingEngine implements IEngine {
 
   /** ADR-029: resolución de `mask` para un grupo ya existente en la sesión. */
   private resolveMaskFormat(session: Session, group: InternalGroup): string {
-    const records = session.recordedOccurrences.filter((rec) => rec.groupId === group.id);
-    return resolveMaskFormatFromRecords(records, group.type);
+    return resolveMaskFormatFromRecords(recordsOfGroup(session, group.id), group.type);
   }
 
   /*
@@ -2277,6 +2618,7 @@ export class GroupingEngine implements IEngine {
           type: type ?? group.type,
         });
       }
+      group.userDecided = true;
       const changed = new Set<keyof EntityGroup>();
       const beforeReplacement = {
         replacementMode: group.replacementMode,
@@ -2472,6 +2814,8 @@ export class GroupingEngine implements IEngine {
       }
       session.candidateIndex = undefined;
 
+      target.userDecided = true;
+
       // "Algoritmos clave" > indexInType: fusionar A(source) en B(target) ->
       // B conserva min(A.index, B.index); A se elimina.
       const newIndex = Math.min(source.indexInType, target.indexInType);
@@ -2498,6 +2842,7 @@ export class GroupingEngine implements IEngine {
       for (const rec of session.recordedOccurrences) {
         if (rec.groupId === sourceGroupId) rec.groupId = targetGroupId;
       }
+      session.recordIndex = undefined;
 
       // ADR-176 §2: todo conflicto SIN RESOLVER de `source` pasa a apuntar a
       // `target` -- `source` desaparece abajo, y un conflicto que siguiera
@@ -2653,6 +2998,7 @@ export class GroupingEngine implements IEngine {
       // ADR-076 §4 fila 1/7: un grupo recién creado no tiene edición que
       // preservar.
       replacementValueUserSet: false,
+      userDecided: false,
       initialsPreview: "",
       // ADR-085 §7: copia, no la misma referencia — es la misma
       // clasificación partida en dos, pero cada mitad evoluciona sola.
@@ -2675,6 +3021,9 @@ export class GroupingEngine implements IEngine {
     const movedMaskFormat = resolveMaskFormatFromRecords(movedRecords, created.type);
     created.replacementValue = computeReplacementValue(created, this.env(session), movedMaskFormat);
     session.groups.set(created.id, created);
+    // ADR-274 §2: las dos mitades las agrupó el usuario.
+    created.userDecided = true;
+    group.userDecided = true;
 
     // El grupo original preserva canonicalValue si fue fijado manualmente
     // (no está entre los aliases actuales, spec §13 caso 18).
@@ -2712,6 +3061,7 @@ export class GroupingEngine implements IEngine {
     for (const rec of session.recordedOccurrences) {
       if (idsToMove.has(rec.occurrenceId)) rec.groupId = created.id;
     }
+    session.recordIndex = undefined;
     // ADR-224 §2: la división recalcula el formato de las dos mitades, ya con
     // los records reasignados.
     const formatIdChanged = this.refreshFormatId(session, group);
@@ -2908,6 +3258,7 @@ export class GroupingEngine implements IEngine {
       (rec) => !(!session.groups.has(rec.groupId) && rec.normalizedValue === normalizedValue),
     );
     session.recordedOccurrences.splice(0, session.recordedOccurrences.length, ...kept);
+    session.recordIndex = undefined;
   }
 
   /**
@@ -3098,6 +3449,7 @@ export class GroupingEngine implements IEngine {
       session.conflicts.set(conflict.id, resolved);
 
       const group = session.groups.get(conflict.groupId);
+      if (group) group.userDecided = true;
       if (group && chosenType !== group.type) {
         // ADR-083 §2: aplicar = reclasificar por la MISMA vía que
         // `updateGroup({ type })` (ADR-082 §2), no un camino paralelo.
@@ -3758,27 +4110,60 @@ export class GroupingEngine implements IEngine {
    *     cuenta como absorbida por la que la pisó, ADR-176 §3). Las demás siguen
    *     el camino de siempre, en orden de llegada: una que está solo en la capa
    *     se queda, con el valor de la capa.
+   *
+   * ADR-274 §2: las dudas del OCR guardadas también cuentan, con la misma regla.
+   * Entre dos dudas queda la del OCR; una segura de la capa se registra, y
+   * reemplaza a la duda del OCR solo si cubre casi toda su área. Una duda del
+   * OCR ya registrada tampoco le gana a una segura de la capa.
    */
   private fuseHiddenLayerOccurrences(session: Session): void {
-    const overlappingOcrRecord = (occurrence: {
-      readonly pageIndex: number;
-      readonly entityType: EntityTypeId;
-      readonly bbox: BoundingBox;
-    }): SessionOccurrenceRecord | undefined =>
-      session.recordedOccurrences.find(
-        (rec) =>
-          rec.fromHiddenLayer !== true &&
-          rec.pageIndex === occurrence.pageIndex &&
-          rec.entityType === occurrence.entityType &&
-          bboxIntersectionRatio(rec.bbox, occurrence.bbox) >= HIDDEN_LAYER_FUSION_MIN_OVERLAP &&
-          occurrence.bbox.width * occurrence.bbox.height <=
-            rec.bbox.width * rec.bbox.height * HIDDEN_LAYER_FUSION_MAX_AREA_RATIO,
-      );
+    const ocrDoubtsByPage = new Map<number, Array<readonly [string, Occurrence]>>();
+    for (const entry of session.pendingDoubts) {
+      if (entry[1].fromHiddenLayer === true) continue;
+      const page = ocrDoubtsByPage.get(entry[1].pageIndex);
+      if (page) page.push(entry);
+      else ocrDoubtsByPage.set(entry[1].pageIndex, [entry]);
+    }
+    const overlappingOcrDoubts = (
+      layer: LayerFusionCandidate,
+    ): ReadonlyArray<readonly [string, Occurrence]> =>
+      (ocrDoubtsByPage.get(layer.pageIndex) ?? []).filter(([, doubt]) => overlapsOcr(layer, doubt));
+    // Se sacan al final: así una duda de la capa encuentra a su gemela aunque
+    // antes haya llegado una segura sobre el mismo dato. Clave de la duda → la
+    // de la capa que la reemplaza.
+    const replacedDoubts = new Map<string, string>();
+    const replaceDoubts = (layer: LayerFusionCandidate, layerId: string): void => {
+      for (const [key, doubt] of overlappingOcrDoubts(layer)) {
+        if (replacesDoubt(layer, doubt)) replacedDoubts.set(key, layerId);
+      }
+    };
+    // Lo que se descarta queda junto a lo que lo pisa (ADR-274 §2), salvo que
+    // eso ya no esté porque el usuario lo eliminó: ahí decidió él.
+    const keepBeside = (keeper: SessionOccurrenceRecord, discarded: Occurrence): void => {
+      if (session.groups.has(keeper.groupId)) {
+        holdUnder(session.released, keeper.occurrenceId, [discarded]);
+      }
+    };
 
     const staleLayerRecordIds = new Set<string>();
     for (const rec of session.recordedOccurrences) {
-      if (rec.fromHiddenLayer === true && overlappingOcrRecord(rec) !== undefined) {
+      if (rec.fromHiddenLayer !== true) continue;
+      const live = session.groups.has(rec.groupId);
+      const twin = this.findOcrTwinRecord(session, rec);
+      const doubtTwin = overlappingOcrDoubts(rec)[0]?.[1];
+      if (twin !== undefined) {
         staleLayerRecordIds.add(rec.occurrenceId);
+        if (live) keepBeside(twin, rec.occurrence);
+      } else if (doubtTwin !== undefined) {
+        // Una duda de la capa que sigue siendo solo una sugerencia sin decidir
+        // le deja el lugar a la del OCR; si ya está segura, tapada o decidida
+        // por el usuario, se queda.
+        if (this.isDoubt(rec) && session.groups.get(rec.groupId)?.needsReview === true) {
+          staleLayerRecordIds.add(rec.occurrenceId);
+          holdUnder(session.released, doubtTwin.id, [rec.occurrence]);
+        } else {
+          replaceDoubts(rec, rec.occurrenceId);
+        }
       }
     }
     if (staleLayerRecordIds.size > 0) {
@@ -3788,45 +4173,114 @@ export class GroupingEngine implements IEngine {
     const pending = session.pendingHiddenLayer;
     session.pendingHiddenLayer = [];
     for (const occurrence of pending) {
-      const twin = overlappingOcrRecord(occurrence);
+      const twin = this.findOcrTwinRecord(session, occurrence);
       if (twin !== undefined) {
+        keepBeside(twin, occurrence);
         this.recordManualOutcome(session, occurrence, {
           kind: "record",
           occurrenceId: twin.occurrenceId,
         });
-        this.ctx?.logger.debug(
-          "ENTITY_FOUND de la capa pisada por una del OCR; se descarta (ADR-245 §4).",
-          {
-            documentId: session.documentId,
-            occurrenceId: occurrence.id,
-            entityType: occurrence.entityType,
-            pageIndex: occurrence.pageIndex,
-          },
-        );
+        this.logDiscardedLayerOccurrence(session, occurrence);
+        continue;
+      }
+      const doubtTwin = overlappingOcrDoubts(occurrence)[0]?.[1];
+      if (doubtTwin !== undefined && this.isDoubt(occurrence)) {
+        holdUnder(session.released, doubtTwin.id, [occurrence]);
+        this.logDiscardedLayerOccurrence(session, occurrence);
         continue;
       }
       this.processOccurrenceNow(session, occurrence);
+      // La duda del OCR solo se va si la segura quedó registrada.
+      if (
+        doubtTwin !== undefined &&
+        session.recordedOccurrences.some((rec) => rec.occurrenceId === occurrence.id)
+      ) {
+        replaceDoubts(occurrence, occurrence.id);
+      }
+    }
+    for (const [key, layerId] of replacedDoubts) {
+      const doubt = session.pendingDoubts.get(key);
+      if (!doubt) continue;
+      session.pendingDoubts.delete(key);
+      // Con lo que la duda tenía guardado.
+      holdUnder(session.released, layerId, [doubt, ...(session.released.get(doubt.id) ?? [])]);
+      session.released.delete(doubt.id);
     }
   }
 
-  private processOccurrenceNow(session: Session, occurrence: Occurrence): void {
-    if (!this.ctx) return;
+  /**
+   * La detección del OCR ya registrada que es el mismo dato que una de la capa
+   * (ADR-245 §4). Una duda del OCR no le gana a una segura de la capa.
+   */
+  private findOcrTwinRecord(
+    session: Session,
+    layer: LayerFusionCandidate,
+  ): SessionOccurrenceRecord | undefined {
+    return recordsOnPage(session, layer.pageIndex).find(
+      (rec) => overlapsOcr(layer, rec) && (this.isDoubt(layer) || !this.isDoubt(rec)),
+    );
+  }
 
-    // Caso 88 (§9, ADR-219): una ocurrencia de un tipo propio desconocido se
-    // descarta con `warn` y no crea grupo. No debería pasar: Regex solo emite
-    // tipos de `detection.userTypes` y el Orchestrator valida el agregado manual.
-    if (!this.isKnownType(session, occurrence.entityType)) {
-      this.ctx.logger.warn(
-        "ENTITY_FOUND con un tipo propio desconocido; se descarta sin agrupar (ADR-219).",
-        {
-          documentId: session.documentId,
-          occurrenceId: occurrence.id,
-          entityType: occurrence.entityType,
-        },
-      );
-      return;
+  /**
+   * Para una que vuelve: el `occurrenceId` de la detección que sigue y es el
+   * mismo dato, por contención (ADR-117) o por la fusión de la capa.
+   */
+  private findKeeperId(session: Session, occurrence: Occurrence): string | undefined {
+    const container = this.findContainingRecord(session, occurrence);
+    if (container) return container.occurrenceId;
+    const live = (rec: SessionOccurrenceRecord | undefined): string | undefined =>
+      rec && session.groups.has(rec.groupId) ? rec.occurrenceId : undefined;
+    if (occurrence.fromHiddenLayer === true) {
+      const twinId = live(this.findOcrTwinRecord(session, occurrence));
+      // Una segura no se guarda detrás de una duda: quedaría a la vista.
+      if (twinId !== undefined || !this.isDoubt(occurrence)) return twinId;
+      return [...session.pendingDoubts.values()].find((doubt) => overlapsOcr(occurrence, doubt))
+        ?.id;
     }
+    if (!this.isDoubt(occurrence)) return undefined;
+    return live(
+      recordsOnPage(session, occurrence.pageIndex).find(
+        (rec) =>
+          rec.fromHiddenLayer === true &&
+          !this.isDoubt(rec) &&
+          overlapsOcr(rec, occurrence) &&
+          replacesDoubt(rec.occurrence, occurrence),
+      ),
+    );
+  }
 
+  private logDiscardedLayerOccurrence(session: Session, occurrence: Occurrence): void {
+    this.ctx?.logger.debug(
+      "ENTITY_FOUND de la capa pisada por una del OCR; se descarta (ADR-245 §4).",
+      {
+        documentId: session.documentId,
+        occurrenceId: occurrence.id,
+        entityType: occurrence.entityType,
+        pageIndex: occurrence.pageIndex,
+      },
+    );
+  }
+
+  /** Caso 9 (§13): la baja confianza solo aplica a ocurrencias NER. */
+  private isDoubt(occurrence: {
+    readonly source: DetectionSource;
+    readonly confidence: number;
+  }): boolean {
+    const threshold = this.ctx?.config.ner.confidenceThreshold;
+    return (
+      threshold !== undefined &&
+      occurrence.source === DetectionSource.NER &&
+      occurrence.confidence < threshold
+    );
+  }
+
+  /**
+   * Los tres descartes que van antes de todo lo demás: dedup por identidad
+   * (ADR-038 §3), supresión (ADR-171) y contención (ADR-117). Corren al llegar
+   * la ocurrencia y otra vez al decidir una duda (ADR-274 §2.1), porque pudo
+   * entrar algo en el medio. `true` = la ocurrencia ya quedó resuelta.
+   */
+  private discardBeforeGrouping(session: Session, occurrence: Occurrence): boolean {
     // Caso 23 (§13, ADR-038 §3): invariante permanente de dedup por
     // identidad — no exclusivo de sesiones reabiertas. Se descarta en
     // silencio (sin eventos, sin tocar frecuencias/aliases) toda ocurrencia
@@ -3834,7 +4288,7 @@ export class GroupingEngine implements IEngine {
     const duplicateAnnotation = this.findDuplicateAnnotation(session, occurrence);
     if (duplicateAnnotation) {
       this.recordManualOutcome(session, occurrence, duplicateAnnotation);
-      this.ctx.logger.debug(
+      this.ctx?.logger.debug(
         "ENTITY_FOUND con identidad duplicada; se descarta en silencio (ADR-038 §3).",
         {
           documentId: session.documentId,
@@ -3843,7 +4297,7 @@ export class GroupingEngine implements IEngine {
           pageIndex: occurrence.pageIndex,
         },
       );
-      return;
+      return true;
     }
 
     /*
@@ -3864,7 +4318,7 @@ export class GroupingEngine implements IEngine {
      */
     if (session.removedValues.has(occurrence.normalizedValue)) {
       this.recordOccurrence(session, occurrence, SUPPRESSED_GROUP_ID);
-      this.ctx.logger.debug(
+      this.ctx?.logger.debug(
         "ENTITY_FOUND con valor eliminado por el usuario; se descarta sin agrupar (ADR-171 §3).",
         {
           documentId: session.documentId,
@@ -3872,7 +4326,7 @@ export class GroupingEngine implements IEngine {
           entityType: occurrence.entityType,
         },
       );
-      return;
+      return true;
     }
 
     /*
@@ -3928,7 +4382,7 @@ export class GroupingEngine implements IEngine {
         kind: "record",
         occurrenceId: container.occurrenceId,
       });
-      this.ctx.logger.debug(
+      this.ctx?.logger.debug(
         "ENTITY_FOUND contenida entera en otra ocurrencia del mismo tipo; se descarta (ADR-117).",
         {
           documentId: session.documentId,
@@ -3937,15 +4391,36 @@ export class GroupingEngine implements IEngine {
           pageIndex: occurrence.pageIndex,
         },
       );
+      return true;
+    }
+    return false;
+  }
+
+  private processOccurrenceNow(session: Session, occurrence: Occurrence): void {
+    if (!this.ctx) return;
+
+    // Caso 88 (§9, ADR-219): una ocurrencia de un tipo propio desconocido se
+    // descarta con `warn` y no crea grupo. No debería pasar: Regex solo emite
+    // tipos de `detection.userTypes` y el Orchestrator valida el agregado manual.
+    if (!this.isKnownType(session, occurrence.entityType)) {
+      this.ctx.logger.warn(
+        "ENTITY_FOUND con un tipo propio desconocido; se descarta sin agrupar (ADR-219).",
+        {
+          documentId: session.documentId,
+          occurrenceId: occurrence.id,
+          entityType: occurrence.entityType,
+        },
+      );
       return;
     }
 
-    // Caso 9 (§13): low_confidence — solo aplica a ocurrencias NER.
-    if (
-      occurrence.source === DetectionSource.NER &&
-      occurrence.confidence < this.ctx.config.ner.confidenceThreshold
-    ) {
-      this.handleLowConfidence(session, occurrence);
+    if (this.discardBeforeGrouping(session, occurrence)) return;
+
+    // Caso 9 (§13): low_confidence.
+    if (this.isDoubt(occurrence)) {
+      // ADR-274 §1: la duda espera a `finishSession`, sin evento.
+      const key = identityKey(occurrence);
+      if (!session.pendingDoubts.has(key)) session.pendingDoubts.set(key, occurrence);
       return;
     }
 
@@ -4006,55 +4481,154 @@ export class GroupingEngine implements IEngine {
     session.manualOutcomes.set(occurrence.id, annotation);
   }
 
-  /*
-   * ADR-094 §2: las tres compuertas de la sugerencia. Sin filtro el panel se
-   * llena de ruido y la marca deja de significar algo.
-   *
-   * 1. Solo tipos de texto libre — los mismos tres de ADR-073 §1. Una fecha o
-   *    un teléfono de confianza baja no aporta: esos los cubre Regex con 1.0.
-   * 2. Por encima del piso (arriba): debajo el modelo adivina.
-   * 3. Si es `Person`, que el valor parezca un nombre propio — su primer
-   *    token en el léxico de `@anonly/shared` (ADR-091). Es la misma
-   *    compuerta que ADR-092 usó para la carátula, del otro lado del pipeline.
+  /**
+   * ADR-274 §1: decide las dudas guardadas, en orden documental y no de llegada
+   * (empates por tipo y después por valor).
    */
-  private isSuggestable(occurrence: Occurrence): boolean {
-    if (!FUZZY_MATCHING_TYPES.has(occurrence.entityType)) return false;
-    if (occurrence.confidence < MIN_SUGGESTION_CONFIDENCE) return false;
-    if (occurrence.entityType !== EntityType.Person) return true;
-    const firstToken = normalizeForComparison(occurrence.value).split(" ")[0];
-    return firstToken !== undefined && GENDER_LEXICON.has(firstToken);
+  private resolvePendingDoubts(session: Session): void {
+    if (session.pendingDoubts.size === 0) return;
+    const doubts = [...session.pendingDoubts.values()].sort(compareDoubts);
+    session.pendingDoubts = new Map();
+
+    // Índice por página de lo registrado, para §2.2. Durante esta pasada los
+    // registros solo se agregan al final, así que se completa de a tramos.
+    const recordsByPage = new Map<number, SessionOccurrenceRecord[]>();
+    let indexed = 0;
+    const findCoverer = (occurrence: Occurrence): SessionOccurrenceRecord | undefined => {
+      for (; indexed < session.recordedOccurrences.length; indexed++) {
+        const rec = session.recordedOccurrences[indexed];
+        if (!rec) continue;
+        const page = recordsByPage.get(rec.pageIndex);
+        if (page) page.push(rec);
+        else recordsByPage.set(rec.pageIndex, [rec]);
+      }
+      return (recordsByPage.get(occurrence.pageIndex) ?? []).find(
+        (rec) =>
+          session.groups.get(rec.groupId)?.enabled === true &&
+          fragmentsContain(rec.bbox, rec.fragments, occurrence.bbox, occurrence.fragments),
+      );
+    };
+
+    // Las personas confirmadas no cambian en esta pasada: una duda nunca
+    // confirma un grupo y solo entra con un valor que el grupo ya tiene.
+    const confirmedPersons = confirmedPersonWords(session);
+    const confirmedPersonCarries = (words: ReadonlyArray<string>): boolean => {
+      const [first, ...rest] = words;
+      if (first === undefined) return false;
+      return [...(confirmedPersons.get(first) ?? [])].some((groupId) =>
+        rest.every((word) => confirmedPersons.get(word)?.has(groupId) === true),
+      );
+    };
+
+    for (const occurrence of doubts) {
+      if (this.discardBeforeGrouping(session, occurrence)) continue;
+      const coverer = findCoverer(occurrence);
+      if (coverer) {
+        holdUnder(session.coveredDoubts, coverer.occurrenceId, [occurrence]);
+        this.ctx?.logger.debug(
+          "Ocurrencia NER de baja confianza ya tapada por un grupo activo; se descarta (ADR-274).",
+          {
+            documentId: session.documentId,
+            occurrenceId: occurrence.id,
+            entityType: occurrence.entityType,
+            pageIndex: occurrence.pageIndex,
+          },
+        );
+        continue;
+      }
+      this.resolveDoubt(session, occurrence, confirmedPersonCarries);
+    }
   }
 
-  private handleLowConfidence(session: Session, occurrence: Occurrence): void {
-    const candidateGroup = this.findMatchingGroup(session, occurrence);
-    if (!candidateGroup) {
-      /*
-       * ADR-094 §1: hasta este ADR, acá había un `warn` y un `return` — y el
-       * logger de producción es nulo, así que la herramienta veía un nombre
-       * propio y lo tiraba sin dejar rastro. Ahora crea el grupo APAGADO y
-       * marcado: no tapa nada hasta que el usuario decida, o sea que esto
-       * cambia qué se le muestra, no qué se anonimiza.
-       */
-      if (this.isSuggestable(occurrence)) {
-        const suggested = this.createGroup(session, occurrence);
-        suggested.enabled = false;
-        suggested.needsReview = true;
-        this.recordOccurrence(session, occurrence, suggested.id);
-        if (occurrence.formatId !== undefined) this.refreshFormatId(session, suggested);
-        this.emitGroupCreated(session, suggested);
-        this.syncInitials(session);
-        return;
-      }
-      this.ctx?.logger.warn(
-        "Ocurrencia NER de baja confianza descartada sin grupo candidato; no se emite CONFLICT_DETECTED.",
-        {
-          documentId: session.documentId,
-          occurrenceId: occurrence.id,
-          confidence: occurrence.confidence,
-        },
-      );
+  /** ADR-274 §2.3 a §2.6: el primero que se cumple. */
+  private resolveDoubt(
+    session: Session,
+    occurrence: Occurrence,
+    confirmedPersonCarries: (words: ReadonlyArray<string>) => boolean,
+  ): void {
+    // Exacto de su tipo, después exacto de otro tipo, y recién después el
+    // parecido de su tipo (§2.3 a §2.5).
+    const sameType = this.findMatchingGroup(session, occurrence);
+    const candidateGroup =
+      sameType?.normalizedValues.has(occurrence.normalizedValue) === true
+        ? sameType
+        : (this.findExactGroupOfAnotherType(session, occurrence) ?? sameType);
+    if (candidateGroup) {
+      this.joinDoubtToGroup(session, candidateGroup, occurrence);
       return;
     }
+    /*
+     * ADR-094 §1: sin grupo al que parecerse, la duda no se tira en silencio:
+     * crea el grupo APAGADO y marcado, que no tapa nada hasta que el usuario
+     * decida.
+     */
+    if (this.isSuggestable(occurrence, confirmedPersonCarries)) {
+      const suggested = this.createGroup(session, occurrence);
+      suggested.enabled = false;
+      suggested.needsReview = true;
+      this.recordOccurrence(session, occurrence, suggested.id);
+      if (occurrence.formatId !== undefined) this.refreshFormatId(session, suggested);
+      this.emitGroupCreated(session, suggested);
+      this.syncInitials(session);
+      return;
+    }
+    this.ctx?.logger.warn(
+      "Ocurrencia NER de baja confianza descartada sin grupo candidato; no se emite CONFLICT_DETECTED.",
+      {
+        documentId: session.documentId,
+        occurrenceId: occurrence.id,
+        confidence: occurrence.confidence,
+      },
+    );
+  }
+
+  /*
+   * ADR-094 §2 y ADR-274 §3: solo tipos de texto libre (ADR-073 §1), por
+   * encima del piso —debajo el modelo adivina— y con la forma de su tipo.
+   */
+  private isSuggestable(
+    occurrence: Occurrence,
+    confirmedPersonCarries: (words: ReadonlyArray<string>) => boolean,
+  ): boolean {
+    if (!FUZZY_MATCHING_TYPES.has(occurrence.entityType)) return false;
+    if (occurrence.confidence < MIN_SUGGESTION_CONFIDENCE) return false;
+    return hasSuggestionShape(occurrence, confirmedPersonCarries);
+  }
+
+  /**
+   * ADR-274 §2.4: la duda cuyo valor es EXACTAMENTE el de un grupo de otro tipo
+   * de texto libre. Primero los confirmados y después los sugeridos; en cada
+   * caso, el primero en orden de creación. Un grupo que el usuario apagó no es
+   * ninguna de las dos cosas.
+   */
+  private findExactGroupOfAnotherType(
+    session: Session,
+    occurrence: Occurrence,
+  ): InternalGroup | null {
+    if (!FUZZY_MATCHING_TYPES.has(occurrence.entityType)) return null;
+    const entries = this.getCandidateIndex(session).exact.get(occurrence.normalizedValue) ?? [];
+    const groups = [...entries]
+      .sort((left, right) => left.groupOrder - right.groupOrder)
+      .map((entry) => session.groups.get(entry.groupId))
+      .filter(
+        (group): group is InternalGroup =>
+          group !== undefined &&
+          group.type !== occurrence.entityType &&
+          FUZZY_MATCHING_TYPES.has(group.type) &&
+          group.normalizedValues.has(occurrence.normalizedValue),
+      );
+    return (
+      groups.find((group) => group.enabled && !group.needsReview) ??
+      groups.find((group) => group.needsReview) ??
+      null
+    );
+  }
+
+  private joinDoubtToGroup(
+    session: Session,
+    candidateGroup: InternalGroup,
+    occurrence: Occurrence,
+  ): void {
     const conflict = this.buildConflict(
       session,
       candidateGroup.id,
@@ -4129,7 +4703,7 @@ export class GroupingEngine implements IEngine {
       rec.pageIndex === occurrence.pageIndex &&
       rec.normalizedValue === occurrence.normalizedValue &&
       bboxEquals(rec.bbox, occurrence.bbox);
-    const existingRecord = session.recordedOccurrences.find(sameIdentity);
+    const existingRecord = recordsOnPage(session, occurrence.pageIndex).find(sameIdentity);
     if (existingRecord) return { kind: "record", occurrenceId: existingRecord.occurrenceId };
     // ADR-174 §1: una ocurrencia manual retenida (sin resolver todavía) no
     // vive en `recordedOccurrences` — se consulta acá para que re-emitirla
@@ -4161,11 +4735,10 @@ export class GroupingEngine implements IEngine {
     session: Session,
     occurrence: Occurrence,
   ): SessionOccurrenceRecord | undefined {
-    return session.recordedOccurrences.find((rec) => {
+    return recordsOnPage(session, occurrence.pageIndex).find((rec) => {
       // ADR-177 §1: un contenedor no vivo (grupo eliminado o SUPPRESSED_GROUP_ID)
       // no tapa nada -- caso 65.
       if (!session.groups.has(rec.groupId)) return false;
-      if (rec.pageIndex !== occurrence.pageIndex) return false;
       if (rec.entityType !== occurrence.entityType) return false;
       if (bboxEquals(rec.bbox, occurrence.bbox)) return false;
       return fragmentsContain(rec.bbox, rec.fragments, occurrence.bbox, occurrence.fragments);
@@ -4176,10 +4749,9 @@ export class GroupingEngine implements IEngine {
     session: Session,
     occurrence: Occurrence,
   ): { existing: SessionOccurrenceRecord; reason: ConflictReason } | null {
-    for (const rec of session.recordedOccurrences) {
+    for (const rec of recordsOnPage(session, occurrence.pageIndex)) {
       // ADR-177 §1: un registro no vivo no puede chocar -- caso 66.
       if (!session.groups.has(rec.groupId)) continue;
-      if (rec.pageIndex !== occurrence.pageIndex) continue;
       if (rec.entityType === occurrence.entityType) continue;
       const ratio = maxFragmentIntersectionRatio(
         rec.bbox,
@@ -4293,7 +4865,7 @@ export class GroupingEngine implements IEngine {
        * introduciría la clase de defecto que viene a cerrar.
        *
        * Se llega acá solo con ocurrencias que NO son de baja confianza — el
-       * guard de `low_confidence` corre antes y desvía a `handleLowConfidence`.
+       * guard de `low_confidence` corre antes y guarda la duda, que no pasa por acá.
        */
       if (match.needsReview) {
         match.enabled = true;
@@ -4438,6 +5010,7 @@ export class GroupingEngine implements IEngine {
       // ADR-076 §4 fila 1/7: un grupo recién creado no tiene edición que
       // preservar.
       replacementValueUserSet: false,
+      userDecided: false,
       initialsPreview: "",
       // ADR-085 §2: se siembra con LOS DOS tipos, así las ocurrencias 2..N del
       // mismo valor las resuelve `absorbedTypes` y el mapa no se vuelve a
@@ -4759,7 +5332,8 @@ export class GroupingEngine implements IEngine {
   }
 
   private recordOccurrence(session: Session, occurrence: Occurrence, groupId: string): void {
-    session.recordedOccurrences.push({
+    const record: SessionOccurrenceRecord = {
+      occurrence,
       occurrenceId: occurrence.id,
       entityType: occurrence.entityType,
       source: occurrence.source,
@@ -4781,7 +5355,9 @@ export class GroupingEngine implements IEngine {
       ...(occurrence.formatOrigin !== undefined ? { formatOrigin: occurrence.formatOrigin } : {}),
       // ADR-245 §4: solo el registro lo sabe; después de fundir, nada más lo lee.
       ...(occurrence.fromHiddenLayer === true ? { fromHiddenLayer: true as const } : {}),
-    });
+    };
+    session.recordedOccurrences.push(record);
+    if (session.recordIndex !== undefined) addToRecordIndex(session.recordIndex, record);
   }
 
   /**

@@ -3,6 +3,7 @@
  * recorrido de `ConflictDialog`. Nada cambia sin «Aplicar».
  */
 
+import { ChevronLeftIcon } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import { finishReview } from "../../core-adapter/fileTools.js";
@@ -12,6 +13,7 @@ import { useReviewStore } from "../../store/review.store.js";
 import { Button } from "../common/Button.js";
 import { Checkbox } from "../common/Checkbox.js";
 import { ChoiceGroup, ChoiceOption } from "../common/ChoiceGroup.js";
+import { IconButton } from "../common/IconButton.js";
 import { showToast } from "../common/toast.js";
 import { shortcutHint } from "../toolbar/shortcutHint.js";
 
@@ -30,13 +32,19 @@ function undo(): void {
 
 const undoAction = () => ({ label: "Deshacer", shortcut: shortcutHint("undo"), run: undo });
 
-/** `applied`: terminó al aplicar la última, y su «Deshacer» sigue a mano. */
-async function finish(applied: boolean): Promise<void> {
+/** `undoable`: terminó al aplicar o saltear la última, y su «Deshacer» sigue a mano. */
+async function finish(undoable: boolean): Promise<void> {
   if (await finishReview()) {
     showToast({
       title: "Tus correcciones ya están en el archivo",
       tone: "success",
-      ...(applied ? { actions: [undoAction()] } : {}),
+      ...(undoable ? { actions: [undoAction()] } : {}),
+    });
+  } else if (undoable && useConvertStore.getState().phase === "done") {
+    // Se salteó la última: el panel ya se cerró, y también se puede volver a ella.
+    showToast({
+      title: "No quedan más palabras para revisar",
+      actions: [{ ...undoAction(), label: "Volver a la última" }],
     });
   }
 }
@@ -63,7 +71,14 @@ export function ReviewWords() {
   if (item === undefined) return null;
   return (
     <>
-      <div className="flex min-h-8 items-center gap-2">
+      <div className="flex min-h-8 items-center gap-1.5">
+        <IconButton
+          label="Volver al resultado"
+          className="-ml-1.5"
+          onClick={() => void finish(false)}
+        >
+          <ChevronLeftIcon className="h-4 w-4" aria-hidden />
+        </IconButton>
         <h2 className="text-base font-semibold text-text-primary">Revisar palabras</h2>
         <span
           aria-label={`Palabra ${index + 1} de ${shown.length}`}
@@ -81,6 +96,7 @@ export function ReviewWords() {
 function Word({ item }: { readonly item: ReviewItem }) {
   // Todas, también las de una hoja que en este archivo quedó como imagen.
   const times = item.places.length;
+  const canGoBack = useReviewStore((state) => state.canGoBack);
   const place = useReviewStore((state) => item.places[state.place] ?? item.places[0]);
   const options = [...new Set([...item.suggestions, item.read])];
   const now = item.text ?? item.read;
@@ -149,7 +165,7 @@ function Word({ item }: { readonly item: ReviewItem }) {
               aria-label="Escribir otra"
               placeholder="Escribir otra"
               autoComplete="off"
-              spellCheck
+              spellCheck={false}
               value={typed}
               onFocus={() => setSelected(OTHER)}
               onChange={(event) => setTyped(event.target.value)}
@@ -166,14 +182,20 @@ function Word({ item }: { readonly item: ReviewItem }) {
         />
       ) : null}
       <div className="mt-auto flex justify-end gap-2">
-        <Button variant="secondary" className="min-h-9" onClick={() => void finish(false)}>
-          Cerrar
+        <Button
+          variant="secondary"
+          className="min-h-9"
+          disabled={!canGoBack}
+          title="Vuelve a la palabra que acabás de aplicar o saltear"
+          onClick={undo}
+        >
+          Atrás
         </Button>
         <Button
           variant="secondary"
           className="min-h-9"
           onClick={() => {
-            if (!skipWord()) void finish(false);
+            if (!skipWord()) void finish(true);
           }}
         >
           Saltear

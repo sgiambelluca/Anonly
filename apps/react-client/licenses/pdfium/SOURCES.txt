@@ -1,0 +1,77 @@
+Textos de licencia de lo que PDFium puede llevar adentro, para el aviso de terceros (ADR-285 §1, ADR-196).
+Cada archivo se copió sin editar de licenses/ en el paquete pdfium-wasm.tgz de https://github.com/bblanchon/pdfium-binaries
+(PDFium 162.0.8230.0, commit 2be387ab2df44893ceeafda0a692c20c48bad941), que los junta del árbol oficial de PDFium.
+  tarball-sha256: d745eed8ab8e8c966936a92f63c7f575d60e291abb52291ebbee6c860c465560
+
+@embedpdf/pdfium 2.15.1 trae solo la licencia de PDFium y no nombra lo demás. Sus cadenas muestran libpng 1.6.43, FreeType,
+OpenJPEG, Little CMS y zlib; el resto no se puede confirmar desde el binario. Por eso van todas las bibliotecas que distribuye
+PDFium: acreditar de más es el lado seguro. No entra rust-library.html: es la biblioteca estándar de Rust, y EmbedPDF compila
+sin Rust (su DEPS lo dice). libpng, que PDFium ya no usa, va con el texto de licenses/lowa/libpng-LICENSE.txt.
+
+abseil.txt
+  origen: licenses/abseil.txt
+  sha256: c79a7fea0e3cac04cd43f20e7b648e5a0ff8fa5344e644b0ee09ca1162b62747
+
+agg23.txt
+  origen: licenses/agg23.txt
+  sha256: c110d3ea2ad77467ce0dcff7d3337e6c8be8049a5103f4b9bd5fd911a77972e5
+
+brotli.txt
+  origen: licenses/brotli.txt
+  sha256: 3d180008e36922a4e8daec11c34c7af264fed5962d07924aea928c38e8663c94
+
+dragonbox-Apache2-LLVM.txt
+  origen: licenses/dragonbox-Apache2-LLVM.txt
+  sha256: 9e45e856bedccee9f67254082ca11851d954de2fed7448c4bed19ad9aab99a91
+
+dragonbox-Boost.txt
+  origen: licenses/dragonbox-Boost.txt
+  sha256: c9bff75738922193e67fa726fa225535870d2aa1059f91452c411736284ad566
+
+fast_float.txt
+  origen: licenses/fast_float.txt
+  sha256: e562f3f974ced7e69dd1db77b820b36bcf8f30377f1aa105723fba449c53c4e6
+
+freetype.txt
+  origen: licenses/freetype.txt
+  sha256: f4b133e25df1f86ad3ffea453aa0e613f0474f34778dbbb3e437e7b2724937d8
+
+harfbuzz.txt
+  origen: licenses/harfbuzz.txt
+  sha256: ba8f810f2455c2f08e2d56bb49b72f37fcf68f1f4fade38977cfd7372050ad64
+
+highway.txt
+  origen: licenses/highway.txt
+  sha256: c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4
+
+icu.txt
+  origen: licenses/icu.txt
+  sha256: e55522d81edc687a341a4411e0776e54ca654e90147f354a90458aaced4116af
+
+lcms.txt
+  origen: licenses/lcms.txt
+  sha256: 7312b68c5b25e9bf2b828706fb4e29588f22705112f411fd42e1f7d84c3d139a
+
+libjpeg_turbo-ijg.txt
+  origen: licenses/libjpeg_turbo.ijg
+  sha256: 75815e3bf6484201a3c3d17a1bbf10f2e8e3237f84df10a2357ea896db2a81d6
+
+libjpeg_turbo.txt
+  origen: licenses/libjpeg_turbo.md
+  sha256: 96f5b328adbb78eeaaec6980d73fd558cb1e4d62560ed615646bc3cf5e532430
+
+libopenjpeg.txt
+  origen: licenses/libopenjpeg.txt
+  sha256: c5ab0890a737c2dfa7ba675036554f6d17741d98629b0c2a145354d00617e6b2
+
+pdfium.txt
+  origen: licenses/pdfium.txt
+  sha256: 961eacd9633fff6d051db7208b755e9210e30efac7adec3e6a6d52798f0ccf0e
+
+simdutf.txt
+  origen: licenses/simdutf.txt
+  sha256: fc8dbc04e03ad4efc08a647ffe7f995b811a95bc04c0e85a56d5277c6593fa5f
+
+zlib.txt
+  origen: licenses/zlib.txt
+  sha256: 2935ca50d86084237a0a7910914c0b1609b2d102dd3dd21ef006b6c3d0326fb2

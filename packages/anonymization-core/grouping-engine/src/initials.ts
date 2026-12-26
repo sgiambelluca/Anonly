@@ -58,11 +58,14 @@ export interface InitialsPerson {
  * en adelante, en orden de `indexInType`: `M.F. 1`, `M.F. 2`. Sin choque, no hay
  * número. Una persona sin ninguna letra da `""`: el caller usa el `placeholder`.
  */
-export function assignInitialsValues(persons: ReadonlyArray<InitialsPerson>): Map<string, string> {
+export function assignInitialsValues(
+  persons: ReadonlyArray<InitialsPerson>,
+  initialsFor: (canonicalValue: string) => string = buildInitials,
+): Map<string, string> {
   const values = new Map<string, string>();
   const byInitials = new Map<string, InitialsPerson[]>();
   for (const person of persons) {
-    const initials = buildInitials(person.canonicalValue);
+    const initials = initialsFor(person.canonicalValue);
     if (initials === "") {
       values.set(person.id, "");
       continue;

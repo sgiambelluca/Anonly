@@ -119,7 +119,7 @@ test("Escenario 2: cargar PDF escaneado → ver progreso OCR → ver grupos → 
   await expect(exportDialog).toBeVisible();
   await exportDialog.getByRole("button", { name: "Exportar" }).click();
 
-  const downloadLink = exportDialog.getByRole("link", { name: "Descargar" });
+  const downloadLink = exportDialog.getByRole("link", { name: "Guardar" });
   await expect(downloadLink).toBeVisible({ timeout: 300_000 });
 
   // La descarga la maneja el proceso main, no el `page` — ver `expectDownloadFilename`.

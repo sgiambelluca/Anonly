@@ -424,7 +424,7 @@ Para evitar reidentificación por patrones:
 - Sin analytics en MVP. Sin telemetry. Sin error reporting automático.
 - Sin cookies (excepto las estrictamente necesarias, ninguna en MVP).
 - Sin accounts. Sin login.
-- El usuario puede borrar todos los caches (modelos, wasm) desde Settings → "Borrar datos locales".
+- No hay un botón para borrar datos locales: Anonly guarda la configuración y los formatos, nunca documentos, y se van con la carpeta de datos de la aplicación. (Hasta la 1.3.2 este documento prometía uno que no existió.)
 
 ### 10.2 localStorage / IndexedDB
 
@@ -439,13 +439,14 @@ Para evitar reidentificación por patrones:
 > **El riesgo residual es el texto fijo de un formato y las palabras de contexto**, que se guardan tal cual se escribieron. Lo acotan dos cosas: cada variante tiene que tener una pieza de caracteres, así que un formato no puede ser una lista de palabras (ADR-220 §1), y el generador avisa que lo que se escribe en un formato queda guardado. Se decidió no cifrarlo: son estructuras, y el cifrado queda para el glosario de la 1.4, que sí guarda valores originales.
 >
 > **El archivo de formatos** (ADR-223 §5) es el mismo contenido, en claro, elegido por el usuario. Al importar uno, la aplicación lo valida entero con las mismas reglas que una creación (`validateFormatsFile`), y como el generador no admite regex escrita a mano, un archivo de afuera no puede traer un patrón que cuelgue la aplicación (ADR-220 §2).
->
-> «Borrar datos locales» (§10.1) sigue borrando solo los caches de modelos y WASM. Los formatos son configuración, como los settings.
 - `IndexedDB`: solo modelos y wasm cacheados. Nunca documentos.
 
 > **«Convertir con Anonly» (ADR-258 §12, 1.3).** Es la única entrada por la que el shell lee un archivo del usuario sin su
 > diálogo. Lo acotan cuatro reglas: solo lo que sigue a `--convert`, solo extensiones de la lista, solo cuando el renderer lo
 > pide con un token de un solo uso, y la ruta nunca llega al renderer ni a un log. Los archivos no se guardan.
+>
+> **El cierre y el guardado (ADR-280, 1.3.2).** `anonlyShell` lleva además si hay trabajo sin exportar, la pregunta de cierre y cómo
+> terminó cada descarga. De una descarga cruza el nombre elegido, nunca la carpeta. Nada de esto se guarda ni se registra.
 >
 > **La firma de «Editar y firmar» (ADR-258 §8)**, y cualquier imagen que se ponga en un PDF, vive en la memoria del renderer mientras la pantalla está abierta. No va a
 > `localStorage`, a `IndexedDB` ni al disco.
@@ -470,7 +471,7 @@ Para evitar reidentificación por patrones:
 | `shell-no-egress` | E2E (shell) | un pipeline completo no emite **ninguna** request a un host `http(s)`. Reemplaza a `no-third-party-connect`, que solo prohibía dominios ajenos: acá no se permite ninguno. **No cubre el actualizador**: los E2E corren la app desempaquetada, donde el `Info.plist` no tiene `SUPublicEDKey` y Sparkle no arranca, así que el único componente que habla con la red nunca está presente — hoy pasa por ausencia. Eso lo cubren `network-destinations` y `updater-payload-clean` (ADR-132 §5) |
 | `network-destinations` | unit (shell) | el código del shell no nombra ninguna URL de red fuera de la lista blanca, y el appcast sigue siendo una constante y no una plantilla. Es la contraparte estática de lo que `shell-no-egress` no puede observar |
 | `cross-origin-isolated` | E2E (shell) | `crossOriginIsolated` en el renderer **y adentro de un worker**; sin eso `onnxruntime-web` cae a un hilo (ADR-100) |
-| `webprefs-locked` | E2E (shell) | `contextIsolation`/`sandbox` on, `nodeIntegration` off, y `require`/`process` inalcanzables desde el renderer |
+| `webprefs-locked` | E2E (shell) | `contextIsolation`/`sandbox` on, `nodeIntegration` off, y `require`/`process` inalcanzables desde el renderer; el corrector de Chromium apagado, porque baja diccionarios de internet (ADR-132 §4) |
 | `no-cache-storage-writes` | E2E (shell) | ningún intento de escribir en `Cache Storage`, que rechaza `app://` (ADR-132 §7) |
 | `updater-payload-clean` | unit (shell) | el payload que el actualizador manda al renderer se arma **por lista blanca**: nunca contenido, nombre ni metadato de un documento (ADR-131 §5) |
 | `pnpm-audit` | CI | cero high/critical |

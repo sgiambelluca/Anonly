@@ -37,6 +37,7 @@ import { usePipelineStore } from "../../store/pipeline.store.js";
 import { Button } from "../common/Button.js";
 import { requestClose } from "../documents/closeDocument.js";
 import { useVisibleDocument } from "../documents/useOpenDocuments.js";
+import { incompletePages } from "../viewer/incompletePages.js";
 import { scannerTextPages } from "../viewer/pageLabels.js";
 
 import {
@@ -100,7 +101,7 @@ export function PipelineStatus({ compact = false }: PipelineStatusProps = {}) {
    * estado propio que antes de este cambio no se mostraba en ningún lado.
    * Ver `incompleteAnalysisNotice.ts` para el caso que lo motivó.
    */
-  const incomplete = getIncompleteAnalysisNotice(stage, failedJobs);
+  const incomplete = getIncompleteAnalysisNotice(stage, failedJobs, incompletePages(overview));
   /*
    * ADR-229 §7: un formato del usuario que no se aplicó en alguna página usa la
    * misma ranura. Va después del análisis incompleto, que es el riesgo mayor
@@ -108,7 +109,11 @@ export function PipelineStatus({ compact = false }: PipelineStatusProps = {}) {
    * Entre esos dos de la 1.1 se muestra uno solo, como antes.
    */
   const legacy: HeaderNotice | null = incomplete
-    ? { id: "incomplete", message: incomplete.message, action: { kind: "reload" } }
+    ? {
+        id: "incomplete",
+        message: incomplete.message,
+        action: incomplete.affectsDetection ? { kind: "retry" } : null,
+      }
     : skippedNotice
       ? {
           id: "skipped-formats",

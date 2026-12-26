@@ -20,7 +20,7 @@
  */
 
 export type HeaderNoticeAction =
-  | { readonly kind: "reload" }
+  | { readonly kind: "retry" }
   | { readonly kind: "page"; readonly pageIndex: number }
   | { readonly kind: "explain"; readonly label: string; readonly text: string };
 

@@ -521,7 +521,7 @@ describe("RegexEngine — contract tests", () => {
 
   // Caso 37.
   it("default detection config emits the same occurrences as v1.16 plus base format ids", async () => {
-    // La lista que corre es exactamente la de la v1.16: los mismos quince
+    // La lista que corre es exactamente la de la v1.16: los mismos dieciocho
     // patrones, los mismos objetos y en el mismo orden.
     await engine.init(createDetectionContext(DEFAULT_DETECTION_CONFIG));
     const plan = engine["plan"];

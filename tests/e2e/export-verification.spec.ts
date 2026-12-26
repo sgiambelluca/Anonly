@@ -630,7 +630,7 @@ for (const row of END_TO_END_CASES) {
       await page.getByRole("button", { name: "Exportar" }).click();
       const dialog = page.getByRole("dialog", { name: "Exportar documento anonimizado" });
       await dialog.getByRole("button", { name: "Exportar" }).click();
-      const download = dialog.getByRole("link", { name: "Descargar" });
+      const download = dialog.getByRole("link", { name: "Guardar" });
       await expect(download).toBeVisible({ timeout: 240_000 });
       const output = await captureDownload(
         electronApp,
@@ -726,7 +726,7 @@ for (const angle of [90, 180, 270] as const) {
         await page.getByRole("button", { name: "Exportar" }).click();
         const dialog = page.getByRole("dialog", { name: "Exportar documento anonimizado" });
         await dialog.getByRole("button", { name: "Exportar" }).click();
-        const download = dialog.getByRole("link", { name: "Descargar" });
+        const download = dialog.getByRole("link", { name: "Guardar" });
         await expect(download).toBeVisible({ timeout: 240_000 });
         const output = await captureDownload(
           electronApp,

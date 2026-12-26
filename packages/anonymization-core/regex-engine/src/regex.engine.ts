@@ -22,6 +22,7 @@ import {
   type WordSpan,
 } from "@anonly/shared";
 
+import { passesContextGuard } from "./context-guard.js";
 import { normalizeEmailReadWithQ, scanEmailReadWithQ } from "./email-q-scanner.js";
 import { scanEmailDefault, type EmailMatchSpan } from "./email-scanner.js";
 import { compileFormat, type CompiledFormat } from "./formats/format-automaton.js";
@@ -946,10 +947,18 @@ export class RegexEngine implements IEngine {
           // Casos 4-5 (§13): checksum inválido (CUIT, Luhn) descarta el match.
           // ADR-075 §2/§4: un match sin letras dentro de una corrida con letras
           // es un tramo de un identificador más largo, no la entidad de su tipo.
+          // ADR-275 §1: un monto no es un DNI, ni la cita de una norma una patente.
           const validMatches = rawMatches.filter(
             (m) =>
               m.checksumPassed &&
-              passesRunGuard(page.text, m.startIndex, m.endIndexExclusive, m.rawValue),
+              passesRunGuard(
+                page.text,
+                m.startIndex,
+                m.endIndexExclusive,
+                m.rawValue,
+                m.formatId,
+              ) &&
+              passesContextGuard(page.text, m.startIndex, m.endIndexExclusive, m.formatId),
           );
           // Caso 10 (§13): overlap → gana el match más largo en el mismo span.
           const resolvedMatches = resolveOverlaps(validMatches);

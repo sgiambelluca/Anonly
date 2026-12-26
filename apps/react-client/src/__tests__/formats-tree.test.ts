@@ -91,7 +91,7 @@ describe("buildFormatsTree", () => {
   it("un formato base apagado se muestra apagado y cuenta como apagado", () => {
     const tree = buildFormatsTree(stateWith({ disabledBaseFormats: { AR: ["dni-ar"] } }), "");
     expect(band(tree, "catalog", "DNI").rows[0]?.enabled).toBe(false);
-    expect(band(tree, "catalog", "DNI").summary).toBe("1 formato · 1 apagado");
+    expect(band(tree, "catalog", "DNI").summary).toBe("2 formatos · 1 apagado");
     expect(tree.counts.off).toBe(1);
   });
 
@@ -132,7 +132,7 @@ describe("buildFormatsTree", () => {
     const phone = band(tree, "catalog", "Teléfonos").rows;
     expect(phone.map((row) => row.name)).toContain("Teléfono interno");
     const dni = band(tree, "catalog", "DNI").rows;
-    expect(dni).toHaveLength(1);
+    expect(dni.map((row) => row.id)).toEqual([copy.id, "dni-label-ar"]);
     expect(dni[0]).toMatchObject({
       id: copy.id,
       tag: "Editado",
@@ -146,7 +146,10 @@ describe("buildFormatsTree", () => {
   it("una copia cuyo formato base no es del catálogo del país no se muestra: el Core también la descarta", () => {
     const orphan = userFormat(1, "Huérfana", EntityType.DNI, { basedOn: "cl:rut" });
     const tree = buildFormatsTree(stateWith({ userFormats: [orphan] }), "");
-    expect(band(tree, "catalog", "DNI").rows.map((row) => row.id)).toEqual(["dni-ar"]);
+    expect(band(tree, "catalog", "DNI").rows.map((row) => row.id)).toEqual([
+      "dni-ar",
+      "dni-label-ar",
+    ]);
   });
 
   it("la búsqueda no distingue mayúsculas ni tildes y mira tipos y formatos", () => {

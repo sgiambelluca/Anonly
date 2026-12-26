@@ -64,17 +64,17 @@ export function ExportButton() {
   const blockReason = exportBlockReason(conflicts);
   // ADR-256 §8: mientras se rearma la vista no se opera sobre el documento.
   const restoring = useDocumentTabs((state) => state.restoring !== null);
-  const resultAtOpen = useRef<unknown>(null);
+  const outcomeAtOpen = useRef<unknown>(null);
 
   function openDialog(): void {
-    resultAtOpen.current = usePipelineStore.getState().exportResult;
+    outcomeAtOpen.current = usePipelineStore.getState().saveOutcome;
     setOpen(true);
   }
 
   function closeDialog(): void {
     setOpen(false);
-    const { exportResult } = usePipelineStore.getState();
-    if (exportResult !== null && exportResult !== resultAtOpen.current) announceExport();
+    const { saveOutcome } = usePipelineStore.getState();
+    if (saveOutcome?.status === "saved" && saveOutcome !== outcomeAtOpen.current) announceExport();
   }
 
   useEffect(() => {
