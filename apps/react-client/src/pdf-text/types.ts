@@ -52,6 +52,8 @@ export interface PageImageData {
   readonly substituted: readonly string[];
   /** Los que crecieron y no había lugar para correr lo de abajo. */
   readonly crowded: readonly string[];
+  /** Los signos que no tiene ninguna letra: no se pudieron escribir. */
+  readonly missing: readonly string[];
   /** Dónde quedó cada texto que cambió o se corrió. */
   readonly boxes: Readonly<Record<string, Box>>;
 }

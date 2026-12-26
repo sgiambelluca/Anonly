@@ -13,6 +13,7 @@ function onPages(indexes: readonly number[]): string {
 export function textNotes(
   pages: ReadonlyMap<number, PdfTextPage>,
   drawn: ReadonlyMap<number, DrawnText>,
+  pageCount: number,
 ): readonly string[] {
   const where = (matches: (page: PdfTextPage) => boolean) =>
     [...pages].flatMap(([index, page]) => (matches(page) ? [index] : []));
@@ -32,7 +33,17 @@ export function textNotes(
     );
     return out ? [index] : [];
   });
-  if (noText) return ["No encontramos texto que se pueda corregir: puede ser un escaneo."];
+  const unwritable = [...drawn].flatMap(([index, page]) =>
+    page.missing.length > 0
+      ? [`${onPages([index])} no se pudo escribir ${page.missing.join(" ")}.`]
+      : [],
+  );
+  if (noText)
+    return [
+      pages.size < pageCount
+        ? "Hasta acá no encontramos texto que se pueda corregir."
+        : "No encontramos texto que se pueda corregir: puede ser un escaneo.",
+    ];
   return [
     ...(damaged.length === 0
       ? []
@@ -43,6 +54,7 @@ export function textNotes(
     ...(replaced.length === 0
       ? []
       : [`${onPages(replaced)} faltaban letras en el PDF: usamos una parecida.`]),
+    ...unwritable,
     ...(crowded.length === 0
       ? []
       : [`${onPages(crowded)} el texto creció y no hay lugar para correr lo de abajo.`]),
