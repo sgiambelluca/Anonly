@@ -18,6 +18,8 @@ export interface ReviewState {
   readonly place: number;
   /** Se abrió sin que faltara ninguna: se recorren todas. */
   readonly again: boolean;
+  /** Hay un paso, aplicado o salteado, al que volver. */
+  readonly canGoBack: boolean;
 }
 
 export const EMPTY_REVIEW_STATE: ReviewState = {
@@ -28,6 +30,7 @@ export const EMPTY_REVIEW_STATE: ReviewState = {
   current: null,
   place: 0,
   again: false,
+  canGoBack: false,
 };
 
 export const useReviewStore = create<ReviewState>(() => EMPTY_REVIEW_STATE);

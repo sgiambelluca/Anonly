@@ -21,8 +21,13 @@ import {
 import { searchDoubtful } from "../spelling/searchDoubtful.js";
 import { EMPTY_REVIEW_STATE, useReviewStore } from "../store/review.store.js";
 
-/** Cómo estaba antes de cada decisión. */
-let before: { readonly items: readonly ReviewItem[]; readonly current: string | null }[] = [];
+/** Cómo estaba antes de cada paso: lo aplicado y también lo salteado. */
+let before: readonly Step[] = [];
+interface Step {
+  readonly items: readonly ReviewItem[];
+  readonly current: string | null;
+  readonly place: number;
+}
 /** Lo último que se mandó al Core de cada archivo. */
 let sent = new Map<string, string>();
 
@@ -36,6 +41,7 @@ export function forgetReviewOf(fileId: string): void {
   before = [];
   sent.delete(fileId);
   useReviewStore.setState((state) => ({
+    canGoBack: false,
     items: state.items.filter((item) => item.fileId !== fileId),
     pages: new Map([...state.pages].filter(([id]) => id !== fileId)),
     open: false,
@@ -87,6 +93,7 @@ export async function findDoubtfulWords(
     );
     before = [];
     useReviewStore.setState(({ items, pages }) => ({
+      canGoBack: false,
       items: fileIds.flatMap((id) => added.get(id) ?? items.filter((item) => item.fileId === id)),
       pages: new Map([...pages, ...fresh.map((file) => [file.fileId, file.pages] as const)]),
     }));
@@ -142,15 +149,27 @@ export function goToWord(key: string, at?: number): void {
   useReviewStore.setState({ current: key, place });
 }
 
-/** Pasa a la siguiente. `false` si no queda ninguna: la revisión se cierra. */
+function rememberStep(): void {
+  const { items, current, place } = useReviewStore.getState();
+  before = [...before, { items, current, place }];
+  useReviewStore.setState({ canGoBack: true });
+}
+
+/** Deja la palabra como está y pasa a la siguiente. `false` si era la última. */
 export function skipWord(): boolean {
+  rememberStep();
+  return next();
+}
+
+/** `false` si no queda ninguna: la revisión se cierra. */
+function next(): boolean {
   const { items, hidden, current, again } = useReviewStore.getState();
-  const next = nextItem(shownItems(items, hidden), current ?? "", again);
-  if (next === null) {
+  const following = nextItem(shownItems(items, hidden), current ?? "", again);
+  if (following === null) {
     closeReview();
     return false;
   }
-  goToWord(next.key);
+  goToWord(following.key);
   return true;
 }
 
@@ -159,18 +178,22 @@ export function applyWord(text: string, everywhere: boolean): boolean {
   const { items, current, place } = useReviewStore.getState();
   const item = items.find(({ key }) => key === current);
   if (item === undefined) return false;
-  before.push({ items, current });
+  rememberStep();
   const only = everywhere ? null : (item.places[place] ?? null);
-  const next = decide(items, item.key, text, only);
+  const decided = decide(items, item.key, text, only);
   // La decidida queda en su lugar de la lista; al partirla, su clave puede cambiar.
-  useReviewStore.setState({ items: next, current: next[items.indexOf(item)]?.key ?? null });
-  return skipWord();
+  useReviewStore.setState({
+    items: decided,
+    current: decided[items.indexOf(item)]?.key ?? null,
+  });
+  return next();
 }
 
-/** Deshace la última decisión y vuelve a esa palabra. */
+/** Vuelve al paso anterior: a esa palabra, como estaba antes de aplicarla o saltearla. */
 export function undoWord(): void {
-  const last = before.pop();
+  const last = before.at(-1);
   if (last === undefined) return;
-  useReviewStore.setState({ items: last.items, open: true });
-  if (last.current !== null) goToWord(last.current);
+  before = before.slice(0, -1);
+  useReviewStore.setState({ items: last.items, open: true, canGoBack: before.length > 0 });
+  if (last.current !== null) goToWord(last.current, last.place);
 }
