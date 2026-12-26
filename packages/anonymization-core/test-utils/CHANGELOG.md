@@ -1,5 +1,12 @@
 # @anonly/test-utils
 
+## 1.3.2
+
+### Patch Changes
+
+- @anonly/event-system@1.3.2
+- @anonly/shared@1.3.2
+
 ## 1.3.1
 
 ### Patch Changes
