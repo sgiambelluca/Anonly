@@ -51,6 +51,7 @@ import {
   pdfWithText,
   rememberSource,
   resetPdfText,
+  sourcePassword,
 } from "./pdfText.js";
 import { readImage } from "./pickedImages.js";
 import {
@@ -689,8 +690,14 @@ async function runWithText(
   if (filled() === null)
     return { outputs: [{ fileIds: [fileId], extension: "pdf", bytes }], failures: [] };
   const changed = crypto.randomUUID();
+  const password = sourcePassword(fileId);
   try {
-    await files.open({ fileId: changed, name: "texto.pdf", buffer: bytes });
+    await files.open({
+      fileId: changed,
+      name: "texto.pdf",
+      buffer: bytes,
+      ...(password === "" ? {} : { password }),
+    });
     const result = await files.run({ ...request, fileIds: [changed] }, options);
     return {
       outputs: result.outputs.map((output) => ({ ...output, fileIds: [fileId] })),

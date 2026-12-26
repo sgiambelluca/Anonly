@@ -174,6 +174,32 @@ describe("PdfiumText", () => {
     expect(after.x).toBeCloseTo(line.x + 50, 0);
   });
 
+  it("un PDF con contraseña se corrige y la conserva", async () => {
+    const bytes = await note();
+    const memory = pdfium.pdfium as unknown as { readonly HEAPU8: Uint8Array };
+    const plain = pdfium.pdfium.wasmExports.malloc(bytes.length);
+    memory.HEAPU8.set(bytes, plain);
+    const doc = pdfium.FPDF_LoadMemDocument(plain, bytes.length, "");
+    expect(pdfium.EPDF_SetEncryption(doc, "clave", "dueño", -1)).toBe(true);
+    const writer = pdfium.PDFiumExt_OpenFileWriter();
+    pdfium.PDFiumExt_SaveAsCopy(doc, writer);
+    const size = pdfium.PDFiumExt_GetFileWriterSize(writer);
+    const at = pdfium.pdfium.wasmExports.malloc(size);
+    pdfium.PDFiumExt_GetFileWriterData(writer, at, size);
+    const locked = Uint8Array.from(memory.HEAPU8.subarray(at, at + size));
+    pdfium.PDFiumExt_CloseFileWriter(writer);
+    pdfium.FPDF_CloseDocument(doc);
+
+    expect(() => open(locked)).toThrow();
+    const pdf = new PdfiumText(pdfium, locked, fonts, "clave");
+    const saved = pdf.save({ [lineWith(pdf, "doce").id]: { text: "Se entregaron quince cajas" } });
+    pdf.close();
+    expect(() => open(saved)).toThrow();
+    const again = new PdfiumText(pdfium, saved, fonts, "clave");
+    expect(again.readPage(0).blocks[0]?.text).toBe("Se entregaron quince cajas");
+    again.close();
+  });
+
   it("avisa cuando hizo falta otra letra", async () => {
     const pdf = open(await note());
     const { id } = lineWith(pdf, "sobra");
