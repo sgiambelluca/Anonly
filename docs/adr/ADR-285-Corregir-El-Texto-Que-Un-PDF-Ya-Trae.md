@@ -69,7 +69,8 @@ Un PDF con contraseña se puede corregir, y el nuevo conserva la contraseña y l
 
 ### 5. Lo borrado no queda en la página
 
-El archivo se escribe entero de nuevo, sin el texto anterior; una prueba lo busca en todo el archivo. **No es una anonimización**:
+El archivo se escribe entero de nuevo, sin el texto anterior; una prueba lo busca en todo el archivo. Muchos PDF dibujan
+el mismo texto dos veces, casi encima, para una sombra o una negrita falsa: las copias se sacan con el original. **No es una anonimización**:
 el mismo dato puede seguir en otros renglones, en los marcadores o en las propiedades. Para eso está el camino de anonimizar.
 
 ## Qué se midió
@@ -84,6 +85,9 @@ contrato o un artículo, el texto se reacomoda bien. Los casos que no:
 ## Límites conocidos
 
 - Los de §3 y §4: no pasa de página, no sube lo de abajo, y no corrige escaneos ni textos de derecha a izquierda.
+- Una negrita falsa o una sombra se pierde en el texto que se corrige: lo nuevo se dibuja una sola vez.
+- Un signo que no tiene ninguna letra, como un emoji, no se escribe, y la pantalla lo avisa.
+- En un PDF dañado que Anonly pudo recuperar no se ofrece corregir el texto.
 - Un PDF con letras hechas a mano (Type 3) cambia de letra en lo que se reescribe.
 
 ## Alternativas

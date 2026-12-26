@@ -2241,11 +2241,11 @@ apps/react-client/src/components/
   - A la derecha, de a una y con la forma de `ConflictDialog` (§6.2): el contador, el recorte de la hoja, lo que leyó Anonly, y las
     opciones en la misma caja (`common/ChoiceGroup.tsx`). «Escribir otra» es una opción más, con su campo.
   - «Aplicar» y «Saltear» pasan a la siguiente. Cada cambio avisa con «Deshacer», que también vuelve a esa palabra.
-  - «Volver atrás», junto al contador, va al paso anterior: la palabra que se aplicó o se salteó, como estaba. Ctrl+Z hace lo mismo.
-    Sin pasos, está apagado (pedido del mantenedor, 2026-12-26).
+  - «Atrás», junto a «Saltear», va al paso anterior: la palabra que se aplicó o se salteó, como estaba. Ctrl+Z hace lo mismo.
+    Sin pasos, está apagado (pedido del mantenedor, 2026-12-26). Al saltear la última, el aviso ofrece volver a ella.
     El aviso va por encima de los botones, con `--anonly-toast-bottom`, como con la tarjeta de actualización.
   - Las que se leyeron igual van juntas, con «Cambiar las 3 veces que aparece así» marcada. Sin marcar, las demás quedan para después.
-  - Al terminar o con «Cerrar», el archivo se vuelve a armar con lo aplicado y el resultado dice cuántas correcciones lleva. Sin
+  - Al terminar o con la flecha del título, que vuelve al resultado, el archivo se vuelve a armar con lo aplicado y el resultado dice cuántas correcciones lleva. Sin
     cambios, no se rearma.
 - **«Convertir con Anonly»**, el clic derecho de Windows, abre la pantalla con los archivos elegidos, o los suma a los que haya.
   Con un documento abierto no abre nada: un aviso cuenta cuántos esperan y dice «Se abren cuando vuelvas a Inicio.». El que no se
