@@ -89,6 +89,12 @@ bundle; (e) para los assets espejados, que el sha256 del instalado coincida con
    y @pdf-lib/standard-fonts, todos visibles en el bundle. Nada precompilado.
    Resultado: sin embebidos.
 
-7. Resto de paquetes del bundle (React, Radix UI, floating-ui, Zustand, Lucide,
+7. @embedpdf/pdfium 2.15.1, dist/pdfium.wasm (2026-12-26, ADR-285)
+   - (a) Trae LICENSE (MIT, el envoltorio) y LICENSE.pdfium. Sin avisos de terceros.
+   - (b) Sin banners. Las cadenas del .wasm muestran libpng 1.6.43, FreeType, OpenJPEG, Little CMS y zlib.
+   Resultado: van los textos de todas las bibliotecas que distribuye PDFium
+   (licenses/pdfium/SOURCES.txt). No se afirman versiones, salvo la de libpng.
+
+8. Resto de paquetes del bundle (React, Radix UI, floating-ui, Zustand, Lucide,
    etc.): módulos ES de un solo paquete cada uno (los mapas del build no
    muestran otro `dist` ya empaquetado además de los de arriba).
