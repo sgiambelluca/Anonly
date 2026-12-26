@@ -57,7 +57,8 @@ test("corrige, mueve y borra renglones de un PDF", async ({ page, electronApp },
   await line(page, "Se entregaron doce cajas").click();
   await typing.fill("Se entregaron quince cajas en el depósito central.");
   await typing.press("ControlOrMeta+Enter");
-  await expect(line(page, "Se entregaron quince cajas en el depósito central.")).toBeVisible();
+  // Con el teclado, el foco vuelve al texto corregido.
+  await expect(line(page, "Se entregaron quince cajas en el depósito central.")).toBeFocused();
 
   await line(page, "Este renglón sobra").focus();
   await page.keyboard.press("Delete");
