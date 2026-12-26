@@ -3,6 +3,7 @@
  * recorrido de `ConflictDialog`. Nada cambia sin «Aplicar».
  */
 
+import { ChevronLeftIcon } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import { finishReview } from "../../core-adapter/fileTools.js";
@@ -30,13 +31,13 @@ function undo(): void {
 
 const undoAction = () => ({ label: "Deshacer", shortcut: shortcutHint("undo"), run: undo });
 
-/** `applied`: terminó al aplicar la última, y su «Deshacer» sigue a mano. */
-async function finish(applied: boolean): Promise<void> {
+/** `undoable`: terminó al aplicar o saltear la última, y su «Deshacer» sigue a mano. */
+async function finish(undoable: boolean): Promise<void> {
   if (await finishReview()) {
     showToast({
       title: "Tus correcciones ya están en el archivo",
       tone: "success",
-      ...(applied ? { actions: [undoAction()] } : {}),
+      ...(undoable ? { actions: [undoAction()] } : {}),
     });
   }
 }
@@ -58,6 +59,7 @@ export function ReviewWords() {
   const shown = shownItems(items, hidden);
   const index = shown.findIndex(({ key }) => key === current);
   const item = shown[index];
+  const canGoBack = useReviewStore((state) => state.canGoBack);
   useUndoKey(true, undo);
   useToastAboveButtons();
   if (item === undefined) return null;
@@ -71,6 +73,17 @@ export function ReviewWords() {
         >
           {index + 1}/{shown.length}
         </span>
+        <Button
+          variant="ghost"
+          size="sm"
+          className="ml-auto"
+          disabled={!canGoBack}
+          title="Vuelve a la palabra que acabás de aplicar o saltear"
+          onClick={undo}
+        >
+          <ChevronLeftIcon className="h-4 w-4" aria-hidden />
+          Volver atrás
+        </Button>
       </div>
       {/* Al partirla o deshacer, la palabra puede conservar su clave: igual empieza de cero. */}
       <Word key={`${item.key}|${item.places.length}|${item.text ?? ""}`} item={item} />
@@ -173,7 +186,7 @@ function Word({ item }: { readonly item: ReviewItem }) {
           variant="secondary"
           className="min-h-9"
           onClick={() => {
-            if (!skipWord()) void finish(false);
+            if (!skipWord()) void finish(true);
           }}
         >
           Saltear
