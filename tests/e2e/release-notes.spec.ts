@@ -28,11 +28,14 @@ for (const theme of ["light", "dark"]) {
 
     // La barra de desplazamiento empieza debajo de la línea del título.
     expect(await panel.evaluate((node) => node.scrollHeight - node.clientHeight)).toBe(0);
-    const [title, notes] = await panel.locator(":scope > div").all();
-    const titleBox = await title!.boundingBox();
-    const notesBox = await notes!.boundingBox();
-    expect(notesBox!.y).toBeGreaterThanOrEqual(titleBox!.y + titleBox!.height);
-    expect(await notes!.evaluate((node) => node.scrollHeight > node.clientHeight)).toBe(true);
+    // Las dos medidas en el mismo cuadro: el pie todavía puede estar entrando con su animación.
+    const gap = await panel.evaluate((node) => {
+      const [title, notes] = node.querySelectorAll(":scope > div");
+      return notes!.getBoundingClientRect().top - title!.getBoundingClientRect().bottom;
+    });
+    expect(gap).toBeGreaterThanOrEqual(0);
+    const notes = panel.locator(":scope > div").nth(1);
+    expect(await notes.evaluate((node) => node.scrollHeight > node.clientHeight)).toBe(true);
 
     const firstRelease = panel.getByRole("heading", { name: "1.0.0", exact: true });
     await firstRelease.scrollIntoViewIfNeeded();
