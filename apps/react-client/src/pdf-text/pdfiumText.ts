@@ -968,7 +968,10 @@ export class PdfiumText {
       const block = this.blockOf(open, `${pageIndex}:${order}`, own, room);
       return { rows: own, along, block, center: inMiddle ? center : null };
     });
-    return { blocks, locked };
+    // En una hoja girada, lo que se ve de costado no se sabe reacomodar.
+    const sideways = (raw: RawBlock) => !upright && raw.block.angle !== 0;
+    for (const { block } of blocks.filter(sideways)) locked += block.text.length;
+    return { blocks: blocks.filter((raw) => !sideways(raw)), locked };
   }
 
   private glyphAt(open: OpenPage, i: number, char: string): Glyph {
@@ -1010,9 +1013,21 @@ export class PdfiumText {
     const written = new Map<string, (Glyph & { readonly object: number })[]>();
     for (const object of [...objects.filter((one) => !hidden(one)), ...objects.filter(hidden)]) {
       const glyphs = (heard.get(object) ?? []).filter(({ char }) => char.trim() !== "");
-      const near = this.sizeOf(object) * size(this.matrixOf(object)) * COPY;
-      const hosts = glyphs.map(({ char, x, y }) =>
-        written.get(char)?.find((other) => Math.hypot(other.x - x, other.y - y) < near),
+      const matrix = this.matrixOf(object);
+      const fontSize = this.sizeOf(object);
+      const wide = across(matrix) || 1;
+      const font = p.FPDFTextObj_GetFont(object);
+      const width = glyphs.reduce((sum, { char }) => sum + this.width(font, char, fontSize), 0);
+      const near = fontSize * size(matrix) * COPY;
+      // Una «l» al lado de otra está más cerca que eso: a lo largo no puede pasar de la mitad.
+      const beside = Math.min(near, (width * wide) / 2);
+      const over = (one: Glyph, { x, y }: Glyph) => {
+        const [dx, dy] = [one.x - x, one.y - y];
+        const along = Math.abs(dx * matrix[0] + dy * matrix[1]) / wide;
+        return along < beside && Math.hypot(dx, dy) < near;
+      };
+      const hosts = glyphs.map((glyph) =>
+        written.get(glyph.char)?.find((other) => over(other, glyph)),
       );
       const [first] = hosts;
       if (first !== undefined && hosts.every((host) => host !== undefined)) {
