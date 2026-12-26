@@ -2161,6 +2161,7 @@ apps/react-client/src/components/
     ├── InsertPagesButton.tsx   // «Agregar páginas de otro PDF»
     ├── drawStyle.ts · partColor.ts · pickedImage.ts   // colores, letras, grosores e imágenes
     ├── FillPages.tsx · FillOptions.tsx       // editar y firmar: las páginas y su panel
+    ├── TextBlocks.tsx · textNotes.ts         // los textos que el PDF ya trae, y sus avisos (ADR-285)
     ├── fillTools.ts            // lo que se pone en la página (puro)
     ├── ComparePages.tsx · CompareOptions.tsx // comparar: los dos PDF y la lista
     ├── ReviewPages.tsx · ReviewWords.tsx     // las palabras dudosas: las hojas y su panel
@@ -2221,7 +2222,11 @@ apps/react-client/src/components/
   ofrece «Intentar repararlo» y sigue hasta el resultado; con otros, el botón va en la fila. Mientras el archivo reparado
   siga abierto, «Guardar reparado» está en el menú.
 - **Actualizar el formato** se ofrece si toda la lista es de formatos viejos. El detalle nombra los que van a salir.
-- **Editar y firmar** (ADR-272 §1): en lugar de la grilla, las páginas a tamaño de lectura con los casilleros encima.
+- **Editar y firmar** (ADR-272 §1 y ADR-285): en lugar de la grilla, las páginas a tamaño de lectura con los casilleros encima.
+  - Sin herramienta elegida, un clic en un texto del PDF lo corrige ahí mismo (`TextBlocks.tsx`), por párrafo entero. Un clic afuera o
+    Ctrl+Enter confirma y Escape cancela. Se mueve, se saca y cambia de color y tamaño igual que lo agregado, con un solo «Deshacer».
+  - Debajo de «Cómo sale» se avisa lo que no salió igual (`textNotes.ts`): letras que faltaban, texto sin lugar o fuera de la hoja,
+    páginas que no se pueden corregir y escaneos.
   - «Agregar» (texto, imagen, firma, fecha, tilde y cruz) se pone con un clic. «Dibujar y marcar» (resaltar, lápiz, línea, flecha,
     recuadro y círculo) se arrastra, y la herramienta sigue elegida hasta tocarla de nuevo o apretar Escape.
   - «Cómo sale» aparece solo si sirve: color, letra, tamaño, negrita o grosor. Cambia lo que está marcado y lo próximo.
@@ -2235,7 +2240,9 @@ apps/react-client/src/components/
   - A la izquierda, las hojas leídas con las dudosas subrayadas: naranja la que falta y verde la revisada. Tocar una lleva a ella.
   - A la derecha, de a una y con la forma de `ConflictDialog` (§6.2): el contador, el recorte de la hoja, lo que leyó Anonly, y las
     opciones en la misma caja (`common/ChoiceGroup.tsx`). «Escribir otra» es una opción más, con su campo.
-  - «Aplicar» y «Saltear» pasan a la siguiente. Cada cambio avisa con «Deshacer», que también vuelve a esa palabra. Ctrl+Z hace lo mismo.
+  - «Aplicar» y «Saltear» pasan a la siguiente. Cada cambio avisa con «Deshacer», que también vuelve a esa palabra.
+  - «Volver atrás», junto al contador, va al paso anterior: la palabra que se aplicó o se salteó, como estaba. Ctrl+Z hace lo mismo.
+    Sin pasos, está apagado (pedido del mantenedor, 2026-12-26).
     El aviso va por encima de los botones, con `--anonly-toast-bottom`, como con la tarjeta de actualización.
   - Las que se leyeron igual van juntas, con «Cambiar las 3 veces que aparece así» marcada. Sin marcar, las demás quedan para después.
   - Al terminar o con «Cerrar», el archivo se vuelve a armar con lo aplicado y el resultado dice cuántas correcciones lleva. Sin
