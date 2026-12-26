@@ -5,7 +5,7 @@ import { createRequire } from "node:module";
 import { inflateSync } from "node:zlib";
 
 import { init, type WrappedPdfiumModule } from "@embedpdf/pdfium";
-import { PDFDocument, PDFRawStream, rgb, StandardFonts } from "pdf-lib";
+import { PDFDocument, PDFRawStream, rgb, StandardFonts, TextRenderingMode } from "pdf-lib";
 import { beforeAll, describe, expect, it } from "vitest";
 
 import { textNotes } from "../components/convert/textNotes.js";
@@ -331,8 +331,165 @@ describe("textNotes", () => {
       [2, { ...page, damaged: true }],
       [0, { ...page, blocks: [block] }],
     ]);
-    expect(textNotes(pages, new Map())).toEqual([
+    expect(textNotes(pages, new Map(), 3)).toEqual([
       "En la página 3 no se puede corregir el texto sin alterar el resto.",
     ]);
+  });
+  it("no habla de un escaneo sin haber visto todas las páginas", () => {
+    const pages = new Map([[0, page]]);
+    expect(textNotes(pages, new Map(), 4)).toEqual([
+      "Hasta acá no encontramos texto que se pueda corregir.",
+    ]);
+    expect(textNotes(pages, new Map(), 1)).toEqual([
+      "No encontramos texto que se pueda corregir: puede ser un escaneo.",
+    ]);
+  });
+});
+
+describe("texto dibujado más de una vez", () => {
+  type Draw = (
+    text: string,
+    x: number,
+    y: number,
+    more?: { readonly renderMode?: TextRenderingMode; readonly color?: ReturnType<typeof rgb> },
+  ) => void;
+  async function made(draw: (one: Draw) => void): Promise<Uint8Array> {
+    const source = await PDFDocument.create();
+    const font = await source.embedFont(StandardFonts.Helvetica);
+    const sheet = source.addPage([595, 842]);
+    draw((text, x, y, more) => {
+      sheet.drawText(text, { x, y, size: 12, font, ...more });
+    });
+    return source.save();
+  }
+  const LINE = "Entregado a la clienta de siempre";
+  const WORDS = LINE.split(" ");
+  const cases: Readonly<Record<string, (draw: Draw) => void>> = {
+    "negrita falsa": (draw) => {
+      draw(LINE, 60, 700);
+      draw(LINE, 60.3, 700);
+    },
+    "sombra de otro color": (draw) => {
+      draw(LINE, 61, 699, { color: rgb(0.7, 0.7, 0.7) });
+      draw(LINE, 60, 700);
+    },
+    "copia en blanco": (draw) => {
+      draw(LINE, 60, 700);
+      draw(LINE, 60, 700, { color: rgb(1, 1, 1) });
+    },
+    "copia invisible": (draw) => {
+      draw(LINE, 60, 700);
+      draw(LINE, 60, 700, { renderMode: TextRenderingMode.Invisible });
+    },
+    "copia lejos en el archivo": (draw) => {
+      draw(LINE, 60, 700);
+      for (let i = 0; i < 9; i += 1) draw(`Otro dato ${i}`, 60, 600 - i * 40);
+      draw(LINE, 60.3, 700);
+    },
+    "palabra por palabra": (draw) => {
+      for (const shift of [0, 0.3]) {
+        let x = 60 + shift;
+        for (const word of WORDS) {
+          draw(word, x, 700);
+          x += word.length * 6.2 + 4;
+        }
+      }
+    },
+  };
+  it.each(Object.entries(cases))("%s: no queda al borrarlo ni al cambiarlo", async (_, draw) => {
+    const bytes = await made(draw);
+    const pdf = open(bytes);
+    const lines = pdf.readPage(0).blocks.filter(({ text }) => text.includes("clienta"));
+    expect(lines).toHaveLength(1);
+    const { id = "", text = "" } = lines[0] ?? {};
+    for (const next of ["", text.replace("clienta", "vecina")]) {
+      const saved = pdf.save({ [id]: { text: next } });
+      expect(texts(saved).filter((one) => one.includes("clienta"))).toEqual([]);
+      const written = await everything(saved);
+      expect(written).not.toContain("clienta");
+      expect(written.toLowerCase()).not.toContain(Buffer.from("clienta").toString("hex"));
+      expect(texts(saved).filter((one) => one.includes("vecina"))).toHaveLength(
+        next === "" ? 0 : 1,
+      );
+    }
+    pdf.close();
+  });
+
+  it("al moverlo, la copia va con él", async () => {
+    const pdf = open(await made(cases["negrita falsa"] as (draw: Draw) => void));
+    const { id } = lineWith(pdf, "clienta");
+    const saved = pdf.save({ [id]: { dy: 100 } });
+    pdf.close();
+    const moved = open(saved);
+    expect(moved.readPage(0).blocks).toHaveLength(1);
+    const { id: again } = lineWith(moved, "clienta");
+    const empty = moved.drawPage(0, { [again]: { text: "" } }, 300);
+    expect(empty.rgba.every((value) => value === 255)).toBe(true);
+    moved.close();
+  });
+
+  it("dos textos iguales en lugares distintos son dos", async () => {
+    const bytes = await made((draw) => {
+      draw(LINE, 60, 700);
+      draw(LINE, 60, 660);
+      draw(LINE, 320, 700);
+    });
+    const pdf = open(bytes);
+    const { blocks } = pdf.readPage(0);
+    expect(blocks).toHaveLength(3);
+    expect(texts(pdf.save({ [blocks[0]?.id ?? ""]: { text: "" } }))).toHaveLength(2);
+    pdf.close();
+  });
+});
+
+describe("varios cambios en la página", () => {
+  it("el orden en que se hicieron no cambia el resultado", async () => {
+    const pdf = open(await article());
+    const above = lineWith(pdf, "Por la presente");
+    const below = lineWith(pdf, "Lo que sigue");
+    const longer = above.text.replace(
+      "doce cajas",
+      `doce cajas ${"de madera y cartón ".repeat(6)}`,
+    );
+    const one = { [above.id]: { text: longer } };
+    const other = { [below.id]: { text: `${below.text} ${"Se deja copia de todo. ".repeat(6)}` } };
+    const results = [
+      { ...one, ...other },
+      { ...other, ...one },
+    ].map((edits) => pdf.save(edits));
+    pdf.close();
+    const [first, second] = results.map((saved) => {
+      const again = open(saved);
+      const { blocks } = again.readPage(0);
+      again.close();
+      return blocks.map(({ text, y, height }) => ({ text, y, height }));
+    });
+    expect(first).toEqual(second);
+    const [top, next] = first ?? [];
+    expect((top?.y ?? 0) + (top?.height ?? 0)).toBeLessThan(next?.y ?? 0);
+  });
+
+  it("deja los renglones en blanco que se escriben", async () => {
+    const pdf = open(await note());
+    const { id, y } = lineWith(pdf, "Queda igual");
+    const bottom = (text: string) => {
+      const box = pdf.drawPage(0, { [id]: { text } }, 300).boxes[id];
+      return (box?.y ?? 0) + (box?.height ?? 0) - y;
+    };
+    const step = bottom("Uno\nDos") - bottom("Uno");
+    expect(step).toBeGreaterThan(5);
+    expect(bottom("Uno\n\nDos") - bottom("Uno")).toBeCloseTo(step * 2, 0);
+    pdf.close();
+  });
+
+  it("avisa de un signo que ninguna letra tiene", async () => {
+    const pdf = open(await note());
+    const { id } = lineWith(pdf, "Queda igual");
+    expect(pdf.drawPage(0, { [id]: { text: "Queda 😀" } }, 300).missing).toEqual(["😀"]);
+    // Un emoji ocupa dos lugares: lo que sigue no se corta.
+    const [, , line] = texts(pdf.save({ [id]: { text: "Queda 😀 todo igual" } }));
+    expect(line).toMatch(/todo igual$/);
+    expect(pdf.drawPage(0, { [id]: { text: "Queda ñandú" } }, 300).missing).toEqual([]);
+    pdf.close();
   });
 });

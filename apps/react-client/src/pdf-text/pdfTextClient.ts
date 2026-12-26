@@ -18,6 +18,7 @@ export class PdfTextClient {
     { readonly resolve: (value: unknown) => void; readonly reject: (error: Error) => void }
   >();
   private next = 0;
+  private closed = false;
 
   constructor() {
     this.worker.addEventListener("message", ({ data }: MessageEvent<Answer>) => {
@@ -33,6 +34,7 @@ export class PdfTextClient {
     request: R,
     transfer: Transferable[] = [],
   ): Promise<PdfTextAnswers[R["op"]]> {
+    if (this.closed) return Promise.reject(new Error("El PDF se cerró."));
     this.next += 1;
     const id = this.next;
     return new Promise((resolve, reject) => {
@@ -42,6 +44,7 @@ export class PdfTextClient {
   }
 
   close(): void {
+    this.closed = true;
     this.worker.terminate();
     for (const { reject } of this.waiting.values()) reject(new Error("El PDF se cerró."));
     this.waiting.clear();

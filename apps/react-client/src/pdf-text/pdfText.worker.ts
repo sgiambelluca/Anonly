@@ -22,6 +22,7 @@ export interface DrawnPage {
   readonly image: Blob;
   readonly substituted: readonly string[];
   readonly crowded: readonly string[];
+  readonly missing: readonly string[];
   readonly boxes: Readonly<Record<string, Box>>;
 }
 export interface PdfTextAnswers {

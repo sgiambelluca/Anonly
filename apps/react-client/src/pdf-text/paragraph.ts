@@ -76,6 +76,8 @@ export interface Word {
   readonly spaces: number;
   /** Empieza un renglón sí o sí. */
   readonly newRow: boolean;
+  /** Renglones en blanco que lleva antes. */
+  readonly blank?: number;
 }
 
 export interface Flow {
@@ -99,8 +101,10 @@ export function flow(
   const rows: [number, number][] = [];
   let at = from;
   while (at < words.length) {
-    const back = rows.length > 0 ? rejoin.get(at) : undefined;
+    const blank = rows.length > 0 ? (words[at]?.blank ?? 0) : 0;
+    const back = rows.length > 0 && blank === 0 ? rejoin.get(at) : undefined;
     if (back !== undefined) return { rows, rejoins: back };
+    for (let i = 0; i < blank; i += 1) rows.push([at, at]);
     const start = at;
     let used = words[at]?.width ?? 0;
     at += 1;

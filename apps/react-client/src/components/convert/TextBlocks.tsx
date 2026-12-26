@@ -89,10 +89,30 @@ function Block({
   const writing = usePdfTextStore((state) => state.writing) && selected;
   const [shift, setShift] = useState<{ readonly x: number; readonly y: number } | null>(null);
   const drag = useRef<{ readonly x: number; readonly y: number; moved: boolean } | null>(null);
+  const place = useRef<HTMLDivElement>(null);
+  const byKeyboard = useRef(false);
+  // Al terminar con el teclado, el foco vuelve al texto.
+  useEffect(() => {
+    if (writing || !byKeyboard.current) return;
+    byKeyboard.current = false;
+    place.current?.focus({ preventScroll: true });
+  }, [writing]);
   const text = edit.text ?? block.text;
   if (text === "") return null;
   const box = drawn ?? block;
-  if (writing) return <Writing block={block} text={text} edit={edit} box={box} page={page} />;
+  if (writing)
+    return (
+      <Writing
+        block={block}
+        text={text}
+        edit={edit}
+        box={box}
+        page={page}
+        onKeyDone={() => {
+          byKeyboard.current = true;
+        }}
+      />
+    );
 
   const move = (dx: number, dy: number) =>
     changeText(id, { dx: (edit.dx ?? 0) + dx, dy: (edit.dy ?? 0) + dy });
@@ -117,52 +137,56 @@ function Block({
   }
   return (
     <div
-      role="button"
-      data-pdf-text
-      tabIndex={editable ? 0 : -1}
-      aria-label={`${text}. Con Enter se corrige, con las flechas se mueve y con Suprimir se saca`}
-      onClick={(event) => {
-        event.stopPropagation();
-        const dragged = drag.current?.moved === true;
-        drag.current = null;
-        if (editable && !dragged) selectText(id, true);
-      }}
-      onFocus={() => {
-        if (editable) selectText(id);
-      }}
-      onKeyDown={(event) => {
-        if (!editable || event.target !== event.currentTarget) return;
-        const step = ARROWS[event.key];
-        if (step !== undefined) move(step[0] * 2, step[1] * 2);
-        else if (event.key === "Delete" || event.key === "Backspace") erase(id);
-        else if (event.key === "Enter") selectText(id, true);
-        else return;
-        event.preventDefault();
-      }}
-      onPointerDown={(event) => {
-        if (!editable || event.button !== 0) return;
-        drag.current = { x: event.clientX, y: event.clientY, moved: false };
-        // Desde ya: un renglón es finito, y el mouse sale enseguida.
-        event.currentTarget.setPointerCapture(event.pointerId);
-      }}
-      onPointerMove={follow}
-      onPointerUp={drop}
-      onPointerCancel={() => {
-        drag.current = null;
-        setShift(null);
-      }}
-      className={`absolute touch-none focus:outline-none ${editable ? "cursor-text" : ""} ${
-        selected
-          ? "z-[5] rounded-[2px] outline outline-[1.5px] outline-offset-[3px] outline-[#2563eb]"
-          : editable
-            ? "rounded-[2px] outline-offset-2 hover:bg-[#2563eb]/5 hover:outline hover:outline-1 hover:outline-[#93b4f5]"
-            : ""
-      }`}
+      className={`absolute ${selected ? "z-[5]" : ""}`}
       style={{
         ...placeOf(box, page),
         ...(shift === null ? {} : { transform: `translate(${shift.x}px, ${shift.y}px)` }),
       }}
     >
+      <div
+        ref={place}
+        role="button"
+        data-pdf-text
+        tabIndex={editable ? 0 : -1}
+        aria-label={`${text}. Con Enter se corrige, con las flechas se mueve y con Suprimir se saca`}
+        onClick={(event) => {
+          event.stopPropagation();
+          const dragged = drag.current?.moved === true;
+          drag.current = null;
+          if (editable && !dragged) selectText(id, true);
+        }}
+        onFocus={() => {
+          if (editable) selectText(id);
+        }}
+        onKeyDown={(event) => {
+          if (!editable) return;
+          const step = ARROWS[event.key];
+          if (step !== undefined) move(step[0] * 2, step[1] * 2);
+          else if (event.key === "Delete" || event.key === "Backspace") erase(id);
+          else if (event.key === "Enter") selectText(id, true);
+          else return;
+          event.preventDefault();
+        }}
+        onPointerDown={(event) => {
+          if (!editable || event.button !== 0) return;
+          drag.current = { x: event.clientX, y: event.clientY, moved: false };
+          // Desde ya: un renglón es finito, y el mouse sale enseguida.
+          event.currentTarget.setPointerCapture(event.pointerId);
+        }}
+        onPointerMove={follow}
+        onPointerUp={drop}
+        onPointerCancel={() => {
+          drag.current = null;
+          setShift(null);
+        }}
+        className={`absolute inset-0 touch-none focus:outline-none ${editable ? "cursor-text" : ""} ${
+          selected
+            ? "rounded-[2px] outline outline-[1.5px] outline-offset-[3px] outline-[#2563eb]"
+            : editable
+              ? "rounded-[2px] outline-offset-2 hover:bg-[#2563eb]/5 hover:outline hover:outline-1 hover:outline-[#93b4f5]"
+              : ""
+        }`}
+      />
       {selected ? (
         <button
           type="button"
@@ -189,12 +213,14 @@ function Writing({
   edit,
   box,
   page,
+  onKeyDone,
 }: {
   readonly block: TextBlock;
   readonly text: string;
   readonly edit: TextEdit;
   readonly box: Box;
   readonly page: PageSize;
+  readonly onKeyDone: () => void;
 }) {
   const [typed, setTyped] = useState(text);
   const ref = useRef<HTMLTextAreaElement>(null);
@@ -218,6 +244,7 @@ function Writing({
         event.stopPropagation();
         event.preventDefault();
         cancelled.current = !done;
+        onKeyDone();
         event.currentTarget.blur();
       }}
       onBlur={() => {

@@ -14,6 +14,7 @@ export interface DrawnText {
   readonly boxes: Readonly<Record<string, Box>>;
   readonly substituted: readonly string[];
   readonly crowded: readonly string[];
+  readonly missing: readonly string[];
 }
 
 export interface PdfTextState {

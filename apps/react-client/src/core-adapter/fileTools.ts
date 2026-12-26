@@ -236,7 +236,8 @@ async function openAsking(
         ...(repair ? { repair: true } : {}),
       });
       if (wanted()) {
-        rememberSource(id, file, password);
+        // De uno reparado, lo que se ve no son estos bytes: su texto no se ofrece.
+        if (opened.repaired === undefined) rememberSource(id, file, password);
         return opened;
       }
       release(id);

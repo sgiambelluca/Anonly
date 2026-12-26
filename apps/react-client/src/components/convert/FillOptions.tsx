@@ -25,6 +25,7 @@ import {
   signFromPhoto,
 } from "../../core-adapter/formFill.js";
 import { blockById, changeText } from "../../core-adapter/pdfText.js";
+import { useConvertStore } from "../../store/convert.store.js";
 import { useFillStore } from "../../store/fill.store.js";
 import { usePdfTextStore } from "../../store/pdfText.store.js";
 import { Select } from "../common/Select.js";
@@ -173,9 +174,10 @@ function TextNotes() {
   const pages = usePdfTextStore((state) => state.pages);
   const drawn = usePdfTextStore((state) => state.drawn);
   const failed = usePdfTextStore((state) => state.failed);
+  const pageCount = useConvertStore((state) => state.files[0]?.opened?.pageCount ?? 0);
   const notes = failed
     ? ["No se pudo leer el texto de este PDF para corregirlo. Podés agregar cosas encima."]
-    : textNotes(pages, drawn);
+    : textNotes(pages, drawn, pageCount);
   return (
     <div role="status" className="flex flex-col gap-2 text-sm text-text-secondary empty:hidden">
       {notes.map((note) => (
