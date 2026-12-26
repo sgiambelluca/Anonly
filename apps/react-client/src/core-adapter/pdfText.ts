@@ -28,6 +28,9 @@ export function rememberSource(fileId: string, file: File, password: string | nu
   sources.set(fileId, { file, password: password ?? "" });
 }
 
+/** La del archivo original: la conserva también el que sale con el texto cambiado. */
+export const sourcePassword = (fileId: string): string => sources.get(fileId)?.password ?? "";
+
 export function forgetSource(fileId: string): void {
   sources.delete(fileId);
 }

@@ -236,8 +236,7 @@ export class PdfiumText {
       for (const page of new Set(Object.keys(edits).map((id) => Number(id.split(":")[0]))))
         this.applyToPage(doc, page, edits);
       const p = this.pdfium;
-      // Con la contraseña ya puesta, lo que sale de las herramientas va sin ella.
-      p.EPDF_RemoveEncryption(doc);
+      // La contraseña y los permisos del original se conservan, como en las demás herramientas.
       const writer = p.PDFiumExt_OpenFileWriter();
       try {
         p.PDFiumExt_SaveAsCopy(doc, writer);
