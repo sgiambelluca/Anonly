@@ -53,6 +53,33 @@ export interface ReleaseNotesEntry {
 /** Más nueva primero. */
 export const RELEASE_NOTES: ReadonlyArray<ReleaseNotesEntry> = [
   {
+    version: "1.3.2",
+    date: "2026-12-26",
+    summary: "Corregí el texto de un PDF y exportá varios documentos juntos.",
+    notes: [
+      {
+        kind: "new",
+        text: "Editá el texto que un PDF ya trae: en «Editar y firmar», hacé clic en un párrafo y corregilo.",
+      },
+      {
+        kind: "new",
+        text: "Exportá varios documentos juntos y repasá de a una las sugerencias marcadas con «?».",
+      },
+      {
+        kind: "improvement",
+        text: "Cambió la detección: tapa menos montos y leyes y encuentra más nombres. El mismo documento puede dar otro resultado.",
+      },
+      {
+        kind: "improvement",
+        text: "Anonly avisa si cerrás con trabajo sin exportar o si alguna página quedó sin analizar, y te deja reintentarla.",
+      },
+      {
+        kind: "improvement",
+        text: "Al revisar las palabras dudosas de un escaneo, «Volver atrás» te devuelve a la anterior si salteaste una sin querer.",
+      },
+    ],
+  },
+  {
     version: "1.3.1",
     date: "2026-12-24",
     notes: [
