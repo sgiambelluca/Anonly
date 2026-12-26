@@ -76,6 +76,16 @@ test("revisa las palabras dudosas de un escaneo", async ({ page, electronApp }, 
   await expect(panel(page).getByText("Anonly leyó «sentenzia»")).toBeVisible();
   await page.keyboard.press("Enter");
 
+  // Un «Saltear» sin querer se arregla con «Volver atrás».
+  await expect(panel(page).getByText("Anonly leyó «clidnte»")).toBeVisible();
+  await button(page, "Volver atrás").click();
+  await expect(panel(page).getByText("Anonly leyó «sentenzia»")).toBeVisible();
+  await expect(button(page, "Volver atrás")).toBeDisabled();
+  await button(page, "Saltear").click();
+  await expect(panel(page).getByText("Anonly leyó «clidnte»")).toBeVisible();
+  await button(page, "Volver atrás").click();
+  await page.keyboard.press("Enter");
+
   // Solo la segunda, escrita a mano: la que queda empieza de cero, sin heredar esa elección.
   await page.keyboard.press("Control+z");
   await page.getByRole("button", { name: "sentenzia", exact: true }).last().click();

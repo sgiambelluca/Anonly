@@ -1,5 +1,8 @@
+import { readFile } from "node:fs/promises";
+
 import type { Page } from "@playwright/test";
 import { PDFDocument, StandardFonts } from "pdf-lib";
+import { getDocument } from "pdfjs-dist/legacy/build/pdf.mjs";
 
 import { button, openConverter, pageTexts, panel } from "./support/convertFiles.js";
 import { captureDownload, expect, openApp, test } from "./support/electronApp.js";
@@ -114,4 +117,44 @@ test("corrige el texto y además agrega encima", async ({ page, electronApp }, i
   const text = await saved(page, electronApp, info.outputPath("corregido-y-agregado.pdf"));
   expect(text).toContain("Rosario, 4 de mayo de 2025.");
   expect(text).toContain("RECIBIDO");
+});
+
+test("un PDF con contraseña la conserva al corregirlo y agregarle algo", async ({
+  page,
+  electronApp,
+}, info) => {
+  await openApp(page, "networkidle");
+  const buffer = await readFile("tests/fixtures/protected.pdf");
+  await openConverter(page, [{ name: "Protegido.pdf", mimeType: "application/pdf", buffer }]);
+  const dialog = page.getByRole("dialog", { name: /^Protegido\.pdf tiene contraseña$/ });
+  await dialog.getByLabel("Contraseña").fill("test1234");
+  await dialog.getByRole("button", { name: "Abrir" }).click();
+  await button(page, "Editar y firmar").click({ timeout: 60_000 });
+  await page.locator("[data-pdf-text]").first().click();
+  const typing = page.getByRole("textbox", { name: "Texto del PDF" });
+  await typing.fill("Corregido");
+  await typing.press("ControlOrMeta+Enter");
+  await button(page, "Texto").click();
+  await page
+    .getByRole("group", { name: "Página 1", exact: true })
+    .click({ position: { x: 100, y: 500 } });
+  await page.getByRole("textbox", { name: "Texto agregado" }).fill("RECIBIDO");
+  await button(page, "Guardar el PDF").click();
+  await expect(panel(page).getByText("El PDF está listo")).toBeVisible({ timeout: 60_000 });
+  const bytes = await captureDownload(
+    electronApp,
+    () => button(page, "Guardar").click(),
+    info.outputPath("protegido.pdf"),
+  );
+  await expect(pageTexts(bytes)).rejects.toThrow(/password/i);
+  const opened = await getDocument({
+    data: Uint8Array.from(bytes),
+    password: "test1234",
+    verbosity: 0,
+  }).promise;
+  const { items } = await (await opened.getPage(1)).getTextContent();
+  const text = items.map((item) => ("str" in item ? item.str : "")).join(" ");
+  expect(text).toContain("Corregido");
+  expect(text).toContain("RECIBIDO");
+  await opened.destroy();
 });
