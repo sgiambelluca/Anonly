@@ -21,7 +21,7 @@ Acá se resumen los cambios para quienes usan Anonly. Al correr `pnpm run versio
 - Anonly pregunta antes de cerrar si hay trabajo sin exportar, y cuenta como exportado solo lo que se guardó.
 - Si alguna página quedó sin analizar, te dice cuál y la podés reintentar. También lo avisa antes de exportar.
 - Repasá de a una las sugerencias marcadas con «?», y agregá varios datos de una vez, uno por renglón.
-- Al revisar las palabras dudosas de un escaneo, **Volver atrás** te devuelve a la que aplicaste o salteaste sin querer.
+- Al revisar las palabras dudosas de un escaneo, **Atrás** te devuelve a la que aplicaste o salteaste sin querer.
 
 ### Cambios en la detección
 
